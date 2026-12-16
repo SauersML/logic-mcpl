@@ -84,12 +84,25 @@ test('no answer is unknown, and a late one is never helped along by a second pre
   assert.deepEqual(pressed, ['play']);
 
   logic.show({ play: true, stop: false }); // there it is
-  assert.equal((await desk.play()).confirmed, true);
   await pass(200);
+  assert.equal((await desk.play()).confirmed, true);
   logic.show({ play: false, stop: true }); // somebody stopped it
   logic.press = () => logic.show({ play: true, stop: false });
   assert.equal((await finish(desk.play())).confirmed, true);
   assert.deepEqual(pressed, ['play', 'play']);
+});
+
+test('stop never says "already stopped" while a press of play may still start the music', async () => {
+  const { desk, logic, pressed, pass, finish } = studio();
+  await finish(desk.play());
+  await assert.rejects(desk.stop(), /last press of play.*Nothing was done/);
+  assert.equal((await desk.setCycle(false)).confirmed, true, 'cycle has nothing to do with it');
+
+  logic.show({ stop: false, play: true }); // here it comes
+  await pass(200);
+  logic.press = () => logic.show({ play: false, stop: true });
+  assert.deepEqual(await finish(desk.stop()), { before: 'playing', after: 'stopped', confirmed: true });
+  assert.deepEqual(pressed, ['play', 'stop']);
 });
 
 test('the same light sent again is not an answer, and neither is a dialog putting it out', async () => {

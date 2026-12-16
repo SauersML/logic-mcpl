@@ -14,6 +14,8 @@ const ANSWER_MS = 2000;
 const LASTS_MS = 150;
 
 type Button = 'play' | 'stop' | 'cycle' | 'click';
+/** These undo each other, so while one is unanswered the other can't be trusted either. */
+const MOVES: Button[] = ['play', 'stop'];
 
 export class Desk {
   private last: Promise<unknown> = Promise.resolve();
@@ -69,8 +71,10 @@ export class Desk {
       const before = read();
       if (this.state === undefined || before === undefined) throw refused("Logic hasn't said what the transport is doing");
       if (this.state === 'recording') throw refused('A take is running');
+      // Asked first: "already stopped" is no comfort if a late Play then starts the music.
+      const late = [...this.unanswered].find((other) => other === button || (MOVES.includes(other) && MOVES.includes(button)));
+      if (late) throw refused(`Logic hasn't answered the last press of ${late} yet, and it may still act on it`);
       if (before === wanted) return { before, after: before, confirmed: true };
-      if (this.unanswered.has(button)) throw refused(`Logic hasn't answered the last press of ${button} yet, and it may still act on it`);
 
       const lit = this.surface.isLit(button);
       this.surface.press(button);
