@@ -70,7 +70,12 @@ test('nothing is opened while Logic runs, with cycle, click or a solo on, over a
 
 test('a window that is not as it should be is left to a person, and then we hear of the file', async () => {
   const cases: [string, (all: Awaited<ReturnType<typeof studio>>) => void, RegExp][] = [
-    ['the end is too early', ({ bounce }) => { bounce.settings['End:'] = '34 1 1 1'; }, /"End" is at bar 34, so bar 34 would be missing or cut off/],
+    ['the end is too early', ({ bounce }) => { bounce.settings['End:'] = '34 1 1 1'; }, /"End" is at bar 34, so bar 34 would be missing or cut off\. Perhaps something is selected/],
+    ['the end is too early, in the middle of a bar', ({ bounce }) => { bounce.settings['End:'] = '34 3 1 1'; }, /"End" is within bar 34, so bar 34 would/],
+    ['a selected region begins at bar 5', ({ bounce }) => { bounce.settings['Start:'] = '5 1 1 1'; }, /"Start" is at bar 5, so the beginning would be missing\. Perhaps something is selected/],
+    ['a selected region begins within bar 1', ({ bounce }) => { bounce.settings['Start:'] = '1 3 1 1'; }, /"Start" is within bar 1, so the beginning/],
+    ['the start is written in another way', ({ bounce }) => { bounce.settings['Start:'] = '01:00:00:00.00'; }, /where the bounce begins can't be read/],
+    ['the end is gone', ({ bounce }) => { delete bounce.settings['End:']; }, /where the bounce ends can't be read/],
     ['a setting does not change', ({ bounce }) => { bounce.stubborn = 'Normalize:'; }, /"Normalize:" should be "Off", but it shows "Overload Protection Only"/],
     ['another folder', ({ bounce }) => { bounce.where = 'Desktop'; }, /the file would go to "Desktop", and not to "\/Music\/Logic\/Bounces"/],
     ['the name is not taken', ({ bounce }) => { bounce.stubborn = 'saveAsNameTextField'; }, /the name should be "Porch Light", but it shows "Porch"/],
@@ -97,6 +102,16 @@ test('a window that is not as it should be is left to a person, and then we hear
     assert.match(text, /^Bounced to "\/Music\/Logic\/Bounces\/Porch Light\.wav": 1 min 10 s/, what);
     await hangUp();
   }
+});
+
+test('a part of the song only if it was asked for, and a song may begin before bar 1', async () => {
+  const { ask, hangUp, bounce } = await studio();
+  bounce.settings['Start:'] = '5 1 1 1';
+  assert.match(await ask('logic_bounce', { name: 'Chorus', firstBar: 5, lastBar: 34 }), /^Bounced to [^]*It goes from bar 5 to the beginning of bar 35\.$/);
+  bounce.settings['Start:'] = '-1 1 1 1';
+  bounce.settings['End:'] = '35 1 1 120';
+  assert.match(await ask('logic_bounce', { name: 'All' }), /^Bounced to [^]*It goes from bar -1 to within bar 35\. You gave no last bar, so make sure that the song has nothing after that\.$/);
+  await hangUp();
 });
 
 test('a long bounce comes as news, and nobody is told of it twice', async () => {

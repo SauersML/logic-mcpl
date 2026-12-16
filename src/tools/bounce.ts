@@ -45,8 +45,8 @@ const LOGIC = {
   first: { kind: 'CheckBox', name: 'Add to Project' },
   start: 'Start:',
   end: 'End:',
-  /** "35 1 1 1" is bar 35 [guess]. */
-  bar: /^\s*(\d+)\b/,
+  /** "35 1 1 1" is the beginning of bar 35, and "35 3 1 1" is later in it [guess]. */
+  place: /^\s*(-?\d+)((?:[ .]+\d+)*)\s*$/,
   ok: { kind: 'Button', name: 'OK' },
   cancel: { kind: 'Button', name: 'Cancel' },
   nameField: { id: 'saveAsNameTextField' },
@@ -59,6 +59,9 @@ const LOGIC = {
 /** A window of ours is open, and we don't touch it any more. A person can finish it. */
 class YourTurn extends Error {}
 
+/** The bars that have to be in the file. */
+type Bars = { firstBar?: number; lastBar?: number };
+
 type Pressing = { dialog: DialogUi; clock: Clock; cancelled: AbortSignal };
 
 /**
@@ -66,7 +69,7 @@ type Pressing = { dialog: DialogUi; clock: Clock; cancelled: AbortSignal };
  * Every setting is read back, and each window is confirmed only as it was
  * read. Returns what there is to say about it.
  */
-async function press(goal: Target, lastBar: number | undefined, on: Pressing, disk: Disk): Promise<string[]> {
+async function press(goal: Target, { firstBar = 1, lastBar }: Bars, on: Pressing, disk: Disk): Promise<string[]> {
   const notes: string[] = [];
   let seen = await opened(on, (list) => one(list, LOGIC.first) !== undefined, 'the Bounce window');
 
@@ -83,10 +86,12 @@ async function press(goal: Target, lastBar: number | undefined, on: Pressing, di
   }
   if (changed.length) notes.push(`Changed in the Bounce window: ${changed.join(', ')}. Logic may keep that for the next bounce.`);
 
-  const [from, to] = [LOGIC.start, LOGIC.end].map((name) => barOf(seen, name));
-  if (lastBar !== undefined && to !== undefined && to <= lastBar) throw new YourTurn(`"End" is at bar ${to}, so bar ${lastBar} would be missing or cut off`);
-  if (from !== undefined && to !== undefined) notes.push(`It goes from bar ${from} to the beginning of bar ${to}.`);
-  else notes.push("From where to where it goes couldn't be read in the window, so check the length.");
+  // With regions selected, Logic bounces only from the first to the last of them, and selecting a track selects its regions [manual].
+  const [from, to] = [LOGIC.start, LOGIC.end].map((name) => placeOf(seen, name));
+  if (!from || !to) throw new YourTurn(`where the bounce ${from ? 'ends' : 'begins'} can't be read in the Bounce window`);
+  if (from.bar > firstBar || (from.bar === firstBar && from.later)) throw new YourTurn(`"Start" is ${from.later ? 'within' : 'at'} bar ${from.bar}, so the beginning would be missing. Perhaps something is selected in the song`);
+  if (lastBar !== undefined && to.bar <= lastBar) throw new YourTurn(`"End" is ${to.later ? 'within' : 'at'} bar ${to.bar}, so bar ${lastBar} would be missing or cut off. Perhaps something is selected in the song`);
+  notes.push(`It goes from bar ${from.bar} to ${to.later ? 'within' : 'the beginning of'} bar ${to.bar}.${lastBar === undefined ? ' You gave no last bar, so make sure that the song has nothing after that.' : ''}`);
 
   await confirm(on, seen, one(seen, LOGIC.ok), '"OK" in the Bounce window');
   seen = await opened(on, (list) => one(list, LOGIC.nameField) !== undefined, 'the window for the name');
@@ -152,10 +157,11 @@ function one(list: Control[], like: Partial<Control>): number | undefined {
   return fits.length === 1 ? fits[0] : undefined;
 }
 
-function barOf(list: Control[], name: string): number | undefined {
+/** A place in the song, to the bar. `later`: not at its beginning. */
+function placeOf(list: Control[], name: string): { bar: number; later: boolean } | undefined {
   const all = list.filter((control) => control.name === name && control.kind !== 'StaticText');
-  const bar = all.length === 1 ? LOGIC.bar.exec(String(all[0]!.value ?? ''))?.[1] : undefined;
-  return bar === undefined ? undefined : Number(bar);
+  const [, bar, rest = ''] = (all.length === 1 && LOGIC.place.exec(String(all[0]!.value ?? ''))) || [];
+  return bar === undefined ? undefined : { bar: Number(bar), later: (rest.match(/\d+/g) ?? []).some((part) => Number(part) !== 1) };
 }
 
 /** The save window shows only a folder's last name, and a song in a folder of its own may have its own "Bounces" there [guess]. */
@@ -192,7 +198,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
   /** Ends the watch over the last bounce, if that is still to come. */
   let forget = new AbortController();
 
-  const run = async ({ name, lastBar }: { name: string; lastBar?: number }, cancelled: AbortSignal): Promise<string> => {
+  const run = async ({ name, ...bars }: { name: string } & Bars, cancelled: AbortSignal): Promise<string> => {
     const began = clock.now();
     const why = notReady(session(), soloed());
     if (why) throw new Error(`${why}. Nothing was done.`);
@@ -211,7 +217,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     });
     let notes: string[];
     try {
-      notes = await press(goal, lastBar, { dialog, clock, cancelled }, disk);
+      notes = await press(goal, bars, { dialog, clock, cancelled }, disk);
     } catch (error) {
       if (!(error instanceof YourTurn)) throw error;
       if (cancelled.aborted) {
@@ -219,7 +225,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
         throw new Error('Cancelled. Nothing was bounced.');
       }
       const call = `Not bounced yet: ${error.message}. We leave the window as it is, and until it is closed nothing else works in Logic. `
-        + `Someone has to finish it there: Uncompressed, WAVE, Normalize off, Add to Project off, then OK, the name ${quoted(name, 100)}, the folder ${quoted(folder, 300)}, and Bounce. Or press Cancel.`;
+        + `Someone has to finish it there: Uncompressed, WAVE, Normalize off, Add to Project off, Start and End around the whole song, then OK, the name ${quoted(name, 100)}, the folder ${quoted(folder, 300)}, and Bounce. Or press Cancel.`;
       tellLater(watch(PERSON_MS), goal, []);
       throw new Error(`${call} We watch that folder, and you will hear when the file is there.`);
     }
@@ -243,12 +249,13 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
   return {
     name: 'logic_bounce',
     description: `Bounce the song to a new WAVE file, 24 bit, at the level of the mix, in ${folder}. Never over an old file. `
-      + 'Give the last bar that has music, so that nothing is cut off. You get its path, length, peak, loudness and a picture of the level. '
+      + 'Give the last bar that has music, and nothing can be cut off unnoticed: with regions selected in the song, Logic bounces only as far as they go. You get its path, length, peak, loudness and a picture of the level. '
       + 'Logic must be stopped, with cycle and click off and no track soloed. If a window in Logic is not as we expect it, a person has to finish it, and the answer says how.',
     effect: 'edits',
     busy: 'Logic is bouncing',
     args: {
       name: { type: 'string', description: 'The name of the file, without folder or ending' },
+      firstBar: { type: 'integer', minimum: 1, description: 'The first bar that has to be in the file. 1 if left out' },
       lastBar: { type: 'integer', minimum: 1, description: 'The last bar with music in it' },
     },
     required: ['name'],
