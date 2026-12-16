@@ -2,6 +2,8 @@
 
 For agents that use `logic_automate`. How a line is written stands in the tool's own description. This page is about what to write.
 
+In the real Logic this tool is built, but [still locked](../README.md#where-it-stands), so for now this works in the pretended one.
+
 The three examples are drawn in the pretended Logic each time our tests run. Nobody has listened to them yet, so take their numbers as a place to start.
 
 ## Before you write
