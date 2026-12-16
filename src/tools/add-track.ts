@@ -1,13 +1,14 @@
+import type { Track } from '../logic.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
-import type { Clock, Front, ListedTrack, UiWire, Wires } from '../wires.js';
+import type { Clock, Front, UiWire, Wires } from '../wires.js';
 
 const NEW_TRACK = ['Track', 'New Software Instrument Track'];
 /** When to look for the new track after the press, in ms. A guess, until the check has seen how long Logic takes. */
 const LOOKS = [500, 1500];
 
 export type Added =
-  | { track: ListedTrack }
+  | { track: Track }
   /** Pressed, and not seen what came of it. */
   | { unknown: string };
 
@@ -21,7 +22,8 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
   const seen = await ui.front();
   if (seen.typing) throw new Error('Someone is typing in Logic. Nothing was done.');
   if (seen.dialog) throw new Error(`A dialog is open in Logic: ${quoted(seen.dialog, 200)}. Nothing was done.`);
-  const before = await ui.tracks();
+  const before = await ui.tracks(seen);
+  if (!before.all) throw new Error("The track list couldn't be read to its end. Nothing was done.");
   if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
 
   const pressed = await ui.menu(NEW_TRACK, seen);
@@ -29,7 +31,7 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
   for (const wait of LOOKS) {
     await pause(clock, wait);
     if (cancelled.aborted) break;
-    const look = await lookFor(ui, before, seen.project);
+    const look = await lookFor(ui, before.tracks, seen.project);
     if (typeof look !== 'string') return { track: look };
     why = look;
   }
@@ -37,29 +39,38 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
 }
 
 /** The new track, or why it can't be told. */
-async function lookFor(ui: UiWire, before: ListedTrack[], home: Front['project']): Promise<ListedTrack | string> {
+async function lookFor(ui: UiWire, before: Track[], home: Front['project']): Promise<Track | string> {
   try {
-    const { typing, dialog, project } = await ui.front();
-    if (typing) return 'someone is typing in Logic, so I stopped looking';
-    if (dialog) return `Logic has opened a dialog: ${quoted(dialog, 200)}`;
-    if (project !== home) return 'another project is in front now';
-    return newcomer(before, await ui.tracks());
+    const now = await ui.front();
+    if (now.typing) return 'someone is typing in Logic, so the track list was left alone';
+    if (now.dialog) return `Logic has opened a dialog: ${quoted(now.dialog, 200)}`;
+    if (now.project !== home) return 'another project is in front now';
+    const { tracks, all } = await ui.tracks(now);
+    return all ? newcomer(before, tracks) : "the track list couldn't be read to its end";
   } catch (error) {
     return `the track list can't be read (${error instanceof Error ? error.message : String(error)})`;
   }
 }
 
-/** The one track in `after` without which the list is as it was. Among neighbours with the same name, the selected one. */
-function newcomer(before: ListedTrack[], after: ListedTrack[]): ListedTrack | string {
+/**
+ * The one track in `after` without which the list is as it was. Next to a
+ * track with the same name the list alone can't tell which of them is new, and
+ * the wrong answer would be someone's own track. Then the new one must also be
+ * where Logic puts it, right below the track that was selected, and selected
+ * in its place.
+ */
+function newcomer(before: Track[], after: Track[]): Track | string {
   if (after.length === before.length) return 'no new track is in the list yet';
-  const names = before.map((track) => track.name);
   const fitting = after.filter((track) => {
     const others = after.filter((other) => other !== track);
-    return others.length === names.length && others.every((other, i) => other.name === names[i]);
+    return others.length === before.length && others.every((other, i) => other.name === before[i]!.name);
   });
-  const selected = fitting.filter((track) => track.selected);
-  const found = fitting.length === 1 ? fitting[0] : selected.length === 1 ? selected[0] : undefined;
-  return found ?? 'the track list has changed in more than one way, so nobody can tell which track is new';
+  if (fitting.length === 0) return 'the track list has changed in more than one way, so nobody can tell which track is new';
+  if (fitting.length === 1) return fitting[0]!;
+  const [was, ...more] = before.filter((track) => track.selected);
+  const [is, ...others] = after.filter((track) => track.selected);
+  if (was && is && !more.length && !others.length && is.number === was.number + 1 && fitting.includes(is)) return is;
+  return `tracks ${fitting.map((track) => track.number).join(' and ')} have the same name, so nobody can tell which one is new`;
 }
 
 function pause(clock: Clock, ms: number): Promise<void> {
@@ -76,7 +87,7 @@ export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>): Tool {
       const added = await addTrack(wires, cancelled);
       if ('unknown' in added) return `Unknown: the menu item was pressed once, but ${added.unknown}. Look at the track list before you try again, or there may be two.`;
       const { number, name, selected } = added.track;
-      return `Track ${number} ${quoted(name, 60)} is new and empty${selected ? ', and selected' : ''}. Its instrument was not chosen by us. Any track below it has moved down by one.`;
+      return `Track ${number}${name === undefined ? '' : ` ${quoted(name, 60)}`} is new and empty${selected ? ', and selected' : ''}. Its instrument was not chosen by us. Any track below it has moved down by one.`;
     },
   };
 }

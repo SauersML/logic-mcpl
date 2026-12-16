@@ -11,7 +11,8 @@
  * catch us contradicting what we already know.
  */
 
-import type { Front, ListedTrack, Wires } from '../wires.js';
+import type { Track } from '../logic.js';
+import type { Front, Wires } from '../wires.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
 import { plain, squeeze } from './squeeze.js';
@@ -73,6 +74,9 @@ export class SimLogic {
   drawsFirst: Part = 'display';
   front: Front = { typing: false, project: null, title: 'Untitled - Tracks', dialog: null };
 
+  /** A person starts typing once this many tracks have been read from the list. */
+  typingAfter = Infinity;
+
   private readonly bar: number;
   private readonly countIn: number;
   private readonly answerMs: number;
@@ -117,7 +121,7 @@ export class SimLogic {
         },
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
-      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async () => this.list() },
+      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen) },
       clock: this.clock,
       close: async () => {
         this.closed = true;
@@ -469,21 +473,29 @@ export class SimLogic {
     return this.front.typing ? { typing: true } : { ...this.front };
   }
 
-  private async menu(path: string[], seen: Front): Promise<'pressed'> {
+  private mustBeInFront(seen: Front): void {
     const now = this.look();
     if (now.typing !== false) throw new Error('Someone is typing in Logic. Nothing was pressed.');
     for (const key of ['project', 'title', 'dialog'] as const) {
       if (now[key] === undefined || now[key] !== seen[key]) throw new Error(`What is in front in Logic is not what was seen before (${key}). Nothing was pressed.`);
     }
-    if (now.dialog !== null) throw new Error('A dialog is open in Logic, so its menus are greyed out. Nothing was pressed.'); // [guess]
+  }
+
+  private async menu(path: string[], seen: Front): Promise<'pressed'> {
+    this.mustBeInFront(seen);
+    if (this.front.dialog !== null) throw new Error('A dialog is open in Logic, so its menus are greyed out. Nothing was pressed.'); // [guess]
     if (path.join(' > ') !== 'Track > New Software Instrument Track') throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
     this.clock.after(200, () => this.addTrack()); // Logic takes its time after a press [guess]
     return 'pressed';
   }
 
-  private list(): ListedTrack[] {
-    if (this.front.typing) throw new Error('Someone is typing in Logic.');
-    return this.tracks.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed }));
+  /** Volume and pan may be in the headers too, but nobody of us has seen them there yet. */
+  private list(seen: Front): { tracks: Track[]; all: boolean } {
+    this.mustBeInFront(seen);
+    const read = this.tracks.slice(0, this.typingAfter);
+    const all = this.tracks.length <= this.typingAfter;
+    if (!all) this.front.typing = true;
+    return { tracks: read.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed, mute: one.mute, solo: one.solo })), all };
   }
 
   /** Below the selected track [manual], and then selected; its name is a [guess]. */

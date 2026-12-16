@@ -168,11 +168,8 @@ test('a new track, eight bars played into it, and nothing on the others', async 
   assert.equal(await ui!.menu(['Track', 'New Software Instrument Track'], seen), 'pressed');
   assert.equal(logic.tracks.length, 2); // pressed is not yet done
   await logic.clock.pass(500);
-  assert.deepEqual(await ui!.tracks(), [
-    { number: 1, name: 'Drums', selected: false, armed: false },
-    { number: 2, name: 'Inst 3', selected: true, armed: false },
-    { number: 3, name: 'Bass', selected: false, armed: false },
-  ]);
+  const { tracks, all } = await ui!.tracks(await ui!.front());
+  assert.deepEqual([all, tracks.map(({ number, name, selected }) => [number, name, selected])], [true, [[1, 'Drums', false], [2, 'Inst 3', true], [3, 'Bass', false]]]);
   assert.deepEqual(logic.tracks.map((track) => track.name), ['Drums', 'Inst 3', 'Bass']);
   assert.equal(logic.selected, logic.tracks[1]);
 
@@ -191,6 +188,22 @@ test('a new track, eight bars played into it, and nothing on the others', async 
   await press(0x5d);
   assert.deepEqual(logic.tracks.map((track) => track.notes.length), [0, 8, 0]);
   assert.deepEqual(logic.tracks[1]?.notes.at(-1), { at: 7 * 4 * 960, length: 1920, pitch: 36, velocity: 100 });
+});
+
+test('the track list stops where someone starts typing', async () => {
+  const { logic } = await connect({ tracks: SONG });
+  const ui = logic.wires.ui!;
+  const seen = await ui.front();
+  logic.tracks[1]!.mute = true;
+  logic.typingAfter = 2;
+  assert.deepEqual(await ui.tracks(seen), {
+    all: false,
+    tracks: [
+      { number: 1, name: 'Absolute Zero', selected: true, armed: false, mute: false, solo: false },
+      { number: 2, name: 'Audio 1', selected: false, armed: false, mute: true, solo: false },
+    ],
+  });
+  await assert.rejects(ui.tracks(seen), /typing/);
 });
 
 test('menus refuse when someone types or something else is in front', async () => {

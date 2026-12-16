@@ -26,6 +26,22 @@ test('it works in an empty project, and among tracks with the same name', async 
   assert.match(String(await twins.add()), /^Track 2 "Inst 2" is new/);
 });
 
+test('it never takes someone\'s own track for the new one', async () => {
+  const twin = setUp(['Inst 2']);
+  twin.logic.addTrack = () => {
+    twin.logic.tracks.splice(1, 0, { ...twin.logic.tracks[0]!, notes: [] }); // the old one stays selected
+  };
+  assert.match(String(await twin.add()), /^Unknown: .*tracks 1 and 2 have the same name/);
+
+  const elsewhere = setUp(['Inst 2', 'Inst 2', 'Bass']);
+  elsewhere.logic.select(elsewhere.logic.tracks[2]!);
+  elsewhere.logic.addTrack = () => {
+    elsewhere.logic.tracks.splice(2, 0, { ...elsewhere.logic.tracks[0]!, notes: [] });
+    elsewhere.logic.select(elsewhere.logic.tracks[0]!); // the person clicks one of theirs
+  };
+  assert.match(String(await elsewhere.add()), /^Unknown: .*tracks 1 and 2 and 3 have the same name/);
+});
+
 test('nothing is pressed when someone types, a dialog is open, the menus are closed or the call was cancelled', async () => {
   const typing = setUp(['Drums']);
   typing.logic.front.typing = true;
@@ -38,7 +54,10 @@ test('nothing is pressed when someone types, a dialog is open, the menus are clo
   const cancelled = setUp(['Drums']);
   cancelled.cancel.abort();
   await assert.rejects(cancelled.add(), /Cancelled/);
-  for (const { presses, names } of [typing, dialog, cancelled]) assert.deepEqual([presses(), names()], [0, ['Drums']]);
+  const half = setUp(['Drums']);
+  half.logic.typingAfter = 0;
+  await assert.rejects(half.add(), /couldn't be read to its end. Nothing was done/);
+  for (const { presses, names } of [typing, dialog, cancelled, half]) assert.deepEqual([presses(), names()], [0, ['Drums']]);
 
   const closed = addTrackTool({ clock: typing.logic.clock }).run({}, new AbortController().signal);
   await assert.rejects(Promise.resolve(closed), /Accessibility isn't allowed/);
@@ -64,5 +83,11 @@ test('when the result can\'t be seen the answer is "unknown", after one press', 
     away.logic.front.project = '/Songs/Other.logicx';
   };
   assert.match(String(await away.add()), /^Unknown: .*another project is in front/);
-  for (const { presses } of [slow, asked, busy, away]) assert.equal(presses(), 1);
+  const half = setUp(['Drums']);
+  half.logic.addTrack = () => {
+    half.logic.typingAfter = 1;
+    SimLogic.prototype.addTrack.call(half.logic);
+  };
+  assert.match(String(await half.add()), /^Unknown: .*someone is typing/);
+  for (const { presses } of [slow, asked, busy, away, half]) assert.equal(presses(), 1);
 });
