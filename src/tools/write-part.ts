@@ -154,15 +154,16 @@ function bars({ from, bars: count }: Part): string {
 export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw): Tool {
   return {
     name: 'logic_write_part',
-    description: 'Write notes into the song: they are recorded, played live, onto a new software instrument track below the selected one. '
-      + 'What is already there stays as it is; to change a part, write the whole part again and it gets a track of its own. '
-      + 'Recording runs in real time and always from bar 1, so a part that ends in bar 40 takes as long as 40 bars.\n\n'
+    description: 'Write notes into the song. Each part gets a new software instrument track of its own, below the selected one; you need no logic_add_track first. '
+      + "Its sound is the one Logic gives new tracks. Choosing another isn't possible yet, and drums come out as notes of that sound too, so tell the person. "
+      + 'Nothing that is there already changes. To correct a part, write all of it again: that makes another track, and the old one goes on playing beside it, so mute it or ask the person to. '
+      + 'The notes are played live while Logic records, always from bar 1, so a part that ends in bar 40 takes as long as 40 bars.\n\n'
       + NOTATION,
     effect: 'edits',
     busy: 'Logic is recording a part',
     args: {
       part: { type: 'string', description: 'The notes, in the notation above' },
-      canWait: { type: 'boolean', description: `Needed for a part that ends after bar ${SOON}: yes, take the time from bar 1 on` },
+      canWait: { type: 'boolean', description: `true goes ahead with a part that ends after bar ${SOON}, although Logic is busy recording for as long as the song takes up to there` },
     },
     required: ['part'],
     run: ({ part: text, canWait }: { part: string; canWait?: boolean }, cancelled) => {

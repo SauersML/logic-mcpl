@@ -70,7 +70,8 @@ test('every mistake is named, with its line and bar', () => {
     ['1 | C3 |\n1 | . C3 |', /C3 at bar 1, beat 3 starts while the C3 from bar 1, beat 1 still sounds/],
     ['1 | C3=1500 C3 . . |', /starts while the C3 from bar 1, beat 1 still sounds/],
     ['1 | C3+1000 C3 . . |', /still sounds/],
-    ['1 | C3-1 |', /1 ticks before the part begins/],
+    ['1 | C3-1 |', /1 ticks before the part begins\. Nothing can come before bar 1/],
+    ['9 | C3-30 |', /30 ticks before the part begins\. Give it room with a silent bar: 8 \| \. \|/],
     ['', /There are no bars/],
   ];
   for (const [text, message] of mistakes) {

@@ -14,7 +14,7 @@ export const NOTATION = `One line per bar, or per run of bars. Bars are the song
 
 The cells in a bar share it equally: 8 cells in 4/4 are eighths, 4 are quarters, 1 is the whole bar.
   .            silence
-  _            hold the note before, also over a bar line
+  _            hold the note before it in this line, also over a bar line
   A1  F#2  Bb0 a note. C3 is middle C, as Logic names it
   (A2 C3 E3)   notes together
   {Am7}        a chord by name, its root between C2 and B2. {C/E} puts E in the bass
@@ -22,7 +22,8 @@ The cells in a bar share it equally: 8 cells in 4/4 are eighths, 4 are quarters,
 After a note or chord, in this order:
   :110         velocity (1 to 127); an accent is a higher one
   '            short: half its length.  =470  exactly 470 ticks long (960 to a quarter)
-  +80  -20     80 ticks late, 20 early: x x+80 x x+80 swings. If the same note comes just before, it ends there
+  +80  -20     start and end 80 ticks later, or 20 earlier: x x+80 x x+80 swings. If that pushes a note into the next one of its pitch, the first ends as the second begins
+  A1:110'+20   all three together
 Repeat bars by giving a range. Two bars written for 9-16 play four times; a range they don't fill evenly is an error:
 
   9-16 | C2 _ G1 _ | C2 _ Bb1 G1 |
@@ -53,7 +54,7 @@ Two lines for the same bar sound together. Before the bars you may put:
   time 6/8
   vel 80
 
-They set the time signature (4/4 if not given) and the velocity of notes without one (90 if not given).`;
+time is for counting the cells, 4/4 if not given. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given.`;
 
 const QUARTER = 960;
 const VELOCITY = 90;
@@ -128,7 +129,7 @@ export function checkPart(part: Part): void {
   const last = new Map<number, Note>();
   for (const n of [...part.notes].sort((a, b) => a.start - b.start)) {
     const name = `${pitchName(n.pitch)} at ${place(Math.max(0, n.start), part.from, part.time)}`;
-    if (n.start < 0) throw new Error(`${name} is ${-n.start} ticks before the part begins`);
+    if (n.start < 0) throw new Error(`${name} is ${-n.start} ticks before the part begins. ${part.from > 1 ? `Give it room with a silent bar: ${part.from - 1} | . |` : 'Nothing can come before bar 1, so take the minus away'}`);
     if (n.length < 1) throw new Error(`${name} has no length`);
     const before = last.get(n.pitch);
     if (before && before.start + before.length > n.start) {
