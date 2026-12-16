@@ -27,10 +27,12 @@ for (const tempo of [61.3, 120, 174]) {
     const byPlace = [...notes].sort((a, b) => a.at - b.at || a.pitch - b.pitch);
     assert.equal(byPlace.length, part.notes.length);
     // In each chord the order of notes is free.
+    const late = (5 * tempo * 960) / 60_000; // the first beat of the song, on purpose
     part.notes.forEach((want, i) => {
-      const got = byPlace.filter((note) => note.pitch === want.pitch && Math.abs(note.at - want.start) <= 4)[0];
+      const more = want.start === 0 ? late : 0;
+      const got = byPlace.filter((note) => note.pitch === want.pitch && Math.abs(note.at - want.start - more) <= 4)[0];
       assert.ok(got, `note ${i} at ${want.start}`);
-      assert.ok(Math.abs(got.length - want.length) <= 6, `length of note ${i}`);
+      assert.ok(Math.abs(got.length - want.length + more) <= 6, `length of note ${i}`);
       assert.equal(got.velocity, want.velocity);
     });
   });
@@ -80,4 +82,65 @@ test('without a count-in, a part in bar 1 is refused before its first note', asy
   const { result, notes } = await record('1 | C3 D3 E3 F3 |', { countIn: 0 });
   assert.match(String(result), /needs a count-in/);
   assert.equal(notes.length, 0);
+});
+
+test('in another division than sixteenths it refuses before the first note, and names the setting', async () => {
+  for (const division of [8, 12, 24, 32, 48, 64, 96, 128, 192]) {
+    for (const time of ['4/4', '3/4']) for (const tempo of [61.3, 100, 120, 150, 174]) {
+      const { result, notes } = await record(`time ${time}\n1-2 | C3 |`, { division, tempo, beatsPerBar: Number(time[0]) });
+      const what = `1/${division}, ${time} at ${tempo} bpm`;
+      // At some tempos two divisions look the same for a beat. 1/16 is never one of them.
+      const [, named] = /^Error: Logic's time display counts in (.*), and we can only follow 1\/16\. The division is set in Logic's LCD/.exec(String(result)) ?? [];
+      assert.ok(named?.split(' or ').includes(`1/${division}`), `${what}: ${result}`);
+      assert.doesNotMatch(named, /1\/16\b/, what);
+      assert.equal(notes.length, 0, what);
+    }
+  }
+});
+
+test('in sixteenths it plays at any tempo, also where the display moves in step with them', async () => {
+  for (const tempo of [40, 75, 100, 150, 187.5, 240, 300]) for (const time of ['4/4', '3/4']) {
+    const { result, notes } = await record(`time ${time}\n1-2 | C3 |`, { tempo, beatsPerBar: Number(time[0]) });
+    assert.ok(!(result instanceof Error), `${time} at ${tempo} bpm: ${result}`);
+    assert.equal(notes.length, 2);
+  }
+});
+
+test('a playhead moved during the count-in is not taken for another division', async () => {
+  for (const after of [700, 1100, 1500, 1900]) {
+    const { result, notes } = await record('1 | C3 D3 E3 F3 |', {}, (logic) => logic.clock.after(after, () => logic.locate(20 * 3840)));
+    assert.match(String(result), /^Error: Logic's time jumped to bar 21/, `${after} ms`);
+    assert.equal(notes.length, 0);
+  }
+});
+
+test('a tempo change on the way is told', async () => {
+  for (const [to, off] of [[120, 0], [115, 47], [110, 94], [100, 192]] as const) {
+    const { result } = await record('1-8 | C3 C3 C3 C3 C3 C3 C3 C3 |', {}, (logic) => logic.clock.after(10_000, () => logic.changeTempo(to)));
+    assert.ok(!(result instanceof Error), String(result));
+    assert.ok(Math.abs(result.furthest - off) <= 8, `${to} bpm: ${result.furthest}`); // measured from outside, by fader-ferret
+  }
+});
+
+test('a display without bars and beats is said to be one', async () => {
+  const logic = new SimLogic({ tracks: ['Ours'] });
+  const played = playPart(parsePart('1 | C3 |'), logic.wires, () => () => {}, () => undefined);
+  assert.match(String(await logic.clock.finish(played.catch((error: Error) => error))), /shows no bars, beats and sixteenths that we can read/);
+});
+
+test('a display that comes up to 15 ms early or late is still followed, and that is told', async () => {
+  for (const tempo of [75, 120, 174]) {
+    const logic = new SimLogic({ tracks: ['Ours'], tempo });
+    const { desk } = atTheDesk(logic);
+    await logic.clock.pass(300);
+    logic.record();
+    let i = 0;
+    const trembling: OnTime = (listener) => desk.onTime((shown, at) => listener(shown, at + 15 * Math.sin(7 * i++)));
+    const part = parsePart('1-4 | C3 D3 E3 F3 |');
+    const played = await logic.clock.finish(playPart(part, logic.wires, trembling, () => undefined));
+    const { notes } = logic.tracks[0]!;
+    assert.equal(notes.length, 16); // not one lost in the count-in
+    const off = Math.max(...notes.map((note, n) => Math.abs(note.at - part.notes[n]!.start)));
+    assert.ok(off <= played.furthest, `${tempo} bpm: ${off} ticks off, ${played.furthest} told`);
+  }
 });

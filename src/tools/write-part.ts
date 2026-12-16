@@ -10,6 +10,8 @@ import type { Saw } from './add-track.js';
 
 /** A part that ends after this bar is only recorded if the agent has said that it can wait. */
 const SOON = 24;
+/** Guess. From here on, in ticks, it is worth saying how far off notes may be. The check has to show how much Logic's display jitters by itself. */
+const UNEVEN = 20;
 
 /**
  * Records a part, played live, onto a new track of its own. It never touches
@@ -63,13 +65,16 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
     return desk.transport.state === 'recording' ? undefined : 'Logic no longer shows that it records';
   };
   let played: Played | undefined;
-  let trouble: string | undefined;
+  let trouble = '';
+  let begun = false;
+  const keys = { ...wires.keys, send: (message: Uint8Array) => { begun = true; wires.keys.send(message); } };
   try {
-    played = await playPart(part, wires, (listener) => desk.onTime(listener), over);
+    played = await playPart(part, { keys, clock: wires.clock }, (listener) => desk.onTime(listener), over);
   } catch (error) {
     trouble = reasonOf(error);
   }
   const still = await endTake(desk); // also when we were cancelled
+  if (!played && !begun) throw new Error(`${empty(trouble).message}${still}`);
   if (!played) throw new Error(`${trouble}. The part is not complete: ${called} holds what was played until then.${still}`);
 
   const pitches = part.notes.map((note) => note.pitch);
@@ -77,10 +82,12 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const range = low === high ? pitchName(low) : `${pitchName(low)} to ${pitchName(high)}`;
   const count = part.notes.length === 1 ? '1 note' : `${part.notes.length} notes`;
   const late = played.latestMs > 10 ? ` The latest left ${Math.round(played.latestMs)} ms late, because this computer was busy.` : '';
+  const uneven = played.furthest > UNEVEN
+    ? ` Logic's time didn't run evenly meanwhile, so notes may be off by up to ${played.furthest} ticks (a quarter has 960). A tempo change in the song does that.` : '';
   const moved = list.tracks.at(-1)!.number > track.number ? ' Every track below it has moved down by one.' : '';
   const { position } = desk.transport;
   const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now.`;
-  return `Played ${count}, ${range}, into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${late}${still}${playhead} `
+  return `Played ${count}, ${range}, into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${still}${playhead} `
     + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us.";
 }
 

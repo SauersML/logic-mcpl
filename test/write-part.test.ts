@@ -26,7 +26,7 @@ test('eight bars go onto a new track, and the answer says what and where', async
   assert.deepEqual(notes(), [0, 40, 0]);
   assert.equal(logic.state, 'stopped');
   const first = logic.tracks[1]!.notes.slice(0, 5).map((note) => [note.pitch, Math.round(note.at / 10) * 10]);
-  assert.deepEqual(first, [[45, 0], [45, 960], [45, 1440], [43, 2400], [40, 3360]]);
+  assert.deepEqual(first, [[45, 10], [45, 960], [45, 1440], [43, 2400], [40, 3360]]);
 });
 
 test('nothing is touched if another track would record too, or Logic isn\'t at rest', async () => {
@@ -158,6 +158,17 @@ test('if the take breaks off, it says so, and nothing keeps running', async () =
   const dialog = await setUp();
   dialog.logic.clock.after(8000, () => dialog.logic.openDialog('The disk is full'));
   assert.match(String(await dialog.write(BASS)), /^Error: Logic no longer shows that it records\..* Logic may still be recording, and was left alone: Logic hasn't said what the transport is doing\.$/);
+});
+
+test('a tempo change is told, and another division than sixteenths is refused with nothing played', async () => {
+  const change = await setUp();
+  change.logic.clock.after(12_000, () => change.logic.changeTempo(112));
+  assert.match(String(await change.write(BASS)), /^Played 40 notes, .* Logic's time didn't run evenly meanwhile, so notes may be off by up to [78]\d ticks \(a quarter has 960\)\. A tempo change in the song does that\./);
+
+  const triplets = await setUp({ division: 12 });
+  assert.match(String(await triplets.write(BASS)), /^Error: Logic's time display counts in 1\/12, and we can only follow 1\/16\. The division is set in Logic's LCD, below the time signature\. The new track 2 "Inst 2" is there and empty; no note was played\.$/);
+  assert.deepEqual(triplets.notes(), [0, 0, 0]);
+  assert.equal(triplets.logic.state, 'stopped');
 });
 
 test('a long wait is asked about first', async () => {
