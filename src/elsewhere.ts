@@ -46,7 +46,8 @@ export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
     name: 'undo',
     also: ['undo last step', 'undo last edit', 'take back last thing', 'go back', 'step back', 'undo history', 'undo one old step', 'undo older step', 'undo earlier step', 'undo single step'],
     help: "In Logic's Edit menu. Undo takes back the last step, whoever made it, so it may be the person's. Undo History… shows all steps: a click goes back to one, "
-      + "and by Apple's older manuals a Command-click takes back only that one and keeps what came after it. No tool here does either: set back what you changed, or ask the person.",
+      + "and by Apple's older manuals a Command-click takes back only that one and keeps what came after it. "
+      + (has('logic_do') ? 'logic_do can press the first, once it is told which step: only take back your own.' : 'No tool here does either: set back what you changed, or ask the person.'),
   },
   {
     name: 'the song as MIDI',

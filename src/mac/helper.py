@@ -230,7 +230,7 @@ def answer(windows, order, greeters):
         if order["do"] == "open":
             return {"result": windows.open(order["path"], order["seen"])}
         if order["do"] == "menus":
-            return {"result": menus(windows, order["seen"])}
+            return {"result": menus(windows, order["seen"], order.get("only"))}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
         nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "open": "Nothing was opened"}.get(order["do"], "Nothing was pressed")

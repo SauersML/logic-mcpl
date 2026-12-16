@@ -145,7 +145,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       press: (seen, which) => ask<'pressed' | 'unknown'>({ do: 'push', seen, which }, 'unknown'),
       file: (seen, path) => ask<'pressed' | 'unknown'>({ do: 'pick', seen, path }, 'unknown'),
     },
-    more: { menus: (seen) => ask<MenuBar>({ do: 'menus', seen }) },
+    more: { menus: (seen, only) => ask<MenuBar>({ do: 'menus', seen, only }) },
   };
   return {
     surface: port('surface'),

@@ -487,6 +487,10 @@ class MenuBar(unittest.TestCase):
             first = {"AXTitle": "New", "AXEnabled": lambda: what() or True}
             self.assertEqual(self.read(menu("File", first), menu("Edit", item("Undo"))), {"all": False, "empty": [], "items": [{"path": ["File", "New"], "on": True}]}, what)
 
+    def test_only_the_menus_that_were_asked_for(self):
+        self.mac.logic["AXMenuBar"] = {"AXChildren": [menu("File", item("New")), menu("Edit", item("Undo Cut")), menu("View", item("Zoom"))]}
+        self.assertEqual([one["path"] for one in menus(self.windows, HOME, ["Edit", "Help"])["items"]], [["Edit", "Undo Cut"]])
+
     def test_nothing_is_pressed_and_nothing_read_without_need(self):
         self.read(menu("File", item("New")))
         self.assertEqual(self.mac.pressed, [])

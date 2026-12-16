@@ -22,6 +22,7 @@ import { addTrackTool } from './tools/add-track.js';
 import type { Saw } from './tools/add-track.js';
 import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
+import { doTool } from './tools/do.js';
 import { findTool } from './tools/find.js';
 import { listenTool } from './tools/listen.js';
 import { lookTool } from './tools/look.js';
@@ -136,6 +137,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
       told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }),
     }));
   }
+  if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts }));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true })));

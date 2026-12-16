@@ -1,0 +1,249 @@
+import { bare, careFor } from '../care.js';
+import { Finder } from '../commands.js';
+import type { Command, Findable } from '../commands.js';
+import type { Session, Track } from '../logic.js';
+import type { Texts } from '../mac/texts.js';
+import type { Server, Tool } from '../server.js';
+import { quoted } from '../view.js';
+import type { Clock, Control, DialogUi, Front, MenuItem, UiWire } from '../wires.js';
+import { notNow, sameProject } from './add-track.js';
+import type { Saw } from './add-track.js';
+import { reasonOf } from './bounce.js';
+
+/** When to look for what has changed after a press, in ms. A guess at how long Logic takes. */
+const LOOKS = [400, 800, 1600, 3000];
+/** After the first difference: the rest may come a little later. A guess. */
+const REST_MS = 400;
+/** In a dialog with one of these words, only Cancel can be pressed from here. */
+const PRIVATE = /password|purchase|\bbuy\b|subscri|apple account|sign in|credit card/i;
+const BACK_OUT = /^(?:cancel|don.t allow|not now)$/i;
+/** Buttons that lose music or a file for good. */
+const LOSES = /don.t save|discard|replace|overwrite|revert/i;
+const DOWNLOADS = /download|install/i;
+
+type List = Awaited<ReturnType<UiWire['tracks']>>;
+/** What can be seen of a song from outside. What couldn't be read is left out. */
+interface Sight { front: Front; steps?: string[]; items: MenuItem[]; list?: List }
+/** Our press has opened this, and nobody has answered it yet. */
+interface Open { command: string; home: Sight; controls: Control[] }
+
+export interface Hands { ui: UiWire; clock: Clock; session(): Session; saw: Saw; server: Pick<Server, 'has'>; texts(): Texts }
+
+/** One command from Logic's menu bar, by its name, once. */
+export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool {
+  let open: Open | undefined;
+  let commands: Command[] | undefined;
+
+  const sight = async (front: Front, menus?: string[]): Promise<Sight> => {
+    const bar = await ui.more!.menus(front, menus);
+    if (!menus && !bar.all) throw new Error("Logic's menus couldn't be read to their end, because something came between");
+    const steps = bar.items.filter(({ path }) => path.length === 2 && path[0] === 'Edit').slice(0, 2).map(({ path }) => path[1]!);
+    const list = await ui.tracks(front).catch(() => undefined);
+    return { front, steps: steps.length ? steps : undefined, items: bar.items, list };
+  };
+
+  /** Looks until something is different, or the time is over. */
+  const outcome = async (command: string, before: Sight, menu: string[], cancelled: AbortSignal): Promise<{ said: string[]; dialog?: Control[] }> => {
+    let why = '';
+    for (const wait of LOOKS) {
+      await pause(clock, wait);
+      try {
+        const dialog = await opened(ui);
+        if (dialog) return { said: [], dialog };
+        const front = await ui.front();
+        why = '';
+        const now = notNow(front);
+        if (now) { why = now; continue; }
+        if (differences(before, await sight(front, ['Edit', menu[0]!]), menu).length === 0) continue;
+        await pause(clock, REST_MS); // then once more, for all of it
+        const later = await opened(ui);
+        if (later) return { said: [], dialog: later };
+        const last = await ui.front(), after = await sight(last, ['Edit', menu[0]!]);
+        const said = differences(before, after, menu);
+        if (after.list?.all && sameProject(last, before.front)) saw(last, after.list, true);
+        if (said.length) return { said };
+      } catch (error) {
+        why = reasonOf(error);
+      }
+      if (cancelled.aborted) break;
+    }
+    throw new Error(`Unknown: ${command} was pressed once, and ${why ? `what came of it can't be seen (${why})` : `nothing that we can see is different: ${before.steps?.[0] ? `the Edit menu still begins with ${quoted(before.steps[0], 80)}, and` : ''} windows and tracks are as before`}. `
+      + 'It may have happened all the same. Look with logic_look, or ask the person, before you try again.');
+  };
+
+  const answer = (command: string, before: Sight, { said, dialog }: { said: string[]; dialog?: Control[] }): string => {
+    open = dialog && { command, home: before, controls: dialog };
+    return [`${command}: pressed.`, ...said, ...dialog ? [asks(dialog)] : []].join(' ');
+  };
+
+  /** Presses one button of the dialog that our own press has opened. */
+  const reply = async (button: string, yes: string | undefined, cancelled: AbortSignal): Promise<string> => {
+    if (!open) throw new Error("There is no dialog that was opened from here. One that Logic or the person has opened is the person's to answer. Nothing was pressed.");
+    const { command, home, controls } = open, { state } = session().transport;
+    if (state === 'playing' || state === 'recording') throw new Error(`Logic is ${state}; stop it first. Nothing was pressed.`);
+    const fits = controls.flatMap(({ kind, name }, i) => (kind === 'Button' && name && bare(straight(name)).toLowerCase() === bare(straight(button)).toLowerCase() ? [i] : []));
+    if (fits.length !== 1) throw new Error(`The dialog has ${fits.length ? 'more than one button' : 'no button'} ${quoted(button, 60)}. ${asks(controls)} Nothing was pressed.`);
+    const which = controls[fits[0]!]!;
+    if (which.enabled === false) throw new Error(`The button ${quoted(which.name!, 60)} is greyed out. Nothing was pressed.`);
+    if (controls.some(({ name, value }) => PRIVATE.test(`${name} ${value}`)) && !BACK_OUT.test(straight(which.name!))) {
+      throw new Error(`This dialog is about the person's account, money or password, so only they can agree to it. ${asks(controls)} Nothing was pressed.`);
+    }
+    if (LOSES.test(straight(which.name!))) throw new Error(`${quoted(which.name!, 60)} can lose something for good, so only the person can press it. Press "Cancel", or leave the dialog to them. Nothing was pressed.`);
+    const said = `${quoted(which.name!, 60)} in the dialog of ${command}`;
+    if (DOWNLOADS.test(which.name!) && plain(yes ?? '') !== plain(said)) throw new Error(`That starts a download. Only if the person has asked for it, call again with yes: ${JSON.stringify(said)}. Nothing was pressed.`);
+    if (cancelled.aborted) throw new Error('Cancelled. Nothing was pressed.');
+    try {
+      await ui.dialog!.press(controls, fits[0]!);
+    } catch (error) {
+      if (!await opened(ui).catch(() => controls)) open = undefined;
+      throw new Error(`${reasonOf(error)}.${open ? '' : ' The dialog is gone; somebody has answered it.'}`);
+    }
+    open = undefined;
+    if (!BACK_OUT.test(straight(which.name!))) return answer(said, home, await outcome(said, home, command.split(' > '), cancelled));
+    await pause(clock, LOOKS[1]!);
+    const still = await opened(ui).catch(() => undefined);
+    if (still) return answer(said, home, { said: [], dialog: still });
+    return `${said}: pressed, and the dialog is closed. ${command} was not carried out.`;
+  };
+
+  return {
+    name: 'logic_do',
+    description: "Choose one command from Logic's menu bar, once, and learn what changed: whatever has no tool of its own, such as \"Transpose > +1 Semitone\", \"Create Track Stack…\" or \"Show Mixer\". "
+      + (server.has('logic_find') ? 'logic_find knows the names. ' : '')
+      + 'It acts on what is selected in Logic, so select first. In a song that is not yours, do only what the person asked for. A command that takes something away, or reaches beyond Undo, is refused the first time: the refusal says what it would hit, and what to put in "yes". '
+      + 'If a dialog opens, the answer shows it; press one of its buttons with "press". Only while Logic is stopped.',
+    effect: 'edits',
+    checksItself: true, // while a dialog is open Logic's surface is dark, and that is just when "press" is needed
+    args: {
+      command: { type: 'string', minLength: 2, maxLength: 200, description: 'Its name as in the menu, or its whole path: "Edit > Transpose > +1 Semitone"' },
+      yes: { type: 'string', maxLength: 600, description: 'Word for word what the refusal has asked for. Give it only if the person wants this, or if it is about your own work' },
+      press: { type: 'string', minLength: 1, maxLength: 100, description: 'Instead of a command: a button in the dialog that your last command has opened' },
+    },
+    run: async ({ command, yes, press }: { command?: string; yes?: string; press?: string }, cancelled) => {
+      if ((command === undefined) === (press === undefined)) throw new Error('Give either a command, or "press" with a button of the dialog that a command has opened. Nothing was done.');
+      if (press !== undefined) return reply(press, yes, cancelled);
+      const front = await ui.front().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was pressed.`); });
+      const why = notNow(front);
+      if (why) throw new Error(`${why}. ${open ? 'It was opened by your last command: answer it with "press". ' : ''}Nothing was pressed.`);
+      open = undefined;
+      const { state } = session().transport;
+      if (state !== 'stopped') throw new Error(`Logic ${state === undefined ? "doesn't say whether it is playing" : `is ${state}; stop it first`}. Nothing was pressed.`);
+      const before = await sight(front).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was pressed.`); });
+      const found = findItem(before.items, command!, () => (commands ??= named(texts)));
+      if ('already' in found) return `${found.already} Nothing was pressed.`;
+      const { item } = found, name = item.path.join(' > ');
+      const care = careFor(item.path);
+      if (care.kind === 'ours' && server.has(care.tool)) throw new Error(`${name} has a tool of its own here: ${care.tool}. Nothing was pressed.`);
+      if (care.kind === 'never') throw new Error(`${name} is for the person alone: ${care.because}. Tell them where it is. Nothing was pressed.`);
+      if (!item.on) throw new Error(`${name} is greyed out in Logic now. That often means that nothing it could work on is selected, or that another part of the window has the keyboard. Nothing was pressed.`);
+      if (care.kind !== 'free') {
+        const target = `${name}${hits(item.path, before)}`;
+        const because = care.kind === 'yes' ? care.because : 'it needs care';
+        if (yes === undefined) throw new Error(`This needs a yes, because ${because}. If the person wants it, or if it is about your own work, call again with yes: ${JSON.stringify(target)}. Nothing was pressed.`);
+        if (plain(yes) !== plain(target)) throw new Error(`That yes was for something else. Now it would be: ${JSON.stringify(target)}. Look whether that is still what is wanted. Nothing was pressed.`);
+      }
+      if (cancelled.aborted) throw new Error('Cancelled. Nothing was pressed.');
+      const pressed = await ui.menu(item.path, front).catch((error) => { throw new Error(`${reasonOf(error)}.`); });
+      const result = await outcome(name, before, item.path, cancelled);
+      return answer(name, before, result) + (pressed === 'unknown' && !result.said.length ? ' Logic didn\'t confirm the press.' : '');
+    },
+  };
+}
+
+/** Logic's own list of its commands. Without it, a refusal only says less. */
+function named(texts: () => Texts): Command[] {
+  try {
+    return texts().commands;
+  } catch {
+    return [];
+  }
+}
+
+/** The dialog in front, if there is one. A save window has the cursor in its name, so front() alone can't tell. */
+async function opened(ui: UiWire): Promise<Control[] | undefined> {
+  const front = await ui.front();
+  if (front.dialog === null && front.typing === false) return undefined;
+  return (ui.dialog as DialogUi).controls();
+}
+
+/** What a yes is about: the song, and for what works on a selection the selected tracks. */
+function hits(path: string[], { front, list }: Sight): string {
+  const song = front.title ? `, in ${quoted(front.title.replace(/(?:\.logicx)? - [^-]*$/, ''), 60)}` : '';
+  if (/^(?:File|Logic Pro)$/.test(path[0]!)) return song;
+  if (!list?.all) throw new Error("It can't be seen which tracks are selected, so nobody could say what this would hit. Nothing was pressed.");
+  const chosen = list.tracks.filter(({ selected }) => selected);
+  const some = chosen.slice(0, 8).map(({ number, name = '?' }) => `${number} ${quoted(name, 40)}`).join(', ');
+  return `, with ${chosen.length ? `track ${some}${chosen.length > 8 ? ` and ${chosen.length - 8} more` : ''}` : 'no track'} selected${song}`;
+}
+
+/** The one item that is meant. Or what stands in its way. */
+function findItem(items: MenuItem[], asked: string, commands: () => Command[]): { item: MenuItem } | { already: string } {
+  const wanted = asked.split(/\s+>\s+/).map(plain);
+  const ends = (path: string[], names: string[]) => names.length <= path.length && names.every((name, i) => plain(path[path.length - names.length + i]!) === name);
+  const fits = items.filter(({ path }) => ends(path, wanted));
+  const found = fits.length > 1 ? fits.filter(({ path }) => path.length === wanted.length) : fits;
+  if (found.length === 1) return { item: found[0]! };
+  if (fits.length) throw new Error(`Logic has that in more than one menu: ${fits.slice(0, 8).map(({ path }) => path.join(' > ')).join('; ')}. Say which. Nothing was pressed.`);
+  // "Show Mixer" is called "Hide Mixer" while it is shown.
+  const turned = wanted.map((name, i) => (i < wanted.length - 1 ? name : name.replace(/^(show|hide) /, (_, way) => (way === 'show' ? 'hide ' : 'show '))));
+  const other = items.filter(({ path }) => ends(path, turned));
+  if (turned.at(-1) !== wanted.at(-1) && other.length === 1) return { already: `It is so already: the menu now offers ${quoted(other[0]!.path.join(' > '), 100)}.` };
+  const known = commands().filter(({ name }) => plain(name) === wanted.at(-1));
+  const [inside] = known.flatMap(({ menus }) => menus.filter((menu) => /^[^:>]+: /.test(menu)));
+  const where = inside ? ` By Logic's files it is in a menu inside a window (${inside.replace(/: …$/, ', on a right-click')}), and those can't be reached from here yet.`
+    : known.some(({ keys }) => keys.length) ? " By Logic's files it is a key command, and those can't be reached from here yet." : '';
+  const things = items.map((item): Findable => ({ name: item.path.at(-1)!, menus: [item.path.slice(0, -1).join(' > ')] }));
+  const near = new Finder(things).find(wanted.at(-1)!, 4).map(({ thing }) => `${thing.menus![0]} > ${thing.name}`);
+  throw new Error(`Logic's menu bar has no ${quoted(asked, 100)} now.${where}${near.length ? ` Nearest: ${near.join('; ')}.` : ''} Nothing was pressed.`);
+}
+
+/** Everything about the song that is different and can be seen from outside, one sentence each. */
+function differences(before: Sight, after: Sight, menu: string[]): string[] {
+  const said: string[] = [];
+  const [undo, was] = [after.steps?.find(isUndo), before.steps?.find(isUndo)];
+  if (undo !== undefined && undo !== was) said.push(`Logic's last step is now ${quoted(undo.replace(/^Undo\s*/, '') || 'none', 80)}.`);
+  if (after.front.title !== before.front.title) said.push(`In front is now ${quoted(after.front.title || 'no window', 100)}.`);
+  const place = (sight: Sight) => sight.items.filter(({ path }) => path[0] === menu[0]);
+  const [old, now] = [place(before), place(after)];
+  const [mark, marked] = [old, now].map((some) => some.find(({ path }) => path.join('>') === menu.join('>')));
+  if (mark && marked && mark.mark !== marked.mark) said.push(marked.mark ? `It is ticked now.` : 'It is no longer ticked.');
+  if (mark && !marked && menu[0] !== 'Edit') {
+    const i = old.indexOf(mark), instead = now.length === old.length ? now[i] : undefined;
+    said.push(instead ? `The menu now offers ${quoted(instead.path.at(-1)!, 80)} in its place.` : 'The menu no longer offers it.');
+  }
+  if (before.list?.all && after.list?.all) said.push(...trackChanges(before.list.tracks, after.list.tracks));
+  return said;
+}
+
+const isUndo = (step: string) => /^Undo\b/.test(step);
+
+function trackChanges(before: Track[], after: Track[]): string[] {
+  const names = (tracks: Track[]) => tracks.map(({ name = '?' }) => name);
+  const without = (some: string[], others: string[]) => {
+    const left = [...others];
+    return some.filter((name) => { const i = left.indexOf(name); if (i >= 0) left.splice(i, 1); return i < 0; });
+  };
+  const some = (list: string[]) => list.slice(0, 8).map((name) => quoted(name, 40)).join(', ') + (list.length > 8 ? ` and ${list.length - 8} more` : '');
+  const [gone, fresh] = [without(names(before), names(after)), without(names(after), names(before))], said: string[] = [];
+  if (gone.length) said.push(`No longer in the track list: ${some(gone)}.`);
+  if (fresh.length) said.push(`New in the track list: ${some(fresh)}.`);
+  if (!gone.length && !fresh.length && names(before).join('\n') !== names(after).join('\n')) said.push('The tracks are in another order.');
+  if (gone.length || fresh.length || said.length) said.push(`The list has ${after.length} track${after.length === 1 ? '' : 's'} now, and the numbers may have moved.`);
+  const chosen = (tracks: Track[]) => tracks.filter(({ selected }) => selected).map(({ number, name = '?' }) => `${number} ${quoted(name, 40)}`);
+  if (chosen(before).join() !== chosen(after).join()) said.push(`Selected now: ${chosen(after).slice(0, 8).join(', ') || 'no track'}.`);
+  return said;
+}
+
+/** A dialog in words. What stands in a window for files is the person's: its folder isn't told. */
+function asks(controls: Control[]): string {
+  const texts = controls.filter(({ kind, value }) => kind === 'StaticText' && typeof value === 'string' && value.trim()).map(({ value }) => String(value)).join(' ');
+  const buttons = controls.filter(({ kind, name }) => kind === 'Button' && name).map(({ name, enabled }) => `${quoted(name!, 60)}${enabled === false ? ' (greyed out)' : ''}`);
+  const more = controls.filter(({ kind, id }) => !['StaticText', 'Button'].includes(kind) && id !== 'where popup').slice(0, 12)
+    .map(({ kind, name, value }) => `${name ? quoted(name, 60) : `a ${kind} without a name`}${value === undefined ? '' : `: ${typeof value === 'string' ? quoted(value, 60) : value}`}`);
+  return `A dialog is open, and Logic does nothing else until it is answered: ${quoted(texts || 'without a text', 400)}.${more.length ? ` In it: ${more.join('; ')}.` : ''} `
+    + `Buttons: ${buttons.join(', ') || 'none with a name'}. Press one with logic_do and "press", or leave it to the person.`;
+}
+
+const straight = (text: string) => text.replace(/[’‘]/g, "'").replace(/[“”]/g, '"');
+const plain = (text: string) => bare(straight(text)).toLowerCase();
+const pause = (clock: Clock, ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
