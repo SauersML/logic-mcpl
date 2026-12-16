@@ -21,7 +21,7 @@ The cells in a bar share it equally: 8 cells in 4/4 are eighths, 4 are quarters,
 After a note or chord, in this order:
   :110         velocity (1 to 127); an accent is a higher one
   '            short: half its length.  =470  exactly 470 ticks long (960 to a quarter)
-  +80  -20     start and end 80 ticks later, or 20 earlier: x x+80 x x+80 swings. Where two notes of one pitch would overlap, the first ends as the second begins
+  +80  -20     start and end 80 ticks later, or 20 earlier: x x+80 x x+80 swings. If that pushes a note into the next one of its pitch, the first ends as the second begins
   A1:110'+20   all three together
 Repeat bars by giving a range. Two bars written for 9-16 play four times; a range they don't fill evenly is an error:
 
