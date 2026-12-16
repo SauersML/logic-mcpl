@@ -195,6 +195,31 @@ export async function closeSong({ ui, clock }: Stage, seen: Front, cancelled: Ab
   throw new Error(`Logic asks something because ${name} should close: ${asked} Only the person can decide that, and nothing else works in Logic until then. Ask them.`);
 }
 
+/** The song in front, for a tool that wants to bring another: its name, or null if none is open. Rejects if that can't be told. */
+export function openNow(front: Front): string | null {
+  const why = notNow(front);
+  if (why) throw new Error(`${why}. Nothing was done.`);
+  const name = songIn(front);
+  if (name === undefined) throw new Error(`It can't be seen whether a song is open in Logic${front.title ? `, because the window ${quoted(front.title, 100)} is in front. The person can close that window` : ''}. Nothing was done.`);
+  return name;
+}
+
+/**
+ * Closes the song in front so that another can come. If it has something
+ * unsaved it stays, and this says how that can be saved. `none` is what didn't
+ * happen either, for when it isn't true any more that nothing was done.
+ */
+export async function makeWay(stage: Stage, seen: Front, ours: OurSongs, cancelled: AbortSignal, none: string): Promise<Front> {
+  return closeSong(stage, seen, cancelled).catch((error: Error) => {
+    if (error instanceof Unsaved && !neverSaved(seen)) {
+      const name = open(seen);
+      if (ours.has(seen)) throw new Error(`${name} has something unsaved, so it stays open. logic_save saves it, and then you can ask again. Nothing was done.`);
+      throw new Error(error.message.replace(/Nothing was done\.$/, `If they want it saved, logic_save does that with name: ${name}. Nothing was done.`));
+    }
+    throw new Error(`${error.message}${/Nothing was done\.$/.test(error.message) ? '' : ` ${none}`}`);
+  });
+}
+
 /**
  * Opens a song, or lets Logic make a new one of a MIDI file. Only while none
  * is open: then Logic asks nothing [measured]. Returns what is in front once it is that song for

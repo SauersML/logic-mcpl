@@ -42,8 +42,9 @@ import type { Listen } from './tools/import-audio.js';
 import { listenTool } from './tools/listen.js';
 import { lookTool } from './tools/look.js';
 import { newSongTool } from './tools/new-song.js';
-import type { Shelf } from './tools/new-song.js';
+import type { Saved, Shelf } from './tools/new-song.js';
 import { canLay, openPatinaTool } from './tools/open-patina.js';
+import { openSongTool } from './tools/open-song.js';
 import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { patinaTools } from './tools/patina.js';
 import { Changed } from './panes.js';
@@ -202,12 +203,16 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   });
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
     const ours = new OurSongs(), folder = songs.folder ?? join(homedir(), 'Music/Logic');
+    const told = ({ tempo, time }: Saved) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true });
     server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf, unsaved: () => surface.isLit('save') }, session, ours), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
-      folder, shelf: songs.shelf, ours, saw,
-      told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }), select: (which) => mixer.select(which),
+      folder, shelf: songs.shelf, ours, saw, told, select: (which) => mixer.select(which),
       cameWith: canRemove(wires.ui) ? (...came) => tracks.cameWith(...came) : undefined,
     }));
     const shelf = songs.shelf, { patina } = shelf;
+    server.add(openSongTool({ ui: wires.ui, clock }, session, { folder, shelf, ours, saw, told, knows: (now) => ({
+      ...(canDraw(wires.ui) && { line: now.tracks.some((track) => lines.of(track, state.session).length > 0) }),
+      ...(canRemove(wires.ui) && { track: now.tracks.some(({ number }) => tracks.made(number)) }),
+    }) }));
     if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), ...(canCompare(wires.ui) && { comparer: songComparer({ ui: wires.ui, clock, midi: (path) => shelf.midi(path) }) }), clock, session, refresh: lookNow, folder, disk: shelf, near: parts.near ?? nearIn(OURS), read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
   }
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature));

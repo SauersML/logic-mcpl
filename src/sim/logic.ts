@@ -250,6 +250,7 @@ export class SimLogic {
       this.show();
     });
     this.songs.light = () => this.show();
+    this.songs.content = () => this.content();
     this.regions = new SimList(this.clock, () => this.tracks, () => ({ bar: this.bar, division: (QUARTER * 4) / this.division }), () => this.audio, () => this.scores, (on) => this.inSight(on));
     this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show(), (track, knob, slot) => this.automation.number(track, knob, slot), (track, knob) => this.automation.drop(track, knob));
     this.sends = new SimSends(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (one) => this.select(one), (name) => strip({ name, kind: 'aux' }));
@@ -1046,6 +1047,23 @@ export class SimLogic {
       this.tracks.splice(at, 1);
       if (this.selected === on) this.selected = this.tracks.at(-1) ?? this.stereoOut;
     });
+  }
+
+  /** All that a saved song holds, as it is now: tracks with their notes and knobs, regions, lines, and which track is selected. */
+  private content(): () => void {
+    const copy = ({ notes, controls, regions, knobs, effects, ...rest }: Strip) => ({
+      ...rest, notes: [...notes], controls: [...controls], effects: [...effects], ...(regions && { regions: [...regions] }), ...(knobs && { knobs: knobs.map((knob) => ({ ...knob })) }),
+    });
+    const tracks = this.tracks.map((one) => ({ one, was: copy(one) })), lines = this.automation.remember(), { selected } = this;
+    const scores = this.scores.map((one) => ({ ...one })), audio = this.audio.map((one) => ({ ...one }));
+    return () => {
+      this.tracks.splice(0, Infinity, ...tracks.map(({ one, was }) => Object.assign(one, copy(was))));
+      this.scores = scores.map((one) => ({ ...one }));
+      this.audio.splice(0, Infinity, ...audio.map((one) => ({ ...one })));
+      lines();
+      this.selected = selected;
+      this.show();
+    };
   }
 
   /** The way back to the regions with notes as they are now, and to what is on the tracks. */
