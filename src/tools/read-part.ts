@@ -113,13 +113,13 @@ function metresOf({ times }: MidiSong, otherwise = '4/4'): Metre[] {
 }
 
 function barAt(metres: Metre[], tick: number): number {
-  const { bar, at, time } = metres.findLast((one) => one.at <= tick) ?? metres[0]!;
+  const { bar, at, time } = metres.filter((one) => one.at <= tick).at(-1) ?? metres[0]!;
   return bar + Math.floor((tick + 60 - at) / meter(time).bar); // a note just before the bar line is the next bar's
 }
 
 /** The time signature of a bar, the tick where the bar begins, and the bar where another one follows. */
 function metreIn(metres: Metre[], bar: number): { time: string; start: number; until: number } {
-  const i = metres.findLastIndex((one) => one.bar <= bar);
+  const i = metres.filter((one) => one.bar <= bar).length - 1;
   const { at, time, bar: since } = metres[i]!;
   return { time, start: at + (bar - since) * meter(time).bar, until: metres[i + 1]?.bar ?? Infinity };
 }
