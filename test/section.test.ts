@@ -65,9 +65,20 @@ test('regions that were brought in go along with their notes, and one bar is cal
   await hangUp();
 });
 
+test('Logic is asked to select nothing only if something is selected', async () => {
+  const { logic, section, lie, hangUp } = await setUp();
+  logic.grey.add('Edit > Select > Deselect All');
+  assert.match(await section({ do: 'cut' }), /^Cut out of /);
+  const cut = lie();
+  logic.regions.withTrack(logic.tracks[0]!);
+  assert.match(await section({ do: 'cut' }), /Edit > Select > Deselect All is greyed out\. Nothing was pressed\. All regions are as they were\. The locators are at the section now\.$/);
+  assert.deepEqual(lie(), cut);
+  await hangUp();
+});
+
 test('without a command it only says what lies there', async () => {
   const { logic, section, lie, hangUp } = await setUp();
-  assert.match(await section({}), /^In bars 5-8 of .* Logic shows 2 regions\. Whole: "B" on track 1 \(5 bars to 9 bars\)\. Only in part: "Line" on track 2 \(1 bar to 13 bars\)\. Later begin 2 more\. Nothing was changed\.$/);
+  assert.match(await section({}), /^In bars 5-8 of .* Logic shows 2 regions on 2 tracks\. Whole: "B" on track 1 \(5 bars to 9 bars\)\. Only in part, so that it would be cut through: "Line" on track 2 \(1 bar to 13 bars\)\. Later begin 2 more\. Nothing was changed\.$/);
   assert.match(await section({ left: 40, right: 41 }), /^In bar 40 of .* Logic shows no region\. None begins later\. Nothing was changed\.$/);
   assert.deepEqual([lie(), logic.cycle], [ALL, { on: false, from: 0, to: 2 * BAR }]);
   await hangUp();

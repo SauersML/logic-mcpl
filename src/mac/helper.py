@@ -48,7 +48,7 @@ import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, 
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
 sys.dont_write_bytecode = True  # nothing appears beside this program
-import by_path, dialog, lanes, playhead, plug_in, presets, sends, slots
+import by_path, dialog, lanes, playhead, plug_in, presets, sends, slots, tracks_menu
 from menus import menus
 from windows import Halfway, Mac, Refused, Unread, Windows
 
@@ -318,7 +318,7 @@ def done(windows, order, greeters):
             return {"result": presets.offer(order["sound"], order["plug_in"], order["inside"], presets.PLACE, presets.OLDER)}
         if order["do"] == "menus":
             return {"result": menus(windows, order["seen"], order.get("only"))}
-        return {"result": windows.menu(order["path"], order["seen"])}
+        return {"result": tracks_menu.press(windows, order["path"], order["seen"])}
     except Halfway as why:
         return {"error": str(why)}
     except (Unread, Refused) as why:

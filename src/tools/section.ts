@@ -96,10 +96,10 @@ export function sectionTool({ ui, desk, clock, time, forget }: Around): Tool {
       const inside = before.filter(({ from, to }) => from >= a && to <= b), over = before.filter((one) => one.from < b && one.to > a && !inside.includes(one));
 
       if (!what) {
-        const found = inside.length + over.length, later = before.filter(({ from }) => from >= b).length;
+        const found = inside.length + over.length, on = new Set([...inside, ...over].map(({ track }) => track)).size, later = before.filter(({ from }) => from >= b).length;
         return [
-          `In ${section} of ${song} Logic shows ${found ? count(found) : 'no region'}.`,
-          inside.length ? `Whole: ${listed(inside)}.` : '', over.length ? `Only in part: ${listed(over)}.` : '',
+          `In ${section} of ${song} Logic shows ${found ? `${count(found)} on ${on === 1 ? '1 track' : `${on} tracks`}` : 'no region'}.`,
+          inside.length ? `Whole: ${listed(inside)}.` : '', over.length ? `Only in part, so that ${over.length === 1 ? 'it would be cut through' : 'they would be cut through'}: ${listed(over)}.` : '',
           `${later ? `Later begin${later === 1 ? 's' : ''} ${later} more` : 'None begins later'}. Nothing was changed.`,
         ].filter(Boolean).join(' ');
       }
@@ -118,14 +118,15 @@ export function sectionTool({ ui, desk, clock, time, forget }: Around): Tool {
       let did = `${STAYS} The locators are at the section now`, pressed = false;
       const seen: Lying[][] = [];
       try {
-        await ui.menu(DESELECT, await here(home));
+        const picked = (await lying(await here(home))).some(({ selected }) => selected !== false);
+        if (picked) await ui.menu(DESELECT, await here(home));
         const free = await until(clock, SELECTS_MS, cancelled, async () => {
           const now = await lying(await here(home));
           return now.every(({ selected }) => selected === false) ? now : undefined;
         });
         if (cancelled.aborted) throw new Error('Cancelled');
         const front = await here(home);
-        if (!free) throw new Error("Logic was asked to select nothing, and it can't be seen that it did. With a region selected it would work on that one only");
+        if (!free) throw new Error(`${picked ? 'Logic was asked to select nothing, and' : 'Nothing was selected before, but now'} it can't be seen that no region is. With a region selected it would work on that one only`);
         if (!sameRegions(free, before)) throw new Error('Somebody has changed something meanwhile');
         forget();
         await ui.section(front, what); // it rejects only if nothing was pressed

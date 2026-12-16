@@ -4,7 +4,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 from cardboard import CardboardMac, area, control_bar, event_list, header, helper, menu, rail, region, roll, song, strip
-import by_path, dialog
+import by_path, dialog, tracks_menu
 from menus import menus
 from windows import Mac, Refused, Unread, Windows
 
@@ -232,6 +232,65 @@ class InTheBackground(unittest.TestCase):
         self.comes()
         self.assertEqual(self.ask("menu", path=["File", "New"]), {"result": "pressed"})
         self.assertEqual((self.mac.pressed, self.ask("back"), self.windows.watching()), (["New"], {"result": None}, False))
+
+
+class AboveTheTracks(unittest.TestCase):
+    """In the background the Edit menu of the menu bar is short, and the one above the tracks has to do."""
+    CUT = ["Edit", "Cut/Insert Time", "Cut Section Between Locators"]
+
+    def setUp(self):
+        self.mac, self.time = CardboardMac(), 0.0
+        self.windows = Windows(self.mac, lambda: False, self.pass_time, lambda: self.time)
+        self.mac.logic.update(AXFrontmost=False)
+        self.mac.logic["AXMenuBar"]["AXChildren"].append(menu("Edit", {"AXTitle": "Select All", "AXEnabled": False}))
+        self.item = {"AXTitle": self.CUT[-1], "AXEnabled": True, "does": self.close}
+        self.time_menu = {"AXTitle": "Cut/Insert Time", "AXEnabled": True, "AXChildren": [{"AXRole": "AXMenu", "AXChildren": [self.item]}]}
+        self.edit = {"AXRole": "AXMenuButton", "AXDescription": "Edit", "does": self.open}
+        self.mac.logic["AXWindows"][0]["AXChildren"].append({"AXRole": "AXGroup", "AXChildren": [self.edit]})
+
+    def pass_time(self, seconds):
+        self.time += seconds
+
+    def open(self):
+        self.edit["AXChildren"] = [{"AXRole": "AXMenu", "shuts": self.close, "AXChildren": [{"AXTitle": ""}, self.time_menu]}]
+
+    def close(self):
+        self.edit.pop("AXChildren")
+
+    def refused(self, why, path=CUT):
+        with self.assertRaisesRegex(Refused, why):
+            tracks_menu.press(self.windows, path, HOME)
+
+    def test_a_section_goes_through_it_in_the_background_only(self):
+        self.assertEqual(tracks_menu.press(self.windows, self.CUT, HOME), "pressed")
+        self.assertEqual(self.mac.pressed, ["Edit", self.CUT[-1]])
+        self.mac.pressed.clear()
+        self.mac.logic["AXFrontmost"] = True
+        self.refused("no menu item Edit > Cut/Insert Time$")
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_what_may_belong_to_an_editor_is_not_looked_for_there(self):
+        self.refused("no menu item Edit > Transpose$", ["Edit", "Transpose", "+1 Semitone"])
+        self.refused("Select All is greyed out while Logic is in the background", ["Edit", "Select All"])
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_with_two_such_menus_or_none_nothing_is_pressed(self):
+        inside = self.mac.logic["AXWindows"][0]["AXChildren"]
+        inside.append({"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXMenuButton", "AXDescription": "Edit"}]})  # the piano roll's
+        self.refused("shows 2 menus of that name. With the editors closed there should be one$")
+        del inside[-2:]
+        self.refused("shows 0 menus of that name$")
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_what_it_does_not_offer_closes_it_again(self):
+        self.refused("^The menu Edit above the tracks offers no 'Cut/Insert Time > Burn Section'$", [*self.CUT[:2], "Burn Section"])
+        self.refused("offers no 'Select'$", ["Edit", "Select", "Deselect All"])
+        self.item["AXEnabled"] = False
+        self.refused("has 'Cut/Insert Time > Cut Section Between Locators' greyed out$")
+        self.time_menu["AXChildren"] = []
+        self.refused("shows nothing in 'Cut/Insert Time'$")
+        self.assertEqual(self.mac.pressed, ["Edit", "AXCancel"] * 4)
+        self.assertNotIn("AXChildren", self.edit)
 
 
 class Looking(unittest.TestCase):
