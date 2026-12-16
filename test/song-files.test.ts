@@ -108,7 +108,7 @@ test('logic_set_track changes a closed copy, and only what was asked for', async
   const before = await ask('logic_read_song', { song: 'Try' });
   await assert.rejects(set({ song: 'Try', track: 1, name: 'Keys', pan: 3 }), /^Error: Track 1 is called 'Piano', not 'Keys'\. Nothing was changed\.$/);
   await assert.rejects(set({ song: 'Night Bus', track: 1, name: 'Keys', pan: 3 }), /isn't a copy that was made here.* Nothing was changed\.$/);
-  await assert.rejects(set({ song: 'Try', track: 1, name: 'Piano', solo: true }), /can be selected or soloed/);
+  await assert.rejects(set({ song: 'Try', track: 1, name: 'Piano', solo: true }), /can be selected, soloed, armed or monitored/);
   await assert.rejects(set({ song: 'Try', track: 1, name: 'Piano' }), /Give at least one of/);
   front = { project: `${join(folder, 'Try.logicx')}/` };
   await assert.rejects(set({ song: 'Try', track: 1, name: 'Piano', pan: 3 }), /"Try" is open in Logic, .* Nothing was changed\.$/);
