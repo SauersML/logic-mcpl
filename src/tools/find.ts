@@ -103,7 +103,7 @@ function shelf(area: string, all: Command[], aside: Findable[], source: string, 
     ...first.length ? ['Nearest to what you said:', ...first.map((one) => `${line(one)}${explained([one])}`)] : [],
     ...menus.size ? ['In menus:', ...[...menus].map(([menu, inside]) => `${inWindow(menu)}: ${names(inside)}`)] : [],
     ...others.length ? [`Key commands, in no menu we know: ${names(others)}`] : [],
-    'What one of them does, tells "for" with its name.', NOT_SEEN, ...translated,
+    'To see what one of them does, ask with "for" and its name.', NOT_SEEN, ...translated,
   ].join('\n');
 }
 
