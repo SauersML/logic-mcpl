@@ -63,6 +63,8 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
   /** Where and when that began, if we saw it begin. */
   let start: Run | undefined;
   let settling = false;
+  /** What we started since it was last still. */
+  let begun: Transport['state'];
   let byUs = false;
   let hidden = false;
 
@@ -95,6 +97,7 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
     if (change.field === 'state') {
       was ??= change.before as Transport['state'];
       byUs = change.ours;
+      if (byUs && change.after !== 'stopped') begun = change.after as Transport['state'];
       hidden = change.gap === true;
     }
     if (settling || lastState() === was) return;
@@ -112,7 +115,14 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
 
   function settled(): void {
     const now = lastState();
-    if (now === was) return; // it was only a flicker
+    const brief = begun;
+    begun = undefined;
+    if (now === was) { // it was only a flicker, unless it was ours: then the agent has been told that it runs
+      if (now !== 'stopped' || byUs || !brief) return;
+      if (brief === 'recording') tell({ text: 'Recording stopped at once. You had started it.', tags: ['logic:take'], level: 'quiet' });
+      else tell({ text: 'Playback stopped at once. You had started it. Someone stopped it, or the song ended.', tags: ['logic:stopped'], level: 'companion' });
+      return;
+    }
     const [before, began] = [was, start];
     was = now;
     start = undefined;
