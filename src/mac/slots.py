@@ -58,6 +58,7 @@ def load(windows, seen, slot, item):
             raise Refused(f"The instrument's window {'came more than once' if found else 'did not come'}")
         try:
             button = settings_button(mac, found[0])
+            windows.must_be_in_front(pid, seen)  # nobody has begun to type meanwhile, and Logic asks nothing
             took = from_menu(windows, button, item)
             try:
                 windows.sleep(1)
