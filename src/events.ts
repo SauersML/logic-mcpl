@@ -28,8 +28,8 @@ const PROJECT_MS = 3000;
 
 interface Edit { place: number | 'song'; field: string; before: unknown; after: unknown; moving: boolean }
 
-/** A take, or playback: where and when it began, and for a take which tracks it goes to, if `sure`. */
-interface Run { from?: Place; at: number; tracks: string; sure: boolean }
+/** A take, or playback: where and when it began, and whether we began it. For a take also which tracks it goes to, if `sure`. */
+interface Run { from?: Place; at: number; tracks: string; sure: boolean; ours: boolean }
 
 /** Where the playhead is: bar, beat, division and tick, each from 1. */
 type Place = [bar: number, beat: number, division: number, tick: number];
@@ -117,7 +117,7 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
     if (before !== undefined && (now === 'playing' || now === 'recording')) {
       // From rest it begins where the playhead stood: by now a count-in may be running, in the bar before.
       const from = before === 'stopped' ? state.last('transport', 'position') : session.transport.position;
-      start = { from: placeOf(from), at: clock.now(), ...(now === 'recording' ? target() : { tracks: '', sure: true }) };
+      start = { from: placeOf(from), at: clock.now(), ours: byUs, ...(now === 'recording' ? target() : { tracks: '', sure: true }) };
     }
 
     if (before === 'recording' && !byUs) {
@@ -125,7 +125,9 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
       tellTake(began);
     }
     if (before === 'playing' && now === 'stopped' && !byUs) {
-      tell({ text: `Playback stopped${told(began)}.`, tags: ['logic:transport'], level: 'busy' });
+      const text = `Playback stopped${told(began)}.`;
+      if (began?.ours) tell({ text: `${text} You had started it. Someone stopped it, or the song ended.`, tags: ['logic:stopped'], level: 'companion' });
+      else tell({ text, tags: ['logic:transport'], level: 'busy' });
     }
     if (now === 'recording' && start && !byUs) {
       const where = start.from ? ` at bar ${shown(start.from)}` : '';
