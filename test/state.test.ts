@@ -79,8 +79,10 @@ test('every fact remembers who told us and when', () => {
   assert.equal(state.source(1, 'pan'), undefined);
 });
 
-test('a track that is gone, or a whole project, is forgotten without a word', () => {
+test('a track that is gone, or a whole project, is forgotten, and listeners get a last look', () => {
   const { state, changes } = listen();
+  const last: unknown[] = [];
+  state.onForget((track) => last.push([track, state.session.tracks.map((t) => t.name)]));
   state.heard('window', { song: { project: 'Old', tempo: 90 }, transport: { cycle: true }, track: { number: 1, name: 'Kick' } });
   state.heard('window', { track: { number: 11, name: 'Bass' } });
   state.forget(1);
@@ -91,6 +93,7 @@ test('a track that is gone, or a whole project, is forgotten without a word', ()
   state.forget();
   assert.deepEqual(state.session, { transport: {}, tracks: [] });
   assert.equal(state.source('song', 'tempo'), undefined);
+  assert.deepEqual(last, [[1, ['Kick', 'Bass']], [undefined, ['Bass']]]);
   state.heard('window', { song: { project: 'New' } });
   assert.deepEqual(changes, []);
 });
