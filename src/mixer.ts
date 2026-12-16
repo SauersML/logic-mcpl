@@ -327,11 +327,11 @@ export class Mixer {
   }
 
   /** Undefined if list and strips may not be from the same moment. `stirs`: from before the list was read. */
-  private async compare<T>({ tracks, shut = [] }: List, stirs: number, say: (strips: Strip[], whole: boolean) => T): Promise<T | undefined> {
+  private async compare<T>({ tracks, shut = [], more }: List, stirs: number, say: (strips: Strip[], whole: boolean) => T): Promise<T | undefined> {
     // With more tracks than strips the desk can stand anywhere: it follows the selection. There are more than the list says if it
-    // ends with a closed stack, or if the selected one isn't in it.
+    // ends with a closed stack or below the window's edge, or if the selected one isn't in it.
     const last = Math.max(...tracks.map((track) => track.number));
-    const whole = last <= STRIPS && !shut.includes(last) && tracks.some((track) => track.selected);
+    const whole = last <= STRIPS && !more && !shut.includes(last) && tracks.some((track) => track.selected);
     // The list can know of a click that isn't on the desk yet. They are from the same moment if nothing comes for a while.
     await this.desk.until(() => this.stirs !== stirs, DRAWN_MS);
     return this.stirs === stirs && this.surface.layout !== undefined ? say(this.strips(), whole) : undefined;

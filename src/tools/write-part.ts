@@ -4,7 +4,7 @@ import type { Part, Session, Track, Transport } from '../logic.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
 import { playPart, type Played } from '../play.js';
 import type { Tool } from '../server.js';
-import { outOfSight } from '../tracklist.js';
+import { MAY_GO_ON, outOfSight } from '../tracklist.js';
 import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
@@ -142,7 +142,8 @@ function othersListening(tracks: Track[]): string | undefined {
 
 function withoutHeader(list: Parameters<typeof outOfSight>[0]): string | undefined {
   const numbers = outOfSight(list);
-  return numbers && `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
+  if (numbers) return `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
+  return list.more ? `${MAY_GO_ON}, and if one of them is armed, the notes would be recorded there too. Someone has to scroll the tracks down to their end first` : undefined;
 }
 
 function bars({ from, bars: count }: Part): string {
