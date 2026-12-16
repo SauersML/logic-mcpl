@@ -70,10 +70,10 @@ export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home
    */
   const select = async (region: Lying): Promise<void> => {
     const only = (some: Region[]) => some.length === 1 && sameRegion(some[0]!, region);
-    if ((await picked()).length) {
-      await ui.menu(['Edit', 'Select', 'Deselect All'], await here());
-      await wait(async () => !(await picked()).length, 'Logic was asked to select nothing, and there are still regions selected');
-    }
+    const some = (await picked()).length > 0;
+    // Also if none is seen to be selected: one that is scrolled out of the window may be, and the list would show both, or neither.
+    await ui.menu(['Edit', 'Select', 'Deselect All'], await here()).catch((error: Error) => { if (some) throw error; });
+    if (some) await wait(async () => !(await picked()).length, 'Logic was asked to select nothing, and there are still regions selected');
     let failed = 0;
     await wait(async () => {
       const list = await shown();

@@ -124,6 +124,20 @@ test('one look that fails doesn\'t mean that the list has let go, and somebody w
   await hangUp();
 });
 
+test('a selected region that nobody can see doesn\'t come between, nor does a new name for the track', async () => {
+  const { logic, read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes: at(0, 960) }, { name: 'Bass', notes: at(960) }] });
+  const { regions } = logic.wires.ui!;
+  logic.regions.withTrack(logic.tracks[1]!);
+  logic.wires.ui!.regions = async (seen, track) => (await regions!(seen, track)).filter((one) => one.track === 1); // "Bass" is below the window
+  assert.match(await read(1, 'Lead'), /\n1 \| C3 C3 \. \|/);
+  logic.wires.ui!.regions = regions!;
+  logic.regions.withTrack(logic.tracks[1]!);
+  logic.tracks[1]!.name = 'Solo Cello';
+  assert.deepEqual(logic.regions.regions().map(({ name, selected }) => [name, selected]), [['Lead', false], ['Solo Cello', true]]);
+  assert.match(await read(1, 'Lead'), /\n1 \| C3 C3 \. \|/);
+  await hangUp();
+});
+
 test('an early note and one that rings on are found in the region before', async () => {
   const [pad, early, note] = [{ ...at(0)[0]!, length: 2880 + 960, pitch: 48 }, at(2880 - 10)[0]!, at(2880 + 960)[0]!];
   const { read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes: [pad, early, note], regions: [{ name: 'One', bar: 1, bars: 1 }, { name: 'Two', bar: 2, bars: 1 }] }] });

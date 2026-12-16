@@ -102,7 +102,8 @@ export class SimList {
 
 const bars = (bar: number) => `${bar} ${bar === 1 ? 'bar' : 'bars'}`; // [measured]
 const told = ({ name, bar, bars: long }: Lying, track: number, selected: boolean): Region => ({ name, start: bars(bar), end: bars(bar + long), track, selected });
-const same = (one: Lying, other: Lying) => one.on === other.on && one.name === other.name && one.bar === other.bar && one.bars === other.bars;
+/** By its place: a region that gets another name, as with its track, stays selected. */
+const same = (one: Lying, other: Lying) => one.on === other.on && one.bar === other.bar && one.bars === other.bars;
 const matches = (one: Region, other: Region) => one.name === other.name && one.track === other.track && one.start === other.start && one.end === other.end;
 
 /** What `ui` of the simulator does with it. */
