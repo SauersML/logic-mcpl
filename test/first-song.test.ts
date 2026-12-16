@@ -51,6 +51,6 @@ test('the first song', async () => {
     const written = inOrder(parsePart(part).notes.map(({ start, pitch }) => ({ at: start, pitch })));
     const played = inOrder(track!.notes.map(({ at, pitch }) => ({ at, pitch })));
     assert.deepEqual(played.map(({ pitch }) => pitch), written.map(({ pitch }) => pitch));
-    assert.ok(played.every(({ at }, i) => Math.abs(at - written[i]!.at) <= 5));
+    assert.ok(played.every(({ at }, i) => Math.abs(at - written[i]!.at) <= (written[i]!.at ? 3 : 10))); // the very first beat is 5 ms late on purpose
   }
 });
