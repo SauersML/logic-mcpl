@@ -22,6 +22,7 @@ test('from the menu to the file: every setting is checked, and what was changed 
   assert.equal(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), [
     'Bounced to "/Music/Logic/Bounces/Porch Light.wav": 1 min 10 s, stereo, 48 kHz. Peak -6.2 dB, loudness -19.4 LUFS.',
     'The level from beginning to end: ▁▃▅▇▅▃▁',
+    '"Mode:" is "Automatic", so the song is played aloud only if it has an instrument outside the Mac.',
     'Changed in the Bounce window: File Type "WAVE" (it was "AIFF"), Normalize "Off" (it was "On"), Include Audio Tail on (it was off). Logic may keep that for the next bounce.',
     'It goes from bar 1 to the beginning of bar 35.',
   ].join('\n'));
@@ -108,10 +109,91 @@ test('a window for the name that stands in another folder is set to ours first',
 
 test('only one file is made, and nothing goes into the song or the music library', async () => {
   const { ask, hangUp, bounce } = await studio();
-  Object.assign(bounce.settings, { MP3: true, M4A: true, 'Burn to CD / DVD': true, 'Add to Project': true, 'Add to Apple Music Library': true, 'Mode:': 'Realtime' });
-  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^Bounced to [^]*MP3 off \(it was on\), M4A off \(it was on\), Burn to CD \/ DVD off/);
+  Object.assign(bounce.settings, { MP3: true, M4A: true, 'Burn to CD / DVD': true, 'Add to Project': true, 'Add to Apple Music Library': true, 'Mode:': 'Offline' });
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^Bounced to [^]*\n"Mode:" is "Offline", so nothing is played aloud\.\n[^]*MP3 off \(it was on\), M4A off \(it was on\), Burn to CD \/ DVD off/);
   const { settings } = bounce.made[0]!;
-  assert.deepEqual(['Uncompressed', 'MP3', 'M4A', 'Burn to CD / DVD', 'Add to Project', 'Add to Apple Music Library', 'Mode:'].map((name) => settings[name]), [true, false, false, false, false, false, 'Realtime']);
+  assert.deepEqual(['Uncompressed', 'MP3', 'M4A', 'Burn to CD / DVD', 'Add to Project', 'Add to Apple Music Library', 'Mode:'].map((name) => settings[name]), [true, false, false, false, false, false, 'Offline']);
+  await hangUp();
+});
+
+test('a song that Logic would play aloud is not bounced, and our window goes away again', async () => {
+  const cases: [string | undefined, RegExp][] = [
+    ['Realtime', /^Logic would play the whole song aloud, because "Mode:" in its Bounce window is "Realtime"\./],
+    ['Real-time', /^Logic would play the whole song aloud, because "Mode:" in its Bounce window is "Real-time"\./],
+    ['Turbo', /^Logic might play the whole song aloud: "Mode:" in its Bounce window shows "Turbo", and that tells us nothing\./],
+    [undefined, /^Logic might play the whole song aloud: "Mode:" in its Bounce window shows nothing we can read, and that tells us nothing\./],
+  ];
+  for (const [mode, why] of cases) {
+    const { ask, heard, hangUp, logic, bounce } = await studio();
+    if (mode === undefined) delete bounce.settings['Mode:'];
+    else bounce.settings['Mode:'] = mode;
+    const before = { ...bounce.settings };
+    const answer = await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 });
+    assert.match(answer, why);
+    assert.match(answer, / Nothing was bounced, and the window is closed again\. Someone can choose Offline at "Mode:" there, in File > Bounce > Project or Section…, or you send aloud: true if the person wants to hear the song\.$/);
+    assert.deepEqual([bounce.open, logic.front.dialog, bounce.made.length], [undefined, null, 0], mode);
+    assert.deepEqual(bounce.settings, before, mode);
+
+    // Nobody watches the folder, and nothing is in the way of the next call.
+    bounce.made.push({ name: 'Porch Light', where: 'Bounces', settings: { 'File Type:': 'WAVE' }, at: logic.clock.now() });
+    await logic.clock.pass(60_000);
+    assert.deepEqual(heard(), [], mode);
+    bounce.settings['Mode:'] = 'Offline';
+    assert.match(await ask('logic_bounce', { name: 'Porch Light 2', lastBar: 34 }), /^Bounced to [^]*\n"Mode:" is "Offline", so nothing is played aloud\./);
+    await hangUp();
+  }
+});
+
+test('if the person wants to hear it, it is bounced in real time too, and waited for', async () => {
+  for (const [mode, said] of [
+    ['Realtime', '"Mode:" is "Realtime", so Logic plays the song aloud, and it takes as long as the song.'],
+    ['Turbo', '"Mode:" shows "Turbo", so Logic may play the song aloud.'],
+  ] as const) {
+    const { ask, heard, hangUp, logic, bounce } = await studio();
+    bounce.settings['Mode:'] = mode;
+    bounce.takesMs = 4 * 60_000;
+    const press = bounce.press.bind(bounce);
+    bounce.press = async (seen, which) => {
+      const answer = await press(seen, which);
+      if (seen[which]!.name === 'Bounce') { // no file is there before the song is over
+        logic.clock.after(300, () => { bounce.made.at(-1)!.where = 'not there yet'; });
+        logic.clock.after(bounce.takesMs, () => { bounce.made.at(-1)!.where = 'Bounces'; });
+      }
+      return answer;
+    };
+    assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34, aloud: true }), /^Logic is still bouncing "Porch Light"/);
+    assert.deepEqual(bounce.made.map(({ settings }) => settings['Mode:']), [mode]);
+    await logic.clock.pass(6 * 60_000);
+    const [[, text], ...more] = heard() as [[string[], string]];
+    assert.ok(text.startsWith('Bounced to "/Music/Logic/Bounces/Porch Light.wav"') && text.split('\n').includes(said), text);
+    assert.deepEqual(more, []);
+    await hangUp();
+  }
+});
+
+test('if Cancel does not close the window, that is said, and it is pressed only once', async () => {
+  const { ask, hangUp, bounce } = await studio();
+  bounce.settings['Mode:'] = 'Realtime';
+  const pressed: (string | undefined)[] = [];
+  bounce.press = async (seen, which) => {
+    pressed.push(seen[which]!.name);
+    return 'unknown';
+  };
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Logic would play the whole song aloud, [^]* Nothing was bounced, and the window may still be open: then nothing else works in Logic until someone presses Cancel there\./);
+  assert.deepEqual([pressed, bounce.open, bounce.made.length], [['Cancel'], 'settings', 0]);
+  await hangUp();
+});
+
+test('a mode that a person changes while we work in the window is not confirmed', async () => {
+  const { ask, hangUp, bounce } = await studio();
+  const set = bounce.set.bind(bounce);
+  bounce.set = async (...change) => {
+    const answer = await set(...change);
+    bounce.settings['Mode:'] = 'Realtime';
+    return answer;
+  };
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Not bounced yet: "Mode:" was "Automatic", and now it shows "Realtime"\. We leave the window as it is[^]* Mode on Offline or Automatic, /);
+  assert.deepEqual([bounce.open, bounce.made.length], ['settings', 0]);
   await hangUp();
 });
 
