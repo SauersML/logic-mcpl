@@ -87,9 +87,19 @@ class CardboardMac:
         return one is other
 
     def press(self, element):
-        self.pressed.append(element["AXTitle"])
-        if element["AXTitle"] == "Hang":
+        self.pressed.append(element.get("AXTitle") or element.get("AXDescription") or element.get("AXIdentifier"))
+        if element.get("AXTitle") == "Hang":
             os._exit(3)
+        element.get("does", lambda: None)()
+        return self.error
+
+    def perform(self, element, action):
+        self.pressed.append(action)
+        return self.error
+
+    def put(self, element, attribute, text):
+        self.pressed.append(f"{attribute} = {text}")
+        element[attribute] = text
         return self.error
 
     def allowed(self):

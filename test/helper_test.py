@@ -3,6 +3,7 @@ import ctypes, os, struct, sys, threading, unittest
 
 sys.dont_write_bytecode = True
 from cardboard import CardboardMac, header, helper, rail, song
+import dialog
 from windows import Refused, Unread, Windows
 
 
@@ -297,6 +298,110 @@ class Headers(unittest.TestCase):
                 self.windows.tracks(HOME)
         with self.assertRaisesRegex(Unread, "as expected"):
             self.show({"AXRole": "AXLayoutItem", "AXDescription": "Spur 1 „Bass“"})
+
+
+class Dialogs(unittest.TestCase):
+    def setUp(self):
+        self.mac, self.time, self.gone = CardboardMac(), 0.0, False
+        self.windows = Windows(self.mac, lambda: self.gone, self.pass_time, lambda: self.time)
+        self.project = {"AXRole": "AXCheckBox", "AXTitle": "Add to Project", "AXValue": 1, "AXEnabled": True}
+        self.kind = {"AXRole": "AXPopUpButton", "AXTitle": "File Type:", "AXValue": "AIFF", "AXEnabled": True, "does": self.open_menu}
+        self.bounce = {"AXRole": "AXWindow", "AXSubrole": "AXDialog", "AXModal": True, "AXTitle": "Bounce", "AXChildren": [
+            {"AXRole": "AXScrollArea", "AXChildren": [{"AXRole": "AXTable", "AXChildren": [{"AXRole": "AXRow", "AXChildren": [
+                {"AXRole": "AXCheckBox", "AXDescription": "Uncompressed", "AXIdentifier": "_NS:12", "AXValue": 1.0, "AXEnabled": True}]}]}]},
+            {"AXRole": "AXGroup", "AXChildren": [self.kind, self.project, {"AXRole": "AXStaticText", "AXValue": "End:"}]},
+            {"AXRole": "AXButton", "AXTitle": "OK", "AXEnabled": True}, {"AXRole": "AXButton", "AXTitle": "Later", "AXEnabled": False}]}
+        self.name = {"AXRole": "AXTextField", "AXIdentifier": "saveAsNameTextField", "AXValue": "Untitled", "AXEnabled": True}
+        self.save = {"AXRole": "AXWindow", "AXModal": True, "AXChildren": [{"AXRole": "AXSplitGroup", "AXChildren": [
+            self.name, {"AXRole": "AXOutline", "AXChildren": [{"AXRole": "AXStaticText", "AXValue": "letter to my lawyer.pdf"}]}]}]}
+        self.mac.logic["AXWindows"] = [self.bounce, song()]
+
+    def pass_time(self, seconds):
+        self.time += seconds
+
+    def open_menu(self, *items):
+        self.kind["AXChildren"] = [{"AXRole": "AXMenu", "AXChildren": [
+            {"AXTitle": item, "AXEnabled": True, "does": lambda item=item: self.kind.update(AXValue=item, AXChildren=None)} for item in items or ("AIFF", "WAVE", "CAF")]}]
+
+    def refused(self, why, do, *more):
+        with self.assertRaisesRegex((Refused, Unread), why):
+            do(self.windows, *more)
+
+    def test_what_is_in_it_from_the_top(self):
+        self.assertEqual(dialog.controls(self.windows), [
+            {"kind": "CheckBox", "name": "Uncompressed", "value": True, "enabled": True},
+            {"kind": "PopUpButton", "name": "File Type:", "value": "AIFF", "enabled": True},
+            {"kind": "CheckBox", "name": "Add to Project", "value": True, "enabled": True},
+            {"kind": "StaticText", "value": "End:"},
+            {"kind": "Button", "name": "OK", "enabled": True}, {"kind": "Button", "name": "Later", "enabled": False}])
+        self.assertEqual(self.mac.pressed, [])
+        self.mac.logic["AXWindows"] = [song()]
+        self.assertIsNone(dialog.controls(self.windows))
+        self.mac.logic["AXWindows"] = [self.bounce, self.save]
+        self.refused("More than one dialog", dialog.controls)
+        self.mac.locked = True
+        self.refused("screen is locked", dialog.controls)
+
+    def test_a_name_is_used_that_stands_beside_it(self):
+        self.kind.update(AXTitle="", AXTitleUIElement={"AXRole": "AXStaticText", "AXValue": "File Type:"})
+        self.assertEqual(dialog.controls(self.windows)[1]["name"], "File Type:")
+
+    def test_a_checkbox_is_pressed_once_and_only_if_it_has_to_change(self):
+        seen = dialog.controls(self.windows)
+        self.assertEqual(dialog.change(self.windows, seen, 2, True), "pressed")
+        self.assertEqual(self.mac.pressed, [])
+        self.assertEqual(dialog.change(self.windows, seen, 2, False), "pressed")
+        self.assertEqual(self.mac.pressed, ["Add to Project"])
+        self.mac.error = -25204
+        self.assertEqual(dialog.change(self.windows, seen, 2, False), "unknown")
+        self.mac.error = -25211
+        self.refused("macOS would not touch Add to Project", dialog.change, seen, 2, False)
+
+    def test_a_pop_up_opens_and_one_item_is_chosen(self):
+        seen = dialog.controls(self.windows)
+        self.assertEqual(dialog.change(self.windows, seen, 1, "WAVE"), "pressed")
+        self.assertEqual((self.mac.pressed, self.kind["AXValue"]), (["File Type:", "WAVE"], "WAVE"))
+
+    def test_a_pop_up_without_that_item_is_closed_again(self):
+        self.refused("File Type: offers no 'MP3'", dialog.change, dialog.controls(self.windows), 1, "MP3")
+        self.assertEqual((self.mac.pressed, self.kind["AXValue"]), (["File Type:", "AXCancel"], "AIFF"))
+        self.kind["does"] = lambda: self.open_menu("WAVE", "WAVE")
+        self.kind["AXChildren"] = None
+        self.refused("more than one", dialog.change, dialog.controls(self.windows), 1, "WAVE")
+
+    def test_a_menu_that_never_opens_is_unknown(self):
+        self.kind["does"] = lambda: None
+        self.assertEqual(dialog.change(self.windows, dialog.controls(self.windows), 1, "WAVE"), "unknown")
+        self.assertEqual(self.mac.pressed, ["File Type:"])
+
+    def test_nothing_is_done_if_anything_has_changed(self):
+        seen = dialog.controls(self.windows)
+        self.project["AXValue"] = 0  # a person
+        for do, more in ((dialog.push, (4,)), (dialog.change, (1, "WAVE"))):
+            self.refused("not what was seen before", do, seen, *more)
+        seen = dialog.controls(self.windows)
+        self.refused("greyed out", dialog.push, seen, 5)
+        self.refused("not a button", dialog.push, seen, 1)
+        self.refused("can't be set to that", dialog.change, seen, 2, "off")
+        self.refused("not what was seen before", dialog.push, seen, -1)
+        self.gone = True
+        self.refused("client has left", dialog.push, seen, 4)
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_a_cursor_in_the_dialog_is_fine_and_anywhere_else_it_is_not(self):
+        self.mac.logic["AXWindows"] = [self.save, song()]
+        self.name["AXWindow"] = self.save
+        self.mac.logic["AXFocusedUIElement"] = self.name
+        seen = dialog.controls(self.windows)
+        self.assertEqual(seen, [{"kind": "TextField", "id": "saveAsNameTextField", "value": "Untitled", "enabled": True}])  # and none of the person's files
+        self.assertEqual(dialog.change(self.windows, seen, 0, "Porch Light"), "pressed")
+        self.assertEqual(self.mac.pressed, ["AXValue = Porch Light"])
+        self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField", "AXWindow": self.mac.logic["AXWindows"][1]}
+        self.refused("Someone is typing", dialog.controls)
+        self.mac.logic["AXFocusedUIElement"] = None
+        self.refused("can't be seen whether", dialog.controls)
+        self.mac.logic["AXFrontmost"] = False
+        self.assertEqual(len(dialog.controls(self.windows)), 1)
 
 
 if __name__ == "__main__":
