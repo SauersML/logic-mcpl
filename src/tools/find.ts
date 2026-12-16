@@ -7,7 +7,9 @@ import type { Server, Tool } from '../server.js';
 import { findSounds } from '../sounds.js';
 import type { Hit, Sound } from '../sounds.js';
 
-const NOT_SEEN = "Nothing was pressed. The names come from Logic's own files; whether one can be chosen at this moment, only Logic's menus show.";
+const NOT_SEEN = "The names come from Logic's own files; whether one can be chosen at this moment, only Logic's menus show.";
+/** Said once for all of them, or whoever asks goes on searching for one that can be called. */
+const NOBODY_PRESSES = 'Nothing was pressed, and no tool here can press a command of Logic yet: if none of our own is named above, tell the person where it is.';
 const NO_MENU = 'Where only a key command is named, we know no menu that has it. The person can look up or set its key in Logic Pro > Key Commands > Edit Assignments.';
 
 /** Commands and sounds are each read once, at the first search in them. The server tells which of our own tools it offers, and whether an edit is under way. */
@@ -15,6 +17,7 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
   let sounds: Sound[] | undefined;
   /** `aside`: what is no command. If it fits about as well, it comes first, so that nobody goes around our own tools. */
   let ready: { finder: Finder<Findable>; aside: Set<Findable>; commands: Command[]; source: string; translated: string[] } | undefined;
+  const end = () => [server.has('logic_do') ? 'Nothing was pressed.' : NOBODY_PRESSES, NOT_SEEN];
   const open = () => {
     const { version, language, commands } = read();
     const ours = Object.entries(TOOLS).filter(([name]) => server.has(name)).map(([name, also]) => ({ name, also, help: 'A tool of this server: call it directly.' }));
@@ -31,7 +34,7 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
       + 'It only looks things up: nothing happens in Logic.',
     effect: 'reads',
     args: {
-      area: { enum: AREAS, description: 'All commands of this area, by name only. A command can be in several' },
+      area: { enum: AREAS, description: 'All commands of this area, by name only. A command can be in several. Settings inside plug-ins are in none' },
       for: { type: 'string', minLength: 2, maxLength: 200, description: "A command's name, or nearly. With an area: these come first" },
       among: { enum: ['commands', 'sounds'], description: 'commands if left out' },
       count: { type: 'integer', minimum: 1, maximum: 8, description: 'How many answers to "for", 5 if left out' },
@@ -43,7 +46,7 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
         return soundsFor(sounds ??= readSounds(), wish, count);
       }
       const { finder, aside, commands, source, translated } = ready ??= open();
-      if (area) return shelf(area, commands, [...aside], source, translated, wish ? finder.find(wish, 40) : []);
+      if (area) return shelf(area, commands, [...aside], source, [...end(), ...translated], wish ? finder.find(wish, 40) : []);
       if (!wish) throw new Error('Choose an area, or say with "for" what the command is called, or nearly.');
       const groups = new Map<string, Findable[]>();
       // A hint in the wrong direction is worse than none, above all to a tool that records.
@@ -62,7 +65,7 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
       const keysOnly = found.some((same) => same.some(({ keys }) => keys?.length) && !same.some(({ menus }) => menus?.length));
       return [
         `From ${source}:`, ...sure(wish, ranked) ? [] : [`Not sure. Rather read the area ${nearest(wish, ranked).map((name) => `"${name}"`).join(' or ')}.`], ...missing.length ? [`Only part of it fits: the first one says nothing about "${missing.join('", "')}".`] : [], ...found.map((same, i) => `${i + 1}. ${same.map(line).join('\n   or: ')}${explained(same)}`),
-        NOT_SEEN, ...translated, ...keysOnly ? [NO_MENU] : [],
+        ...end(), ...translated, ...keysOnly ? [NO_MENU] : [],
       ].join('\n');
     },
   };
@@ -92,10 +95,14 @@ function nearest(wish: string, found: Found<Findable>[]): string[] {
 }
 
 /** All names of an area, by the menu they are in; at the end those that are in none. */
-function shelf(area: string, all: Command[], aside: Findable[], source: string, translated: string[], hits: Found<Findable>[]): string {
+function shelf(area: string, all: Command[], aside: Findable[], source: string, end: string[], hits: Found<Findable>[]): string {
   const here = all.filter((command) => areasOf(command).includes(area)), beside = aside.filter(({ name }) => BESIDE[area]?.includes(name));
   const others = here.filter(({ menus }) => !menus.length), menus = new Map<string, Command[]>();
-  for (const command of here) if (command.menus[0]) menus.set(command.menus[0], [...menus.get(command.menus[0]) ?? [], command]);
+  for (const command of here) {
+    // Where the person is anyway, if it is there too, and not in a window that has to be opened first.
+    const menu = command.menus.find((one) => !/^[^:>]+: /.test(one) || one.startsWith('Tracks: ')) ?? command.menus[0];
+    if (menu) menus.set(menu, [...menus.get(menu) ?? [], command]);
+  }
   const first = hits.map(({ thing }) => thing).filter((thing) => here.includes(thing as Command)).slice(0, 3);
   return [
     `${area}: ${here.length} of ${source}.`,
@@ -103,7 +110,7 @@ function shelf(area: string, all: Command[], aside: Findable[], source: string, 
     ...first.length ? ['Nearest to what you said:', ...first.map((one) => `${line(one)}${explained([one])}`)] : [],
     ...menus.size ? ['In menus:', ...[...menus].map(([menu, inside]) => `${inWindow(menu)}: ${names(inside)}`)] : [],
     ...others.length ? [`Key commands, in no menu we know: ${names(others)}`] : [],
-    'To see what one of them does, ask with "for" and its name.', NOT_SEEN, ...translated,
+    'To see what one of them does, ask with "for" and its name.', ...end,
   ].join('\n');
 }
 
