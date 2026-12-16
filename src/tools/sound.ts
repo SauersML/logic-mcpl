@@ -3,6 +3,7 @@ import type { Instrument, Setting } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
+import type { OurTracks } from '../ours.js';
 import type { LookAt } from '../picture.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
@@ -13,52 +14,54 @@ import type { Saw } from './add-track.js';
 /** When to look what came of it, in ms, one after the other. A guess: a large instrument may take longer. */
 const LOOKS = [1000, 2000, 4000, 8000];
 
-/** What we have put into slots ourselves, or had put there with a new track. That we may replace or take out without a question. Forgotten when the server ends. */
+/**
+ * What we have put into slots ourselves, or had put there with a new track. That we may replace or take out without a question.
+ * It hangs on the track and not on its number, so it stays when another track goes or comes above it. It is forgotten as soon
+ * as nobody can tell which track it was, and when the server ends.
+ */
 export class Placed {
-  private readonly known = new Map<string, { holds: string; what?: string }>();
+  private readonly known = new WeakMap<object, { song: string; holds: string; what?: string }>();
   /** All effects of a track as we left them, and which of them are ours. */
-  private readonly effects = new Map<string, { all: string[]; ours: boolean[] }>();
+  private readonly effects = new WeakMap<object, { song: string; all: string[]; ours: boolean[] }>();
+
+  constructor(private readonly tracks: Pick<OurTracks, 'handle' | 'renamed'>) {}
 
   /** `what`: the whole name of the instrument, for the slot may cut it short. */
   note(front: Front, { number, name }: { number: number; name?: string }, holds: string = GIVEN, what?: string): void {
-    this.known.set(key(front, number, name), { holds, ...what !== undefined && { what } });
+    this.known.set(this.tracks.handle({ number, name }), { song: songOf(front), holds, ...what !== undefined && { what } });
   }
 
   /** What we have put there stays ours when the track gets another name. */
-  renamed(front: Front, { number, name }: { number: number; name: string }, to: string): void {
-    const move = <T>(all: Map<string, T>) => {
-      const known = all.get(key(front, number, name));
-      if (known && all.delete(key(front, number, name))) all.set(key(front, number, to), known);
-    };
-    move(this.known);
-    move(this.effects);
+  renamed(which: { number: number; name: string }, to: string): void {
+    this.tracks.renamed(which, to);
   }
 
   /** `effects`: all that are there now. The one at `at` is new, and ours. */
   addedEffect(front: Front, { number, name }: { number: number; name: string }, effects: string[], at: number): void {
     const before = effects.toSpliced(at, 1), ours = this.oursOf(front, { number, name }, before) ?? before.map(() => false);
-    this.effects.set(key(front, number, name), { all: effects, ours: ours.toSpliced(at, 0, true) });
+    this.effects.set(this.tracks.handle({ number, name }), { song: songOf(front), all: effects, ours: ours.toSpliced(at, 0, true) });
   }
 
   /** `effects`: all that were there. The one at `at` is gone. */
   tookEffect(front: Front, { number, name }: { number: number; name: string }, effects: string[], at: number): void {
     const ours = this.oursOf(front, { number, name }, effects);
-    if (ours) this.effects.set(key(front, number, name), { all: effects.toSpliced(at, 1), ours: ours.toSpliced(at, 1) });
+    if (ours) this.effects.set(this.tracks.handle({ number, name }), { song: songOf(front), all: effects.toSpliced(at, 1), ours: ours.toSpliced(at, 1) });
   }
 
   /** For each of these effects whether it is ours. Nothing if they aren't as we left them: then somebody else was there, and nobody knows any more which is which. */
   oursOf(front: Front, { number, name }: { number: number; name: string }, effects: string[]): boolean[] | undefined {
-    const known = this.effects.get(key(front, number, name));
-    return known && known.all.join('\n') === effects.join('\n') ? known.ours : undefined;
+    const known = this.effects.get(this.tracks.handle({ number, name }));
+    return known?.song === songOf(front) && known.all.join('\n') === effects.join('\n') ? known.ours : undefined;
   }
 
   isOurs(front: Front, { number, name }: { number: number; name?: string }, holds: string, what?: string): boolean {
-    const known = this.known.get(key(front, number, name));
-    return known?.holds === holds && (what === undefined || known.what === what);
+    const known = this.known.get(this.tracks.handle({ number, name }));
+    return known?.song === songOf(front) && known.holds === holds && (what === undefined || known.what === what);
   }
 }
 
-const key = ({ project, title }: Front, number: number, name = '') => [project ?? title, number, name].join('\n');
+/** Another song may be in front before any list of its tracks was read, and it can have a track of the same number and name. */
+const songOf = ({ project, title }: Front) => `${project ?? title}`;
 
 type Asked = { track: number; name: string; sound: string; replaces?: string };
 
@@ -108,7 +111,7 @@ export function soundTool(
       const now = await ui.strip.look(front);
       const list = await ui.tracks(front).catch(() => undefined);
       if (list) saw(front, list, true);
-      if (now.name !== name) placed.renamed(front, { number, name }, now.name);
+      if (now.name !== name) placed.renamed({ number, name }, now.name);
       placed.note(front, { number, name: now.name }, holds, what);
       return { now };
     } catch {

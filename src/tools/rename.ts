@@ -38,7 +38,7 @@ export function renamer({ ui, clock }: { ui: Pick<UiWire, 'front' | 'tracks'> & 
         const list = await ui.tracks(now), { tracks } = list;
         after = tracks.find((track) => track.number === number)?.name;
         if (after === to) {
-          placed.renamed(now, { number, name }, to);
+          placed.renamed({ number, name }, to);
           saw(now, list, true); // it stays ours, if it was
           return { after, twin: tracks.some((track) => track.number !== number && track.name === to) };
         }

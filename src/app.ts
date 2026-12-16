@@ -157,7 +157,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const problem = await look();
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
-  const placed = new Placed();
+  const placed = new Placed(tracks);
   const saw: Saw = (front, read, ours, did) => {
     list.saw(front, read, ours, did);
     // Only a new track has the sound that Logic gives it.

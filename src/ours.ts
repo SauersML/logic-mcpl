@@ -3,6 +3,9 @@
  * which they are. Logic gives many new tracks the same name, so a name proves
  * nothing: each is followed from one list to the next, and let go of as soon
  * as that isn't certain. What was let go of is never deleted by us.
+ *
+ * Other tracks can be followed in the same way, to remember something by
+ * them. That doesn't make them ours.
  */
 import type { Track } from './logic.js';
 import type { Region, UiWire } from './wires.js';
@@ -23,11 +26,15 @@ export interface Mine {
   doubt?: string;
 }
 
+type Followed = Pick<Track, 'number' | 'name'>;
+
 /** What Logic makes of the one silent note that a new song of ours begins with [measured]. */
 const SILENT = { name: 'Notes', start: '1 bar', end: '2 bars' };
 
 export class OurTracks {
   private mine: Mine[] = [];
+  /** Not made by us, or let go of since, but something is remembered by them. */
+  private others: Followed[] = [];
   private last: Track[] = [];
   private readonly lost: { name?: string; why: string }[] = [];
   private expecting = false;
@@ -38,22 +45,28 @@ export class OurTracks {
     const before = this.last;
     this.last = tracks.map(({ number, name }) => ({ number, name }));
     // Without `did`, one other name in a list that is the same is all that a tool of ours does to it.
-    const asItWas = sameTracks(before, tracks) || (ours && !did && renamedOne(before, tracks));
+    const renamed = ours && !did && renamedOne(before, tracks), asItWas = renamed || sameTracks(before, tracks);
     const [added, removed] = [did && 'added' in did ? did.added : undefined, did && 'removed' in did ? did.removed : undefined];
-    this.mine = this.mine.filter(({ number }) => number !== removed);
-    this.mine = this.mine.filter((one) => {
+    /** Brings its number and name up to this list. Says why, if nobody can tell any more which one it is. */
+    const lost = (one: Followed): string | undefined => {
       if (did) one.number = moved(one.number, did);
       else if (!asItWas) {
         const [now, ...more] = tracks.filter(({ name }) => name === one.name);
         const twins = more.length > 0 || before.filter(({ name }) => name === one.name).length > 1;
-        if (!now || twins) return this.letGo(one, now ? 'the tracks have changed since then, and more than one has this name' : 'since then it was renamed or taken away');
+        if (!now || twins) return now ? 'the tracks have changed since then, and more than one has this name' : 'since then it was renamed or taken away';
         one.number = now.number;
       }
       const track = tracks.find(({ number }) => number === one.number);
-      if (!track || (did && track.name !== one.name)) return this.letGo(one, 'the tracks have changed since then');
+      if (!track || (!renamed && track.name !== one.name)) return 'the tracks have changed since then';
       one.name = track.name;
-      return true;
+      return undefined;
+    };
+    this.mine = this.mine.filter((one) => {
+      if (one.number === removed) return false;
+      const why = lost(one);
+      return why === undefined || this.letGo(one, why);
     });
+    this.others = this.others.filter((one) => one.number !== removed && lost(one) === undefined);
     const track = tracks.find(({ number }) => number === added);
     if (track) this.mine.push({ number: track.number, name: track.name, regions: [] });
   }
@@ -78,6 +91,7 @@ export class OurTracks {
   forget(): void {
     for (const one of this.mine) this.letGo(one, 'another project was in front since then');
     this.mine = [];
+    this.others = [];
     this.last = [];
   }
 
@@ -120,9 +134,32 @@ export class OurTracks {
     return one;
   }
 
+  /**
+   * Something to remember a track by, whether we made it or not: the same object for as long as the lists tell which track
+   * it is, whatever number and name it has by now. After the first doubt it is another one, and what hung on the old one is
+   * forgotten.
+   */
+  handle(track: Followed): object {
+    const known = this.followed(track);
+    if (known) return known;
+    const one = { number: track.number, name: track.name };
+    this.others.push(one);
+    return one;
+  }
+
+  /** Logic shows that it is called `to` now, by our doing. For a list that can't be read to its end: nobody else would tell us. */
+  renamed(track: Followed, to: string): void {
+    const one = this.followed(track);
+    if (one) one.name = to;
+  }
+
   /** Whether the track with this number is one of those, as far as the list tells. */
   made(number: number): boolean {
     return this.at(number) !== undefined;
+  }
+
+  private followed({ number, name }: Followed): Followed | undefined {
+    return [...this.mine, ...this.others].find((one) => one.number === number && one.name === name);
   }
 
   private at(number: number): Mine | undefined {
