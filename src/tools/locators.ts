@@ -73,7 +73,8 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
       /** Sends the playhead to a locator. Where it is then, or undefined if it didn't move. */
       const goTo = async (end: End): Promise<string | undefined> => {
         const before = desk.transport.position;
-        await ui.locator(await front(), end);
+        await ui.locator(await front(), end); // it rejects only if nothing was pressed
+        sent = true;
         const moved = () => desk.transport.position !== undefined && desk.transport.position !== before;
         if (await desk.until(moved, MOVES_MS)) return still();
         if (before === undefined) throw new Error("The desk's clock doesn't say in which bar the playhead is. Perhaps it shows time instead of bars");
@@ -92,7 +93,15 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
       };
       const playhead = () => `The playhead is at ${placeText(desk.transport.position)} now.`;
 
-      let did = 'Neither of them was moved';
+      let did = 'Neither locator was moved', sent = false;
+      const began = desk.transport.position;
+      /** What became of the playhead, for a call that stops early: only to look at a locator it has to go there already. */
+      const strayed = (): string => {
+        const { position } = desk.transport;
+        if (!sent || (position !== undefined && position === began)) return '';
+        if (position === undefined) return 'The playhead was sent to them, and has probably moved.';
+        return `The playhead was moved for this. ${began === undefined ? "The desk's clock hadn't said where it was" : `It was at ${placeText(began)}`}${notAtRest(desk.transport) ? '' : `, and now it is at ${placeText(position)}`}.`;
+      };
       const moved: End[] = [];
       let asked = false;
       /** Cycle as it was before. Says so if it isn't. */
@@ -127,13 +136,13 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
         const are = await look(other(moved.at(-1)!)); // the playhead is still at the last one
         const cycleSays = await giveBack();
         if (are.left !== wanted.left || are.right !== wanted.right) {
-          throw new Error(`Only in part: they should be at ${placeText(wanted.left)} and ${placeText(wanted.right)}. ${told(are)} Before, they were at ${placeText(were.left)} and ${placeText(were.right)}.${cycleSays && ` ${cycleSays}`}`);
+          throw new Error(`Only in part: they should be at ${placeText(wanted.left)} and ${placeText(wanted.right)}. ${told(are)} Before, they were at ${placeText(were.left)} and ${placeText(were.right)}. ${[strayed(), cycleSays].filter(Boolean).join(' ')}`.trim());
         }
         return `${told(are)} Before, they were at ${placeText(were.left)} and ${placeText(were.right)}. ${cycleSays || `Cycle is ${cycle ? 'on' : 'off'}, as before.`} ${playhead()}`;
       } catch (error) {
         const { message } = error as Error;
         if (message.startsWith('Only in part')) throw error;
-        throw new Error([`${whyOf(error).replace(/\.$/, '')}. ${did}.`, await giveBack()].filter(Boolean).join(' '));
+        throw new Error([`${whyOf(error).replace(/\.$/, '')}. ${did}.`, strayed(), await giveBack()].filter(Boolean).join(' '));
       }
     },
   };

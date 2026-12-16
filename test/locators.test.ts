@@ -114,9 +114,9 @@ test('nothing is done if it makes no sense, or if Logic is busy with something e
 });
 
 test("if the desk's buttons do something else in Logic, that is seen, and cycle is as before", async () => {
-  const dark = "were pressed once\\. Cycle should be on then, and Logic doesn't show that it is\\.", look = 'may have been moved; logic_locators without bars says where they are\\.$';
+  const dark = "were pressed once\\. Cycle should be on then, and Logic doesn't show that it is\\.", look = 'may have been moved; logic_locators without bars says where they are\\. The playhead was moved for this\\. .* now it is at bar \\d+\\.$';
   for (const [from, to, cycle, why] of [
-    [9, 12, false, /^Only in part: they should be at bar 9 and bar 17\. The left locator is at bar 9, the right one at bar 12\. Before, they were at bar 9 and bar 12\.$/],
+    [9, 12, false, /^Only in part: they should be at bar 9 and bar 17\. The left locator is at bar 9, the right one at bar 12\. Before, they were at bar 9 and bar 12\. The playhead was moved for this\. .* now it is at bar \d+\.$/],
     [1, 5, false, new RegExp(`^The desk's buttons for the left locator ${dark} Both ${look}`)],
     [1, 5, true, new RegExp(`^The desk's buttons for the right locator ${dark} The right one ${look}`)],
   ] as const) {
@@ -138,7 +138,7 @@ test('if somebody plays in between, it stops, and says what may have changed', a
     const said = await set(9, 17, [ms, () => logic.play()]);
     const [left, right] = there();
     if (/^The left locator is at bar 9, the right one at bar 17\./.test(said)) assert.deepEqual([left, right], [9, 17], said);
-    else if (/Neither of them was moved|Nothing was done/.test(said)) assert.deepEqual([left, right], [1, 5], said);
+    else if (/Neither locator was moved|Nothing was done/.test(said)) assert.deepEqual([left, right], [1, 5], said);
     else {
       halves++;
       assert.match(said, /^(?:Logic is playing|The playhead was sent to|Only in part: )/, `${ms} ms`);
@@ -148,10 +148,25 @@ test('if somebody plays in between, it stops, and says what may have changed', a
   assert.ok(halves > 0);
 });
 
+test('if it stops after the first look, it says where the playhead was and is', async () => {
+  const { logic, set, there, hangUp } = await setUp();
+  await set(); // from now on the desk's clock shows where the playhead is
+  logic.locate(30 * BAR + 2 * 960);
+  await logic.clock.pass(1000);
+  const ui = logic.wires.ui!, { locator } = ui;
+  ui.locator = async (seen, end) => (end === 'left' ? Promise.reject(new Error('Someone is typing in Logic. Nothing was pressed.')) : locator!(seen, end));
+  assert.match(await set(9, 17), /^Someone is typing in Logic\. .*Neither locator was moved\. The playhead was moved for this\. It was at "31 3 1 1", and now it is at bar 5\.$/);
+  assert.deepEqual(there(), [1, 5, false]);
+
+  ui.locator = async () => { throw new Error('Someone is typing in Logic. Nothing was pressed.'); };
+  assert.match(await set(9, 17), /Neither locator was moved\.$/); // so this time the playhead stayed, too
+  await hangUp();
+});
+
 test('a clock that shows no bars ends it early', async () => {
   const { logic, set, there, hangUp } = await setUp();
   logic.wires.ui!.locator = async () => 'unknown';
-  assert.match(await set(9, 17), /^The desk's clock doesn't say in which bar the playhead is\. .* Neither of them was moved\.$/);
+  assert.match(await set(9, 17), /^The desk's clock doesn't say in which bar the playhead is\. .* Neither locator was moved\. The playhead was sent to them, and has probably moved\.$/);
   assert.deepEqual(there(), [1, 5, false]);
   await hangUp();
 });
