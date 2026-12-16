@@ -20,7 +20,7 @@ export const MOVES_MS = 5000;
 const FIT = 8;
 
 /** For the answer of a tool that has made room. */
-const IN_SIGHT = 'Vertical Auto Zoom is on now, so that Logic keeps all tracks in sight. The button of that name above the tracks turns it off.';
+const IN_SIGHT = 'Vertical Auto Zoom was turned on, so that Logic keeps all tracks in sight. The button of that name above the tracks turns it off.';
 /** The same if it was pressed and nobody can see what came of it. */
 const UNSEEN = "Vertical Auto Zoom was pressed once, and it can't be seen whether it is on now. The button of that name above the tracks turns it on and off.";
 

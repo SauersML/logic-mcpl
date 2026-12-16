@@ -30,7 +30,7 @@ async function studio(change: { sounds?: Record<string, Partial<Sound>>; peakDb?
   return { ...all, imports, names, audio, add: (args: object = {}) => all.ask('logic_import_audio', { files: paths(), tempo: 140, ...args }) };
 }
 
-const ZOOMED = 'Vertical Auto Zoom is on now, so that Logic keeps all tracks in sight. The button of that name above the tracks turns it off.';
+const ZOOMED = 'Vertical Auto Zoom was turned on, so that Logic keeps all tracks in sight. The button of that name above the tracks turns it off.';
 
 /** So many tracks in a window as low as a real one was, scrolled to the last, and to each new one [guess]. `zooms`: how many tracks there were whenever that button was pressed. */
 async function low(count: number) {
