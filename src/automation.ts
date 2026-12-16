@@ -182,7 +182,7 @@ function parseBars(what: Moving, text: string, time: string): Written {
       const { beats, bar: ticks } = meter(time);
       const times = (to - from + 1) / written.length;
       if (times > 1 && new Set(m[4]!.split(/[\s|[\]]+/).filter((cell) => cell && cell !== '_')).size > 1) {
-        again.push(`The pattern of ${written.length === 1 ? 'one bar' : `${written.length} bars`} comes ${times} times in bars ${from}-${to}`);
+        again.push(`The pattern of ${written.length === 1 ? 'one bar' : `${written.length} bars`} comes ${times} times in bars ${from}-${to}${m[4]!.includes('~') ? '; one slope over all of them is written as places' : ''}`);
       }
       for (let bar = from; bar <= to; bar++) {
         at = `line ${i + 1}, bar ${bar}`;
