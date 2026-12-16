@@ -14,10 +14,10 @@ The cells in a bar share it equally: 8 cells in 4/4 are eighths, 4 are quarters,
   {Am7}        a chord by name, its root between C2 and B2. {C/E} puts E in the bass
   [A2 B2 C3]   notes one after another inside one cell, here a triplet
 After a note or chord, in this order:
-  :110         velocity (1 to 127)
+  :110         velocity (1 to 127); an accent is a higher one
   '            short: half its length.  =470  exactly 470 ticks long (960 to a quarter)
   +12  -12     12 ticks late or early
-Repeat bars by giving a range. Two bars written for 9-16 play four times:
+Repeat bars by giving a range. Two bars written for 9-16 play four times; a range they don't fill evenly is an error:
 
   9-16 | C2 _ G1 _ | C2 _ Bb1 G1 |
 
@@ -48,8 +48,7 @@ const CHORDS: Record<string, number[]> = {
   add9: [0, 4, 7, 14], 9: [0, 4, 7, 10, 14], maj9: [0, 4, 7, 11, 14], m9: [0, 3, 7, 10, 14],
 };
 const STEPS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-const FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
 const HEAD = /^(?:\([^()]*\)|\{[^{}]*\}|x|[A-G][#b]?-?\d)/;
 const MARKS = /^(?::(\d+))?(?:(')|=(\d+))?([+-]\d+)?$/;
@@ -57,8 +56,8 @@ const MARKS = /^(?::(\d+))?(?:(')|=(\d+))?([+-]\d+)?$/;
 /** The text has mistakes. The message names each one: line, bar, cell, and what to write instead. */
 export class NotationError extends Error {}
 
-export function pitchName(pitch: number, flats = false): string {
-  return `${(flats ? FLATS : SHARPS)[pitch % 12]}${Math.floor(pitch / 12) - 2}`;
+function pitchName(pitch: number): string {
+  return `${NAMES[pitch % 12]}${Math.floor(pitch / 12) - 2}`;
 }
 
 function step(letter: string, sign = ''): number {
@@ -222,7 +221,7 @@ export function parsePart(text: string): Part {
       const from = Number(m[1]);
       const to = m[2] === undefined ? from + written.length - 1 : Number(m[2]);
       if (from < 1 || to < from || to > LAST_BAR) throw new Error(`bars ${from}-${to} make no sense; the first bar is 1, the last I take is ${LAST_BAR}`);
-      if ((to - from + 1) % written.length) throw new Error(`${written.length} bars are written for bars ${from}-${to}, which don't fill them evenly`);
+      if ((to - from + 1) % written.length) throw new Error(`${written.length} bars are written for bars ${from}-${to}, which is ${to - from + 1} bars: they don't fit a whole number of times. Change the range, or write the odd bar on its own line`);
       first = Math.min(first, from);
       last = Math.max(last, to);
 
@@ -292,139 +291,4 @@ function laneOf(name: string): number {
 
 function byTime(a: Note, b: Note): number {
   return a.start - b.start || a.pitch - b.pitch;
-}
-
-/** A chord or note on its way to text. Positions here are in the finest cells, 24 to a beat. */
-interface Shown {
-  notes: Note[];
-  start: number;
-  length: number;
-  cell: number;
-  /** The cell where it ends, if that is a place `_` can reach. */
-  until?: number;
-}
-
-/**
- * The part as text; parsePart gives back exactly the same notes.
- * `lanes` writes one line per pitch, for drums. `flats` writes Bb instead of A#.
- */
-export function printPart(part: Part, style: { lanes?: boolean; flats?: boolean } = {}): string {
-  const { beats, bar } = meter(part.time);
-  const fine = bar / beats / 24;
-  const usual = mostCommon(part.notes.map((n) => n.velocity)) ?? VELOCITY;
-  const grids = [1, 2, 3, 4, 5, 6, 7].filter((n) => n < beats && beats % n === 0).concat([1, 2, 3, 4, 6, 8, 12, 24].map((k) => k * beats));
-
-  const groups = new Map<string, Shown>();
-  for (const n of [...part.notes].sort(byTime)) {
-    const key = `${n.start} ${n.length} ${style.lanes ? n.pitch : ''}`;
-    const group = groups.get(key);
-    if (group) {
-      group.notes.push(n);
-      continue;
-    }
-    const cell = Math.min(Math.round(n.start / fine), part.bars * 24 * beats - 1);
-    const end = cell + n.length / fine;
-    const reachable = (end % 3 === 0 || end % 4 === 0) && end <= part.bars * 24 * beats;
-    groups.set(key, { notes: [n], start: n.start, length: n.length, cell, until: reachable ? end : undefined });
-  }
-
-  // Notes that sound at different times over each other go on separate lines.
-  const voices = new Map<string, Array<{ end: number; bars: Map<number, Shown[]> }>>();
-  for (const g of groups.values()) {
-    const name = style.lanes ? laneName(g.notes[0]!.pitch, style.flats) : '';
-    const lines = voices.get(name) ?? [];
-    voices.set(name, lines);
-    let line = lines.find((l) => l.end <= g.cell);
-    if (!line) lines.push(line = { end: 0, bars: new Map() });
-    line.end = g.until ?? g.cell + 1;
-    for (let b = Math.floor(g.cell / (24 * beats)); b * 24 * beats < line.end; b++) {
-      line.bars.set(b, [...(line.bars.get(b) ?? []), g]);
-    }
-  }
-
-  const word = (g: Shown): string => {
-    const same = g.notes.every((n) => n.velocity === g.notes[0]!.velocity);
-    const vel = (v: number): string => (v === usual ? '' : `:${v}`);
-    if (style.lanes) return `x${vel(g.notes[0]!.velocity)}`;
-    const names = g.notes.map((n) => pitchName(n.pitch, style.flats) + (same ? '' : vel(n.velocity)));
-    return (names.length > 1 ? `(${names.join(' ')})` : names[0]!) + (same ? vel(g.notes[0]!.velocity) : '');
-  };
-
-  /** One bar of one line on a grid of n cells, or nothing if it can't be written on that grid. */
-  const draw = (b: number, shown: Shown[], n: number): { text: string; cost: number } | undefined => {
-    const size = bar / n;
-    const cells: Array<string | undefined> = Array(n).fill(undefined);
-    let cost = 0;
-    for (const g of shown) {
-      const home = Math.floor(g.cell / (24 * beats)) === b;
-      const over = g.until !== undefined && g.until > (b + 1) * 24 * beats;
-      const k = home ? Math.min(n - 1, Math.round((g.start - b * bar) / size)) : 0;
-      let to = k + 1;
-      if (home) {
-        const late = g.start - b * bar - k * size;
-        const end = k + g.length / size;
-        let mark = '';
-        if (over) {
-          if (k * size !== g.cell * fine - b * bar) return undefined;
-          to = n;
-        } else if (g.until !== undefined && Number.isInteger(end)) to = end;
-        else if (g.length === Math.floor(size / 2)) mark = "'";
-        else mark = `=${g.length}`;
-        if (cells[k] !== undefined) return undefined;
-        cells[k] = `${word(g)}${mark}${late > 0 ? '+' : ''}${late || ''}`;
-        cost += (late ? 8 : 0) + (mark ? 5 : 0);
-      } else {
-        to = over ? n : (g.until! - b * 24 * beats) * fine / size;
-        if (!Number.isInteger(to)) return undefined;
-      }
-      for (let c = home ? k + 1 : 0; c < to; c++) {
-        if (cells[c] !== undefined) return undefined;
-        cells[c] = '_';
-      }
-    }
-    const text = cells.map((c) => c ?? '.').join(' ');
-    return { text, cost: cost + text.length };
-  };
-
-  const out: string[] = [];
-  if (part.time !== '4/4') out.push(`time ${part.time}`);
-  if (usual !== VELOCITY) out.push(`vel ${usual}`);
-  if (!voices.size) voices.set('', []);
-  for (const [name, lines] of voices) {
-    // For each bar, its lines from the first to the last that has something in it.
-    const drawn = Array.from({ length: part.bars }, (_, b) => {
-      const used = lines.map((l) => l.bars.has(b)).lastIndexOf(true);
-      return lines.slice(0, Math.max(1, used + 1)).map((l) => {
-        const ways = grids.flatMap((n) => draw(b, l.bars.get(b) ?? [], n) ?? []);
-        return ways.reduce((x, y) => (y.cost < x.cost ? y : x)).text;
-      });
-    }).map((texts) => (texts.length ? texts : ['.']));
-    const same = drawn.map((texts) => texts.join('|'));
-    for (let b = 0; b < part.bars;) {
-      // A pattern of 1, 2 or 4 bars that repeats is written once.
-      let [span, times] = [1, 1];
-      for (const p of [1, 2, 4]) {
-        let t = 1;
-        while (b + (t + 1) * p <= part.bars && same.slice(b, b + p).every((x, i) => x === same[b + t * p + i])) t++;
-        if (t > 1 && t * p > span * times) [span, times] = [p, t];
-      }
-      const pattern = drawn.slice(b, b + span);
-      const range = `${part.from + b}${span * times > 1 ? `-${part.from + b + span * times - 1}` : ''}${name && ` ${name}`}`;
-      for (let i = 0; i < Math.max(...pattern.map((texts) => texts.length)); i++) {
-        out.push(`${range} | ${pattern.map((texts) => texts[i] ?? '.').join(' | ')} |`);
-      }
-      b += span * times;
-    }
-  }
-  return out.join('\n');
-}
-
-function laneName(pitch: number, flats?: boolean): string {
-  return Object.keys(DRUMS).find((name) => DRUMS[name] === pitch) ?? pitchName(pitch, flats);
-}
-
-function mostCommon(values: number[]): number | undefined {
-  const count = new Map<number, number>();
-  for (const v of values) count.set(v, (count.get(v) ?? 0) + 1);
-  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
 }
