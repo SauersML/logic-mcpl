@@ -140,6 +140,10 @@ class CardboardMac:
     def window_number(self, window):
         return window.get("number", 1)
 
+    def hand_over(self, pid, path):
+        self.pressed.append(f"{pid} gets {path}")
+        return self.error == 0
+
     def screen_locked(self):
         return self.locked
 
