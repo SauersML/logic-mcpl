@@ -71,7 +71,8 @@ test('a take is announced, left alone, and told when it ends', async () => {
   await logic.clock.pass(1000);
   assert.deepEqual(heard(), [[['logic:transport'], 'Recording started.']]);
   for (const action of ['play', 'stop', 'click on']) {
-    assert.equal(await ask('logic_transport', { action }), 'A take is running. Nothing was done.');
+    const way = action === 'stop' ? ' To end it, stop with endTake: true.' : '';
+    assert.equal(await ask('logic_transport', { action }), `A take is running.${way} Nothing was done.`);
   }
   assert.equal(logic.state, 'recording');
   assert.match(await ask('logic_session'), /● RECORDING/);
