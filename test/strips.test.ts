@@ -159,6 +159,15 @@ test('a strip is worth a try only if its letters fit this track alone, and no ot
   assert.equal(likelyStrip(stripsOf(song, 2), list, 3), -1, 'this one is selected, and track 3 is not');
 });
 
+test('"Bass" could be short for "Brass", and is tried for the track "Bass" all the same', () => {
+  const song = ['Claps and dust', 'Bass', 'Brass', 'Lead', 'Lead, second voice', 'Pad'];
+  const list = listOf(song, 3);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map((number) => likelyStrip(stripsOf(song, 3), list, number)), [0, 1, 2, 3, 4, 5]);
+  const unread = list.map((track) => (track.number === 3 ? { number: 3, selected: false } : track));
+  assert.equal(likelyStrip(stripsOf(song, 3), unread, 2), -1, 'the track without a name could be called that too');
+  assert.equal(likelyStrip(stripsOf([...song, 'Bass'], 3), listOf([...song, 'Bass'], 3), 2), -1, 'twins');
+});
+
 test('ten thousand songs: a strip is never given the number of another track', () => {
   let seed = 7;
   const random = (below: number) => { seed = (seed * 48271) % 2147483647; return seed % below; };
