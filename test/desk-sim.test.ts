@@ -106,8 +106,42 @@ test('what the person does is told once and not called ours; what we do is ours'
 test('a fader arrives, and nobody else moves; the message over the names keeps us from saying "confirmed"', async () => {
   const { logic, clock, surface, desk } = await studio();
   const before = logic.tracks.map((track) => track.volumeDb);
-  const change = await clock.finish(desk.moveFader(1, 8000, surface.layout));
+  const change = await clock.finish(desk.moveFader(0, 8000, surface.layout));
   assert.deepEqual([change.after, change.confirmed], [undefined, false]);
-  assert.ok(logic.tracks[1]!.volumeDb < -1);
-  assert.deepEqual([logic.tracks[0]!.volumeDb, logic.tracks[2]!.volumeDb], [before[0], before[2]]);
+  assert.ok(logic.tracks[0]!.volumeDb < -1);
+  assert.deepEqual(logic.tracks.slice(1).map((track) => track.volumeDb), before.slice(1));
+});
+
+test('among tracks with the same letters the desk never moves a fader it cannot be sure of', async () => {
+  const twins = Array<string>(9).fill('Deluxe Classic');
+  const ways: [string, (surface: MackieSurface, logic: SimLogic) => void][] = [
+    ['we step to the right', (surface) => surface.press('channelRight')],
+    ['the person moves a track', (_, logic) => { logic.tracks.unshift(logic.tracks.splice(3, 1)[0]!); logic.show(); }],
+    ['the person deletes a track', (_, logic) => { logic.tracks.splice(3, 1); logic.show(); }],
+  ];
+  for (const [name, happens] of ways) {
+    for (const wait of [0, 20, 100, 1000, 5000]) {
+      const { logic, clock, surface, desk } = await studio({ tracks: ['Kick', 'Bass', ...twins] });
+      const picked = surface.layout;
+      happens(surface, logic);
+      await clock.pass(wait);
+      await assert.rejects(clock.finish(desk.moveFader(3, 8192, picked)), /Nothing was done/, `${name}, ${wait} ms`);
+      assert.ok(logic.tracks.every((track) => track.volumeDb === 0), `${name}, ${wait} ms`);
+    }
+  }
+});
+
+test('after a step of ours no strip can be picked for a moment, whatever Logic writes meanwhile', async () => {
+  const { logic, clock, surface, desk } = await studio({ tracks: ['Kick', ...Array<string>(12).fill('Deluxe Classic')] });
+  const before = surface.layout;
+  surface.press('channelRight'); // the kick leaves the desk, so Logic writes
+  await clock.pass(1000);
+  surface.press('channelRight'); // all names are the same, so it writes nothing
+  await clock.pass(1500);
+  assert.equal(surface.layout, undefined);
+  await assert.rejects(clock.finish(desk.moveFader(0, 8192, surface.layout)), /other tracks/);
+  await clock.pass(1000);
+  assert.ok(surface.layout! > before!);
+  await assert.rejects(clock.finish(desk.moveFader(0, 8192, surface.layout)), /same letters/);
+  assert.ok(logic.tracks.every((track) => track.volumeDb === 0));
 });
