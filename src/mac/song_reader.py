@@ -17,6 +17,9 @@ is described there and below [measured, if nothing else is said]. What isn't cer
     List 23/8 holds, for each channel, at 16, the list with its automation, at 32. A point has at 0 what it moves, 0x50 the
           strip and then slot by slot, at 12 which of its knobs, and at 8 the value, as fine as a fader's.
 
+When Logic 13 saves a song of an older Logic for the first time, it writes the settings of many of its plug-ins anew, and some of
+their values are others then, without anybody having touched them [measured]. compare() tells them like any other difference.
+
 Bar 1 begins at tick 38400 in every list with notes, in every metre. The arrangement and the lists with automation begin with the
 song's start, and that can be earlier.
 """

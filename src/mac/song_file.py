@@ -12,6 +12,7 @@ number is at 6 in the head, for some kinds with a second one at 10 and a third o
     AuCO  a strip in the mixer. Fader at 85, pan at 89, 64 in the middle, and mute in bit 0 at 90. 90 on the fader is 0 dB.
           The fader stands there a second time, finer, at 116, times 2 ** 24. If the two don't agree, Logic takes the coarse one.
           Bit 3 at 84 is Input Monitoring. The other bits there nobody has read yet, nor where a track is armed for recording.
+          A strip that is copied for a new track takes it over, so there it has to be switched off, too: a new track starts with both off.
     Trak  with the number 4 in group 23: a track, in the order of the window. Which channel it plays is at 8.
     MSeq  begins a list, a Trak without a body or with rows comes next, and an EvSq with the same number has its events; song_reader.py
           tells more about them. At 8, and at 10 in the head of the EvSq, stands a number that no other list has. Its name is
