@@ -72,6 +72,8 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
       return;
     }
     tellEdits({ all: true });
+    // The take ends with its project, or it had just ended and was still settling.
+    if (was === 'recording' && !(byUs && lastState() !== 'recording')) tellTake(start);
     was = start = undefined;
     stopNaming?.();
     stopNaming = clock.after(PROJECT_MS, () => {
@@ -113,7 +115,7 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
 
     if (before === 'recording' && !byUs) {
       tellEdits(); // first, so that whoever wakes for the take has read them
-      tell({ text: `Recording stopped${told(began)}.`, tags: ['logic:take'], level: 'quiet' });
+      tellTake(began);
     }
     if (before === 'playing' && now === 'stopped' && !byUs) {
       const text = `Playback stopped${told(began)}.`;
@@ -125,6 +127,10 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
       tell({ text: `Recording started${where}${start.tracks && ` on ${start.tracks}`}.`, tags: ['logic:transport'], level: 'companion' });
     }
     if (edits.size) wait();
+  }
+
+  function tellTake(began: Run | undefined): void {
+    tell({ text: `Recording stopped${told(began)}.`, tags: ['logic:take'], level: 'quiet' });
   }
 
   /** ": 3 "Vocals", from bar 9 to bar 17", or how long it took if the bars don't tell. */
