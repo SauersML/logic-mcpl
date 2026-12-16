@@ -4,7 +4,7 @@ import { NOTATION, parsePart, pitchName } from '../notes.js';
 import { playPart, type Played } from '../play.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
-import type { Wires } from '../wires.js';
+import type { MidiWire, Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 
 /** A part that ends after this bar is only recorded if the agent has said that it can wait. */
@@ -66,7 +66,7 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   let played: Played | undefined;
   let trouble = '';
   let begun = false;
-  const keys = { ...wires.keys, send: (message: Uint8Array) => { begun = true; wires.keys.send(message); } };
+  const keys: MidiWire = { ...wires.keys, send: (message, at) => { begun = true; wires.keys.send(message, at); } };
   try {
     played = await playPart(part, { keys, clock: wires.clock }, (listener) => desk.onTime(listener), over);
   } catch (error) {

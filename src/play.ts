@@ -151,7 +151,7 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
     if (shown.beat > beats || !follower.saw(ticks, at)) jumped ??= shown;
   });
 
-  /** Waits until Logic is at `ticks`, and `more` ms after that. Returns how late we are. */
+  /** Waits until Logic is at `ticks`, and `more` ms after that. Returns when that was: it may be a little while ago. */
   const until = async (ticks: number, more = 0): Promise<number> => {
     for (;;) {
       const reason = over();
@@ -167,8 +167,9 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
       }
       const when = follower.when(ticks);
       if (when === undefined && clock.now() - began > 3000) throw new Error("Logic's time display can't be followed");
-      const left = (when ?? Infinity) + more - clock.now();
-      if (left <= 0) return -left;
+      const meant = (when ?? Infinity) + more;
+      const left = meant - clock.now();
+      if (left <= 0) return meant;
       // In short steps, because the line gets better on the way and something may happen.
       await new Promise<void>((resolve) => clock.after(left > 40 ? Math.min(left - 20, 50) : left, resolve));
     }
@@ -177,7 +178,8 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
   let latestMs = 0;
   try {
     for (const { at, on, bytes } of events) {
-      const late = await until(at, on && at === 0 ? NOT_EARLY : 0);
+      const meant = await until(at, on && at === 0 ? NOT_EARLY : 0);
+      const late = clock.now() - meant;
       if (readings) { // before the first note: in another division, every one would be in the wrong place
         const { sixteenths, instead } = countsIn(readings, beat, bar);
         if (instead) throw wrongDivision(`counts in ${instead}`);
@@ -187,7 +189,7 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
         follower.furthest = 0; // the line has only just been found
       }
       latestMs = Math.max(latestMs, late);
-      keys.send(Uint8Array.from(bytes));
+      keys.send(Uint8Array.from(bytes), meant); // if we are late, Logic can still know where it belongs
       if (on) held.add(bytes[1]!);
       else held.delete(bytes[1]!);
     }
