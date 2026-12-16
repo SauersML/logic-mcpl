@@ -83,6 +83,22 @@ test('a new track that arms itself is fine, one that isn\'t selected is not', as
   assert.deepEqual(lost.notes(), [0, 0, 0]);
 });
 
+test('a desk that can\'t tell yet is asked again, and a track that was made is never called nothing', async () => {
+  const { logic, deck, write, notes } = await setUp();
+  const { record } = deck;
+  let refusals = 3;
+  deck.record = async () => {
+    if (refusals-- > 0) throw new Error("The desk can't tell yet. Nothing was done.");
+    return record();
+  };
+  assert.match(String(await write(BASS)), /^Played 40 notes/);
+  assert.deepEqual(notes(), [0, 40, 0]);
+
+  refusals = Infinity;
+  assert.match(String(await write(BASS)), /^Error: The desk can't tell yet\. The new track 3 "Inst 3" is there and empty; no note was played\.$/);
+  assert.equal(logic.state, 'stopped');
+});
+
 test('if the take breaks off, it says so, and nothing keeps running', async () => {
   const stopped = await setUp();
   stopped.logic.clock.after(8000, () => stopped.logic.stop());
