@@ -377,6 +377,13 @@ def play_live(trial, strip):
     if trial.light(CLICK):
         trial.button(CLICK)
         time.sleep(0.5)
+    ready(trial, strip)
+    others = armed_strips(trial) - {strip}
+    say("NO" if others else "YES", "the tracks before are not armed any more once a new one is made",
+        f"armed besides it: {[i + 1 for i in sorted(others)]}")
+    for other in others:  # every track in this song is ours
+        trial.button(REC + other)
+        time.sleep(0.5)
     ready(trial, strip, others_unarmed=True)
 
     def note(status, pitch, velocity, meant=None):
