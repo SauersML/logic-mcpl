@@ -242,8 +242,8 @@ function stopIf(cancelled: AbortSignal): void {
   if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
 }
 
-/** A song's path as we compare it: macOS may end it with a slash, and can write an "é" in two ways. */
 /** Whether the song in front is the one at this path. */
 export const isSong = ({ project }: Front, path: string) => !!project && plain(project) === plain(path);
 
+/** A song's path as we compare it: macOS may end it with a slash, and can write an "é" in two ways. */
 const plain = (path: string) => path.replace(/\/+$/, '').normalize('NFC');
