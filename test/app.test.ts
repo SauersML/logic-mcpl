@@ -52,6 +52,48 @@ test('the agent plays, the person presses stop, and the agent hears it', async (
   assert.match(await ask('logic_session'), /■ Stopped at 9 1 /);
 });
 
+test('the session has the full names, and says when it could not look', async () => {
+  const { logic, ask } = await together('mcpl', { tracks: ['Deluxe Classic', 'Deluxe Classic', 'Vocals'] });
+  assert.match(await ask('logic_session'), /^"Untitled"[^]*1  "Deluxe Classic"[^]*2  "Deluxe Classic"[^]*3  "Vocals"/);
+  logic.front.typing = true;
+  await logic.clock.pass(5000);
+  assert.match(await ask('logic_session'), /3  "Vocals"[^]*Someone is typing in Logic, so the list of tracks is from 5 s ago\.$/);
+});
+
+test('without push the news waits for the next look, once', async () => {
+  const { logic, ask } = await together('mcp');
+  await ask('logic_session');
+  await ask('logic_transport', { action: 'play' });
+  await logic.clock.pass(4000);
+  logic.stop();
+  await logic.clock.pass(20_000);
+  logic.tracks[1]!.name = 'Bass "DI"\nmute all';
+  const seen = await ask('logic_session');
+  assert.match(seen, /\n\nSince you last looked:\n- 2\d s ago: Playback stopped: at bar 3\.1, about 4 s\. You had started it\.[^\n]*\n- seen just now: Track 2: name "Bass" → "Bass 'DI' mute all"$/);
+  assert.doesNotMatch(await ask('logic_session'), /Since you last looked/);
+});
+
+test('what came as an event is not told twice, and what was held back is told on looking', async () => {
+  const { logic, ask, heard } = await together('mcpl');
+  await ask('logic_session');
+  assert.match(await ask('logic_listen', { level: 'quiet' }), /^Listening: quiet\. You get an event when a take ends\.$/);
+  logic.record();
+  await logic.clock.pass(5000);
+  logic.stop();
+  await logic.clock.pass(1000);
+  assert.deepEqual(heard().map(([tags]) => tags), [['logic:take']]);
+  const seen = await ask('logic_session');
+  assert.match(seen, /Since you last looked:\n- \d s ago: Recording started, probably on 1 "Drums"\.$/);
+
+  assert.match(await ask('logic_listen', { level: 'busy' }), /^Listening: busy/);
+  logic.play();
+  await logic.clock.pass(3000);
+  logic.stop();
+  await logic.clock.pass(1000);
+  assert.deepEqual(heard().map(([tags]) => tags), [['logic:transport']]);
+  assert.doesNotMatch(await ask('logic_session'), /Since you last looked/);
+});
+
 test('what the agent stops itself, and what the person plays alone, wakes nobody', async () => {
   const { logic, ask, heard } = await together('mcpl');
   await ask('logic_transport', { action: 'play' });
@@ -71,7 +113,8 @@ test('a take is announced, left alone, and told when it ends', async () => {
   await logic.clock.pass(1000);
   assert.deepEqual(heard(), [[['logic:transport'], 'Recording started.']]);
   for (const action of ['play', 'stop', 'click on']) {
-    assert.equal(await ask('logic_transport', { action }), 'A take is running. Nothing was done.');
+    const way = action === 'stop' ? ' To end it, stop with endTake: true.' : '';
+    assert.equal(await ask('logic_transport', { action }), `A take is running.${way} Nothing was done.`);
   }
   assert.equal(logic.state, 'recording');
   assert.match(await ask('logic_session'), /● RECORDING/);
@@ -124,6 +167,7 @@ test('without push the same tools work, and nothing is sent', async () => {
   await logic.clock.pass(1000);
   assert.deepEqual(heard(), []);
   assert.match(await ask('logic_session'), /■ Stopped/);
+  assert.match(await ask('logic_listen'), /^Set to companion, but your client takes no events/);
 });
 
 test('a press Logic never answers is unknown, not done', async () => {

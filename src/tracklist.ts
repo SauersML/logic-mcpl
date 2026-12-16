@@ -1,0 +1,108 @@
+/**
+ * Reads the list of tracks, with their full names, from Logic's window into
+ * the state. Only when someone asks: done on a timer, it broke a person's
+ * renaming in another project.
+ */
+import type { Track, Transport } from './logic.js';
+import type { State } from './state.js';
+import { duration, quoted } from './view.js';
+import type { Clock, Front, UiWire } from './wires.js';
+
+export class TrackList {
+  private project?: string;
+  private readAt?: number;
+  private reading?: Promise<string | undefined>;
+
+  constructor(
+    private readonly ui: UiWire | undefined,
+    private readonly state: State,
+    private readonly desk: { readonly transport: Transport },
+    private readonly clock: Clock,
+  ) {}
+
+  /** Looks once. If the list couldn't be read, or not to its end, this says why, and how old it is. */
+  read(): Promise<string | undefined> {
+    this.reading ??= this.look().finally(() => { this.reading = undefined; });
+    return this.reading;
+  }
+
+  private async look(): Promise<string | undefined> {
+    if (!this.ui) return this.old("macOS Accessibility isn't allowed for this program");
+    // Reading a window is work for Logic, and it has something better to do.
+    if (this.desk.transport.state === 'recording') return this.old('A take is running');
+    try {
+      const front = await this.ui.front();
+      if (front.typing) return this.old('Someone is typing in Logic');
+      if (front.typing === undefined) return this.old("It can't be seen whether someone is typing in Logic");
+      if (front.dialog) return this.old(`Logic shows a dialog, ${quoted(front.dialog, 200)}`);
+      const { tracks, all } = await this.ui.tracks(front);
+      this.takeProject(front);
+      this.takeTracks(tracks, all);
+      this.readAt = this.clock.now();
+      return all ? this.hidden(tracks) : 'The list of tracks could not be read to its end.';
+    } catch (error) {
+      return this.old(`Logic's window can't be read (${error instanceof Error ? error.message : String(error)})`);
+    }
+  }
+
+  old(why: string): string {
+    const list = this.readAt === undefined ? "hasn't been read yet" : `is from ${duration(this.clock.now() - this.readAt)} ago`;
+    return `${why}, so the list of tracks ${list}.`;
+  }
+
+  private takeProject({ project, title }: Front): void {
+    // "Untitled - Tracks": what comes after the dash is the window, not the project. [guess]
+    const name = project ? project.replace(/^.*\//, '').replace(/\.logicx$/, '') : title?.replace(/ - [^-]*$/, '');
+    const which = project ?? name;
+    if (project === undefined || which === undefined) return; // it couldn't be read
+    if (this.project !== undefined && this.project !== which) {
+      this.state.forget();
+      // The desk only tells what changes, and this hasn't.
+      this.state.heard('surface', { transport: this.desk.transport });
+    }
+    this.project = which;
+    this.state.heard('window', { song: { project: name } });
+  }
+
+  /** Tracks without a header leave gaps in the numbers. At the end of the list nobody would notice. */
+  private hidden(tracks: Track[]): string | undefined {
+    const gaps: string[] = [];
+    let next = 1;
+    for (const { number } of tracks) {
+      if (number > next) gaps.push(number - next === 1 ? `${next}` : `${next}-${number - 1}`);
+      next = number + 1;
+    }
+    if (gaps.length === 0) return undefined;
+    return `Logic's window doesn't show these tracks: ${gaps.join(', ')}. They may be hidden or in a closed stack, and what is listed for them may be old.`;
+  }
+
+  /**
+   * One new name in a list that is otherwise the same is a rename. If the list
+   * has moved, a number is still the same track only if its name is the same,
+   * and the only one.
+   */
+  private takeTracks(tracks: Track[], all: boolean): void {
+    const { state } = this;
+    const before = new Map(state.session.tracks.map(({ number }) => [number, state.last(number, 'name')]));
+    const [end, now] = [lastOf(before.keys()), lastOf(tracks.map((t) => t.number))];
+    const differ = tracks.filter((t) => before.has(t.number) && before.get(t.number) !== t.name);
+    // Next to a track of either name it can also be one that went and one that came: "A B B" and "A B C".
+    const renamed = ({ number, name }: Track) => all
+      && [number - 1, number + 1].every((next) => !before.has(next) || ![name, before.get(number)].includes(before.get(next)));
+    const moved = (all ? now !== end : now > end) || differ.length > 1 || differ.some((t) => !renamed(t));
+
+    const names = [...before.values(), ...tracks.map((t) => t.name)];
+    const same = ({ number, name }: Track) => !moved
+      // Its name stands once in the old list and once in the new.
+      || (before.get(number) === name && name !== undefined && names.filter((other) => other === name).length === 2);
+    for (const track of tracks) {
+      if (same(track)) state.heard('window', { track });
+      else state.replaced('window', track);
+    }
+    // One that is only out of sight keeps what we knew.
+    if (moved) for (const number of before.keys()) if (!tracks.some((t) => t.number === number)) state.forget(number);
+    state.heard('window', { song: { allTracksSeen: all && tracks.length === now } });
+  }
+}
+
+const lastOf = (numbers: Iterable<number>) => Math.max(0, ...numbers);

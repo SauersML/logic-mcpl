@@ -36,9 +36,10 @@ export const STRIP_BUTTON = { arm: 0x00, solo: 0x08, mute: 0x10, select: 0x18 } 
 
 /**
  * Lights to read, never to press. `save` is lit while the project has unsaved
- * changes, `flip` while the faders do what the knobs did.
+ * changes, `flip` while the faders do what the knobs did, `replace` while a
+ * recording wipes what was there.
  */
-export const LIGHT = { flip: 0x32, save: 0x50, smpte: 0x71, beats: 0x72, anySolo: 0x73 } as const;
+export const LIGHT = { flip: 0x32, save: 0x50, replace: 0x58, smpte: 0x71, beats: 0x72, anySolo: 0x73 } as const;
 
 const TOUCH = 0x68;
 /** SHIFT, OPTION, CONTROL and CMD. We never hold them, only let go of them. */
