@@ -100,7 +100,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const nothing: Session = { transport: {}, tracks: [] };
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
   let gone = 'problem' in wires ? wires.problem : undefined;
-  const about = (session: () => Session) => ({ version: '0.0.1', instructions: (has: (tool: string) => boolean) => before + welcome(has), whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
+  const about = (session: () => Session) => ({ version: '0.0.1', instructions: (has: (tool: string, arg?: string) => boolean) => before + welcome(has), whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
   if ('problem' in wires) {
     const { problem } = wires;
     const server = new Server(about(() => nothing)).add(...(patina ? patinaTools(patina) : []));

@@ -28,21 +28,21 @@ export function readPartTool(ui: Listing, clock: Clock, session: () => Session, 
   const aside = automationAside({ ui, clock }, running);
   return {
     name: 'logic_read_part',
-    description: "Read the notes on a track, as the text that logic_write_part takes: pitches, lengths, velocities, pedal, swells and bends. So you can see what is there, change some of it, and write it again. "
-      + "Only what the text can say comes back; the answer names the rest, such as a vibrato that is too fine for text, or bends that Logic's list doesn't tell clearly. These are the notes as they are in the regions: what is set for a whole region, like Transpose or Loop, isn't in them. Logic must be stopped. The regions on the track get selected one after the other, and Logic's Event List opens for that long. Nothing in the song changes.",
+    description: "Read the notes on a track, as the text that logic_write_part takes: pitches, lengths, velocities, pedal, swells and bends. "
+      + "The answer names what doesn't come back, such as a vibrato too fine for text, or bends that Logic doesn't tell clearly. What is set for a whole region, like Transpose or Loop, isn't in the notes. Logic must be stopped. The regions on the track get selected one after the other, and Logic's Event List opens for that long. Nothing in the song changes.",
     effect: 'edits', // it works Logic's windows, so it waits for its turn
     busy: "Logic's Event List is being read",
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
-      name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
+      name: { type: 'string', minLength: 1, description: 'Its name, as a check' },
       bars: { type: 'string', minLength: 1, description: `"9-16", or "9" for one. All bars with notes if left out, up to ${MANY}` },
       round: {
         type: 'integer', minimum: 0, maximum: 240,
-        description: `A note that is so many ticks or less off its cell is shown on it (960 to a quarter). ${JITTER} if left out, which hides only the jitter of a live take. 150 gives a clean score to look at, but the feel is gone if you write that back. 0 shows every tick`,
+        description: `A note up to so many ticks off its cell is shown on it (960 to a quarter). ${JITTER} if left out, which hides only the jitter of a live take. 150 gives a clean score to look at; written back, the feel is gone. 0 shows every tick`,
       },
-      drums: { type: 'boolean', description: 'A line for each drum or pitch. If left out, that is so for a track with a kick and a snare or a hat' },
+      drums: { type: 'boolean', description: 'A line for each drum or pitch. If left out, only for a track with a kick and a snare or a hat' },
       // The Event List counts in bars and beats, and doesn't say how long a bar is.
-      time: { type: 'string', description: "The song's time signature, like 3/4. Only needed if the answer asks for it" },
+      time: { type: 'string', description: "The song's time signature, like 3/4. Only if the answer asks for it" },
     },
     required: ['track', 'name'],
     run: ({ track: number, name, bars, round = JITTER, drums, time: told }: Args, cancelled) => aside.during(async () => {

@@ -25,6 +25,11 @@ test('what a tool brings is no longer called impossible', () => {
   assert.match(welcome((tool) => !['logic_do', 'logic_remove_part'].includes(tool)), /taking back a part, removing a track/);
 });
 
+test('an effect of its own counts as possible only where logic_effect can take it out', () => {
+  assert.match(welcome(() => true), /, taking out an effect that you haven't put there, /);
+  assert.match(welcome((_tool, arg) => arg === undefined), /, taking out an effect, /);
+});
+
 test('the way to a whole song names only tools that are here', () => {
   assert.match(welcome(() => true), / A song from nothing: logic_new_song, logic_write_part for each part, logic_sound, logic_set_track for the levels, logic_play_through to check them, logic_bounce for the file\. /);
   assert.doesNotMatch(welcome((tool) => tool !== 'logic_sound'), /logic_sound/);
