@@ -3,6 +3,7 @@
  * for it, shows Logic's plain list instead of what the maker drew, and closes
  * again when the work is done.
  */
+import { canBeOne } from './instruments.js';
 import type { FoundKnob, Knobs } from './movers.js';
 import { quoted } from './view.js';
 import { fulfil, type Fulfilled, type Stand } from './wishes.js';
@@ -120,18 +121,22 @@ export function knobsInWindows(ui: Turnable, front: () => Promise<Front>): Knobs
 
 interface Place { holds: string; effect?: number; /** Another one here has the same name. */ twin: boolean }
 
-/** The plug-ins that are meant, of those on the track: all of them if none is named. Rejects if there is none, or if one is named and there are several. */
+/** The plug-ins that are meant, of those on the track: all of them if none is named. By what its slot says, or by its name in Logic's menu. Rejects if there is none, or if one is named and several can be meant. */
 export function slotsOf({ instrument, effects }: Strip, plugin?: string, slot?: number): Place[] {
   const all: Omit<Place, 'twin'>[] = [...instrument ? [{ holds: instrument }] : [], ...effects.map((holds, effect) => ({ holds, effect }))];
   const places = all.map((one) => ({ ...one, twin: all.filter(({ holds }) => same(holds, one.holds)).length > 1 }));
   if (slot !== undefined) {
     const there = places.find(({ effect }) => effect === slot - 1);
-    if (!there || (plugin !== undefined && !same(there.holds, plugin))) throw new Error(`Slot ${slot} ${there ? `has ${quoted(there.holds, 60)}, not ${quoted(plugin!, 60)}` : 'is empty'}`);
+    if (!there || (plugin !== undefined && !same(there.holds, plugin) && !canBeOne(there.holds, plugin))) throw new Error(`Slot ${slot} ${there ? `has ${quoted(there.holds, 60)}, not ${quoted(plugin!, 60)}` : 'is empty'}`);
     return [there];
   }
   if (plugin === undefined) return places;
-  const found = places.filter(({ holds, effect }) => same(holds, plugin) || (effect === undefined && same(plugin, 'instrument')));
-  if (found.length > 1) throw new Error('There are several of that name: say which with `slot`, or "instrument"');
+  const named = places.filter(({ holds, effect }) => same(holds, plugin) || (effect === undefined && same(plugin, 'instrument')));
+  const found = named.length ? named : places.filter(({ holds }) => canBeOne(holds, plugin));
+  if (found.length > 1) {
+    const each = found.map(({ holds, effect }) => (effect === undefined ? `the instrument ${quoted(holds, 60)}` : `${quoted(holds, 60)} in slot ${effect + 1}`));
+    throw new Error(`${quoted(plugin, 60)} can be ${each.join(' or ')}: say which with \`slot\`${found[0]!.effect === undefined ? ', or with `plugin`: "instrument"' : ''}`);
+  }
   if (!found.length) throw new Error(`It has no ${quoted(plugin, 60)}`);
   return found;
 }

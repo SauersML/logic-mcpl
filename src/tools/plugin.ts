@@ -23,7 +23,7 @@ export function pluginTool(ui: Readable, mixer: Pick<Mixer, 'select'>, session: 
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
-      plugin: { type: 'string', minLength: 1, description: '"instrument", or the name of the instrument or effect as this tool lists it' },
+      plugin: { type: 'string', minLength: 1, description: '"instrument", or the name of the instrument or effect, as this tool lists it ("Tape Dly") or as Logic\'s menu has it ("Tape Delay")' },
       slot: { type: 'integer', minimum: 1, description: 'The place of the effect from the top, if the track has two of that name' },
       ...turns && { set: {
         type: 'array', minItems: 1, maxItems: 40, description: 'Knobs to set, in this order',
