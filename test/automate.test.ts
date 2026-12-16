@@ -11,7 +11,9 @@ const BAR = 3840;
 async function studio(change: (logic: SimLogic) => void = () => {}, options: SimOptions = { tracks: ['Drums', { name: 'Bass', volumeDb: -4 }, 'Strings'] }, prepare?: (logic: SimLogic) => void) {
   const all = await together('mcpl', options, undefined, prepare);
   const { logic } = all;
-  logic.wires.ui!.regions = async () => [{ name: 'Song', start: '1 bar', end: '49 bars', track: 1 }];
+  const { regions } = logic.wires.ui!;
+  // Asked first, because Logic tells nothing while it shows automation.
+  logic.wires.ui!.regions = async (...asked) => { await regions!(...asked); return [{ name: 'Song', start: '1 bar', end: '49 bars', track: 1 }]; };
   await logic.wires.ui!.playhead!(logic.front, 3);
   await logic.clock.pass(5000);
   change(logic);
@@ -225,6 +227,34 @@ test('an open end looks for old points up to the last region', async () => {
   for (const curve of ['5 -6, 20 as before', '14 -6 ~ 16 0']) assert.match(await line({ curve }), /Its old points would stay between the new ones/); // to the end or not: they are in the way
   assert.match(await line({ curve: '5 -6, 6 as before' }), /^The volume of track 2 "Bass" moves now/);
   assert.equal(drawn(2).length, already + 4);
+  await hangUp();
+});
+
+test('a second line knows where the song ends, too: the first one steps aside for that look', async () => {
+  const { whole, logic, hangUp } = await studio();
+  const { pane } = logic.wires.ui!, pressed: [string, boolean][] = [];
+  logic.wires.ui!.pane = async (seen, which, shown) => { pressed.push([which, shown]); return pane!(seen, which, shown); };
+  const drums = { track: 1, name: 'Drums' };
+  assert.match(await whole({ ...drums, curve: '13- | -6 ~ -12 _ |' }), /\n  regions: "Song" bars 1-48\n/);
+  assert.deepEqual(pressed, [], 'there was nothing to hide');
+
+  const second = await whole({ ...drums, what: 'pan', curve: '13- | L30 _ R20 _ |' });
+  assert.match(second, /\n  regions: "Song" bars 1-48\n/);
+  assert.doesNotMatch(second, /can't see where the song ends|hide that/);
+  assert.deepEqual([pressed.splice(0), logic.automation.shown], [[['Automation', false]], true], 'the new line shows it again');
+
+  assert.match(await whole({ ...drums, curve: '13-14 | -3 |' }), /moves already/);
+  assert.deepEqual([pressed.splice(0), logic.automation.shown], [[['Automation', false], ['Automation', true]], true], 'a refusal leaves the lines in sight, too');
+
+  assert.match(await whole({ curve: '13-14 | -3 |' }), /\nTrack 2 "Bass".*\n(?:  .*\n)*  regions: none\n/, 'that one lies on another track');
+  const { regions } = logic.wires.ui!;
+  logic.wires.ui!.regions = async (...asked) => (await regions!(...asked)).map(({ track, ...rest }) => rest);
+  assert.match(await whole({ what: 'pan', curve: '13-14 | L10 |' }), /\n  not looked at: .*regions \(/, 'and nobody knows on which this one lies');
+  pressed.length = 0;
+
+  logic.wires.ui!.views = async () => ({});
+  assert.match(await whole({ name: 'Strings', track: 3, curve: '13- | -6 |' }), /We can't see where the song ends/);
+  assert.deepEqual(pressed, [], 'nobody presses a switch that can\'t be told for certain');
   await hangUp();
 });
 

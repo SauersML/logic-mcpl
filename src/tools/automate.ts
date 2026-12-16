@@ -3,11 +3,12 @@ import type { Desk } from '../desk.js';
 import { notAtRest } from '../logic.js';
 import type { Mixer } from '../mixer.js';
 import { near, onTheStrip, theKnob, type Knobs, type Mover, type Seen } from '../movers.js';
+import { automationAside, type Aside } from '../panes.js';
 import type { Known, LookAt } from '../picture.js';
 import type { Tool } from '../server.js';
 import { songName } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
-import type { Clock, Front, UiWire } from '../wires.js';
+import type { Clock, Front, Region, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
 
 /**
@@ -57,6 +58,7 @@ export interface Drawing {
 interface Asked { track?: number; name: string; what: string; plugin?: string; slot?: number; curve: string; canWait?: boolean }
 
 export function automateTool(drawing: Drawing): Tool {
+  const aside = automationAside(drawing, () => notAtRest(drawing.desk.transport));
   return {
     name: 'logic_automate',
     description: `Make a track's volume${drawing.knobs ? ', its pan or a knob of its plug-ins' : ' or pan'} move during the song. It draws Logic's own track automation, which the person sees and can go on editing. `
@@ -78,10 +80,10 @@ export function automateTool(drawing: Drawing): Tool {
       canWait: { type: 'boolean', description: `true draws a line with more than ${MOST_POINTS} corners too, up to ${MOST_WAITED_FOR}. Logic is busy with it all that time` },
     },
     required: ['name', 'what', 'curve'],
-    async run(asked: Asked, cancelled) {
-      const { said, which, lines } = await drawLine(asked, drawing, cancelled);
-      return `${said}\n\n${await drawing.lookAt(which, { lines })}`;
-    },
+    run: (asked: Asked, cancelled) => aside.during(async () => {
+      const { said, which, ...known } = await drawLine(asked, { ...drawing, aside }, cancelled);
+      return `${said}\n\n${await drawing.lookAt(which, known)}`;
+    }),
   };
 }
 
@@ -97,7 +99,7 @@ export class MovesAlready extends Error {
  * Draws one line, for the tool above and for whoever puts a whole song together. If it rejects with a HalfALine, something
  * was drawn. With any other error nothing was, and the song can go on without this line. The message says what isn't as before.
  */
-export async function drawLine({ track, name, what: called, plugin, slot, curve, canWait }: Asked, { ui, desk, mixer, knobs, clock, time, drew }: Omit<Drawing, 'lookAt'>, cancelled: AbortSignal): Promise<{ said: string; which: { number: number; name: string }; lines: NonNullable<Known['lines']> }> {
+export async function drawLine({ track, name, what: called, plugin, slot, curve, canWait }: Asked, { ui, desk, mixer, knobs, clock, time, drew, aside }: Omit<Drawing, 'lookAt'> & { aside?: Pick<Aside, 'hide'> }, cancelled: AbortSignal): Promise<{ said: string; which: { number: number; name: string }; lines: NonNullable<Known['lines']>; regions?: Region[] }> {
   const strip = movingOf(called, plugin ?? slot, knobs !== undefined);
   let mover = strip && onTheStrip(strip, mixer, ui);
   const song = time();
@@ -189,7 +191,10 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
     let span = 0; // from the line's lowest value to its highest, once we know them
     const move = async (value: number): Promise<Seen> => ours = await thing.put(which, value, span);
 
-    const end = await songEnd(ui, home, line);
+    // An older line may be in sight, and then Logic doesn't tell where the song ends. Ours shows automation again.
+    await aside?.hide().catch(() => {});
+    const regions = await ui.regions?.(await front(home)).catch(() => undefined);
+    const end = songEnd(regions ?? [], line);
     const before = new Map<number, Seen>();
     const old = (at: number) => before.get(at)!.value;
     let seenTo: number | undefined; // how far we looked, if nobody can tell where the song ends
@@ -281,7 +286,10 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
       seenTo === undefined ? '' : `We can't see where the song ends, and have looked for older points only up to ${placeText(seenTo, line)}: any that come later are still there.`,
       back,
     ].filter(Boolean).join(' ');
-    return { said, which: { number: which.number, name: which.name }, lines: there.map((stretch) => spanOf(thing, stretch, line)) };
+    return {
+      said, which: { number: which.number, name: which.name }, lines: there.map((stretch) => spanOf(thing, stretch, line)),
+      ...(regions?.every(({ track: on }) => on !== undefined) && { regions: regions.filter(({ track: on }) => on === which.number) }),
+    };
   } catch (error) {
     tidying = true;
     const said = [`${reasonOf(error)}. ${left}.`, await putBack?.()].filter(Boolean).join(' ');
@@ -325,8 +333,7 @@ function chosen({ tracks, all }: Awaited<ReturnType<UiWire['tracks']>>, asked: {
 }
 
 /** Where the song's last region ends, in ticks. Undefined if nobody can tell. */
-async function songEnd(ui: UiWire, front: Front, { bar }: Written): Promise<number | undefined> {
-  const regions = await ui.regions?.(front).catch(() => undefined) ?? [];
+function songEnd(regions: Region[], { bar }: Written): number | undefined {
   const ends = regions.map(({ end }) => Number(/^\s*(\d+) bars?\b/.exec(end)?.[1])).filter((n) => n > 0);
   return ends.length ? Math.max(...ends) * bar : undefined; // perhaps it ends within that bar
 }
