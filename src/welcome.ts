@@ -10,7 +10,7 @@ const WISHES: { what: string; by?: string | string[] }[] = [
   { what: 'setting the tempo of a song that is there' },
   { what: 'adding an effect', by: 'logic_effect' },
   { what: 'one room or echo for several tracks, with sends to a bus', by: 'logic_send' },
-  { what: 'changing or removing an effect' },
+  { what: "taking out an effect that you haven't put there" },
   { what: 'a track volume that changes during the song', by: 'logic_automate' },
   { what: 'bringing in audio files', by: 'logic_import_audio' },
   { what: 'bouncing the song to a file', by: 'logic_bounce' },
@@ -22,6 +22,16 @@ const WISHES: { what: string; by?: string | string[] }[] = [
   { what: 'taking back a part', by: ['logic_remove_part', 'logic_do'] },
   { what: "removing a track of the person's", by: 'logic_do' }, // Delete Track is in a menu, and logic_do asks before it
   { what: "and whatever else is only in Logic's menus, such as cutting, copying, stacks, colors and undo", by: 'logic_do' },
+];
+
+/** From nothing to a whole song, for an agent that has never seen Logic. */
+const WAY: [tool: string, does?: string][] = [
+  ['logic_new_song'],
+  ['logic_write_part', 'for each part'],
+  ['logic_sound'],
+  ['logic_set_track', 'for the levels'],
+  ['logic_play_through', 'to check them'],
+  ['logic_bounce', 'for the file'],
 ];
 
 /** The tools that WISHES has been checked against. A test asks for each new one, so that nothing here gets out of date. */
@@ -61,7 +71,9 @@ export const CHECKED = [
 export function welcome(has: (tool: string) => boolean): string {
   if (!has('logic_transport')) return "Logic Pro can't be reached, so nothing in it can be changed from here. logic_session says why.";
   const missing = WISHES.filter(({ by = [] }) => ![by].flat().some(has)).map(({ what }) => what);
+  const way = WAY.filter(([tool]) => has(tool)).map((step) => step.join(' ')).join(', ');
   return "This is Logic Pro on somebody's Mac, and the song in it is theirs. Look with logic_session before you change anything. What it doesn't show, ask the person. "
+    + (has('logic_new_song') ? `A song from nothing: ${way}. ` : '')
     + (missing.length ? `Not possible here yet: ${missing.join(', ')}. If that is what they want, say so right away, and do the part that is possible. ` : '')
     + (has('logic_find') ? 'logic_find tells where they find something in Logic themselves.' : '');
 }

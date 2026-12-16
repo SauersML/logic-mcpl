@@ -122,15 +122,16 @@ export function soundTool(
 
   return {
     name: 'logic_sound',
-    description: 'Choose the sound of a software instrument track. logic_find with among: "sounds" tells which there are: copy its line as it stands. "Sculpture > ?" lists the settings of one instrument, or the folders they are in, and changes nothing. '
-      + 'A sound is an instrument of Logic with one of its own settings. It selects the track. The notes and the effects stay as they are. '
-      + 'A setting gives its name to a track that still has its name from Logic. An instrument alone renames nothing, so a track can go on being called after a sound that it no longer has. '
+    description: 'Choose the sound of a software instrument track, in place of the one it has: an instrument of Logic, best with one of its settings. logic_find with among: "sounds" tells which there are: copy its line as it stands. "Sculpture > ?" lists the settings of one instrument, or the folders they are in, and changes nothing. '
+      + (ui.strip.knobs ? 'To turn single knobs of it, logic_plugin. ' : '') + (ui.strip.add ? 'To put an effect behind it, logic_effect. ' : '')
+      + 'It selects the track. The notes and the effects stay as they are. '
+      + 'A setting gives its name to a track that still has its name from Logic. An instrument alone renames nothing. '
       + 'An Audio Unit works too: its name in Logic\'s menu, or "AU Instruments > maker > name > preset". Only while Logic is stopped. '
-      + 'The answer says what the slot says afterwards. Nobody has listened: whether it fits, the person hears.',
+      + 'Nobody has listened: whether it fits, the person hears.',
     effect: 'edits',
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
-      name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
+      name: { type: 'string', minLength: 1, description: 'Its name, as a check' },
       sound: { type: 'string', minLength: 1, maxLength: 200, description: '"Sculpture > 08 Plucked Instruments > Nylon Fingered Guitar". "Nylon Fingered Guitar" is enough if there is only one. "Sculpture" alone chooses just the instrument' },
       replaces: { type: 'string', minLength: 1, description: 'What the slot says now. Needed only if you did not put that there yourself: it goes, and so does what is set in it' },
     },

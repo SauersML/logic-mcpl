@@ -149,14 +149,14 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
   return {
     name: 'logic_play_through',
     description: 'Hear some bars of the song in numbers: it plays them, and tells how loud each track and the output got, what clipped and what stayed silent. '
-      + "It can be heard in the room, at the volume the Mac has now, so ask first if that may surprise somebody. It takes as long as the music does: 4 bars at 120 bpm are 8 seconds, and a whole song is minutes. "
+      + "It can be heard in the room, at the volume the Mac has now, so ask first if that may surprise somebody. It takes as long as the music does, and makes no file. "
       + "Logic must be stopped, with cycle off. If its Mixer is closed, it is opened for this and closed again. If somebody stops or moves the song meanwhile, it stays as they want it. "
       + 'A track may go over 0 dB without harm, the output may not. How it sounds can\'t be told from here.',
     effect: 'edits',
     busy: 'Logic is playing the song through',
     args: {
       ...(ui.playhead && { firstBar: { type: 'integer' as const, minimum: 1, maximum: 998, description: 'Where it begins; 1 if left out' } }),
-      lastBar: { type: 'integer', minimum: 1, maximum: 998, description: 'It plays to the end of this bar' },
+      lastBar: { type: 'integer', minimum: 1, maximum: 998, description: ui.playhead ? 'It plays to the end of this bar' : 'It plays from bar 1 to the end of this bar' },
     },
     required: ['lastBar'],
     run: async ({ firstBar = 1, lastBar }: { firstBar?: number; lastBar: number }, cancelled) => {

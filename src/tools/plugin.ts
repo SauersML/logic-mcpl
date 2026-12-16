@@ -15,9 +15,9 @@ export function pluginTool(ui: Readable, mixer: Pick<Mixer, 'select'>, session: 
   const turns = canTurnKnobs(ui);
   return {
     name: 'logic_plugin',
-    description: "What is on a track: its instrument and its effects. With `plugin`, all knobs of that one by name, and what each says now, in Logic's words. "
+    description: "What is on a track already: its instrument and its effects. To choose another sound, take logic_sound. With `plugin`, all knobs of that one by name, and what each says now, in Logic's words. "
       + (turns ? 'With `set` it turns knobs until Logic shows what you asked for, and answers with the old and the new value of each. ' : '')
-      + 'It selects the track, and for the knobs it opens the plug-in\'s window and closes it again, and with it any other plug-in window that was open under this track\'s name. Only while Logic is stopped.'
+      + 'It selects the track, and for the knobs it opens the plug-in\'s window and closes it again, and with it any other that was open under this track\'s name. Only while Logic is stopped.'
       + (turns ? " Logic's Undo doesn't bring a knob back: set it to its old value." : ' It changes no knob.'),
     effect: 'edits', // the selection, windows, and knobs
     args: {

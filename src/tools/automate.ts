@@ -58,9 +58,10 @@ interface Asked { track?: number; name: string; what: string; plugin?: string; s
 export function automateTool(drawing: Drawing): Tool {
   return {
     name: 'logic_automate',
-    description: `Makes a track's volume${drawing.knobs ? ', its pan or a knob of its plug-ins' : ' or pan'} move over time. It draws a line that the person sees on the track and can go on editing: Logic's own track automation. `
-      + 'Afterwards it reads the line back from Logic. Logic must be stopped, nothing is played. It takes about four seconds for each corner of the line. '
-      + "Bars where it moves already are refused, because old points can't be taken out yet.\n\n"
+    description: `Make a track's volume${drawing.knobs ? ', its pan or a knob of its plug-ins' : ' or pan'} move during the song. It draws Logic's own track automation, which the person sees and can go on editing. `
+      + 'For a level that stays, take logic_set_track; for a swell inside one part, its expression line in logic_write_part. '
+      + 'Afterwards it reads the line back from Logic. Logic must be stopped, nothing is played. About four seconds for each corner of the line. '
+      + "No tool can correct a line yet: bars where it moves already are refused, so plan it whole.\n\n"
       + LINE_NOTATION,
     effect: 'edits',
     busy: 'Logic is drawing an automation line',

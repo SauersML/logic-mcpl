@@ -216,7 +216,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     args: {
       files: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 48, description: 'Whole paths, in the order of the tracks from the top' },
       tempo: { type: 'number', minimum: 5, maximum: 990, description: 'The tempo they were made at, in bpm' },
-      bar: { type: 'integer', minimum: 1, description: 'Where they begin; 1 if left out. For any other bar the playhead must stand there already' },
+      bar: { type: 'integer', minimum: 1, description: 'Where they begin; 1 if left out. For any other bar the person has to put the playhead there first' },
       check: { type: 'boolean', description: 'Only look at the files' },
     },
     required: ['files', 'tempo'],
