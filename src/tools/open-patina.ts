@@ -15,12 +15,16 @@ import { decibels, panned, quoted } from '../view.js';
 import type { Clock, Front, UiWire } from '../wires.js';
 import { addTrack, notNow } from './add-track.js';
 import type { Saw } from './add-track.js';
-import { HalfALine } from './automate.js';
+import { HalfALine, minutesFor } from './automate.js';
 import { reasonOf } from './bounce.js';
 import { canPlace } from './place-part.js';
 
 /** Where Logic's faders end. */
 const [LOWEST, HIGHEST] = [-60, 6];
+/** logic_automate wants to hear that we can wait if a line has more corners than 50, and it may add one at each end. */
+const SHORT = 48;
+/** Minutes. A song that takes longer is only begun if whoever asks can wait. */
+const LONG = 10;
 /** So far apart, two volumes are not the same. */
 const NEAR_DB = 0.15;
 
@@ -164,7 +168,7 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
           continue;
         }
         await use('logic_transport', { action: 'to start' }, cancelled); // logic_automate goes back there, and then its fader says how the song begins
-        const line = { track: seat.number, name: seat.name, what: lane.knob, ...(!lane.on && { plugin: track.plugIn.name }), curve: lineText(withinReach(lane), song.frame.time) };
+        const line = { track: seat.number, name: seat.name, what: lane.knob, ...(!lane.on && { plugin: track.plugIn.name }), curve: lineText(withinReach(lane), song.frame.time), ...(lane.points.length > SHORT && { canWait: true }) };
         const call = `logic_automate ${JSON.stringify(line)}`, key = JSON.stringify([home, track.name, lane.on, lane.knob]);
         try {
           await use('logic_automate', line, cancelled);
@@ -238,25 +242,30 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
     checksItself: true,
     args: {
       path: { type: 'string', minLength: 1, description: 'The whole path of the folder that `patina --play x.song --export-logic FOLDER` has written' },
+      canWait: { type: 'boolean', description: `true begins a song that takes longer than about ${LONG} minutes too. Nobody can use Logic all that time` },
       goOn: { type: 'boolean', description: 'true goes on in the open song of that name, although it wasn\'t made since this server started. It is saved then, with whatever the person has changed in it' },
     },
     required: ['path'],
-    run: ({ path, goOn }: { path: string; goOn?: boolean }, cancelled) => aside.during(async () => {
+    run: ({ path, goOn, canWait }: { path: string; goOn?: boolean; canWait?: boolean }, cancelled) => aside.during(async () => {
       const refuse = (why: string): never => { throw new Error(`${why}. Nothing was done.`); };
       replaced = [];
       const song = await read(path).catch((error) => refuse(`${quoted(path, 300)} can't be laid out: ${reasonOf(error)}`));
       const home = join(folder, `${song.name}.logicx`), called = quoted(song.name, 100);
       const front = await ui.front().catch((error) => refuse(reasonOf(error)));
+      const wanted = song.tracks.filter((track) => isPlayed(track) || audio), files = song.tracks.filter((track) => !wanted.includes(track));
       let made: string | undefined;
       if (isSong(front, home)) {
         if (!ours.has(front) && !goOn) refuse(`${called} is open in Logic, and it wasn't made since this server started. If it is the one that was begun from here, call again with goOn: true. Then what is missing goes below its last track, and the song is saved, with whatever else has changed in it`);
       } else {
         if (await disk.times(home)) refuse(`There is a song ${called} already in ${quoted(folder, 300)}. If it was begun from here, open it in Logic and call again with goOn: true`);
+        const corners = wanted.flatMap((track) => (isPlayed(track) ? track.lanes : [])).filter(({ on }) => on || knobs).reduce((sum, { points }) => sum + points.length, 0);
+        const minutes = Math.round(wanted.length + minutesFor(corners));
+        if (minutes > LONG && !canWait) refuse(`This song takes about ${minutes} minutes, and nobody can use Logic all that time. It can be stopped at any point, and the next call goes on from there. If that is fine, call again with canWait: true`);
         const said = String(await use('logic_new_song', { name: song.name, from: song.midi }, cancelled));
         made = said.split('\n').filter((line) => !line.startsWith('All of that is from')).join('\n'); // it says that the notes stay out, and here they come next
       }
 
-      const done: Laid[] = [], wanted = song.tracks.filter((track) => isPlayed(track) || audio), files = song.tracks.filter((track) => !wanted.includes(track));
+      const done: Laid[] = [];
       for (const track of wanted) {
         try {
           done.push(await lay(track, song, home, cancelled));
