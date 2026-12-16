@@ -42,6 +42,8 @@ export interface SimOptions {
   /** Tracks from the top. A bare name is a software instrument. */
   tracks?: (string | (Partial<Strip> & { name: string }))[];
   tempo?: number;
+  /** What the third number of the time display counts in, 16 for sixteenths. A person can change it in the LCD [manual]. */
+  division?: number;
   beatsPerBar?: number;
   /** Bars of count-in before a recording. One is a [guess] at Logic's own setting. */
   countIn?: number;
@@ -67,6 +69,7 @@ export class SimLogic {
   readonly master = strip({ name: 'Master', kind: 'master' });
   selected: Strip;
   tempo: number;
+  private readonly division: number;
   click = false;
   /** In ticks. Bars 1 to 4 are a [guess] at a new song's own setting. */
   cycle = { on: false, from: 0, to: 16 * QUARTER };
@@ -107,6 +110,7 @@ export class SimLogic {
     this.tracks = (options.tracks ?? []).map((track) => strip(typeof track === 'string' ? { name: track } : track));
     this.selected = this.tracks[0] ?? this.stereoOut;
     this.tempo = options.tempo ?? 120;
+    this.division = options.division ?? 16;
     this.bar = (options.beatsPerBar ?? 4) * QUARTER;
     this.countIn = options.countIn ?? 1;
     this.answerMs = options.answerMs ?? 30;
@@ -132,6 +136,19 @@ export class SimLogic {
   // --- What a person does in Logic's window -------------------------------
 
   /** Where the playhead is, in ticks from bar 1. */
+  /** The song goes on at another tempo from here, as its tempo track may have it. */
+  changeTempo(tempo: number): void {
+    this.locate(this.position);
+    this.tempo = tempo;
+  }
+
+  /** The person puts the playhead at this tick, also while it runs. */
+  locate(ticks: number): void {
+    this.place = ticks;
+    this.since = this.clock.now();
+    this.show();
+  }
+
   get position(): number {
     if (this.running === 'stopped') return this.place;
     const there = this.place + ((this.clock.now() - this.since) * this.tempo * QUARTER) / 60_000;
@@ -349,8 +366,8 @@ export class SimLogic {
     let text: string;
     if (this.beats) {
       const bar = String(Math.floor(ticks / this.bar) + 1).padStart(3).slice(-3);
-      const sixteenth = QUARTER / 4;
-      text = bar + two(Math.floor(inBar / QUARTER) + 1) + two(Math.floor((inBar % QUARTER) / sixteenth) + 1) + String((inBar % sixteenth) + 1).padStart(3, '0');
+      const step = (QUARTER * 4) / this.division;
+      text = bar + two(Math.floor(inBar / QUARTER) + 1) + two(Math.floor((inBar % QUARTER) / step) + 1) + String((inBar % step) + 1).padStart(3, '0');
     } else {
       // Bar 1 at one hour, 25 frames: [guess].
       const seconds = 3600 + (ticks * 60) / (this.tempo * QUARTER);
