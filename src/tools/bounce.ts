@@ -13,9 +13,11 @@ import { notNow } from './add-track.js';
 const LOOKS = [500, 1000, 2000];
 /** Guess. How long Logic needs to show a changed setting. */
 const SETTLE_MS = 300;
+/** Guess. How long the Bounce window needs to go after Cancel. */
+const GONE_MS = 500;
 /** This long after the call began, nobody waits for the file any more, and it comes as news: clients give up on calls after a minute or so. Only the windows can take longer. */
 const WAIT_MS = 40_000;
-/** So long we watch the folder if a person has to finish it. */
+/** So long we watch the folder if a person has to finish it, or if Logic may take real time. */
 const PERSON_MS = 30 * 60_000;
 
 /**
@@ -43,8 +45,17 @@ const LOGIC = {
     { kind: 'CheckBox', name: 'Include Audio Tail', to: true },
     { kind: 'CheckBox', name: 'Add to Project', to: false },
     { kind: 'CheckBox', name: 'Add to Apple Music Library', to: false },
-    // Not "Mode:". "Automatic" takes real time where a song needs it, for instruments outside the Mac.
   ],
+  /**
+   * Not a wish: only the person knows whether a song needs real time. In real
+   * time Logic plays all of it through the speakers. The pop-up has no name
+   * and comes right after this text [measured]. "Automatic" takes real time
+   * for instruments outside the Mac, and nothing in the window tells.
+   */
+  mode: 'Mode:',
+  silent: /^offline$/i,
+  depends: /^automatic$/i,
+  loud: /^real[- ]?time$/i,
   /** Only the first window has this. */
   first: { kind: 'CheckBox', name: 'Add to Project' },
   /** Two texts. The place itself has no name and comes right after each. */
@@ -64,8 +75,11 @@ const LOGIC = {
 /** A window of ours is open, and we don't touch it any more. A person can finish it. */
 class YourTurn extends Error {}
 
-/** The bars that have to be in the file. */
-type Bars = { firstBar?: number; lastBar?: number };
+/** Logic would play the song aloud, or nobody can tell. Nothing was changed yet, so our window goes away again. */
+class Aloud extends YourTurn {}
+
+/** The bars that have to be in the file, and whether Logic may play the song aloud for it. */
+type How = { firstBar?: number; lastBar?: number; aloud?: boolean };
 
 type Pressing = { dialog: DialogUi; clock: Clock; cancelled: AbortSignal };
 
@@ -77,9 +91,11 @@ export { YourTurn, change, confirm, one, opened, reasonOf, said };
  * Every setting is read back, and each window is confirmed only as it was
  * read. Returns what there is to say about it.
  */
-async function press(goal: Target, { firstBar = 1, lastBar }: Bars, on: Pressing, disk: Disk): Promise<string[]> {
+async function press(goal: Target, { firstBar = 1, lastBar, aloud = false }: How, on: Pressing, disk: Disk): Promise<string[]> {
   const notes: string[] = [];
   let seen = await opened(on, (list) => one(list, LOGIC.first) !== undefined, 'the Bounce window');
+  const mode = modeOf(seen);
+  notes.push(heardWith(mode, aloud)); // before anything is changed
 
   const changed: string[] = [];
   for (const { kind, name, to } of LOGIC.wishes) {
@@ -101,6 +117,7 @@ async function press(goal: Target, { firstBar = 1, lastBar }: Bars, on: Pressing
   if (lastBar !== undefined && to.bar <= lastBar) throw new YourTurn(`"End" is ${to.later ? 'within' : 'at'} bar ${to.bar}, so bar ${lastBar} would be missing or cut off. Perhaps something is selected in the song`);
   notes.push(`It goes from bar ${from.bar} to ${to.later ? 'within' : 'the beginning of'} bar ${to.bar}.${lastBar === undefined ? ' You gave no last bar, so make sure that the song has nothing after that.' : ''}`);
 
+  if (modeOf(seen) !== mode) throw new YourTurn(`"Mode:" was ${said(mode)}, and now it shows ${said(modeOf(seen))}`);
   await confirm(on, seen, one(seen, LOGIC.ok), '"OK" in the Bounce window');
   seen = await opened(on, (list) => one(list, LOGIC.nameField) !== undefined, 'the window for the name');
 
@@ -179,6 +196,24 @@ function placeOf(list: Control[], name: string): { bar: number; later: boolean }
   return bar === undefined ? undefined : { bar: Number(bar), later: (rest.match(/\d+/g) ?? []).some((part) => Number(part) !== 1) };
 }
 
+/** What the pop-up right after "Mode:" shows. */
+function modeOf(list: Control[]): Control['value'] {
+  const text = one(list, { kind: 'StaticText', value: LOGIC.mode });
+  const next = text === undefined ? undefined : list[text + 1];
+  return next?.kind === 'PopUpButton' ? next.value : undefined;
+}
+
+/** What everybody near the Mac will hear of it. Unless `aloud`, it throws if that is the song, or if nobody can tell. */
+function heardWith(mode: Control['value'], aloud: boolean): string {
+  const shown = String(mode ?? '');
+  if (LOGIC.silent.test(shown)) return `"Mode:" is ${said(mode)}, so nothing is played aloud.`;
+  if (LOGIC.depends.test(shown)) return `"Mode:" is ${said(mode)}, so the song is played aloud only if it has an instrument outside the Mac.`;
+  const loud = LOGIC.loud.test(shown);
+  if (aloud) return loud ? `"Mode:" is ${said(mode)}, so Logic plays the song aloud, and it takes as long as the song.` : `"Mode:" shows ${said(mode)}, so Logic may play the song aloud.`;
+  throw new Aloud(loud ? `Logic would play the whole song aloud, because "Mode:" in its Bounce window is ${said(mode)}`
+    : `Logic might play the whole song aloud: "Mode:" in its Bounce window shows ${said(mode)}, and that tells us nothing`);
+}
+
 /** The save window shows only a folder's last name, and a song in a folder of its own may have its own "Bounces" there [guess]. */
 function elsewhere(folder: string, project: string | null | undefined): string {
   const other = project && join(dirname(project), basename(folder));
@@ -216,7 +251,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
   /** Ends the watch over the last bounce, if that is still to come. */
   let forget = new AbortController();
 
-  const run = async ({ name, ...bars }: { name: string } & Bars, cancelled: AbortSignal): Promise<string> => {
+  const run = async ({ name, ...how }: { name: string } & How, cancelled: AbortSignal): Promise<string> => {
     const began = clock.now();
     const why = notReady(session(), soloed());
     if (why) throw new Error(`${why}. Nothing was done.`);
@@ -235,19 +270,26 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     });
     let notes: string[];
     try {
-      notes = [...(about ? [about] : []), ...await press(goal, bars, { dialog, clock, cancelled }, disk)];
+      notes = [...(about ? [about] : []), ...await press(goal, how, { dialog, clock, cancelled }, disk)];
     } catch (error) {
       if (!(error instanceof YourTurn)) throw error;
       if (cancelled.aborted) {
         await letGo(dialog);
         throw new Error('Cancelled. Nothing was bounced.');
       }
+      if (error instanceof Aloud) {
+        await letGo(dialog);
+        await pause(clock, GONE_MS);
+        const gone = await ui.front().then((now) => now.dialog === null, () => false);
+        throw new Error(`${error.message}. Nothing was bounced, and ${gone ? 'the window is closed again' : 'the window may still be open: then nothing else works in Logic until someone presses Cancel there'}. `
+          + `Someone can choose Offline at "Mode:" there, in ${LOGIC.menu.join(' > ')}, or you send aloud: true if the person wants to hear the song.`);
+      }
       const call = `Not bounced yet: ${error.message}. We leave the window as it is, and until it is closed nothing else works in Logic. `
-        + `Someone has to finish it there: Uncompressed, WAVE, Normalize off, Add to Project off, Start and End around the whole song, then OK, the name ${quoted(name, 100)}, the folder ${quoted(folder, 300)}, and Bounce. Or press Cancel.`;
+        + `Someone has to finish it there: Uncompressed, WAVE, Normalize off, Add to Project off, Mode on Offline or Automatic, Start and End around the whole song, then OK, the name ${quoted(name, 100)}, the folder ${quoted(folder, 300)}, and Bounce. Or press Cancel.`;
       tellLater(watch(PERSON_MS), goal, []);
       throw new Error(`${call} We watch that folder, and you will hear when the file is there.`);
     }
-    const file = watch();
+    const file = watch(how.aloud ? PERSON_MS : undefined); // in real time a file may take as long as the song to come
     const done = await Promise.race([file, pause(clock, Math.max(0, began + WAIT_MS - clock.now()))]);
     if (done) return [described(done), ...notes].join('\n');
     tellLater(file, goal, notes);
@@ -268,6 +310,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     name: 'logic_bounce',
     description: `Bounce the song: write it to a new WAVE file, 24 bit, at the level of the mix, in ${folder}. Never over an old file. `
       + 'Give lastBar, or the end may be cut off unnoticed: with regions selected, Logic bounces only as far as they go. You get its path, length, peak, loudness and a picture of the level. '
+      + 'It is not bounced if Logic would play the song aloud for that, which it does with "Mode:" on Realtime in its Bounce window. With Automatic it does so only for instruments outside the Mac, and nobody can tell beforehand. '
       + 'Logic must be stopped, with cycle and click off and no track soloed. If a window in Logic is not as we expect it, a person has to finish it, and the answer says how.',
     effect: 'edits',
     busy: 'Logic is bouncing',
@@ -275,6 +318,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
       name: { type: 'string', description: 'The name of the file, without folder or ending' },
       firstBar: { type: 'integer', minimum: 1, description: 'The first bar that has to be in the file. 1 if left out' },
       lastBar: { type: 'integer', minimum: 1, description: 'The last bar with music in it' },
+      aloud: { type: 'boolean', description: 'true bounces also if Logic plays the whole song aloud meanwhile. Only if the person wants that' },
     },
     required: ['name'],
     run,
