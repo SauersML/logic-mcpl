@@ -43,7 +43,8 @@ export function readCommands(strings: string, quickHelp = ''): Command[] {
       if (!/[a-z]/i.test(name) || name.includes('%')) continue; // "%@" is filled in while Logic runs
       const command = found.get(name) ?? { name, keys: [], menus: [] };
       found.set(name, command);
-      for (const [, key, , place = ''] of uses as RegExpExecArray[]) {
+      for (const [, key, , noted = ''] of uses as RegExpExecArray[]) {
+        const place = noted.replace(/^[^:>]*!\s*/, ''); // "always disabled! Record > …" is a word to the translator
         const places = key ? command.keys : command.menus;
         if (!places.includes(place)) places.push(place);
       }
@@ -212,7 +213,8 @@ export class Finder<T extends Findable> {
  * Tracks as Audio Files…". With Live Loops in view, "Regions" is called "Regions/Cells".
  */
 export function meaning({ name, menus = [] }: Findable): string {
-  return words(inMenu(name, menus[0] ?? '').replace(/\/(?:cells?|scenes?)\b/gi, '')).sort().join(' ');
+  // In their order: "Name Track by Region Name" is the opposite of "Name Regions by Track Name".
+  return words(inMenu(name, menus[0] ?? '').replace(/\/(?:cells?|scenes?)\b/gi, '')).join(' ');
 }
 
 /** A command with the name of its submenu. */
