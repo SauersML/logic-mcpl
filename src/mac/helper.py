@@ -213,7 +213,7 @@ def answer(windows, order, greeters):
         if order["do"] == "push":
             return {"result": dialog.push(windows, order["seen"], order["which"])}
         if order["do"] == "pick":
-            return {"result": dialog.pick(windows, order["seen"], order["folder"], order["name"])}
+            return {"result": dialog.pick(windows, order["seen"], order["path"])}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
         return {"error": f"{why}. Nothing was {'changed' if order['do'] == 'change' else 'pressed'}." if order["do"] in PRESSES else str(why)}

@@ -476,9 +476,9 @@ class Files(unittest.TestCase):
     def meanwhile(self, seconds):
         self.later()
 
-    def refused(self, why, name="1 Drums.wav", folder="Stems", pressed=()):
+    def refused(self, why, path="/Users/x/Stems/1 Drums.wav", pressed=()):
         with self.assertRaisesRegex((Refused, Unread), why) as caught:
-            dialog.pick(self.windows, dialog.controls(self.windows), folder, name)
+            dialog.pick(self.windows, dialog.controls(self.windows), path)
         self.assertNotIn("lawyer", str(caught.exception))
         self.assertEqual(self.mac.pressed, list(pressed))
         self.mac.pressed = []
@@ -486,20 +486,23 @@ class Files(unittest.TestCase):
     def test_one_file_is_selected_and_opened_and_no_other_is_told(self):
         seen = dialog.controls(self.windows)
         self.assertNotIn("lawyer", str(seen))
-        self.assertEqual(dialog.pick(self.windows, seen, "Stems", "1 Drums.wav"), "pressed")
+        self.assertEqual(dialog.pick(self.windows, seen, "/Users/x/Stems/1 Drums.wav"), "pressed")
         self.assertEqual(self.mac.pressed, ["1 selected", "Open"])
         self.assertEqual([row.get("AXSelected") for row in self.list["AXChildren"]], [False, False, True, False])
 
     def test_a_letter_written_in_two_ways_is_the_same(self):
         self.list["AXChildren"].append(self.row("Cafe\u0301.wav"))
         self.where["AXValue"] = "Me\u0301lodie"
-        self.assertEqual(dialog.pick(self.windows, dialog.controls(self.windows), "M\u00e9lodie", "Caf\u00e9.wav"), "pressed")
+        self.assertEqual(dialog.pick(self.windows, dialog.controls(self.windows), "/Users/x/M\u00e9lodie/Caf\u00e9.wav"), "pressed")
 
     def test_nothing_is_selected_if_it_is_not_that_file(self):
-        self.refused("no file '3 Growl.wav'", "3 Growl.wav")
-        self.refused("doesn't show the folder 'Bounces'", folder="Bounces")
+        growl = "/Users/x/Stems/3 Growl.wav"
+        self.refused("no file '3 Growl.wav'", growl)
+        self.refused("doesn't show the folder 'Bounces'", "/Users/x/Bounces/1 Drums.wav")
+        for path in ("Stems/1 Drums.wav", "/1 Drums.wav", "/Users/x/Stems/", ""):
+            self.refused("not the whole path", path)
         self.list["AXChildren"].append(self.row("3 Growl.wav", AXDisclosureLevel=1))  # in a folder that is open further down
-        self.refused("no file '3 Growl.wav'", "3 Growl.wav")
+        self.refused("no file '3 Growl.wav'", growl)
         self.list["AXChildren"].append(self.row("1 Drums.wav"))
         self.refused("more than one file '1 Drums.wav'")
         self.list["AXIdentifier"] = "IconView"
@@ -511,7 +514,7 @@ class Files(unittest.TestCase):
         seen = dialog.controls(self.windows)
         self.where["AXEnabled"] = False
         with self.assertRaisesRegex(Refused, "not what was seen"):
-            dialog.pick(self.windows, seen, "Stems", "1 Drums.wav")
+            dialog.pick(self.windows, seen, "/Users/x/Stems/1 Drums.wav")
         self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField", "AXSubrole": "AXSearchField", "AXWindow": self.window}
         self.refused("Someone is typing")
 
@@ -535,7 +538,7 @@ class Files(unittest.TestCase):
 
     def test_no_answer_after_the_press_is_unknown(self):
         self.later = lambda: setattr(self.mac, "error", -25204)
-        self.assertEqual(dialog.pick(self.windows, dialog.controls(self.windows), "Stems", "1 Drums.wav"), "unknown")
+        self.assertEqual(dialog.pick(self.windows, dialog.controls(self.windows), "/Users/x/Stems/1 Drums.wav"), "unknown")
         self.assertEqual(self.mac.pressed, ["1 selected", "Open"])
 
 

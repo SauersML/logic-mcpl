@@ -4,6 +4,7 @@ helper.py uses this.
 Every order brings the whole dialog as it was read before. It is read again first, and if anything in it is different,
 nothing happens. So a person who changes something meanwhile is never overruled, and what was checked is what is confirmed.
 """
+from os.path import isabs, split
 from unicodedata import normalize
 
 from windows import DIALOGS, NOT_PRESSED, TEXT_FIELDS, Refused, Unread
@@ -46,10 +47,14 @@ def push(windows, seen, which):
         return pressed(windows.mac.press(element), what.get("name") or "the button")
 
 
-def pick(windows, seen, folder, name):
+def pick(windows, seen, path):
     """In a window for opening a file: selects this one file, looks whether it is so, and presses the button once. Only if
-    the window shows this folder. What else is in the list is never told. Refused means that the button wasn't pressed."""
+    the window shows its folder. What else is in the list is never told. Refused means that the button wasn't pressed."""
     mac, get = windows.mac, windows.mac.get
+    above, name = split(path)
+    folder = split(above)[1]  # the window shows no more than this
+    if not isabs(path) or not folder or not name:
+        raise Refused("That is not the whole path of a file in a folder")
     with mac.asking():
         unchanged(windows, seen)
         rows, table, _ = shelf(windows, folder)

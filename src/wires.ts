@@ -104,12 +104,12 @@ export interface DialogUi {
   press(seen: Control[], which: number): Promise<'pressed' | 'unknown'>;
   /**
    * In a window for opening a file, which our own press has opened: selects
-   * the file `name`, checks that nothing else is selected, and presses the
-   * button once. Only if the window shows `folder`, the last name of a path,
-   * which is all it tells. Rejects if the button wasn't pressed; the file may
-   * be selected then. What else is in the folder is never told.
+   * just this one, looks whether it is so, and presses the button once. Only
+   * if the window shows its folder, of which it tells no more than the last
+   * name. Rejects if the button wasn't pressed: the window is still open then,
+   * and the file may be selected. What else is in the folder is never told.
    */
-  file?(seen: Control[], folder: string, name: string): Promise<'pressed' | 'unknown'>;
+  file?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
 }
 
 /** What may stand between us and Logic on this Mac. */
