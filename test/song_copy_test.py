@@ -207,6 +207,17 @@ class Lists(unittest.TestCase):
         self.assertEqual(file.events(0x200), [b, a, c])
         self.assertEqual([len(one) for one in file.events(0x200)], [32, 48, 16])
 
+    def test_the_first_events_of_a_list_give_it_its_own_number(self):
+        file = song_file.SongFile(paper())
+        def own(number):
+            body = file.part("MSeq", number).body
+            return song_file.u32(body, song_file.after(body, 16) + 172)
+        self.assertEqual((own(0x100), own(0x104)), (0, 0x104))  # the automation of Keys is empty, that of Bass isn't
+        file.write(0x100, [])
+        self.assertEqual((own(0x100), file.data()), (0, paper()))
+        file.write(0x100, file.events(0x104))
+        self.assertEqual(own(0x100), 0x100)
+
     def test_an_event_that_isnt_one(self):
         file, note = song_file.SongFile(paper()), event(0, 60, 100, 480)
         for bad in (b"", note[:20], note[16:], note[:16] + note[:16], struct.pack("<IIII", 0xF1, 0x3FFFFFFF, 0, 0)):
@@ -215,17 +226,23 @@ class Lists(unittest.TestCase):
         self.assertEqual(file.data(), paper())
 
     def test_a_new_list(self):
-        for version in (OLDER, LOGIC_13):
-            file = song_file.SongFile(paper(version), writes=(version,))
-            number = file.new_list(0x200, [event(0, 72, 80, 240)], name="Räume", ticks=2 * BAR, channel=8)
-            new = song_reader.Reading(file.data())
-            self.assertEqual((number, new.length(number), new.notes(number)["notes"]), (0x240 + 4, 2 * BAR, [[0, 72, 80, 240]]))
-            body = new.names[23, number]
-            end = song_reader.behind(body, 16)
-            self.assertEqual((song_reader.said(body, 16), song_reader.number(body, end + 172), song_reader.number(body, end + 204)), ("Räume", number, 8))
-            one, other = new.serials()
-            self.assertEqual((one, len(set(one)), new.astray()), (other, len(one), None))
-            self.assertEqual([p for p in new.all if song_reader.number(p[1], 6) != number], song_reader.Reading(paper(version)).all)
+        file = song_file.SongFile(paper())
+        number = file.new_list(0x200, [event(0, 72, 80, 240)], name="Räume", ticks=2 * BAR, channel=8)
+        new = song_reader.Reading(file.data())
+        self.assertEqual((number, new.length(number), new.notes(number)["notes"]), (0x240 + 4, 2 * BAR, [[0, 72, 80, 240]]))
+        body = new.names[23, number]
+        end = song_reader.behind(body, 16)
+        self.assertEqual((song_reader.said(body, 16), song_reader.number(body, end + 172), song_reader.number(body, end + 204)), ("Räume", number, 8))
+        one, other = new.serials()
+        self.assertEqual((one, len(set(one)), new.astray()), (other, len(one), None))
+        self.assertEqual([p for p in new.all if song_reader.number(p[1], 6) != number], song_reader.Reading(paper()).all)
+
+    def test_no_new_list_in_a_song_of_logic_13(self):
+        file = song_file.SongFile(paper(LOGIC_13), writes=(LOGIC_13,))
+        with self.assertRaises(Refused) as caught:
+            file.new_list(0x200, [event(0, 72, 80, 240)])
+        self.assertIn("a table of all its lists", str(caught.exception))
+        self.assertEqual(file.data(), paper(LOGIC_13))
 
     def test_a_list_with_rows_isnt_built_again(self):
         with self.assertRaises(Refused):

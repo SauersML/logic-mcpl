@@ -19,10 +19,11 @@ number is at 6 in the head, for some kinds with a second one at 10 and a third o
           channel's automation that it belongs to. An older Logic wrote the rows at 0, too: 0x10000 + 814, and 60 for each.
           Logic 13 writes 0x10400 there. In a song where these numbers were too small, Logic dropped the last tracks as it
           opened it, and put their regions on the first one. That it keeps all of them when the numbers are right is a [guess]:
-          they are right in every song that Logic saved.
+          they are right in every song that Logic saved, and go up when it adds a track itself.
 
 Logic 13 makes most bodies longer when it saves a song of an older Logic. The new bytes come at the end, and those named
-here stay where they were.
+here stay where they were. In such a file the Song has a table from 3716 on, with 24 bytes for every list and every channel: its
+group, its number, and 16 bytes that nobody has read yet.
 """
 import struct
 from math import inf, log10
@@ -130,7 +131,8 @@ class SongFile:
         return split(self.part("EvSq", number).body)[0]
 
     def write(self, number, events):
-        """Puts these events into a list, in place of those it has. They get sorted by their tick; those on the same tick stay in the order given."""
+        """Puts these events into a list, in place of those it has. They get sorted by their tick; those on the same tick stay in the order given.
+        A list that was empty gets its own number, as Logic does it."""
         for one in events:
             if not one or len(one) % 16 or one[7] & 0x80 or any(not row & 0x80 for row in one[23::16]) or u32(one, 4) >= LAST:
                 raise Refused("An event isn't built as expected")
@@ -141,10 +143,16 @@ class SongFile:
                     head = heads[u32(one, 32)]
                     struct.pack_into("<h", head, after(head, 16) + 212, -int.from_bytes(one[20:23], "little"))
         piece = self.part("EvSq", number)
-        piece.body[:] = b"".join(bytes(one) for one in sorted(events, key=lambda one: u32(one, 4))) + split(piece.body)[1]
+        old, last = split(piece.body)
+        piece.body[:] = b"".join(bytes(one) for one in sorted(events, key=lambda one: u32(one, 4))) + last
+        if events and not old and number not in (TRACKS, FOLDER):
+            head = self.part("MSeq", number).body
+            struct.pack_into("<I", head, after(head, 16) + 172, number)
 
     def new_list(self, like, events, name=None, ticks=None, channel=None):
         """A list built like the list `like`, with these events. What isn't given stays as it is there. Returns its number. Nothing in the song uses it yet."""
+        if self.version == LOGIC_13:
+            raise Refused("Logic 13 has saved this song, and keeps a table of all its lists. Nobody knows yet how a new one gets into it")
         same = [p for p in self.pieces if p.group == LISTS and p.number == like and p.kind in ("MSeq", "Trak", "EvSq")]
         if [(p.kind, bool(p.body)) for p in same] != [("MSeq", True), ("Trak", False), ("EvSq", True)]:
             raise Refused(f"List {like} isn't one that can be built again")
