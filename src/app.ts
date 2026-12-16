@@ -14,6 +14,7 @@ import { MackieSurface } from './mackie.js';
 import { Mixer } from './mixer.js';
 import { NewsStand } from './news.js';
 import { Server } from './server.js';
+import { OurSongs } from './songs.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
 import { addTrackTool } from './tools/add-track.js';
@@ -25,6 +26,7 @@ import { findTool } from './tools/find.js';
 import { listenTool } from './tools/listen.js';
 import { newSongTool } from './tools/new-song.js';
 import type { Shelf } from './tools/new-song.js';
+import { saveTool } from './tools/save.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { transportTool } from './tools/transport.js';
@@ -122,8 +124,9 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk }));
   }
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
-    server.add(newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
-      folder: songs.folder ?? join(homedir(), 'Music/Logic'), shelf: songs.shelf, saw,
+    const ours = new OurSongs();
+    server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf }, session, ours), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
+      folder: songs.folder ?? join(homedir(), 'Music/Logic'), shelf: songs.shelf, ours, saw,
       told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }),
     }));
   }
