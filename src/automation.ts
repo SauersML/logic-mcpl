@@ -313,6 +313,37 @@ export function stretchText({ say }: LineScale, { points, until }: Stretch, old:
   return `${text}${more}${points.at(-1)!.glides ? ' ~ ' : ', '}${until === undefined ? `and ${TO_THE_END}` : `${placeText(until, written)} as before (${say(old(until))})`}`;
 }
 
+/** A line from elsewhere, as a song of Patina's has it. */
+export interface Lane {
+  /** The knob, as its plug-in calls it. On the track's own strip: volume in dB, or pan from -64 to 63. */
+  knob: string;
+  on?: string;
+  unit?: string;
+  /** [tick from bar 1, value]. Between two of them it goes straight, so a jump is two that are one tick apart. */
+  points: readonly (readonly [at: number, value: number])[];
+}
+
+/** The same line in the notation above. */
+export function lineText({ knob, on, unit, points }: Lane, time: string): string {
+  const { bar, beats } = meter(time);
+  const say = on === 'strip' ? onStrip(knob) : (value: number) => `${Number(value.toFixed(4))}${unit ? ` ${unit}` : ''}`;
+  let text = '';
+  for (const [i, [at, value]] of points.entries()) {
+    const [before, after] = [points[i - 1], points[i + 1]];
+    if (before?.[1] === value && after?.[0] === at + 1) continue; // it stays until just before a jump: the comma says that
+    const jumps = i > 1 && at === points[i - 1]![0] + 1 && points[i - 1]![1] === points[i - 2]![1];
+    text += `${i === 0 ? '' : jumps ? ', ' : ' ~ '}${placeText(at, { bar, beat: bar / beats })} ${say(value)}`;
+  }
+  return `time ${time}\n${text}`;
+}
+
+/** Below what a fader shows is silence, and a pan has whole numbers only. */
+function onStrip(knob: string): (value: number) => string {
+  if (knob === 'volume') return (db) => SCALES.volume.say(db < -60 ? -Infinity : db);
+  if (knob === 'pan') return (pan) => SCALES.pan.say(Math.round(pan));
+  throw new Error(`On a track's strip volume and pan can move, not ${quoted(knob)}`);
+}
+
 /** "13.1" for a beat; "13.1.3" and "13.1.3.20" where that isn't enough. */
 export function placeText(at: number, written: Pick<Written, 'bar' | 'beat'>): string {
   return placeOf(at, written).join('.').replace(/(\.1){1,2}$/, '');
