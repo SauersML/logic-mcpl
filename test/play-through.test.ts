@@ -18,6 +18,7 @@ const BAND: SimOptions['tracks'] = [
 async function setUp({ tracks = BAND, during = [] }: { tracks?: SimOptions['tracks']; during?: [ms: number, what: (logic: SimLogic) => void][] } = {}) {
   const song = await together('mcpl', { tracks, tempo: 120 });
   const { logic, ask, heard } = song;
+  logic.panes.Mixer = true;
   logic.stereoOut.sounds.push(...every(1.24));
   await logic.clock.pass(1000);
   let stops = 0;
@@ -85,6 +86,49 @@ test('in the simulated Logic written notes can be heard, too', async () => {
   await hangUp();
 });
 
+test('a closed Mixer is opened for this, and what it pushed away comes back', async () => {
+  const { logic, play, hangUp } = await setUp();
+  logic.pane('Editors', true);
+  assert.match(await play(1), /^Played bar 1 and stopped\.[^]*"Stereo Out" .*\+1\.2\n\nThe Mixer was opened for this, and the window is as it was before\.$/);
+  assert.deepEqual(logic.panes, { Mixer: false, Editors: true, 'Smart Controls': false });
+  await hangUp();
+});
+
+test('somebody who touches the window or plays on meanwhile keeps it as it is', async () => {
+  const cases: [what: string, during: (logic: SimLogic) => void, why: RegExp, panes: string[]][] = [
+    ['closed by them', (logic) => logic.pane('Mixer', false), /^Played bars 1-3 and stopped\. .* The levels can't be read: the Mixer isn't open any more\. The Mixer was opened for this, and somebody has closed it since\.$/, []],
+    ['another part opened', (logic) => logic.pane('Smart Controls', true), /somebody has closed it since\.$/, ['Smart Controls']],
+    ['played on elsewhere', (logic) => logic.locate(40 * 3840), /^Only in part: .* The Mixer was opened for this, and is still open: Logic is running\.$/, ['Mixer']],
+    ['stopped by them', (logic) => logic.stop(), /^Only in part: it was stopped in bar 2[^]*\n\nThe Mixer was opened for this, and the window is as it was before\.$/, []],
+  ];
+  for (const [what, during, why, panes] of cases) {
+    const { logic, play, hangUp } = await setUp({ during: [[4000, during]] });
+    logic.pane('Mixer', false);
+    assert.match(await play(3), why, what);
+    assert.deepEqual(Object.entries(logic.panes).flatMap(([pane, open]) => (open ? [pane] : [])), panes, what);
+    await hangUp();
+  }
+});
+
+test('a Mixer that doesn\'t come or doesn\'t go is told', async () => {
+  const { logic, play, hangUp } = await setUp();
+  logic.panes.Mixer = false;
+  const { pane } = logic.wires.ui!;
+  logic.wires.ui!.pane = async () => 'unknown';
+  assert.match(await play(1), /^The levels can't be read: Logic was asked once to open its Mixer, and it can't be seen that it did\. Nothing was played\.$/);
+  logic.wires.ui!.pane = async (seen, which, shown) => (shown ? pane!(seen, which, shown) : Promise.reject(new Error('macOS would not press it. Nothing was pressed.')));
+  assert.match(await play(1), /\n\nThe Mixer was opened for this, and is still open: macOS would not press it\. Nothing was pressed\.$/);
+  await hangUp();
+});
+
+test('strips that are scrolled away are not passed over', async () => {
+  const { logic, play, hangUp } = await setUp();
+  const { peaks } = logic.wires.ui!;
+  logic.wires.ui!.peaks = async (seen) => (await peaks!(seen)).slice(0, 2);
+  assert.match(await play(1), /\nOnly 2 strips are in sight in the Mixer\. The others couldn't be read\.$/);
+  await hangUp();
+});
+
 test('a solo and the click are told, because they change what the levels mean', async () => {
   const { logic, play, hangUp } = await setUp({ tracks: [{ name: 'Drums', sounds: every(-3) }, { name: 'Bass', solo: true, sounds: every(-9) }] });
   logic.stereoOut.sounds = every(-9);
@@ -119,7 +163,7 @@ test('who moves it or records is right, and it is left alone', async () => {
 
 test('nothing is played if it can\'t work', async () => {
   const cases: [what: string, before: (logic: SimLogic) => void, why: RegExp, state?: string][] = [
-    ['the Mixer is closed', (logic) => { logic.mixer = false; }, /^The levels can't be read: The Mixer is not open\. Nothing was played\.$/],
+    ['the Mixer is closed, and nothing here can open it', (logic) => { logic.panes.Mixer = false; delete logic.wires.ui!.panes; }, /^The levels can't be read: Logic's window shows no Mixer\. The person can open it with View > Show Mixer\. Nothing was played\.$/],
     ['cycle', (logic) => logic.setCycle(true), /^Cycle is on, and then it goes round and never gets there; turn it off first\. Nothing was played\.$/],
     ['playing', (logic) => logic.play(), /^Logic is running; stop it first\. Nothing was played\.$/, 'playing'],
     ['typing', (logic) => { logic.front.typing = true; }, /^Someone is typing in Logic\. Nothing was played\.$/],

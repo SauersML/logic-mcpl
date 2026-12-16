@@ -1,11 +1,12 @@
 import { basename, join } from 'node:path';
 import { target } from '../bounce.js';
 import type { Session } from '../logic.js';
-import { temposOf, writeSong } from '../midifile.js';
-import type { Beginning, TempoChange } from '../midifile.js';
+import { frameIn, frameOf, writeSong } from '../midifile.js';
+import type { Beginning, Frame, TempoChange } from '../midifile.js';
+import { readMidi } from '../midiread.js';
 import type { Tool } from '../server.js';
-import { closeSong, openFile, songIn, until } from '../songs.js';
-import type { SongDisk } from '../songs.js';
+import { Unsaved, closeSong, neverSaved, openFile, songIn, until } from '../songs.js';
+import type { OurSongs, SongDisk } from '../songs.js';
 import { quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, UiWire } from '../wires.js';
 import { notNow } from './add-track.js';
@@ -43,14 +44,18 @@ export interface Shelf extends SongDisk {
   /** Writes a MIDI file by this name into a new folder of its own, and says where. */
   lay(name: string, file: Uint8Array): Promise<string>;
   clear(path: string): Promise<void>;
+  /** The bytes of somebody's MIDI file. Rejects, saying why, if it can't be read. */
+  midi(path: string): Promise<Uint8Array>;
   /** Reads the song at this path, and looks for these markers. Undefined until all of it is there. */
   read(path: string, markers: string[]): Promise<Saved | undefined>;
 }
 
-export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogUi; clock: Clock }, session: () => Session, { folder, shelf, saw, told }: {
+export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogUi; clock: Clock }, session: () => Session, { folder, shelf, ours, saw, told }: {
   /** Where the songs go. */
   folder: string;
   shelf: Shelf;
+  /** Gets each song that is saved. */
+  ours: OurSongs;
   saw: Saw;
   /** Hears what the saved song says about itself. */
   told(saved: Saved): void;
@@ -86,16 +91,33 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     await confirm(on, list, one(list, LOGIC.save), 'the last button, "Save",');
   };
 
-  const run = async ({ name, tempo = 120, tempoChanges: changes = [], time = '4/4', markers = [] }: { name: string; tempoChanges?: TempoChange[] } & Partial<Beginning>, cancelled: AbortSignal): Promise<string> => {
+  const run = async ({ name, from, ...wish }: { name: string; from?: string; tempoChanges?: TempoChange[] } & Partial<Beginning>, cancelled: AbortSignal): Promise<string> => {
     const untouched = (error: unknown): never => { throw new Error(`${reasonOf(error)}. Nothing was done.`); };
+    const { tempoChanges: changes = [] } = wish;
+    let frame: Frame;
+    let left = '';
     let file: Uint8Array;
     try {
       if (/\.(logicx?|midi?)$/i.test(name)) throw new Error('Leave the ending of the name away, Logic adds it');
-      file = writeSong({ tempo, changes, time, markers });
+      if (from === undefined) frame = frameOf({ tempo: wish.tempo ?? 120, changes, time: wish.time ?? '4/4', markers: wish.markers ?? [] });
+      else {
+        if (Object.values(wish).some((one) => one !== undefined)) throw new Error('With `from`, tempo, time signature and markers come from that file. Leave the others out');
+        try {
+          const song = readMidi(await shelf.midi(from));
+          frame = frameIn(song);
+          const notes = song.tracks.reduce((sum, track) => sum + track.notes.length, 0);
+          left = notes ? ` Its ${notes === 1 ? 'one note stays' : `${notes} notes stay`} out.` : '';
+        } catch (error) {
+          throw new Error(`${quoted(from, 300)} can't be used: ${reasonOf(error)}`);
+        }
+      }
+      file = writeSong(frame);
     } catch (error) {
       return untouched(error);
     }
     await free(name);
+    const { tempos: wanted, time, markers } = frame;
+    const tempo = round(wanted[0]!.bpm);
 
     let seen = await ui.front().catch(untouched);
     const why = notNow(seen);
@@ -107,7 +129,13 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     if (old !== null) {
       const { state } = session().transport;
       if (state !== 'stopped') throw new Error(`${state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first'}. Nothing was done.`);
-      seen = await closeSong(stage, seen, cancelled).catch((error: Error) => { throw new Error(`${error.message}${/Nothing was done\.$/.test(error.message) ? '' : ' No new song was made.'}`); });
+      const before = seen;
+      seen = await closeSong(stage, seen, cancelled).catch((error: Error) => {
+        if (error instanceof Unsaved && !neverSaved(before)) {
+          if (ours.has(before)) throw new Error(`${quoted(old, 100)} has something unsaved, so it stays open. logic_save saves it, and then you can ask again. Nothing was done.`);
+          throw new Error(error.message.replace(/Nothing was done\.$/, `If they want it saved, logic_save does that with name: ${quoted(old, 100)}. Nothing was done.`));
+        }
+        throw new Error(`${error.message}${/Nothing was done\.$/.test(error.message) ? '' : ' No new song was made.'}`); });
       closed = ` ${quoted(old, 100)} is closed. It had nothing unsaved.`;
     }
 
@@ -134,14 +162,14 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     const song = join(folder, `${name}.logicx`);
     const saved = await until(clock, WRITES_MS, cancelled, () => shelf.read(song, markers.map((marker) => marker.name)));
     if (!saved) throw new Error(`Unknown: the new song is open in Logic, and Save was pressed once, but there is no complete song at ${quoted(song, 300)} yet. It may still come. Look there, and don't make it again.${closed}`);
+    ours.add(song);
     await shelf.clear(path).catch(() => {});
 
     // Logic never tells us a song's tempo. Its file does.
-    const wanted = temposOf({ tempo, changes, time });
     const arrived = wanted.filter(({ at, bpm }) => saved.tempos?.some((one) => Math.abs(one.at - at) <= 1 && Math.abs(one.bpm - bpm) < 0.01)).length;
     const wrong = [
       saved.tempo !== undefined && Math.abs(saved.tempo - tempo) < 0.01 ? '' : `its tempo is ${saved.tempo ?? 'not to be read'}, and not ${tempo}`,
-      changes.length === 0 || arrived === wanted.length ? '' : saved.tempos ? `only ${arrived} of its ${wanted.length} tempos are there` : "its tempo changes can't be read, so nobody knows whether they are there",
+      wanted.length === 1 || arrived === wanted.length ? '' : saved.tempos ? `only ${arrived} of its ${wanted.length} tempos are there` : "its tempo changes can't be read, so nobody knows whether they are there",
       saved.time === time ? '' : `its time signature is ${saved.time ?? 'not to be read'}, and not ${time}`,
       saved.missing.length ? `it has no marker ${saved.missing.map((marker) => quoted(marker, 100)).join(', ')} that we could find` : '',
     ].filter(Boolean);
@@ -150,14 +178,16 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
       saw(front, list, true);
       return list.all ? list.tracks.map((track) => (track.name === undefined ? `track ${track.number}` : quoted(track.name, 60))) : undefined;
     }).catch(() => undefined);
-    told(changes.length ? { ...saved, tempo: undefined } : saved); // no single tempo is right for the song then
+    told(wanted.length > 1 ? { ...saved, tempo: undefined } : saved); // no single tempo is right for the song then
     if (wrong.length) throw new Error(`Only in part: the new song is open and saved as ${quoted(song, 300)}, but ${wrong.join('; ')}. The person can correct that in Logic. Don't make it again.${closed}`);
 
     const all = wanted.map(({ bpm }) => bpm);
-    const breathes = changes.length === 0 ? '' : changes.length === 1 ? `, going to ${changes[0]!.tempo} bpm in bar ${changes[0]!.bar}` : `, with ${changes.length} tempo changes between ${Math.min(...all)} and ${Math.max(...all)} bpm`;
+    const moves = from === undefined ? changes.length : wanted.length - 1; // a glide is one change, in many steps
+    const breathes = moves === 0 ? '' : moves === 1 && changes[0] ? `, going to ${changes[0].tempo} bpm in bar ${changes[0].bar}` : `, with ${moves === 1 ? 'one tempo change' : `${moves} tempo changes`} between ${round(Math.min(...all))} and ${round(Math.max(...all))} bpm`;
     const marks = markers.length === 0 ? 'no markers' : markers.length === 1 ? 'one marker' : `${markers.length} markers`;
     return [
       `Made ${quoted(name, 100)}: an empty song at ${given}${breathes}, ${breathes ? 'and' : 'with'} ${marks}. It is open in Logic and saved as ${quoted(song, 300)}, and that file says the same.`,
+      ...(from === undefined ? [] : [`All of that is from ${quoted(from, 300)}.${left}`]),
       tracks?.length ? `Logic has put ${tracks.join(', ')} into it, with one note that nobody can hear. The person can delete that track once there are others.` : "What tracks Logic has put into it couldn't be read; logic_session shows them.",
       ...(closed ? [closed.trim()] : []),
     ].join('\n');
@@ -165,13 +195,14 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
 
   return {
     name: 'logic_new_song',
-    description: 'Make a new, empty song in Logic with your tempo, time signature and markers, saved under a name of its own. The tempo may change on the way, at once or little by little, like a player who breathes. '
+    description: 'Make a new, empty song in Logic with your tempo, time signature and markers, saved under a name of its own. The tempo may change on the way, at once or little by little, like a player who breathes. `from` takes all three out of a MIDI file. '
       + 'It never adds to the open song and never changes it. That one is closed first, and only if it has nothing unsaved, or else nothing happens. Logic must be stopped.',
     effect: 'edits',
     busy: 'A new song is being made',
     checksItself: true,
     args: {
       name: { type: 'string', description: `The name of the song and of its file in ${folder}. Never one that is there already` },
+      from: { type: 'string', description: 'A MIDI file, with its whole path, to take tempos, time signature and markers from instead of saying them here. Its notes stay out: logic_write_part puts notes onto tracks' },
       tempo: { type: 'number', minimum: 5, maximum: 990, description: 'In bpm, in bar 1. 120 if left out' },
       tempoChanges: {
         type: 'array',
@@ -194,3 +225,5 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     run,
   };
 }
+
+const round = (bpm: number) => Math.round(bpm * 100) / 100;

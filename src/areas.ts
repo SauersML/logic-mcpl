@@ -85,7 +85,7 @@ export const BESIDE: Record<string, string[]> = {
   'Library, loops and browsers': ['a sound'],
   'copy, paste, delete and undo': ['undo'],
   'bounce, export and share': ['logic_bounce', 'the song as MIDI'],
-  'save, projects and versions': ['logic_new_song'],
+  'save, projects and versions': ['logic_new_song', 'logic_save'],
   'split, join and trim': ['Stem Splitter'],
   'audio and MIDI devices, latency, stuck notes': ['logic_check'],
 };

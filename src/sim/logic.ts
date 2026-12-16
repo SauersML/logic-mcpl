@@ -12,7 +12,7 @@
  */
 
 import type { Track } from '../logic.js';
-import type { Front, Peak, Wires } from '../wires.js';
+import type { Front, MenuBar, MenuItem, Pane, Peak, Wires } from '../wires.js';
 import { SimBounce } from './bounce.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
@@ -112,8 +112,8 @@ export class SimLogic {
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
 
-  /** Whether the Mixer is open. */
-  mixer = true;
+  /** Which parts of the window are open. Only one of them at a time [guess]. */
+  readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'Smart Controls': false };
 
   private bar: number;
   private readonly countIn: number;
@@ -180,6 +180,15 @@ export class SimLogic {
       knobs: this.knobs.wire,
       ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen),
         peaks: async (seen) => this.levels(seen),
+        panes: async (seen) => {
+          this.mustBeInFront(seen);
+          return { ...this.panes };
+        },
+        pane: async (seen, which, shown) => {
+          this.mustBeInFront(seen);
+          if (this.panes[which] !== shown) this.clock.after(200, () => this.pane(which, shown));
+          return 'pressed';
+        },
         playhead: async (seen, bar) => {
           this.mustBeInFront(seen);
           this.clock.after(100, () => {
@@ -194,7 +203,8 @@ export class SimLogic {
           this.mustBeInFront(seen);
           this.clock.after(200, () => this.songs.take(path));
           return 'pressed';
-        } },
+        },
+        more: { menus: async (seen) => this.menus(seen) } },
       clock: this.clock,
       close: async () => {
         this.closed = true;
@@ -625,18 +635,32 @@ export class SimLogic {
   private async menu(path: string[], seen: Front): Promise<'pressed'> {
     this.mustBeInFront(seen);
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic, so its menus are greyed out. Nothing was pressed.'); // [guess]
-    const items: Record<string, () => void> = {
+    if (this.front.title === '') throw new Error('No song is open, so the menu item is greyed out. Nothing was pressed.');
+    const name = path.join(' > ');
+    const item = MENUS.find((one) => one.path.join(' > ') === name);
+    if (!item) throw new Error(`Logic has no menu item ${name}. Nothing was pressed.`);
+    if (!item.on) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
+    const does: Record<string, () => void> = {
       'Track > New Software Instrument Track': () => this.addTrack(),
       'File > Bounce > Project or Section…': () => this.bounce.start(),
       'File > Close Project': () => this.songs.close(),
       'File > Save': () => this.songs.save(),
       'File > Save As…': () => this.songs.saveAs(),
     };
-    if (this.front.title === '') throw new Error('No song is open, so the menu item is greyed out. Nothing was pressed.');
-    const does = items[path.join(' > ')];
-    if (!does) throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
-    this.clock.after(200, does); // Logic takes its time after a press [guess]
+    this.clock.after(200, does[name]!); // Logic takes its time after a press [guess]
     return 'pressed';
+  }
+
+  /** Opens or closes a part of the window, as a person does with its switch. */
+  pane(which: Pane, shown: boolean): void {
+    if (shown) Object.assign(this.panes, { Mixer: false, Editors: false, 'Smart Controls': false });
+    this.panes[which] = shown;
+  }
+
+  private menus(seen: Front): MenuBar {
+    this.mustBeInFront(seen);
+    if (this.front.dialog !== null) throw new Error('A dialog is open in Logic.');
+    return { items: MENUS.map((item) => ({ ...item })), empty: [], all: true };
   }
 
   /** Volume and pan may be in the headers too, but nobody of us has seen them there yet. */
@@ -652,7 +676,7 @@ export class SimLogic {
   /** The master has no meter [guess]. Over 0 the clip light goes on [manual]. */
   private levels(seen: Front): Peak[] {
     this.mustBeInFront(seen);
-    if (!this.mixer) throw new Error('The Mixer is not open.');
+    if (!this.panes.Mixer) return [];
     return [...this.tracks, this.stereoOut].map((one) => ({ name: one.name, db: this.peaks.get(one), clipped: (this.peaks.get(one) ?? 0) > 0 }));
   }
 
@@ -669,6 +693,15 @@ export class SimLogic {
   }
 }
 
+/** The real Logic has about a thousand. Those that are on do something here; Undo is grey in a new song [guess]. */
+const MENUS: MenuItem[] = [
+  { path: ['Track', 'New Software Instrument Track'], on: true, keys: '⌥⌘S' },
+  { path: ['File', 'Bounce', 'Project or Section…'], on: true, keys: '⌘B' },
+  { path: ['File', 'Close Project'], on: true },
+  { path: ['File', 'Save'], on: true, keys: '⌘S' },
+  { path: ['File', 'Save As…'], on: true, keys: '⇧⌘S' },
+  { path: ['Edit', 'Undo'], on: false, keys: '⌘Z' },
+];
 const label = (one: Strip) => (one.kind === 'stereo-out' ? 'St Out' : squeeze(one.name)); // "St Out" [measured]
 const over = (row: string, from: number, text: string) => row.slice(0, from) + text + row.slice(from + text.length);
 const hex = (message: Uint8Array) => Array.from(message, (byte) => byte.toString(16).padStart(2, '0')).join(' ');

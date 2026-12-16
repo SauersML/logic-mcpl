@@ -59,7 +59,7 @@ test('in the pretended Logic a newcomer writes, mixes and bounces, and the numbe
   assert.match(await ask('logic_write_part', { part: '1-2 | C3 . E3 . | [C3 E3 G3] {Am} _ . |' }), /^Played/);
   const one = await ask('logic_bounce', { name: 'One', lastBar: 2 });
   assert.match(one, /One\.wav": 4\.0 s, stereo, 44\.1 kHz\. Peak -/); // two bars at 120
-  assert.match(await ask('logic_set_track', { number: 1, name: 'Inst 1', volumeDb: -12 }), /volume -12\.0 dB/);
+  assert.match(await ask('logic_set_track', { track: 1, name: 'Inst 1', volumeDb: -12 }), /volume -12\.0 dB/);
   const two = await ask('logic_bounce', { name: 'Two', lastBar: 2 });
   assert.ok(Math.abs(peak(one) - 12 - peak(two)) < 0.3, `${one}\n${two}`);
 
@@ -76,6 +76,8 @@ test('a new song there keeps its time signature and its tempos, also in the boun
   // Two bars of 3 s, and two of 1.5 s.
   assert.match(await ask('logic_bounce', { name: 'Waltz', lastBar: 4 }), /Waltz\.wav": 9\.0 s, stereo/);
   // It has notes now, and Logic would ask before it lets go of them.
-  assert.match(await ask('logic_new_song', { name: 'Another' }), /"Waltz.*" is still open, because Logic asked: .*Nothing was done\./);
+  assert.match(await ask('logic_new_song', { name: 'Another' }), /^"Waltz" has something unsaved, so it stays open\. logic_save saves it/);
+  assert.match(await ask('logic_save'), /^Saved "Waltz"/);
+  assert.match(await ask('logic_new_song', { name: 'Another' }), /^Made "Another"/);
   await leave();
 });
