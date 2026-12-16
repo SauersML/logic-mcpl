@@ -2,8 +2,22 @@ import { PassThrough } from 'node:stream';
 import { McplConnection } from '@animalabs/mcpl-core';
 import type { PushEventParams } from '@animalabs/mcpl-core';
 import { serve } from '../src/app.js';
+import type { Disk } from '../src/bounce.js';
 import { SimLogic } from '../src/sim/logic.js';
 import type { SimOptions } from '../src/sim/logic.js';
+import type { Sound } from '../src/sound.js';
+
+/** The disk that gets what this Logic bounces. `sound` is what every file there is like, and `old` was there before. */
+export const diskOf = (logic: () => SimLogic | undefined, sound: Sound, old: string[] = []): Disk => ({
+  list: async () => [...old, ...(logic()?.bounce.made ?? []).filter(({ where }) => where === 'Bounces').map(({ name, settings }) => `${name}.${settings['File Type:'] === 'WAVE' ? 'wav' : 'aif'}`)],
+  look: async () => {
+    const { bounce, clock } = logic()!;
+    const { at } = bounce.made.at(-1)!;
+    const written = Math.min(clock.now() - at, bounce.takesMs);
+    return { size: written, changed: at + written };
+  },
+  measure: async () => sound,
+});
 
 /** An agent and a person at the same simulated Logic. The agent has only what a client has. */
 export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { tracks: ['Drums', 'Bass'], tempo: 120 }, bounces?: NonNullable<Parameters<typeof serve>[2]>['bounces']) {

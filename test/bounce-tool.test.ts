@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Disk } from '../src/bounce.js';
 import type { SimLogic } from '../src/sim/logic.js';
 import type { Sound } from '../src/sound.js';
-import { together } from './together.js';
+import { diskOf, together } from './together.js';
 
 const FOLDER = '/Music/Logic/Bounces';
 const SOUND: Sound = { seconds: 70, channels: 2, sampleRate: 44100, peakDb: -6.24, lufs: -19.4, picture: '▁▃▅▇▅▃▁' };
@@ -11,15 +10,7 @@ const SOUND: Sound = { seconds: 70, channels: 2, sampleRate: 44100, peakDb: -6.2
 /** An agent, a simulated Logic, and a disk that gets what Logic bounces. */
 async function studio(old: string[] = []) {
   let logic: SimLogic | undefined;
-  const disk: Disk = {
-    list: async () => [...old, ...(logic?.bounce.made ?? []).filter(({ where }) => where === 'Bounces').map(({ name, settings }) => `${name}.${settings['File Type:'] === 'WAVE' ? 'wav' : 'aif'}`)],
-    look: async () => {
-      const { at } = logic!.bounce.made.at(-1)!;
-      const written = Math.min(logic!.clock.now() - at, logic!.bounce.takesMs);
-      return { size: written, changed: at + written };
-    },
-    measure: async () => SOUND,
-  };
+  const disk = diskOf(() => logic, SOUND, old);
   const all = await together('mcpl', { tracks: ['Keys', 'Bass'], tempo: 120 }, { folder: FOLDER, disk });
   logic = all.logic;
   logic.front.title = 'Porch - Tracks';
