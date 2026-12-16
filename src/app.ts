@@ -211,7 +211,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), ...(canCompare(wires.ui) && { comparer: songComparer({ ui: wires.ui, clock, midi: (path) => shelf.midi(path) }) }), clock, session, refresh: lookNow, folder, disk: shelf, near: parts.near ?? nearIn(OURS), read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
   }
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature));
-  if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, knobs, clock, ours: changed, time: () => session().timeSignature,
+  if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, knobs, clock, ours: changed, log, time: () => session().timeSignature,
     drew: (line) => lines.drew(line),
     lookAt: async (...track) => { await lookNow(); return lookAt(...track); } })); // its fader stands where the line is now
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts }));

@@ -56,6 +56,8 @@ export interface Drawing {
   lookAt: LookAt;
   /** Hears whether automation is shown now and wasn't before. */
   ours?: Changed;
+  /** Hears how long it took. All our times are guesses until the real Logic has drawn some lines. */
+  log?(line: string): void;
 }
 interface Asked { track?: number; name: string; what: string; plugin?: string; slot?: number; curve: string; canWait?: boolean }
 
@@ -124,7 +126,7 @@ export async function drawLine(asked: Asked, drawing: DrawnWith, cancelled: Abor
   return drawing.knobs?.during ? drawing.knobs.during(work) : work();
 }
 
-async function draw({ track, name, what: called, plugin, slot, curve, canWait }: Asked, { ui, desk, mixer, knobs, clock, time, drew, aside }: DrawnWith, cancelled: AbortSignal): Promise<Drawn> {
+async function draw({ track, name, what: called, plugin, slot, curve, canWait }: Asked, { ui, desk, mixer, knobs, clock, time, drew, aside, log }: DrawnWith, cancelled: AbortSignal): Promise<Drawn> {
   const strip = movingOf(called, plugin ?? slot, knobs !== undefined);
   let mover = strip && onTheStrip(strip, mixer, ui);
   const song = time();
@@ -156,6 +158,13 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait }:
       alone.add(called);
       return done;
     }
+  };
+
+  const laps: string[] = [];
+  let since = clock.now();
+  const lap = (what: string) => {
+    laps.push(`${what} in ${((clock.now() - since) / 1000).toFixed(1)} s`);
+    since = clock.now();
   };
 
   let left = 'Nothing was done';
@@ -238,6 +247,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait }:
     const before = new Map<number, Seen>();
     const old = (at: number) => before.get(at)!.value;
     let seenTo: number | undefined; // how far we looked, if nobody can tell where the song ends
+    since = clock.now();
     for (const { from, until, points } of line.stretches) {
       const last = points.at(-1)!.at;
       const inside = placesIn(from, until ?? Math.max(end ?? 0, last + 1), line.bar, points.map(({ at }) => at));
@@ -258,6 +268,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait }:
           : "Its old points would stay between the new ones, and we can't take them out yet. The person can, in Logic's Mix menu, or by hand on the track"}`, agreement(points, before, thing, line));
       }
     }
+    lap(`${before.size} places looked at`);
     const marks = line.stretches.map((stretch) => marksOf(stretch, old));
     const count = marks.flat().length;
     if (count > MOST_WAITED_FOR || (count > MOST_POINTS && !canWait)) {
@@ -275,6 +286,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait }:
     }
 
     // Draw it.
+    since = clock.now();
     const stands = new Map<number, number>(); // for each value that was asked for
     for (const mark of marks.flat()) {
       const { at, value } = mark;
@@ -300,6 +312,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait }:
       if (pressed === 'unknown') throw new Error("Logic didn't answer when it was asked for the last of them, so that one may be there or not");
       await pause(DRAWS_MS);
     }
+    lap(`${drawn} points drawn`);
 
     // And is it so? At each corner, and in the middle of each slope.
     const asked = (but: string) => `All ${count} points were asked for, but ${but}. Edit > Undo in Logic takes them back one by one`;
@@ -310,6 +323,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait }:
       const { value, within } = await read(at);
       if (value < low - within || value > high + within) wrong.push(`${say(value)} at ${placeText(at, line)}, not ${low === high ? say(low) : `between ${say(low)} and ${say(high)}`}`);
     }
+    lap(`${places.length} places checked`);
     if (wrong.length) {
       left = asked("the line isn't as it should be");
       throw new Error(`Logic shows ${wrong.slice(0, 6).join('; ')}${wrong.length > 6 ? `; and ${wrong.length - 6} more` : ''}`);
@@ -334,9 +348,13 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait }:
     };
   } catch (error) {
     tidying = true;
+    if (left.includes(' points were asked for, up to ')) lap(`${drawn} points drawn, then it stopped`);
     const said = [`${reasonOf(error)}. ${left}.`, await putBack?.()].filter(Boolean).join(' ');
     if (error instanceof MovesAlready) throw new MovesAlready(said, error.agrees);
     throw drawn ? new HalfALine(said) : new Error(said);
+  } finally {
+    if (alone.size) laps.push(`only with the plug-in's window closed: ${[...alone].join(', ')}`);
+    if (laps.length) log?.(`a line: ${laps.join('; ')}`);
   }
 }
 
