@@ -31,7 +31,7 @@ test('late messages keep their order, doubled ones come twice, lost ones never',
   logic.click = true;
   logic.play(); // cycle and click go on, stop goes off, play goes on, in this order
   await logic.clock.pass(400);
-  assert.deepEqual(heard, []);
+  assert.deepEqual([...heard], []);
   await logic.clock.pass(200);
   assert.deepEqual(heard.slice(0, 4), [0x56, 0x59, 0x5d, 0x5d]);
   assert.ok(!heard.includes(0x5e));
