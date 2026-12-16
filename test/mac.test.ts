@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readdir, readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -49,9 +49,16 @@ test('a sound for one plug-in goes to where logic_sound finds it, and none for a
   process.env.LOGIC_MCPL_UNTRIED = before;
   t.after(() => Promise.all([close(), nowhere.close()]));
   const place = ['logic-mcpl', 'Night Bus'], name = 'Pad and Sub pad', plugIn = { name: 'Patina Test' };
-  for (const _ of 'ab') assert.deepEqual(await ui!.offer!(sound, plugIn, 'Night Bus'), [...place, name]);
+  for (const _ of 'ab') assert.deepEqual(await ui!.offer!(sound, plugIn, 'Night Bus'), { place: [...place, name] });
   assert.deepEqual(readSettings({ name: 'Patina Test', menu: 'AU Instruments > Sauers > Patina Test' }, '', '', [presets]), [{ name, place }]);
   assert.deepEqual(await readFile(join(presets, 'Sauers', 'Patina Test', ...place, `${name}.aupreset`)), await readFile(sound));
+
+  // A newer one of the same name, and the older one is still somewhere.
+  const newer = join(presets, `${name}.aupreset`), bytes = await readFile(sound);
+  await writeFile(newer, `${bytes.toString()}\n`);
+  const { older } = await ui!.offer!(newer, plugIn, 'Night Bus');
+  assert.match(older!, /\/older sounds\/Pad and Sub pad [0-9a-f]{8}\.aupreset$/);
+  assert.deepEqual([await readFile(older!), await readFile(join(presets, 'Sauers', 'Patina Test', ...place, `${name}.aupreset`))], [bytes, await readFile(newer)]);
 
   await assert.rejects(ui!.offer!(sound, { name: 'Patina' }, 'Night Bus'), /^Error: Sounds may only be put there for Patina Test, not for Patina$/);
   await assert.rejects(ui!.offer!(sound, plugIn, '../Night Bus'), /can't be the name of a folder for sounds$/);

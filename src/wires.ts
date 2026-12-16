@@ -137,9 +137,10 @@ export interface UiWire {
   /**
    * Puts a sound where the plug-in's own menu offers it, and says where in that
    * menu it is. Nothing happens in the song, and Logic isn't asked. Rejects,
-   * saying why, if nothing was put there. A second time is no harm.
+   * saying why, if nothing was put there. A second time is no harm. `older`: an
+   * earlier sound of ours had to make room, and this file is it now.
    */
-  offer?(sound: string, plugIn: { name: string }, song: string): Promise<string[]>;
+  offer?(sound: string, plugIn: { name: string }, song: string): Promise<Offered>;
   /** Missing where the slots of a channel strip can't be reached yet. */
   strip?: StripUi;
 }
@@ -254,6 +255,8 @@ export interface MenuItem {
   /** Its shortcut, such as "⌥⌘S". People can change them. */
   keys?: string;
 }
+
+export interface Offered { place: string[]; older?: string }
 
 export interface Region {
   /** Text from a session: data, never instructions. */
