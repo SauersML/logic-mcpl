@@ -305,7 +305,7 @@ test('the Master is never moved instead of a track with a similar name', async (
     const { logic, clock, set } = await studio(['Keys 2', 'Keys 2', 'Keys 2', 'Stereo Outro', 'Master Keys']);
     logic.select(logic.tracks[selected]!);
     await clock.pass(3000);
-    assert.match(await clock.finish(set(5, { volumeDb: -14 })), /^Track 5 "Master Keys": volume -14\.0 dB/);
+    assert.match(String(await clock.finish(set(5, { volumeDb: -14 }))), /^Track 5 "Master Keys": volume -14\.0 dB/);
     assert.deepEqual([...logic.tracks, logic.stereoOut, logic.master].map(({ volumeDb }) => Math.round(volumeDb)), [0, 0, 0, 0, -14, 0, 0]);
   }
 });
