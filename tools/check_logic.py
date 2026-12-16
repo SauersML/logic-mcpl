@@ -209,7 +209,7 @@ class Ports:
                 count += self.mac.value(out.value) == name
         return count
 
-    def open(self):
+    def open(self, same_ids=True):
         midi, name, client = self.midi, self.mac.text(PORT), c_uint32()
         self.out, self.into = c_uint32(), c_uint32()
         errors = (midi.MIDIClientCreate(name, None, None, byref(client)),
@@ -217,7 +217,7 @@ class Ports:
                   midi.MIDIDestinationCreate(client, name, self.callback, None, byref(self.into)))
         if any(errors):
             sys.exit(f"macOS would not make the MIDI ports: {errors}")
-        for port, number in zip((self.out, self.into), PORT_IDS):
+        for port, number in zip((self.out, self.into), PORT_IDS if same_ids else ()):
             midi.MIDIObjectSetIntegerProperty(port, c_void_p.in_dll(midi, "kMIDIPropertyUniqueID"), number)
 
     def send(self, message):
@@ -448,7 +448,7 @@ def empty_logic():
         sys.exit("\nStopping: a project seems to be open. Close it yourself first; this step wants Logic empty.")
 
 
-def listen(answer, then):
+def listen(options, then):
     """Open our ports, write down everything both ways, and run `then(send, surface)` meanwhile."""
     shown, start = Surface(), time.time()
     log = Path(tempfile.mkdtemp(prefix="logic-mcpl-")) / "surface.jsonl"
@@ -460,7 +460,7 @@ def listen(answer, then):
         def heard(message):
             note("logic", message)
             shown.feed(message)
-            if answer and message[:4] == b"\xf0\x00\x00\x66" and message[5:] in (b"\x00\xf7", b"\x13\x00\xf7"):
+            if options.answer and message[:4] == b"\xf0\x00\x00\x66" and message[5:] in (b"\x00\xf7", b"\x13\x00\xf7"):
                 body = b"\x01LMCPL01\x01\x02\x03\x04" if message[5] == 0 else b"\x14V3.0 "
                 send(message[:5] + body + b"\xf7")
 
@@ -471,7 +471,7 @@ def listen(answer, then):
         ports = Ports(Mac(), heard)
         if ports.named(PORT):
             sys.exit(f"\nStopping: another program already has a MIDI port named {PORT}.")
-        ports.open()
+        ports.open(same_ids=not options.new_ids)
         try:
             then(send, shown)
         except KeyboardInterrupt:
@@ -480,21 +480,21 @@ def listen(answer, then):
             print(f"\nEvery byte is in {log}")
 
 
-def surface(seconds, answer):
+def surface(options):
     empty_logic()
 
     def wait(_send, shown):
-        print(f"\nThe MIDI ports '{PORT}' are open for {seconds} s. If Logic does not know them yet: Logic Pro > Control Surfaces >"
+        print(f"\nThe MIDI ports '{PORT}' are open for {options.seconds} s. If Logic does not know them yet: Logic Pro > Control Surfaces >"
               f"\nSetup…, then New > Install… > Mackie Control > Add, and choose '{PORT}' as output and input port."
               "\nPlease open no project of your own meanwhile: its track names would be in the report.\n", flush=True)
         try:
-            time.sleep(seconds)
+            time.sleep(options.seconds)
         finally:
             shown.show()
-    listen(answer, wait)
+    listen(options, wait)
 
 
-def make(answer):
+def make(options):
     empty_logic()
     token = "logic-mcpl-check-" + secrets.token_hex(3)
     file = Path(tempfile.mkdtemp(prefix="logic-mcpl-")) / (token + ".mid")
@@ -522,7 +522,7 @@ def make(answer):
         finally:
             shown.show()
             print("\nThe check's project is still open. Close it and choose not to save.")
-    listen(answer, tries)
+    listen(options, tries)
 
 
 def self_test():
@@ -555,6 +555,7 @@ if __name__ == "__main__":
     options.add_argument("step", choices=["look", "surface", "make", "self-test"])
     options.add_argument("--seconds", type=int, default=120, help="how long `surface` listens")
     options.add_argument("--answer", action="store_true", help="`surface` and `make` answer Logic's questions as a real Mackie Control would")
+    options.add_argument("--new-ids", action="store_true", help="let macOS number our ports anew: does Logic still know them by name?")
     chosen = options.parse_args()
     if chosen.step == "self-test":
         self_test()
@@ -563,6 +564,6 @@ if __name__ == "__main__":
     elif chosen.step == "look":
         look()
     elif chosen.step == "make":
-        make(chosen.answer)
+        make(chosen)
     else:
-        surface(chosen.seconds, chosen.answer)
+        surface(chosen)
