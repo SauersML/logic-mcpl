@@ -214,6 +214,24 @@ class Headers(unittest.TestCase):
         with self.assertRaisesRegex(Unread, "changed while they were read"):
             self.show(one, two)
 
+    def test_tracks_of_one_name_that_change_places_are_noticed_by_the_selection(self):
+        one, two = header(1, "Deluxe Classic"), header(2, "Deluxe Classic", armed=1)
+        children = two["AXChildren"]
+
+        def dragged():
+            group = self.mac.logic["AXWindows"][1]["AXChildren"][0]
+            while group.get("AXDescription") != "Tracks header":
+                group = group["AXChildren"][-1]
+            group["AXSelectedChildren"] = [two]
+            return children
+
+        two["AXChildren"] = dragged
+        with self.assertRaisesRegex(Unread, "changed while they were read"):
+            self.show(one, two)
+
+    def test_without_a_selection_none_is_claimed(self):
+        self.assertNotIn("selected", self.show(header(1, "Drums"), selected=5)["tracks"][0])
+
     def test_no_list_is_never_an_empty_list(self):
         self.assertEqual(self.show(), {"tracks": [], "all": True, "shut": []})
         for windows, why in (([song()], "no track headers"), ([], "not what was seen before")):
