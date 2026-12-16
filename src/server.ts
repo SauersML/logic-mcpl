@@ -88,7 +88,7 @@ export class Server {
   }
 
   /** An edit is running or waiting. It may be playing notes, and whatever takes long would make them late. */
-  get busy(): boolean {
+  get isEditing(): boolean {
     return this.editing > 0;
   }
 
