@@ -76,6 +76,12 @@ test('with swing, triplets and other groups off its grid stay even', () => {
   assert.deepEqual(starts('swing 60 1/8\n1 | [C3 D3 E3 F3] . . . |'), [0, 288, 576, 768]); // finer notes share the room
 });
 
+test('a group inside an even group is even too, also where it would meet the grid again', () => {
+  const times = (text: string) => parsePart(text).notes.map((n) => [n.start, n.length]);
+  assert.deepEqual(times('time 3/4\nswing 67 1/8\n1 | [B3 [C4 [C3 D3 E3]] F3 G3] |'), times('time 3/4\n1 | [B3 [C4 [C3 D3 E3]] F3 G3] |'));
+  assert.deepEqual(times('time 3/4\nswing 67 1/8\n1 | [[C3 D3 E3] F3 G3 A3] |'), times('time 3/4\n1 | [[C3 D3 E3] F3 G3 A3] |'));
+});
+
 test('with any swing, a full line has no gap and no overlap', () => {
   for (const share of [50, 54.5, 58, 66.67, 75]) for (const step of ['1/8', '1/16']) {
     const { notes } = parsePart(`swing ${share} ${step}\n1-2 | C3 [D3 E3] [C3 D3 E3 F3] [G3 A3 B3] | [C3 D3 E3 F3 G3 A3 B3 C4] [D3 E3 F3] C3 [D3 [E3 F3]] |`);
