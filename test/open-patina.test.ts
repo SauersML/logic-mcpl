@@ -366,17 +366,17 @@ test("where Logic's Event List can't be read, nobody is offered to compare, and 
 });
 
 const POINT = 'Create 1 Automation Point for Visible Parameter';
-/** Logic makes no point the nth time. The pad's line has three. */
-const refuses = (nth: number) => ({ wires }: SimLogic) => {
+/** Logic makes no point the nth time. The pad's line has three. `tries`: a knob's is asked for once more, without the plug-in's window, and is refused then too. */
+const refuses = (nth: number, tries = 1) => ({ wires }: SimLogic) => {
   const ui = wires.ui!, { menu } = ui;
   let points = 0;
-  ui.menu = async (path, seen) => (path.at(-1) === POINT && ++points === nth ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : menu(path, seen));
+  ui.menu = async (path, seen) => (path.at(-1) === POINT && ++points >= nth && points < nth + tries ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : menu(path, seen));
 };
 /** The call that an answer offers for a line, as an agent would make it. */
 const offered = (said: string): object => JSON.parse(/logic_automate (\{.*?\})(?:\.|\n)/.exec(said)![1]!) as object;
 
 test("a knob's line that was not begun costs only the line, and the answer has all that logic_automate needs", async () => {
-  const { ask, open, song, hangUp } = await visit(undefined, refuses(1));
+  const { ask, open, song, hangUp } = await visit(undefined, refuses(1, 2));
   const said = await open();
   assert.match(said, /All 3 tracks[^]*Track 2 "Pad and Sub pad"[^]*  lines: none\n  not looked at: notes\n  12 notes[^\n]*\n  left out: [^\n]*"how 'Filter Cutoff' moves \(The menu item is greyed out\. Nothing was drawn\.[^"]*\)"\n  to draw it once that is mended: logic_automate [^\n]*\nTrack 3/);
   assert.deepEqual((await song())[1]!.lines, []);
@@ -391,7 +391,7 @@ test("a knob's line that was not begun costs only the line, and the answer has a
 });
 
 test("a knob's line that stopped halfway stops the song, and the answer has the whole line", async () => {
-  const { logic, open, song, hangUp } = await visit(undefined, refuses(2));
+  const { logic, open, song, hangUp } = await visit(undefined, refuses(2, 2));
   const said = await open();
   assert.match(said, /^Only in part: .* It stopped at "pad": The menu item is greyed out\. 1 of 3 points were asked for, .* Edit > Undo in Logic takes them back one by one\. To draw the whole line again after that: logic_automate \{.*\}\. Not begun: "sub", "rain \(audio\)"\./s);
   assert.equal((offered(said) as { curve: string }).curve, 'time 7/4\n1.1 640 Hz ~ 3.1 900 Hz ~ 5.1 480 Hz');

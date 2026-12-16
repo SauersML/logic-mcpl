@@ -22,6 +22,8 @@ export interface Mover {
   scale: LineScale;
   /** Nobody knows how far it goes, so its highest and lowest value are tried before anything is drawn. */
   tries?: true;
+  /** How long after a jump of the playhead it may still show the place before. Missing: as long as a fader. */
+  follows?: number;
   /** Where Logic shows it with the playhead where it is. Undefined if that can't be told. */
   read(which: Which, front: () => Promise<Front>): Promise<Seen | undefined>;
   /** How far from what was asked for it may stand, because it has only so many places. `span`: as below. */
@@ -39,6 +41,10 @@ export interface Knobs {
   find(track: string, name: string, plugin?: string, slot?: number): Promise<FoundKnob>;
   /** Turns it until it shows this. If it never does (`done` is false), it stays at the nearest value or goes back. `nearest`: the wish lies between two of its steps, and it stands at the closer one. `shows` is missing if Logic didn't answer, and then where the knob is now is unknown. */
   set(knob: FoundKnob, wish: string, cancelled?: AbortSignal): Promise<{ done: boolean; shows?: string; nearest?: boolean }>;
+  /** Keeps the plug-in's window open from the first look at a knob until `work` has ended, however it ends. If the person closes it meanwhile, `find` and `set` reject, and don't open it again. Missing where no window is needed. */
+  during?<T>(work: () => Promise<T>): Promise<T>;
+  /** Closes that window for now; the next look opens it again. Whether one was open and is closed. */
+  rest?(): Promise<boolean>;
 }
 
 export interface FoundKnob {
@@ -53,6 +59,8 @@ export interface FoundKnob {
 
 /** How far what the desk shows may be from what we wrote: its scale is only an estimate between known heights. */
 const NEAR: Record<Moving, number> = { volume: 0.5, pan: 1 };
+/** Guess. In a window that stays open, nothing else gives a knob the time to follow its line. An old value would hide an older line. */
+const KNOB_FOLLOWS_MS = 1500;
 /** A knob has only so many places. This part of the value, or of the way that the line goes, may lie between what was asked for and the nearest one. */
 const CLOSE = 0.01;
 /** Here only the part of the value counts: in a line from 20 Hz to 20 kHz, 220 Hz is not nearly 20. */
@@ -97,7 +105,7 @@ export async function theKnob(knobs: Knobs, track: string, called: string, plugi
   const place = knob.slot === undefined ? '' : `slot ${knob.slot}`;
   const what = `knob ${quoted(knob.name, 60)} (${[quoted(knob.plugin, 60), place].filter(Boolean).join(', ')})`;
   return {
-    what, short: `${quoted(knob.name, 60)}${place && ` (${place})`}`, lane: knob.name, plugin: knob.plugin, slot: knob.slot, scale, room, tries: true,
+    what, short: `${quoted(knob.name, 60)}${place && ` (${place})`}`, lane: knob.name, plugin: knob.plugin, slot: knob.slot, scale, room, tries: true, ...knobs.during && { follows: KNOB_FOLLOWS_MS },
     async read() {
       last = (await knobs.find(track, knob.name, knob.plugin, knob.slot)).shows;
       return read(last);

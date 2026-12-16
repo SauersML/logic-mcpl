@@ -95,11 +95,19 @@ export class MovesAlready extends Error {
   constructor(said: string, readonly agrees: { whole: boolean; where: string }) { super(said); }
 }
 
+type Drawn = { said: string; which: { number: number; name: string }; lines: NonNullable<Known['lines']>; regions?: Region[] };
+type DrawnWith = Omit<Drawing, 'lookAt'> & { aside?: Pick<Aside, 'hide'> };
+
 /**
  * Draws one line, for the tool above and for whoever puts a whole song together. If it rejects with a HalfALine, something
  * was drawn. With any other error nothing was, and the song can go on without this line. The message says what isn't as before.
  */
-export async function drawLine({ track, name, what: called, plugin, slot, curve, canWait }: Asked, { ui, desk, mixer, knobs, clock, time, drew, aside }: Omit<Drawing, 'lookAt'> & { aside?: Pick<Aside, 'hide'> }, cancelled: AbortSignal): Promise<{ said: string; which: { number: number; name: string }; lines: NonNullable<Known['lines']>; regions?: Region[] }> {
+export async function drawLine(asked: Asked, drawing: DrawnWith, cancelled: AbortSignal): Promise<Drawn> {
+  const work = () => draw(asked, drawing, cancelled);
+  return drawing.knobs?.during ? drawing.knobs.during(work) : work();
+}
+
+async function draw({ track, name, what: called, plugin, slot, curve, canWait }: Asked, { ui, desk, mixer, knobs, clock, time, drew, aside }: DrawnWith, cancelled: AbortSignal): Promise<Drawn> {
   const strip = movingOf(called, plugin ?? slot, knobs !== undefined);
   let mover = strip && onTheStrip(strip, mixer, ui);
   const song = time();
@@ -116,6 +124,21 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
     const why = notNow(seen) ?? (home && !sameProject(seen, home) ? 'Another project is in front now' : undefined);
     if (why) throw new Error(why);
     return seen;
+  };
+
+  /** What Logic has refused while the plug-in's window was open. */
+  const alone = new Set<string>();
+  /** A step in the song's own window, which does nothing if it rejects, or nothing that a second time could spoil. Nobody has seen yet whether Logic takes it while a plug-in's window is open. If it doesn't, that window is closed for it, and opens again for the next look at the knob. */
+  const inTheSong = async <T>(called: string, step: () => Promise<T>): Promise<T> => {
+    if (alone.has(called)) await knobs?.rest?.();
+    try {
+      return await step();
+    } catch (error) {
+      if ((cancelled.aborted && !tidying) || !await knobs?.rest?.()) throw error;
+      const done = await step();
+      alone.add(called);
+      return done;
+    }
   };
 
   let left = 'Nothing was done';
@@ -135,11 +158,11 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
     const isAt = (at: number) => numbersOf(desk.transport.position).join() === placeOf(at, line).join();
     const reach = async (at: number): Promise<boolean> => {
       if (isAt(at)) return true;
-      await ui.playhead(await front(home), ...placeOf(at, line));
+      await inTheSong('playhead', async () => ui.playhead(await front(home), ...placeOf(at, line)));
       const there = await desk.until(() => isAt(at), MOVES_MS);
       landed = desk.transport.position;
       if (!there) return false;
-      await pause(FOLLOWS_MS);
+      await pause(mover?.follows ?? FOLLOWS_MS);
       return true;
     };
     const goTo = async (at: number): Promise<void> => {
@@ -242,15 +265,17 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
       if (drawn === 0 && value !== old(at)) was ??= before.get(at); // most lines begin with what was there
       mark.value = (await move(value)).value; // a knob has only so many places
       stands.set(value, mark.value);
-      const seen = await front(home);
-      const now = await ui.tracks(seen);
-      const selected = now.tracks.filter((one) => one.selected);
-      if (selected.length !== 1 || selected[0]!.number !== which.number || selected[0]!.name !== which.name) throw new Error('Someone has selected another track');
-      const shows = await ui.lane(seen, thing.lane, thing.plugin, thing.slot);
-      if (shows !== thing.lane) throw new Error(`The track's automation should show ${strip ? thing.lane : quoted(thing.lane, 60)}, and ${shows === undefined ? "we can't read what it shows" : `shows ${quoted(shows)}`}`);
-      if (!isAt(at)) throw new Error('Someone has moved the playhead');
-      if (cancelled.aborted) throw new Error('Cancelled');
-      const pressed = await ui.menu(LOGIC.point, seen);
+      const pressed = await inTheSong('point', async () => {
+        const seen = await front(home);
+        const now = await ui.tracks(seen);
+        const selected = now.tracks.filter((one) => one.selected);
+        if (selected.length !== 1 || selected[0]!.number !== which.number || selected[0]!.name !== which.name) throw new Error('Someone has selected another track');
+        const shows = await ui.lane(seen, thing.lane, thing.plugin, thing.slot);
+        if (shows !== thing.lane) throw new Error(`The track's automation should show ${strip ? thing.lane : quoted(thing.lane, 60)}, and ${shows === undefined ? "we can't read what it shows" : `shows ${quoted(shows)}`}`);
+        if (!isAt(at)) throw new Error('Someone has moved the playhead');
+        if (cancelled.aborted) throw new Error('Cancelled');
+        return ui.menu(LOGIC.point, seen);
+      });
       drawn++;
       putBack = undefined;
       drew?.({ project: songName(home), number: which.number, name: which.name, what: thing.short });
