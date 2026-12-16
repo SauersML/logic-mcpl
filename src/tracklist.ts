@@ -28,6 +28,8 @@ export function outOfSight(list: List): string | undefined {
 export class TrackList {
   private project?: string;
   private readAt?: number;
+  /** What the last look saw. Undefined if it saw no list. */
+  latest?: List;
   private reading?: Promise<string | undefined>;
 
   constructor(
@@ -44,6 +46,7 @@ export class TrackList {
   }
 
   private async look(): Promise<string | undefined> {
+    this.latest = undefined;
     if (!this.ui) return this.old('macOS Accessibility isn\'t allowed for the app that started this server. The person can allow it in '
       + 'System Settings > Privacy & Security > Accessibility, and then start it again. Until then Logic\'s windows can\'t be read');
     // Reading a window is work for Logic, and it has something better to do.
@@ -66,6 +69,7 @@ export class TrackList {
     this.takeProject(front);
     this.takeTracks(list.tracks, list.all && !endsShut(list), ours);
     this.readAt = this.clock.now();
+    this.latest = list;
   }
 
   old(why: string): string {

@@ -21,12 +21,16 @@ export interface Track {
   instrument?: string;
   /** Fader in dB; -Infinity is all the way down. */
   volumeDb?: number;
+  /** `volumeDb` is our own estimate from where the fader stands: Logic hasn't written it. */
+  volumeAbout?: boolean;
   /** -64 (left) to +63 (right), as Logic shows it. */
   pan?: number;
   mute?: boolean;
   solo?: boolean;
   armed?: boolean;
   selected?: boolean;
+  /** How long ago fader and pan were seen, in ms. Missing if that is from right now. */
+  levelAge?: number;
 }
 
 export interface Transport {
