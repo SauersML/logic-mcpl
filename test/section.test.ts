@@ -71,7 +71,7 @@ test('Logic is asked to select nothing only if something is selected', async () 
   assert.match(await section({ do: 'cut' }), /^Cut out of /);
   const cut = lie();
   logic.regions.withTrack(logic.tracks[0]!);
-  assert.match(await section({ do: 'cut' }), /Edit > Select > Deselect All is greyed out\. Nothing was pressed\. All regions are as they were\. The locators are at the section now\.$/);
+  assert.match(await section({ do: 'cut' }), /Edit > Select > Deselect All is greyed out\. All regions are as they were\. The locators are at the section now\.$/);
   assert.deepEqual(lie(), cut);
   await hangUp();
 });
@@ -118,7 +118,7 @@ test('while a region is still selected nothing is cut, because then only that on
   const { logic, section, lie, hangUp } = await setUp();
   logic.regions.withTrack(logic.tracks[0]!);
   logic.deaf.add('Edit > Select > Deselect All');
-  assert.match(await section({ do: 'cut' }), /^Logic was asked to select nothing, and it can't be seen that it did\. With a region selected it would work on that one only\. All regions are as they were\. The locators are at the section now\.$/);
+  assert.match(await section({ do: 'cut' }), /^Logic was asked to select nothing, and it can't be seen that no region is\. With a region selected it would work on that one only\. All regions are as they were\. The locators are at the section now\.$/);
   assert.deepEqual(lie(), ALL);
   await hangUp();
 });
