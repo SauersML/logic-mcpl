@@ -61,6 +61,16 @@ test('closing lets go of what is still held, and then nothing can be sent', asyn
   assert.throws(() => wires.keys.send(Uint8Array.of(0x90, 60, 100)), /closed/);
 });
 
+test('a Ctrl-C reaches the helper too, and it still lets go', async () => {
+  const wires = await cardboard();
+  const heard: string[] = [];
+  wires.keys.onMessage((message) => heard.push(hex(message)));
+  wires.keys.send(Uint8Array.of(0x90, 60, 100));
+  wires.keys.send(Uint8Array.of(0xf0, 0x7c, 0xf7));
+  await wires.close();
+  assert.equal(heard.at(-1), '903c00');
+});
+
 test('when the helper dies, everybody hears why, and sending says it too', async () => {
   const wires = await cardboard();
   const why = new Promise<string>((resolve) => wires.onGone!(resolve));
