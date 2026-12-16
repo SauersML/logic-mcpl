@@ -39,7 +39,7 @@ const WAY: [tool: string, does?: string][] = [
 export const CHECKED = [
   // One on each line: so two new tools don't get in each other's way.
   'logic_session',
-  'logic_events',
+  'logic_notify',
   'logic_transport',
   'logic_locators',
   'logic_section',
@@ -72,6 +72,7 @@ export const CHECKED = [
   'logic_copy',
   'logic_compare',
   'logic_region',
+  'logic_together',
   // For Patina's own songs, so nothing about Logic changes.
   'patina_sounds',
   'patina_render',

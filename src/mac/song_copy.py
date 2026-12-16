@@ -3,13 +3,18 @@ comes in, one goes out.
 
     {"do": "copy", "song": PATH, "keep": FOLDER, "name": "Try"}     makes a copy beside the song. The name can be left out.
                                                                     Input Monitoring is off in it, and Logic's autosave
-                                                                    isn't in it. All else is the same
+                                                                    isn't in it. All else is the same. With "file", from
+                                                                    the answer of "read": only if the song is still as it
+                                                                    was then. In the answer, "file" is that of the copy
     {"do": "read", "song": PATH}                                    says what is in it, which of its plug-ins aren't found
                                                                     on this Mac, and what is wrong with it. Any song
     {"do": "compare", "song": PATH, "with": PATH}                   says what differs
     {"do": "change", "song": PATH, "keep": FOLDER, "changes": [{"set": "fader", "track": 3, "called": "Bass", "to": -4}]}
-          With "file", from the answer of "read": only if the song is still as it was then. What a change can say stands with
-          its function in song_file.py.
+          All of them or none; if one can't be done, "at" says which, from 0.
+          With "file", from the answer of "read": only if the song is still as it was then. What a
+          change can say stands with its function in song_file.py.
+    {"do": "rehearse", ...}                                         the same, but nothing is written: would it work? Without
+                                                                    "keep" for any song, as if it were a copy
 
 Only a copy that was made here is ever written to, and only as long as nobody else has saved it. A list in the folder `keep`
 says which ones are ours: each with its number on the disk and the fingerprint of the file as we left it. The song that was
@@ -108,7 +113,7 @@ def load(song):
 
 # The jobs
 
-def copy(song, keep, name=None):
+def copy(song, keep, name=None, file=None):
     song, folder = Path(song), inside(song)
     if name is not None and (not name.strip() or name != name.strip() or name.startswith(".") or not name.isprintable() or "/" in name or ":" in name or len(name.encode()) > 200):
         raise Refused(f"{name!r} can't be the name of a song")
@@ -117,6 +122,8 @@ def copy(song, keep, name=None):
     if goal is None:
         raise Refused(f"There is a song called {names[0]!r} beside it already")
     before = (folder / "ProjectData").read_bytes()
+    if file is not None and fingerprint(before) != file:
+        raise Refused(f"{song.name} was changed just now, after it was looked at. Look again")
     # Made under another name first, so that nobody takes half a copy for a song.
     box = Path(tempfile.mkdtemp(prefix=".logic-mcpl copy ", dir=song.parent))
     half = box / goal.name
@@ -145,26 +152,29 @@ def copy(song, keep, name=None):
     except (OSError, subprocess.CalledProcessError, Refused, Unread) as error:
         raise Refused(f"{reason(error)}. No copy was made. What there was of it lies in {str(box)!r}")
     os.rmdir(box)
-    return {"copy": str(goal), "of": str(song), "savedBy": reading.saved_by, "tracks": len(reading.tracks) - 1, "canChange": can_change, "monitoring": monitoring, "autosave": bool(kept)}
+    return {"copy": str(goal), "of": str(song), "file": fingerprint(data), "savedBy": reading.saved_by, "tracks": len(reading.tracks) - 1, "canChange": can_change, "monitoring": monitoring, "autosave": bool(kept)}
 
 
-def change(song, keep, changes, writes=song_file.WRITES, file=None):
+def rehearse(song, changes, keep=None, writes=song_file.WRITES, file=None):
+    """(what the file is, what it would be, what each change does). Writes nothing."""
     song, folder = Path(song), inside(song)
-    ours = last(keep, song)
+    ours = keep is not None and last(keep, song)
     if ours is None:
         raise Refused(f"{song.name} isn't a copy that was made here, and nothing else is ever written to. Make a copy of it first")
-    goal = folder / "ProjectData"
-    old = goal.read_bytes()
-    if fingerprint(old) not in ours["files"]:
+    old = (folder / "ProjectData").read_bytes()
+    if ours and fingerprint(old) not in ours["files"]:
         raise Refused(f"{song.name} was saved by somebody since it was last changed here. It stays as it is. Make a copy of it, and change that")
-    if autosaves(song):
-        raise Refused(f"Logic has had {song.name} open and left an autosave in it, and would offer that in place of the change. It stays as it is. Make a copy of it, which leaves the autosave out, and change that")
     if file is not None and fingerprint(old) != file:
         raise Refused(f"{song.name} was changed just now, after it was looked at. Look again")
     if not isinstance(changes, list) or not changes:
         raise Refused("There is nothing to change")
-    paper = song_file.SongFile(old, writes)
-    done = [paper.change(c) for c in changes]
+    paper, done = song_file.SongFile(old, writes), []
+    for i, one in enumerate(changes):
+        try:
+            done.append(paper.change(one))
+        except Refused as error:
+            error.at = i
+            raise
     new = paper.data()
     wrong = song_reader.why_not(old, new, done)
     if wrong:
@@ -172,6 +182,14 @@ def change(song, keep, changes, writes=song_file.WRITES, file=None):
     reading = song_reader.Reading(new)
     fits(folder, reading)
     beside(done, reading)
+    return old, new, done
+
+
+def change(song, keep, changes, writes=song_file.WRITES, file=None):
+    old, new, done = rehearse(song, changes, keep, writes, file)
+    song, goal, ours = Path(song), inside(song) / "ProjectData", last(keep, song)
+    if autosaves(song):  # not in rehearse(): while Logic has the song open there may be one, and nobody has read yet whether it goes when the song is closed
+        raise Refused(f"Logic has had {song.name} open and left an autosave in it, and would offer that in place of the change. It stays as it is. Make a copy of it, which leaves the autosave out, and change that")
     if new == old:
         return {"song": str(song), "changed": done, "bytes": 0}
     before = Path(keep) / "before" / f"{fingerprint(old)}.ProjectData"
@@ -247,6 +265,8 @@ def run(asked):
         return copy(**asked)
     if job == "change":
         return change(**asked)
+    if job == "rehearse":
+        return {"song": asked["song"], "changed": rehearse(**asked)[2]}
     if job == "read":
         reading = load(asked["song"])
         return {"song": asked["song"], "file": fingerprint(reading.data), **reading.song(), "absent": absent(reading), "wrong": misfit(inside(asked["song"]), reading)}
@@ -260,7 +280,7 @@ if __name__ == "__main__":
     try:
         answer = run(json.loads(sys.stdin.readline()))
     except (Refused, Unread) as error:
-        answer = {"refused": str(error)}
+        answer = {"refused": str(error), **({"at": error.at} if hasattr(error, "at") else {})}
     except Unsure as error:
         answer = {"unknown": str(error)}
     except OSError as error:

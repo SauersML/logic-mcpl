@@ -42,7 +42,7 @@ class Copying(OnDisk):
     def test_a_copy_lies_beside_the_song_and_has_the_same_in_it(self):
         song = lay(self.songs)
         said = song_copy.copy(str(song), str(self.keep))
-        self.assertEqual(said, {"copy": str(self.songs / "Made up (copy).logicx"), "of": str(song), "savedBy": "an older Logic", "tracks": 3, "canChange": True, "monitoring": [], "autosave": False})
+        self.assertEqual(said, {"copy": str(self.songs / "Made up (copy).logicx"), "of": str(song), "file": song_copy.fingerprint(self.data(song).read_bytes()), "savedBy": "an older Logic", "tracks": 3, "canChange": True, "monitoring": [], "autosave": False})
         self.assertEqual(everything(Path(said["copy"])), everything(song))
         self.assertEqual(sorted(p.name for p in self.songs.iterdir()), ["Made up (copy).logicx", "Made up.logicx"])
 
@@ -90,6 +90,33 @@ class Copying(OnDisk):
             except Unread:
                 pass
 
+    def test_it_can_be_switched_on_again_and_only_that_bit_is(self):
+        song = self.copied()
+        old = self.data(song).read_bytes()
+        said = self.change(song, {"set": "monitor", "track": 3, "to": True}, {"set": "fader", "track": 3, "to": -3})["changed"]
+        self.assertEqual([one["was"] for one in said], [False, 0])
+        self.assertEqual([t["track"] for t in song_copy.load(str(song)).song()["tracks"] if t.get("monitoring")], [3])
+        self.change(song, {"set": "monitor", "track": 3, "to": False}, {"set": "fader", "track": 3, "to": 0})
+        self.assertEqual(self.data(song).read_bytes(), old)
+        self.refused("monitor is true or false", self.change, song, {"set": "monitor", "track": 3, "to": 1})
+        # The check knows whether it is the right bit, and whether it is told rightly.
+        def other_bit(file): file.strip(file.channel(3)).body[84] ^= 0x10
+        file = song_file.SongFile(old)
+        done = file.change({"set": "monitor", "track": 3, "to": True})
+        self.assertIsNone(song_reader.why_not(old, file.data(), [done]))
+        self.assertIsNotNone(song_reader.why_not(old, file.data(), [{**done, "now": False}]))
+        other_bit(file)
+        self.assertIn("nobody wanted to change", song_reader.why_not(old, file.data(), [done]))
+
+    def test_a_copy_of_what_was_looked_at_and_of_nothing_else(self):
+        song = lay(self.songs, band=[BAND[0]._replace(monitoring=True), *BAND[1:]])
+        seen = song_copy.fingerprint(self.data(song).read_bytes())
+        self.refused("was changed just now", song_copy.copy, str(song), str(self.keep), "Late", "0" * 64)
+        self.assertEqual([p.name for p in self.songs.iterdir()], [song.name])
+        said = song_copy.copy(str(song), str(self.keep), "Try", seen)
+        self.assertEqual(said["file"], song_copy.fingerprint(self.data(Path(said["copy"])).read_bytes()))
+        self.assertNotEqual(said["file"], seen)
+
     def test_an_autosave_stays_with_the_song(self):
         song = lay(self.songs)
         kept = song / "Alternatives/000/Autosave"
@@ -110,6 +137,7 @@ class Copying(OnDisk):
         (ours / "2026-01-01 00:00:01Z.songData").write_bytes(b"another state")
         before = everything(self.songs)
         self.refused("left an autosave in it", self.change, Path(said["copy"]), {"set": "fader", "track": 1, "to": 0})
+        self.assertEqual(len(song_copy.rehearse(said["copy"], [{"set": "fader", "track": 1, "to": 0}], str(self.keep))[2]), 1)  # while it is open there may be one
         self.assertEqual(everything(self.songs), before)
         self.change(Path(song_copy.copy(said["copy"], str(self.keep), "Try 2")["copy"]), {"set": "fader", "track": 1, "to": 0})
 
@@ -159,6 +187,29 @@ class Changing(OnDisk):
         song = self.copied()
         said = self.change(song, {"set": "fader", "track": 1, "to": 0}, {"set": "fader", "track": 2, "to": 0}, {"set": "mute", "track": 2, "to": False})["changed"]
         self.assertEqual([one.get("automated") for one in said], [None, True, None])
+
+    def test_a_rehearsal_says_what_would_be_and_writes_nothing(self):
+        song = self.copied()
+        before, listed = everything(self.songs), (self.keep / song_copy.LIST).read_bytes()
+        louder, muter = {"set": "fader", "track": 1, "called": "Keys", "to": 0}, {"set": "mute", "track": 3, "to": True}
+        _, new, done = song_copy.rehearse(str(song), [louder, muter], str(self.keep))
+        self.assertEqual([one["now"] for one in done], [0, True])
+        self.assertEqual((everything(self.songs), (self.keep / song_copy.LIST).read_bytes()), (before, listed))
+        self.change(song, louder, muter)
+        self.assertEqual(self.data(song).read_bytes(), new)
+        # The song itself isn't ours. As if it were, it can be tried all the same.
+        self.refused("isn't a copy", song_copy.rehearse, str(self.song), [louder], str(self.keep))
+        self.assertEqual(len(song_copy.rehearse(str(self.song), [louder, muter])[2]), 2)
+
+    def test_it_is_told_which_of_several_changes_cant_be_done(self):
+        song = self.copied()
+        before = everything(self.songs)
+        for i, wrong in enumerate(({"set": "pan", "track": 1, "to": 99}, {"set": "fader", "track": 9, "to": 0}, {"set": "name", "track": 1, "called": "Organ", "to": "x"})):
+            changes = [{"set": "pan", "track": 2, "to": 1}] * i + [wrong, {"set": "pan", "track": 2, "to": 2}]
+            with self.assertRaises(Refused) as caught:
+                self.change(song, *changes)
+            self.assertEqual(caught.exception.at, i)
+        self.assertEqual(everything(self.songs), before)
 
     def line(self, song, track):
         """The points of its volume."""
@@ -614,6 +665,8 @@ class FromOutside(OnDisk):
         self.assertEqual((said["tracks"][0]["pan"], said["absent"], said["wrong"]), (10, [], None))
         self.assertIn("has 4 rows, but says that it has 3", self.ask(do="read", song=str(lay(self.songs, "Cut", lets=3)))["wrong"])
         self.assertIn("isn't a copy", self.ask(do="change", song=song, keep=str(self.keep), changes=[{"set": "pan", "track": 1, "to": 1}])["refused"])
+        self.assertEqual(self.ask(do="rehearse", song=song, changes=[{"set": "pan", "track": 1, "to": 1}])["changed"][0]["now"], 1)
+        self.assertEqual(self.ask(do="rehearse", song=song, changes=[{"set": "pan", "track": 1, "to": 1}, {"set": "pan", "track": 1, "to": 99}])["at"], 1)
         self.assertIn("no saved song", self.ask(do="read", song=str(self.songs / "None.logicx"))["refused"])
 
 

@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Changed, Copied, LineChanged, SavedSong, SongFiles } from '../song-files.js';
+import { CantChange } from '../song-files.js';
+import type { AnyChanged, Copied, SavedSong, SongFiles } from '../song-files.js';
 import { BARE } from './wires.js';
 
 /** Guess. Reading takes a tenth of a second, and a copy on another disk as long as that disk needs. */
@@ -13,17 +14,15 @@ const LONGEST_MS = 120_000;
 export function songFiles(keep = join(homedir(), 'Library/Application Support/logic-mcpl/song copies')): SongFiles {
   /** One change after the other: each begins with the file as the last one left it. */
   let last: Promise<unknown> = Promise.resolve();
-  const change = <Done>(song: string, changes: object[], file?: string) => {
-    const done = last.then(() => ask<{ changed: Done[] }>({ do: 'change', song, keep, changes, ...(file !== undefined && { file }) }));
-    last = done.catch(() => {});
-    return done;
-  };
   return {
-    change: (song, changes) => change<Changed>(song, changes),
-    draw: (song, changes, file) => change<LineChanged>(song, changes, file),
-    lay: async (song, one, file) => { await change(song, [one], file); },
+    change: (song, changes, file) => {
+      const done = last.then(() => ask<{ changed: AnyChanged[] }>({ do: 'change', song, keep, changes, file }));
+      last = done.catch(() => {});
+      return done;
+    },
+    rehearse: async (song, changes, file, anySong = false) => { await ask({ do: 'rehearse', song, changes, file, ...(!anySong && { keep }) }); },
     read: (song) => ask<SavedSong>({ do: 'read', song }),
-    copy: (song, name) => ask<Copied>({ do: 'copy', song, keep, ...(name !== undefined && { name }) }),
+    copy: (song, name, file) => ask<Copied>({ do: 'copy', song, keep, ...(name !== undefined && { name }), ...(file !== undefined && { file }) }),
     compare: (song, other) => ask({ do: 'compare', song, with: other }),
   };
 }
@@ -40,14 +39,14 @@ function ask<T>(job: { do: string; song: string } & Record<string, unknown>): Pr
     });
     program.once('close', (code, signal) => {
       clearTimeout(late);
-      let answer: T & { refused?: string; unknown?: unknown };
+      let answer: T & { refused?: string; at?: number; unknown?: unknown };
       try {
         answer = JSON.parse(Buffer.concat(said).toString('utf8')) as typeof answer;
       } catch {
         const ended = `the program that reads songs ended without an answer (${signal ?? `code ${code}`})`;
         return reject(new Error(job.do === 'copy' ? `Unknown: ${ended}. There may be a copy now` : job.do === 'change' ? `Unknown: ${ended}. The copy may be changed; logic_read_song shows it` : ended));
       }
-      if (answer.refused !== undefined) reject(new Error(answer.refused));
+      if (answer.refused !== undefined) reject(answer.at === undefined ? new Error(answer.refused) : new CantChange(answer.refused, answer.at));
       else if (typeof answer.unknown === 'string') reject(new Error(`Unknown: ${answer.unknown}`)); // for a song that was read it is a list
       else resolve(answer);
     });

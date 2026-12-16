@@ -57,6 +57,14 @@ Chords go by name, `1-8 | {Dm7} _ _ . {Dm7}' . . . |`, and swells, bends and vib
 
 `ChromaVerb > ?` reads the menu without ordering: it lists that reverb's settings, or their folders. Once it is on a track, `logic_plugin` tells what each knob says, and how far it is turned, if you have allowed plug-in windows.
 
+## In a closed copy
+
+A saved song can be read, copied and compared without Logic, and a copy can be changed: `logic_set_track`, `logic_automate` and `logic_region` do that if you name it as `song`. `logic_region` moves a region, makes it shorter or longer, or lays it on another track. Input Monitoring is off in every new copy, so that no microphone is heard when Logic opens it. No window comes up, and Logic may play meanwhile. The song itself is never written to, and a copy only as long as nobody else has saved it.
+
+`logic_together` makes several such changes in one call, all of them or none. If the copy is open in Logic, it is closed, changed and opened again behind your other programs, with the playhead where it was.
+
+That holds for songs that an older Logic has saved. In a file that Logic 13 has saved nothing is changed yet, because nobody has seen that work.
+
 ## Where it stands
 
 The pretended Logic is made from public documentation and measurements, so the real one can still surprise us. In a real Logic Pro 13.0.1:

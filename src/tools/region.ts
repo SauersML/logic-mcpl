@@ -4,13 +4,13 @@
  * and nothing that is in it gets lost.
  */
 import type { Tool } from '../server.js';
-import type { RegionChange, SavedRegion, SavedTrack, SongFiles } from '../song-files.js';
+import type { RegionChange, SavedRegion, SavedTrack } from '../song-files.js';
 import { exactly, tickOf } from '../timeline.js';
 import type { TimeLine } from '../timeline.js';
 import { quoted } from '../view.js';
 import { reasonOf } from './bounce.js';
 import { refused } from './in-copy.js';
-import type { InCopy } from './in-copy.js';
+import type { Plan } from './in-copy.js';
 import { trackIn } from './line-in-copy.js';
 
 interface Asked { track?: number; name: string; region: string; to?: string; end?: string; toName?: string; toTrack?: number }
@@ -41,10 +41,11 @@ export function regionTool(): Tool {
   };
 }
 
-export function regionInCopy({ files, timeLine }: { files: SongFiles; timeLine(path: string): Promise<TimeLine> }): InCopy<Asked> {
-  return async ({ track, name, region, to, end, toName, toTrack }, path, ready) => {
+/** For logic_region. */
+export function regionPlan(timeLine: (path: string) => Promise<TimeLine>): Plan<Asked> {
+  return async ({ track, name, region, to, end, toName, toTrack }, { path, saved }) => {
     if (to === undefined && end === undefined && toName === undefined) throw refused(toTrack === undefined ? 'Give at least one of to, end and toName' : 'toTrack needs toName, too, as a check');
-    const [saved, { times, tempos }] = await Promise.all([files.read(path), timeLine(path).catch((): TimeLine => ({}))]).catch((error: unknown) => { throw refused(reasonOf(error)); });
+    const { times, tempos } = await timeLine(path).catch((): TimeLine => ({}));
     if (!times?.length) throw refused("Which time signature the song has can't be read from its file, so its bars can't be counted");
     const place = exactly(times);
     const tick = (where: string) => {
@@ -67,15 +68,13 @@ export function regionInCopy({ files, timeLine }: { files: SongFiles; timeLine(p
     const change: RegionChange = { set: 'region', track: home.track!, called: name, to: {
       from: one.at, ...at !== one.at && { at }, ...ticks !== one.ticks && { ticks }, ...goal !== home && { track: goal.track, called: goal.name },
     } };
-    await ready();
-    await files.lay(path, change, saved.file).catch((error: unknown) => { throw refused(reasonOf(error)); });
     const now = { ...one, at, ticks };
-    return [
+    return { changes: [change], says: () => [
       `the region ${quoted(one.name, 60)} lies ${lies(goal, now, place)} now. Before, it lay ${lies(home, one, place)}.`,
       ...heard(one, ticks),
       ...beside(goal, one, now, place),
       ...moves && home.lines?.length ? [`The automation of track ${home.track} stays where it was.`] : [],
-    ].join(' ');
+    ].join(' ') };
   };
 }
 
@@ -101,10 +100,10 @@ function heard({ ticks: was = 0, notes = [] }: SavedRegion, now = 0): string[] {
   ];
 }
 
-/** Which others it lies over. */
+/** Which others it lies over. They may be moved in the same call, so it says that this is how they lay before. */
 function beside({ regions = [] }: SavedTrack, was: SavedRegion, { kind, at, ticks }: SavedRegion, place: (at: number) => string): string[] {
   const others = regions.filter((one) => one !== was);
   if (kind === 'audio') return others.length ? ["Whether it lies over another recording there can't be told yet."] : [];
   const over = others.filter((one) => one.ticks !== undefined && one.at < at + (ticks ?? 0) && at < one.at + one.ticks);
-  return over.length ? [`It overlaps with ${over.slice(0, MOST).map((one) => `${quoted(one.name, 60)} (${place(one.at)} to ${place(one.at + one.ticks!)})`).join(', ')}.`] : [];
+  return over.length ? [`As the others lay before, it overlaps with ${over.slice(0, MOST).map((one) => `${quoted(one.name, 60)} (${place(one.at)} to ${place(one.at + one.ticks!)})`).join(', ')}.`] : [];
 }

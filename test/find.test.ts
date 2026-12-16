@@ -155,7 +155,7 @@ test('every tool that the server offers is known here, and stands in an area', a
   assert.ok(names.length > 6);
   assert.deepEqual(names.filter((name) => !TOOLS[name]), [], 'say in elsewhere.ts what people call this');
   const nowhere = names.filter((name) => !Object.values(BESIDE).flat().includes(name));
-  assert.deepEqual(nowhere, ['logic_session', 'logic_events'], 'say in areas.ts where this belongs');
+  assert.deepEqual(nowhere, ['logic_session', 'logic_notify'], 'say in areas.ts where this belongs');
   const tool = findTool(() => ({ commands: some }), offers());
   for (const said of ['bounce the song', 'mix down', 'how loud is my mix']) assert.match(tool.run({ for: said }, new AbortController().signal) as string, /\n1\. logic_bounce\n/, said);
   for (const said of ['export stems', 'bounce this region in place']) assert.doesNotMatch(tool.run({ for: said }, new AbortController().signal) as string, /\n1\. logic_bounce\n/, said);

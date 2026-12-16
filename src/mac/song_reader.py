@@ -310,6 +310,12 @@ def in_strip(what, *places):
     return Kind(lambda old, change: {old.strip_of(old.tracks[change["track"] - 1]): rest}, shown(what))
 
 
+def heard(song, change):
+    for track in playing(song, change):
+        track.pop("monitoring", None)
+        track.update({"monitoring": True} if change["now"] else {})
+
+
 def all_but_the_name(body):
     """Without the bit, too, that says whether somebody has given it."""
     return body[:45] + bytes([body[45] | 1]) + body[46:158] + body[behind(body, 158):]
@@ -393,6 +399,7 @@ KINDS = {
     "fader": in_strip("faderDb", 85, 116, 117, 118, 119),
     "pan": in_strip("pan", 89),
     "mute": in_strip("muted", 90),
+    "monitor": Kind(lambda old, change: {old.strip_of(old.tracks[change["track"] - 1]): lambda body: body[:84] + bytes([body[84] & 0xF7]) + body[85:]}, heard),
     "name": Kind(lambda old, change: {old.channels[old.tracks[change["track"] - 1]]: all_but_the_name}, shown("name")),
 }
 

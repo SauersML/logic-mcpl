@@ -96,7 +96,7 @@ class SongFile:
 
     def change(self, change):
         """Makes one change, a dictionary with `set`, the number of a `track` and perhaps its name, `called`. Returns what it was and what it is now."""
-        ways = {"fader": self.fader, "pan": self.pan, "mute": self.mute, "name": self.name, "line": self.line, "region": lambda _, to: self.region(change["track"], to)}
+        ways = {"fader": self.fader, "pan": self.pan, "mute": self.mute, "monitor": self.monitor, "name": self.name, "line": self.line, "region": lambda _, to: self.region(change["track"], to)}
         if change.get("set") not in ways:
             raise Refused(f"There is no change called {change.get('set')!r}")
         channel = self.channel(change["track"], change.get("called"))
@@ -233,6 +233,14 @@ class SongFile:
             raise Refused("mute is true or false")
         strip = self.strip(channel).body
         was, strip[MUTE] = bool(strip[MUTE] & 1), strip[MUTE] & 0xFE | on
+        return was, on
+
+    def monitor(self, channel, on):
+        """Input Monitoring. Somebody who records needs it on; the rest of the byte stays."""
+        if type(on) is not bool:
+            raise Refused("monitor is true or false")
+        strip = self.strip(channel).body
+        was, strip[MONITORING] = bool(strip[MONITORING] & 8), strip[MONITORING] & ~8 | on << 3
         return was, on
 
     def no_microphone(self):

@@ -14,6 +14,8 @@ def preset(**other):
 
 
 class Sounds(unittest.TestCase):
+    maxDiff = None
+
     def setUp(self):
         room = tempfile.TemporaryDirectory()
         self.addCleanup(room.cleanup)

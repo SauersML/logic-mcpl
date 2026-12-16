@@ -13,10 +13,10 @@ const HEARS: Record<Listening, string> = {
     + `when the person changes something (gathered, a few lines at a time)${TROUBLE}`,
 };
 
-export function eventsTool(news: NewsStand, canPush: () => boolean): Tool {
+export function notifyTool(news: NewsStand, canPush: () => boolean): Tool {
   return {
-    name: 'logic_events',
-    description: 'Set how much of what happens in Logic is sent to you as events. It isn\'t for hearing the music. Turn it down when the person wants to be left alone. '
+    name: 'logic_notify',
+    description: 'Set how much of what happens in Logic is sent to you as events, as it happens. Turn it down when the person wants to be left alone. '
       + 'Whatever is not sent waits for you in logic_session.\n'
       + LEVELS.map((level) => `${level}: an event ${HEARS[level]}.`).join('\n'),
     effect: 'reads', // it changes nothing in Logic

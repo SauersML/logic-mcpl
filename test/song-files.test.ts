@@ -12,12 +12,13 @@ import { McplConnection } from '@animalabs/mcpl-core';
 import { serve } from '../src/app.js';
 import { shelf } from '../src/mac/shelf.js';
 import { songFiles } from '../src/mac/song-files.js';
-import type { SongFiles } from '../src/song-files.js';
+import type { SavedSong } from '../src/song-files.js';
 import { exactly, tickOf } from '../src/timeline.js';
 import { automateElsewhere } from '../src/tools/automate.js';
-import { NEW_NAME, alsoInCopy, inCopy, trackChanges } from '../src/tools/in-copy.js';
-import { along, lineInCopy } from '../src/tools/line-in-copy.js';
-import { regionInCopy, regionTool } from '../src/tools/region.js';
+import { ONLY_IN_COPY, inCopy, trackPlan } from '../src/tools/in-copy.js';
+import { along, linePlan } from '../src/tools/line-in-copy.js';
+import { regionPlan, regionTool } from '../src/tools/region.js';
+import { togetherTool } from '../src/tools/together.js';
 import type { Front } from '../src/wires.js';
 
 const BUILDER = fileURLToPath(new URL('./paper_song.py', import.meta.url));
@@ -102,7 +103,7 @@ test('logic_set_track changes a closed copy, and only what was asked for', async
   let front: { project?: string } | Error = { project: join(folder, 'Night Bus.logicx') };
   const inLogic: unknown[] = [];
   const base = { name: 'logic_set_track', description: 'Set it.', effect: 'edits' as const, args: { track: { type: 'integer' as const } }, run: (args: unknown) => { inLogic.push(args); return 'in Logic'; } };
-  const tool = alsoInCopy(base, { folder, files, ui: { front: async () => { if (front instanceof Error) throw front; return front as Front; } } }, trackChanges, NEW_NAME);
+  const tool = inCopy(base, { folder, files, ui: { front: async () => { if (front instanceof Error) throw front; return front as Front; } } }, trackPlan, { more: ONLY_IN_COPY });
   const set = async (args: object) => tool.run(args, new AbortController().signal);
 
   assert.equal(await set({ track: 1, name: 'Keys', volumeDb: -4 }), 'in Logic');
@@ -110,8 +111,12 @@ test('logic_set_track changes a closed copy, and only what was asked for', async
 
   assert.equal(await set({ song: 'Try', track: 1, name: 'Keys', volumeDb: -4, pan: 0, mute: true, newName: 'Piano' }),
     'In "Try": track 1 "Keys": volume -4.0 dB (was -0.9 dB), pan C (was L10), muted (was not muted), called "Piano" (was "Keys"). Nothing else in its file is different.');
-  assert.match(await set({ song: 'Try', track: 2, name: 'Bass', volumeDb: 0, mute: true }), /volume 0\.0 dB \(was -4\.4 dB\), muted already\. Its volume is automated: when the song plays, that counts, /);
+  assert.match(await set({ song: 'Try', track: 2, name: 'Bass', volumeDb: 0, mute: true }) as string, /volume 0\.0 dB \(was -4\.4 dB\), muted already\. Its volume is automated: when the song plays, that counts, /);
   assert.match(await ask('logic_compare', { song: 'Night Bus', with: 'Try' }), /^5 things differ /);
+
+  assert.match(await set({ song: 'Try', track: 3, name: 'Voice', monitor: true }) as string, /: track 3 "Voice": Input Monitoring on \(was off\)\. Nothing/);
+  assert.match(await ask('logic_read_song', { song: 'Try' }), /\n3 "Voice" \| audio \| 0\.0 dB R12, Input Monitoring \|/);
+  assert.match(await set({ song: 'Try', track: 3, name: 'Voice', monitor: false }) as string, /Input Monitoring off \(was on\)\. Nothing/);
 
   const before = await ask('logic_read_song', { song: 'Try' });
   await assert.rejects(set({ song: 'Try', track: 1, name: 'Keys', pan: 3 }), /^Error: Track 1 is called 'Piano', not 'Keys'\. Nothing was changed\.$/);
@@ -131,7 +136,7 @@ test('logic_automate draws in a closed copy, and says what was there', async (t)
   const { ask, lay, folder, files } = await desk(t);
   lay({ title: 'Night Bus' });
   await ask('logic_copy', { song: 'Night Bus', name: 'Try' });
-  const tool = inCopy(automateElsewhere(), { folder, files }, lineInCopy({ files, timeLine: (path) => shelf.timeLine!(path) }));
+  const tool = inCopy(automateElsewhere(), { folder, files }, linePlan((path) => shelf.timeLine!(path)));
   const draw = async (args: object) => tool.run({ song: 'Try', what: 'volume', ...args }, new AbortController().signal);
   const points = async (track: number) => ((await files.read(join(folder, 'Try.logicx'))).tracks[track - 1]!.lines ?? []).flatMap((line) => line.points.map(([at, value]) => [at, Math.round(value * 100) / 100]));
 
@@ -171,14 +176,14 @@ test('logic_region moves a region in a closed copy, changes its length, and lays
   const { ask, lay, folder, files } = await desk(t);
   lay({ title: 'Night Bus' });
   await ask('logic_copy', { song: 'Night Bus', name: 'Try' });
-  const tool = inCopy(regionTool(), { folder, files }, regionInCopy({ files, timeLine: (path) => shelf.timeLine!(path) }));
+  const tool = inCopy(regionTool(), { folder, files }, regionPlan((path) => shelf.timeLine!(path)));
   const set = async (args: object) => tool.run({ song: 'Try', ...args }, new AbortController().signal);
 
   assert.equal(await set({ name: 'Keys', region: '1', to: '5 3' }),
     'In "Try": the region "part 1" lies on track 1 "Keys" from 5 3 to 6 3 now. Before, it lay on track 1 "Keys" from 1 to 2. Nothing else in its file is different.');
   assert.match(await ask('logic_read_song', { song: 'Try', track: 1 }), /\nRegions:\n- 3 to 4: "part 2", 1 note\n- 5 3 to 6 3: "part 1", 2 notes\n/);
   assert.match(await set({ name: 'Keys', region: '5.3', to: '1', end: '1 2' }) as string, /from 1 to 1 2 now\. Before, .* from 5 3 to 6 3\. 1 note lies behind its end now and isn't played\. It is still in it, for when it gets longer again\. Nothing/);
-  assert.match(await set({ name: 'Keys', region: '1', end: '3 2' }) as string, /from 1 to 3 2 now\. .* 1 note that lay behind its end is played now, too\. It overlaps with "part 2" \(3 to 4\)\. Nothing/);
+  assert.match(await set({ name: 'Keys', region: '1', end: '3 2' }) as string, /from 1 to 3 2 now\. .* 1 note that lay behind its end is played now, too\. As the others lay before, it overlaps with "part 2" \(3 to 4\)\. Nothing/);
   assert.match(await set({ name: 'Keys', region: '1', to: '4', end: '5', toName: 'Bass' }) as string, /lies on track 2 "Bass" from 4 to 5 now\. Before, it lay on track 1 "Keys" from 1 to 3 2\. Nothing/);
   assert.match(await set({ name: 'Bass', region: '4', to: '1' }) as string, / The automation of track 2 stays where it was\. Nothing/);
   assert.match(await set({ name: 'Voice', region: '4', to: '2' }) as string, /the region "a take" lies on track 3 "Voice" from 2 on now\. Before, it lay on track 3 "Voice" from 4 on\. Nothing/);
@@ -198,15 +203,38 @@ test('logic_region moves a region in a closed copy, changes its length, and lays
 });
 
 test('a recording with Flex markers is moved only where the tempo stays the same', async () => {
-  const laid: object[] = [], voice = { track: 1, name: 'Voice', regions: [{ kind: 'audio', at: 0, name: 'take', marks: 3 }, { kind: 'audio', at: 9600, name: 'other' }] };
-  const files = { read: async () => ({ file: 'as it was', tracks: [voice] }), lay: async (...args: object[]) => { laid.push(args); } } as unknown as SongFiles;
-  const move = (region: string, ...bpms: number[]) => regionInCopy({ files, timeLine: async () => ({ times: [{ at: 0, time: '4/4' }], tempos: bpms.map((bpm, i) => ({ at: i * 3840, bpm })) }) })({ name: 'Voice', region, to: '2' }, 'Try', async () => {});
+  const voice = { track: 1, name: 'Voice', regions: [{ kind: 'audio', at: 0, name: 'take', marks: 3 }, { kind: 'audio', at: 9600, name: 'other' }] };
+  const saved = { file: 'as it was', tracks: [voice] } as unknown as SavedSong;
+  const move = async (region: string, ...bpms: number[]) => regionPlan(async () => ({ times: [{ at: 0, time: '4/4' }], tempos: bpms.map((bpm, i) => ({ at: i * 3840, bpm })) }))({ name: 'Voice', region, to: '2' }, { path: 'Try', saved });
   await assert.rejects(move('1', 120, 121), /The recording "take" has Flex markers, and the song's tempo changes\. .* Nothing was changed\.$/);
   await assert.rejects(move('1'), /tempo can't be read\./);
-  assert.deepEqual(laid, []);
-  assert.equal(await move('1', 120, 120), 'the region "take" lies on track 1 "Voice" from 2 on now. Before, it lay on track 1 "Voice" from 1 on. Whether it lies over another recording there can\'t be told yet.');
-  await move('3 3', 120, 121);
-  assert.deepEqual(laid, [0, 9600].map((from) => ['Try', { set: 'region', track: 1, called: 'Voice', to: { from, at: 3840 } }, 'as it was']));
+  const still = await move('1', 120, 120);
+  assert.equal(still.says([]), 'the region "take" lies on track 1 "Voice" from 2 on now. Before, it lay on track 1 "Voice" from 1 on. Whether it lies over another recording there can\'t be told yet.');
+  assert.deepEqual([still, await move('3 3', 120, 121)].flatMap(({ changes }) => changes), [0, 9600].map((from) => ({ set: 'region', track: 1, called: 'Voice', to: { from, at: 3840 } })));
+});
+
+test('several changes go into a copy in one go, or none of them does', async (t) => {
+  const { ask, lay, folder, files } = await desk(t);
+  lay({ title: 'Night Bus' });
+  const tool = togetherTool({ folder, files }, { logic_set_track: trackPlan, logic_automate: linePlan((path) => shelf.timeLine!(path)) }, () => undefined);
+  const go = async (args: object) => tool.run(args, new AbortController().signal) as Promise<string>;
+  const set = (args: object) => ({ tool: 'logic_set_track', arguments: args }), draw = (args: object) => ({ tool: 'logic_automate', arguments: { what: 'volume', ...args } });
+
+  await assert.rejects(go({ song: 'Night Bus', steps: [set({ track: 1, name: 'Keys', pan: 3 })] }), /isn't a copy that was made here.*With as, this tool does that in the same call\. Nothing was changed\.$/);
+  const said = await go({ song: 'Night Bus', as: 'Try', steps: [set({ track: 1, name: 'Keys', newName: 'Piano', pan: 0 }), draw({ name: 'Keys', curve: '3 0 ~ 5 -inf' }), set({ track: 3, name: 'Voice', mute: true })] });
+  assert.match(said, /^"Try" is a new copy of "Night Bus"\. In "Try", all 3 steps are done:\n1\. track 1 "Keys": pan C \(was L10\), called "Piano" \(was "Keys"\)\.\n2\. the volume of track 1 "Keys" moves now: 3\.1 0\.0 dB ~ 5\.1 -∞ dB.*\n3\. track 3 "Voice": muted \(was not muted\)\.\nNothing else in its file is different\.$/);
+  const now = await ask('logic_read_song', { song: 'Try' });
+  assert.match(now, /\n1 "Piano" \|.* C \|.*moves: volume/);
+  assert.match(await ask('logic_read_song', { song: 'Night Bus' }), /\n1 "Keys" \|/);
+
+  // One step that can't be done, whether it is known at once or only by the program that writes the file, and none is.
+  const age = (text: string) => text.replace(/ \d+ s ago/, '');
+  const both = [set({ track: 2, name: 'Bass', pan: 9 }), draw({ name: 'Keys', curve: '3 0' })];
+  await assert.rejects(go({ song: 'Try', steps: both }), /^Error: Step 2, logic_automate: There is no track "Keys"\. There are 1 "Piano", .*\. So none of the 2 steps was done\. Nothing was changed\.$/);
+  await assert.rejects(go({ song: 'Try', steps: [both[0], set({ track: 1, name: 'Keys', newName: 'Organ' }), set({ track: 3, name: 'Voice', pan: 1 })] }), /^Error: Step 2, logic_set_track: Track 1 is called 'Piano', not 'Keys'\. So none of the 3 steps was done\. Nothing/);
+  assert.equal(age(await ask('logic_read_song', { song: 'Try' })), age(now));
+  await assert.rejects(go({ song: 'Try', as: 'Try 2', steps: both }), /Step 2/);
+  assert.deepEqual((await readdir(folder)).sort(), ['Night Bus.logicx', 'Try.logicx'], 'nor was anything copied');
 });
 
 test('between two points a line is straight in the fader\'s own values', () => {
@@ -228,4 +256,28 @@ test('bars are counted through every change of the time signature', async (t) =>
   const said = await ask('logic_read_song', { song: 'Waltz', track: 1, bars: '1-4' });
   assert.match(said, /\nIn 4\/4:\n[^]*\nIn 3\/4:\n/);
   assert.match(said, /- 1 to 2: "part 1", 2 notes\n- 3 2 to 4 3: "part 2"/); // bar 3 begins a quarter earlier than in 4/4
+});
+
+test('a new copy for several changes has no microphone on, a region goes along with the rest, and the song has to be as it was looked at', async (t) => {
+  const { lay, folder, files } = await desk(t);
+  lay({ title: 'Night Bus', monitoring: [3] });
+  const timeLine = (path: string) => shelf.timeLine!(path), at = (song: string) => files.read(join(folder, `${song}.logicx`));
+  const tool = togetherTool({ folder, files }, { logic_set_track: trackPlan, logic_region: regionPlan(timeLine) }, () => undefined);
+  const go = async (args: object) => tool.run(args, new AbortController().signal) as Promise<string>;
+  const steps: { tool: string; arguments: Record<string, unknown> }[] = [
+    { tool: 'logic_region', arguments: { name: 'Keys', region: '1', to: '2', toName: 'Bass' } },
+    { tool: 'logic_region', arguments: { name: 'Keys', region: '3', to: '1' } },
+    { tool: 'logic_set_track', arguments: { track: 2, name: 'Bass', newName: 'Low' } },
+  ];
+  await assert.rejects(go({ song: 'Night Bus', as: 'Try', steps }), /^Error: Step 1, logic_region: Another region begins there already on track 2\. So none of the 3 steps was done\. Nothing/);
+  steps[0]!.arguments.to = '4';
+  const said = await go({ song: 'Night Bus', as: 'Try', steps });
+  assert.match(said, /^"Try" is a new copy of "Night Bus"\. 1 track of the song has Input Monitoring on\. In the copy it is off\. In "Try", all 3 steps are done:\n1\. the region "part 1" lies on track 2 "Bass" from 4 to 5 now\./);
+  assert.match(said, /\n2\. the region "part 2" lies on track 1 "Keys" from 1 to 2 now\. .*\n3\. track 2 "Bass": called "Low" \(was "Bass"\)\.\n/);
+  assert.deepEqual((await at('Try')).tracks.map(({ name, monitoring, regions = [] }) => [name, monitoring, regions.map((one) => [one.at, one.name])]).slice(0, 2),
+    [['Keys', undefined, [[0, 'part 2']]], ['Low', undefined, [[3840, 'part 1'], [11520, 'part 1']]]]);
+  assert.deepEqual([(await at('Try')).tracks[2]!.monitoring, (await at('Night Bus')).tracks[2]!.monitoring], [undefined, true]);
+
+  await assert.rejects(files.copy(join(folder, 'Night Bus.logicx'), 'Late', 'another file'), /was changed just now, after it was looked at/);
+  assert.deepEqual((await readdir(folder)).sort(), ['Night Bus.logicx', 'Try.logicx']);
 });

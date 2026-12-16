@@ -35,7 +35,7 @@ CLOSELY, OFTEN, SELDOM, LIST = 0.005, 0.02, 0.3, 0.02  # how often we look: clos
 TRIES, AGAIN = 12, 0.15  # so often the front goes back, with a pause for macOS. After that somebody may want Logic there
 STANDS = 0.1  # so long a window has to stand before Logic is hidden again: once Logic crashed when it was asked while one was opening
 HANDS = 5  # whoever has touched nothing for so long isn't at work in Logic
-AWAY = 60  # and whoever has touched nothing for so long hasn't left it in front for themselves
+AWAY = 60  # and whoever has touched nothing for so long hasn't left it in front for themselves [guess]
 LONG = 0.5  # nobody should have Logic in front of them for longer
 LEFT = "Logic is in front now. Someone clicked on it or chose it with Command-Tab, so it was left there."
 STAYS = "Logic came to the front by itself and is still there: the program that was there before doesn't come back."
@@ -212,6 +212,9 @@ class Front:
         with self.hands.asking():
             for pid in self.hands.logics():
                 self.hands.hide(self.hands.app(pid))  # an error says nothing: what counts is whether its windows are on the screen
+        with self.lock:  # the list from before is over: a window that is there now has only just come, and isn't asked for at once
+            self.listed, self.shown = -inf, ()
+            self.shows.clear()
 
     def keep_hidden(self):
         """The thread for that."""

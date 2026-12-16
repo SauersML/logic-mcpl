@@ -59,7 +59,7 @@ export type PointAt = [at: number, value: number];
 export interface SavedSong { file: string; savedBy: string; tracks: SavedTrack[]; others: SavedTrack[]; unknown: string[]; absent: { name: string; maker: string }[]; wrong: string | null }
 export interface Difference { track?: number | null; called?: string; what: string; was: unknown; now: unknown }
 /** What to change on one track of a copy. `called` is its name, as a check. null is silence. */
-export interface Change { set: 'fader' | 'pan' | 'mute' | 'name'; track: number; called: string; to: number | boolean | string | null }
+export interface Change { set: 'fader' | 'pan' | 'mute' | 'monitor' | 'name'; track: number; called: string; to: number | boolean | string | null }
 /** `also`: other tracks that play the same channel. `automated`: a line moves it when the song plays. */
 export interface Changed extends Change { was: Change['to']; now: Change['to']; also?: number[]; automated?: true }
 /** Draws the volume anew between two places, both included. null is as far as the song goes. All points outside stay; without new ones the old ones are only taken out. */
@@ -67,20 +67,30 @@ export interface LineChange { set: 'line'; track: number; called: string; to: { 
 export interface LineChanged extends LineChange { was: PointAt[]; now: PointAt[]; also?: number[] }
 /** Moves the region that begins at `from`, gives it another length, or lays it on another `track`, whose name is `called`. Places are ticks from bar 1. What isn't given stays. */
 export interface RegionChange { set: 'region'; track: number; called: string; to: { from: number; at?: number; ticks?: number; track?: number; called?: string } }
-/** `monitoring`: the tracks of the song that have Input Monitoring on. In a copy that can be changed it is off. `autosave`: the song had one, and it was left out. */
-export interface Copied { copy: string; savedBy: string; tracks: number; canChange: boolean; monitoring: number[]; autosave: boolean }
+export interface RegionChanged extends RegionChange { was: RegionPlace; now: RegionPlace }
+/** Without `ticks` it is a recording. */
+export interface RegionPlace { at: number; ticks?: number | null; track: number }
+export type AnyChange = Change | LineChange | RegionChange;
+export type AnyChanged = Changed | LineChanged | RegionChanged;
+/** `file` is that of the copy, as in SavedSong. `monitoring`: the tracks of the song that have Input Monitoring on. In a copy that can be changed it is off. `autosave`: the song had one, and it was left out. */
+export interface Copied { copy: string; file: string; savedBy: string; tracks: number; canChange: boolean; monitoring: number[]; autosave: boolean }
+
+/** One of several changes can't be made. `at` says which, from 0. */
+export class CantChange extends Error {
+  constructor(message: string, readonly at: number) {
+    super(message);
+  }
+}
 
 /** All reject with a reason in words. */
 export interface SongFiles {
   read(song: string): Promise<SavedSong>;
-  /** Beside the song. The song itself is only read, and nothing that is there is written over. */
-  copy(song: string, name?: string): Promise<Copied>;
-  /** All of these or none, and only in a copy that copy() has made and nobody has saved since. */
-  change(song: string, changes: Change[]): Promise<{ changed: Changed[] }>;
-  /** As change(), and only if the song is still as read() has seen it. */
-  draw(song: string, changes: LineChange[], file: string): Promise<{ changed: LineChanged[] }>;
-  /** The same for a region. */
-  lay(song: string, change: RegionChange, file: string): Promise<void>;
+  /** Beside the song. The song itself is only read, and nothing that is there is written over. With `file`, only if the song is still as read() has seen it. */
+  copy(song: string, name?: string, file?: string): Promise<Copied>;
+  /** All of these or none, and only in a copy that copy() has made, that nobody has saved since, and that is still as read() has seen it: `file` is from there. */
+  change(song: string, changes: AnyChange[], file: string): Promise<{ changed: AnyChanged[] }>;
+  /** Whether change() would do it. Writes nothing. With `anySong`, as if the song were such a copy. */
+  rehearse(song: string, changes: AnyChange[], file: string, anySong?: boolean): Promise<void>;
   compare(song: string, other: string): Promise<{ differs: Difference[]; unknown: string[] }>;
 }
 
@@ -117,6 +127,11 @@ export function microphoneText(tracks: number[]): string | undefined {
   if (!tracks.length) return undefined;
   return `${tracks.length === 1 ? 'Track' : 'Tracks'} ${tracks.join(', ')} ${tracks.length === 1 ? 'has' : 'have'} Input Monitoring on: while the song is open in Logic, a microphone that is connected may be heard.`;
 }
+
+/** What a copy hasn't taken over from the song, each sentence with a blank before it. */
+export const leftOut = ({ canChange, monitoring, autosave }: Copied): string =>
+  (autosave ? " Logic has left an autosave in the song. It stays there, and isn't in the copy." : '')
+  + (!monitoring.length ? '' : canChange ? ` ${monitoring.length === 1 ? '1 track' : `${monitoring.length} tracks`} of the song ${monitoring.length === 1 ? 'has' : 'have'} Input Monitoring on. In the copy it is off.` : ` ${microphoneText(monitoring)}`);
 
 /** One line of the overview. */
 export function trackLine({ track, name, kind, faderDb, pan, muted, monitoring, instrument, midiEffects = [], effects = [], sends = [], lines = [], regions = [] }: SavedTrack, place: (at: number) => string): string {

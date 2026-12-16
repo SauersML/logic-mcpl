@@ -39,16 +39,16 @@ import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { doTool } from './tools/do.js';
 import { canAddEffects, effectTool } from './tools/effect.js';
-import { eventsTool } from './tools/events.js';
 import { findTool } from './tools/find.js';
 import { canImportAudio, importAudioTool } from './tools/import-audio.js';
 import type { Listen } from './tools/import-audio.js';
-import { NEW_NAME, alsoInCopy, inCopy, trackChanges } from './tools/in-copy.js';
-import { LINE_IN_COPY, lineInCopy } from './tools/line-in-copy.js';
+import { ONLY_IN_COPY, inCopy, trackPlan } from './tools/in-copy.js';
+import { LINE_IN_COPY, linePlan } from './tools/line-in-copy.js';
 import { canSetLocators, locatorsTool } from './tools/locators.js';
 import { lookTool } from './tools/look.js';
 import { newSongTool } from './tools/new-song.js';
 import type { Saved, Shelf } from './tools/new-song.js';
+import { notifyTool } from './tools/notify.js';
 import { canLay, openPatinaTool } from './tools/open-patina.js';
 import { openSongTool } from './tools/open-song.js';
 import { canPlayThrough, playThroughTool } from './tools/play-through.js';
@@ -61,7 +61,7 @@ import { pluginTool } from './tools/plugin.js';
 import { canRead, readPartTool } from './tools/read-part.js';
 import { songTools } from './tools/read-song.js';
 import { renamer } from './tools/rename.js';
-import { regionInCopy, regionTool } from './tools/region.js';
+import { regionPlan, regionTool } from './tools/region.js';
 import { canRemove, removeTrackTool } from './tools/remove-track.js';
 import { saveTool } from './tools/save.js';
 import { canSelect, selectTool } from './tools/select.js';
@@ -71,6 +71,7 @@ import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { canShow, showTool } from './tools/show.js';
 import { Placed, soundTool } from './tools/sound.js';
+import { togetherTool } from './tools/together.js';
 import { transportTool } from './tools/transport.js';
 import { canPlace, keepIn } from './tools/place-part.js';
 import type { Keep } from './tools/place-part.js';
@@ -200,7 +201,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   // Logic never tells us the tempo, but its clock shows it while we play.
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
-    sessionTool(session, refresh), eventsTool(news, () => server.mayPush),
+    sessionTool(session, refresh), notifyTool(news, () => server.mayPush),
     transportTool(desk, list, session), addTrackTool(wires, saw, mixer, rename),
     canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(OURS), read: parts.read ?? ((path) => readFile(path)), lookAt, saw, ours: tracks, rename, time: () => session().timeSignature }) : writePartTool(wires, desk, session, saw, timed, mixer, tracks),
     findTool(texts, server, sounds, pluginWindows),
@@ -226,8 +227,9 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
     if (why) throw new Error(why);
     return front;
   }, () => notAtRest(desk.transport));
+  const ours = new OurSongs();
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
-    const ours = new OurSongs(), folder = songs.folder ?? join(homedir(), 'Music/Logic');
+    const folder = songs.folder ?? join(homedir(), 'Music/Logic');
     const told = ({ tempo, time }: Saved) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true });
     server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf, unsaved: () => surface.isLit('save') }, session, ours, saw), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
       folder, shelf: songs.shelf, ours, saw, told, select: (which) => mixer.select(which),
@@ -247,9 +249,10 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
     lines,
     lookAt: async (...track) => { await lookNow(); return lookAt(...track); } }) : undefined; // its fader stands where the line is now
   const timeLine = songs.shelf?.timeLine?.bind(songs.shelf);
-  if (inCopies && timeLine) server.add(inCopy(inTheSong ?? automateElsewhere(), inCopies, lineInCopy({ files: inCopies.files, timeLine }), { about: LINE_IN_COPY }));
+  const plans = { logic_set_track: trackPlan, ...(timeLine && { logic_automate: linePlan(timeLine), logic_region: regionPlan(timeLine) }) };
+  if (inCopies && plans.logic_automate) server.add(inCopy(inTheSong ?? automateElsewhere(), inCopies, plans.logic_automate, { about: LINE_IN_COPY }));
   else if (inTheSong) server.add(inTheSong);
-  if (inCopies && timeLine) server.add(inCopy(regionTool(), inCopies, regionInCopy({ files: inCopies.files, timeLine })));
+  if (inCopies && plans.logic_region) server.add(inCopy(regionTool(), inCopies, plans.logic_region));
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts, undone: () => lines.maybeGone() }));
   if (check) server.add(checkTool(async () => gone ?? check(), look, closedYet(wires.ui), hasStrip(wires.ui) && !pluginWindows, () => server.atWork, wires.ui && (() => wires.ui!.front())));
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
@@ -261,7 +264,11 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const setTrack = setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
     (number) => session().tracks.find((track) => track.number === number) ?? {},
     rename);
-  server.add(inCopies ? alsoInCopy(setTrack, inCopies, trackChanges, NEW_NAME) : setTrack);
+  server.add(inCopies ? inCopy(setTrack, inCopies, plans.logic_set_track, { more: ONLY_IN_COPY }) : setTrack);
+  if (inCopies) {
+    server.add(togetherTool(inCopies, plans, (tool, args) => server.wrong(tool, args), wires.ui?.dialog && wires.ui.open && songs.shelf
+      ? { stage: { ui: wires.ui, clock, disk: songs.shelf }, desk, ours, forget: () => lines.maybeGone() } : undefined));
+  }
   if (canRemove(wires.ui)) server.add(removeTrackTool(wires.ui, clock, desk, mixer, tracks, saw));
   if (hasStrip(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw, rename));
