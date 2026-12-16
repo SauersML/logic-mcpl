@@ -9,6 +9,7 @@ import { INSTRUMENTS, pathOf } from '../instruments.js';
 import type { Instrument, Setting } from '../instruments.js';
 import type { Clock, Front, Loaded, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Slot, Strip, StripUi } from '../wires.js';
 import type { SimKnob } from './automation.js';
+import { guessedKnobs, guessedWords, hertz } from './guessed-knobs.js';
 import type { Strip as SimStrip } from './logic.js';
 
 const SHORT: Record<string, string> = { 'Drum Synth': 'DrumSynth', 'Retro Synth': 'RetroSyn' };
@@ -40,8 +41,8 @@ export class SimSlots implements StripUi {
   /** Which settings an instrument has besides. With --pretend it is what logic_find names, so that each of its lines can be chosen. */
   settings: (instrument: Instrument) => Setting[] = () => [];
 
-  /** `check` rejects unless what was seen is still in front. `ask` opens a dialog, `show` tells the surface of a new name. */
-  constructor(private readonly clock: Clock, private readonly check: (seen: Front) => void, private readonly selected: () => SimStrip, private readonly ask: (text: string) => void, private readonly show: () => void) {}
+  /** `check` rejects unless what was seen is still in front. `ask` opens a dialog, `show` tells the surface of a new name, `number` gives a knob its slot's number. */
+  constructor(private readonly clock: Clock, private readonly check: (seen: Front) => void, private readonly selected: () => SimStrip, private readonly ask: (text: string) => void, private readonly show: () => void, private readonly number: (track: SimStrip, knob: SimKnob, slot: number) => void) {}
 
   async look(seen: Front): Promise<Strip> {
     this.check(seen);
@@ -56,7 +57,7 @@ export class SimSlots implements StripUi {
     if (this.stubborn !== 'insert') {
       this.clock.after(800, () => {
         const instrument = path.startsWith('AU ') ? says.slice(0, this.most).trim() : says;
-        Object.assign(track, { instrument, setting: 'Default Preset', knobs: this.fresh(instrument) });
+        Object.assign(track, { instrument, setting: 'Default Preset', knobs: [...this.fresh(instrument), ...(track.knobs ?? []).filter(({ effect }) => effect !== undefined)] });
         if (this.asks) this.ask(this.asks);
       });
     }
@@ -72,7 +73,10 @@ export class SimSlots implements StripUi {
     this.chosen.push(path);
     if (this.stubborn !== 'insert') {
       this.clock.after(800, () => {
-        track.effects.push(EFFECT_MENU.find((one) => one.path === path)!.says);
+        const { says } = EFFECT_MENU.find((one) => one.path === path)!, effect = track.effects.push(says) - 1;
+        track.knobs = [...track.knobs ?? [], ...this.fresh(says, effect)];
+        const same = track.knobs.filter(({ plugin }) => plugin === says);
+        if (new Set(same.map((knob) => knob.effect)).size > 1) for (const knob of same) if (knob.effect !== undefined) this.number(track, knob, knob.effect + 1);
         if (this.asks) this.ask(this.asks);
       });
     }
@@ -111,14 +115,14 @@ export class SimSlots implements StripUi {
   }
 
   /** The track whose plug-in window is open, and what is in it. */
-  window?: { track: string; holds: string };
+  window?: { track: string; holds: string; effect?: number };
   /** Every value that a knob was moved to. */
   readonly moves: (number | string | boolean)[] = [];
-  /** What a number says. Output Volume is measured at four places, in between it is a [guess]. */
+  /** What a number says, by the knob's name, or by its plug-in and its name. Output Volume is measured at four places, in between it is a [guess]. */
   readonly wordsOf: Record<string, (value: number) => string> = {
     Cutoff: (value) => (value / 500).toFixed(3), 'Output Volume': (value) => decibels(value), 'Oscillator 1 Shape': (value) => (value / 1000).toFixed(3),
-    Dry: (value) => `${value} %`, Wet: (value) => `${value} %`,
-    'Filter Cutoff': (value) => hertz(value), 'Filter Resonance': (value) => (value * 4).toFixed(2),
+    'Filter Cutoff': (value) => hertz(20 * 1000 ** value), 'Filter Resonance': (value) => (value * 4).toFixed(2),
+    ...guessedWords(),
   };
   /** By what the slot says. A track where one was put in has its own `knobs` for those that a line can move. Some of Retro Synth's 70 knobs, as its list shows them in 13.0.1; two of one name is a [guess]. */
   readonly knobsOf: Record<string, PlugInKnobs> = {
@@ -128,16 +132,15 @@ export class SimSlots implements StripUi {
       { name: 'Cutoff', under: 'Filter', kind: 'Slider', value: 242, shows: '0.484', low: 0, high: 500, enabled: true }, { name: 'Filter Type', under: 'Filter', kind: 'PopUpButton', value: 'LP 24dB Lush', shows: 'LP 24dB Lush' },
       { name: 'Mono', kind: 'CheckBox', value: true }, { name: 'Filter State', kind: 'RadioButton', value: 'Active', shows: 'Active', choices: ['Bypass', 'Active'] }, { name: 'Width', kind: 'Slider', value: 25, low: 0, high: 100 }, { name: 'Bend', kind: 'Slider', enabled: false }] },
     Patina: patina(), 'Patina Test': patina(),
-    // What a new ChromaVerb lets through, and what its knobs say, is a [guess].
-    ChromaVerb: { missing: 0, knobs: [{ name: 'Dry', kind: 'Slider', value: 100, shows: '100 %', low: 0, high: 100, enabled: true }, { name: 'Wet', kind: 'Slider', value: 100, shows: '100 %', low: 0, high: 100, enabled: true }] },
+    ...guessedKnobs(),
   };
 
   async knobs(seen: Front, { track, holds, effect }: PlugInSlot, { only, keep }: PlugInLook = {}): Promise<PlugInKnobs> {
     this.check(seen);
     const now = this.selected(), there = effect === undefined ? now.instrument : now.effects[effect];
     if (now.name !== track || there !== holds) throw new Error(`The slot shows ${there}, not ${holds}`);
-    const { missing } = this.knobsOf[holds] ?? { missing: 0 }, rows = this.rowsOf(now, holds);
-    if (keep) this.window = { track, holds };
+    const { missing } = this.knobsOf[holds] ?? { missing: 0 }, rows = this.rowsOf(now, holds, effect);
+    if (keep) this.window = { track, holds, effect };
     const one = rows.filter(({ name, row }) => name === only?.name && row === only.row);
     return { missing, knobs: !only ? rows : one.length ? one : rows.filter(({ name }) => name === only.name), ...keep && { drawn: true } };
   }
@@ -145,37 +148,37 @@ export class SimSlots implements StripUi {
   async turn(seen: Front, track: string, { name, row }: { name: string; row: number }, to: number | string | boolean): Promise<{ knob?: PlugInKnob }> {
     this.check(seen);
     if (this.window?.track !== track) throw new Error("The plug-in's window isn't open any more. Nothing was turned.");
-    const { holds } = this.window, now = this.selected(), knob = this.knobsOf[holds]!.knobs[row];
+    const { holds, effect } = this.window, now = this.selected(), knob = this.knobsOf[holds]!.knobs[row];
     if (knob?.name !== name) throw new Error(`'${name}' isn't in its row any more. Nothing was turned.`);
     if (knob.enabled === false) throw new Error(`'${name}' is greyed out. Nothing was turned.`);
     this.moves.push(to);
     if (this.stubborn === 'turn') return {};
-    const own = ownOf(now, holds, name), { low = 0, high = 1 } = knob;
+    const own = ownOf(now, holds, name, effect), { low = 0, high = 1 } = knob;
     if (typeof to === 'number') to = valueAt((to - low) / (high - low), low, high);
     if (own && typeof to === 'number') own.place = (to - low) / (high - low);
     else {
       knob.value = to;
-      if (typeof to !== 'boolean' && knob.shows !== undefined) knob.shows = typeof to === 'number' ? this.words(name, to) : to;
+      if (typeof to !== 'boolean' && knob.shows !== undefined) knob.shows = typeof to === 'number' ? this.words(holds, name, to) : to;
     }
-    return { knob: this.rowsOf(now, holds)[row]! };
+    return { knob: this.rowsOf(now, holds, effect)[row]! };
   }
 
-  private words(name: string, value: number): string {
-    return (this.wordsOf[name] ?? String)(value);
+  private words(plugin: string, name: string, value: number): string {
+    return (this.wordsOf[`${plugin} > ${name}`] ?? this.wordsOf[name] ?? String)(value);
   }
 
   /** The knobs of a new one that a line can move: those that say a number, and share their name with no other. */
-  private fresh(plugin: string): SimKnob[] {
+  private fresh(plugin: string, effect?: number): SimKnob[] {
     const all = this.knobsOf[plugin]?.knobs ?? [];
     return all.flatMap(({ name, value, shows, low, high }) => (typeof value === 'number' && shows !== undefined && low !== undefined && high !== undefined && all.filter((one) => one.name === name).length === 1
-      ? [{ plugin, name, place: (value - low) / (high - low), shows: (place: number) => this.words(name, valueAt(place, low, high)) }]
+      ? [{ plugin, ...effect !== undefined && { effect }, name, place: (value - low) / (high - low), shows: (place: number) => this.words(plugin, name, valueAt(place, low, high)) }]
       : []));
   }
 
   /** The list as it stands on this track. */
-  private rowsOf(track: SimStrip, plugin: string): (PlugInKnob & { row: number })[] {
+  private rowsOf(track: SimStrip, plugin: string, effect?: number): (PlugInKnob & { row: number })[] {
     return (this.knobsOf[plugin]?.knobs ?? []).map((knob, row) => {
-      const own = ownOf(track, plugin, knob.name);
+      const own = ownOf(track, plugin, knob.name, effect);
       return { ...knob, row, ...own && { value: valueAt(own.place, knob.low!, knob.high!), shows: own.shows(own.place) } };
     });
   }
@@ -193,7 +196,7 @@ export class SimSlots implements StripUi {
   }
 }
 
-const ownOf = ({ knobs }: SimStrip, plugin: string, name: string) => knobs?.find((one) => one.plugin === plugin && one.name === name);
+const ownOf = ({ knobs }: SimStrip, plugin: string, name: string, effect?: number) => knobs?.find((one) => one.plugin === plugin && one.name === name && one.effect === effect);
 
 /** Logic's own knobs count in whole steps [measured]. That one from 0 to 1 doesn't is a [guess]. */
 function valueAt(place: number, low: number, high: number): number {
@@ -206,11 +209,6 @@ const patina = (): PlugInKnobs => ({ missing: 0, knobs: [
   { name: 'Filter Cutoff', kind: 'Slider', value: Math.log(9000 / 20) / Math.log(1000), shows: '9.0 kHz', low: 0, high: 1, enabled: true },
   { name: 'Filter Resonance', kind: 'Slider', value: 0.05, shows: '0.20', low: 0, high: 1, enabled: true },
 ] });
-
-function hertz(place: number): string {
-  const hz = 20 * 1000 ** place;
-  return hz < 1000 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(1)} kHz`;
-}
 
 /** 23 is -38 dB, 34 is -16, 38 is -11, 47 is -6.5 [measured with Retro Synth]. */
 function decibels(value: number): string {

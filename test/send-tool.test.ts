@@ -15,7 +15,7 @@ const [GUITAR, PIANO, CELLO] = ['Guitar', 'Piano', 'Cello'].map((name, i) => ({ 
 const ROOM = 'ChromaVerb > Ambiences > Small Ambience';
 /** What each track sends where. */
 const sends = (logic: SimLogic) => logic.tracks.map((track) => (track.sends ?? []).map(({ bus, db }) => `${bus} ${db}`).join());
-const dry = (logic: SimLogic) => logic.slots.knobsOf.ChromaVerb!.knobs[0]!.value;
+const dry = (logic: SimLogic) => logic.sends.auxes[0]!.knobs!.find(({ name }) => name === 'Dry')!.place;
 
 test('three tracks in the same room, and then the cello a bit further back', async () => {
   const { logic, ask, offered, hangUp } = await start();
@@ -45,6 +45,7 @@ test('a second room takes the next bus, and one that somebody else uses is left 
   assert.match(await ask('logic_send', { to: ROOM, tracks: [{ ...GUITAR, db: -12 }] }), /^Bus 2 \("Aux 2"\) has "ChromaVerb" now.*Track 1 "Guitar" sends -12\.0 dB to Bus 2\./);
   assert.match(await ask('logic_send', { to: 'Tape Delay > 1/8 Note Dotted', tracks: [{ ...GUITAR, db: -20 }] }),
     /^Track 1 "Guitar" sends to Bus 2 \("Aux 2"\) already\. If that is the room, ask with to: "Bus 2"\. If it shall be in a second one, too, with another: true\. Nothing was sent\.$/);
+  delete logic.slots.knobsOf['Tape Dly']; // as with an effect whose Dry has another name
   const echo = await ask('logic_send', { to: 'Tape Delay > 1/8 Note Dotted', another: true, tracks: [{ ...GUITAR, db: -20 }] });
   assert.match(echo, /^Bus 3 \("Aux 3"\) has "Tape Delay" \(its slot says "Tape Dly"\) now, its only effect\. Its setting is "1\/8 Note Dotted"\. Whether the dry sound comes out of it, too, isn't known \(it has no knob called Dry\)\. If so, the tracks get louder, and the person can turn Dry down in its window\. Track 1/);
   assert.deepEqual([sends(logic), logic.sends.auxes.map(({ effects }) => effects)], [['Bus 2 -12,Bus 3 -20', '', '', 'Bus 1 null'], [[], ['ChromaVerb'], ['Tape Dly']]]);
