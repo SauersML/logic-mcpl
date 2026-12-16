@@ -69,7 +69,7 @@ interface Seat { number: number; name: string }
 /** All tracks, and which of them have a region with one of these names, or with any. */
 interface Survey { tracks: Seat[]; holding(titles?: string[]): number[] }
 /** A track of ours as it is now. `fresh`: this call has made it, or finished it. `whole`: a later call has nothing to do on it. */
-interface Laid extends Seat { said: string; fresh: boolean; whole: boolean }
+interface Laid extends Seat { said: string; fresh: boolean; whole: boolean; /** Its sound, its fader or its pan isn't as in Patina. */ off: boolean }
 
 /**
  * Lays a whole Patina song out in Logic. It is made of the other tools: this
@@ -252,11 +252,12 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     const { instrument, effects } = await ui.strip.look(await calm(home, cancelled));
     await aside.hide();
     const picture = await lookAt(seat, { ...inWords(drawn, song), ...(fresh && !kept.length && !drawn.length && { lines: [] }), ...(fresh && !isPlayed(track) && { notes: [] }), effects, ...(instrument && { sound: { instrument, ...(setting !== undefined && { setting }) } }) });
-    return { ...seat, fresh, whole: !again.length && !kept.some((lane) => halves.has(keyOf(lane))), said: [picture, ...remarks(track, seat, instrument, { notes, drawn, kept, left, without, again, fresh })].join('\n') };
+    const { off, lines } = remarks(track, seat, instrument, { notes, drawn, kept, left, without, again, fresh });
+    return { ...seat, fresh, off, whole: !again.length && !kept.some((lane) => halves.has(keyOf(lane))), said: [picture, ...lines].join('\n') };
   };
 
   /** What isn't as in Patina, and what Logic doesn't do of it. It goes below the picture that every tool gives of a track. */
-  const remarks = (track: PatinaTrack, { number, name }: Seat, instrument: string | null | undefined, { notes, drawn, kept, left, without, again, fresh }: { notes?: string; drawn: Lane[]; kept: Lane[]; left: string[]; without: string[]; again: string[]; fresh: boolean }): string[] => {
+  const remarks = (track: PatinaTrack, { number, name }: Seat, instrument: string | null | undefined, { notes, drawn, kept, left, without, again, fresh }: { notes?: string; drawn: Lane[]; kept: Lane[]; left: string[]; without: string[]; again: string[]; fresh: boolean }): { off: boolean; lines: string[] } => {
     const { volumeDb, pan } = session().tracks.find((one) => one.number === number) ?? {};
     const rides = (knob: string) => [...drawn, ...kept].some((lane) => lane.on && lane.knob === knob); // then it stands wherever its line is
     const off = [
@@ -266,7 +267,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     ].filter(Boolean);
     const rest = track.volumeDb - onFader(track.volumeDb);
     const missing = [...track.leftOut, ...without, ...(rest ? [`${decibels(Math.abs(rest))} dB ${rest > 0 ? 'more' : 'less'} volume, because Logic's fader ends there`] : [])];
-    return [
+    return { off: off.length > 0, lines: [
       ...(namesOf(track).includes(name) ? [] : [`  in Patina it is called ${quoted(track.name, 60)}`]),
       ...(isPlayed(track) ? [] : [`  a sound file, because: ${quoted(track.why, 120)}`]),
       ...(notes ? [`  ${notes}`] : []),
@@ -275,7 +276,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
       ...left.map((one) => `  ${one}`),
       ...(missing.length ? [`  left out: ${missing.map((one) => quoted(one, 240)).join(', ')}`] : []),
       ...again.map((call) => `  to draw it once that is mended: ${call}`),
-    ];
+    ] };
   };
 
   return {
@@ -339,16 +340,20 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
         } catch (error) {
           const names = (some: PatinaTrack[]) => some.map(({ name }) => quoted(name, 60)).join(', ');
           const [ready, later] = [wanted.slice(0, done.length), wanted.slice(done.length + 1)], why = reasonOf(error);
-          throw new Error(`Only in part: ${called} is open in Logic. ${ready.length ? `Finished and saved: ${names(ready)}` : 'None of its tracks is finished'}. It stopped at ${quoted(track.name, 60)}: ${why}. `
-            + `${later.length ? `Not begun: ${names(later)}. ` : ''}${/^Unknown|still may|may still/.test(why) ? 'That may still come, so look first. Then' : 'Once nothing is in the way,'} call this again with the same path, and it goes on from there.${[...replaced, ...(zoomed ? [IN_SIGHT] : [])].map((one) => ` ${one}`).join('')}`);
+          // With goOn, an earlier server may have finished some that this one hasn't looked at.
+          const none = goOn ? 'None of its tracks was finished in this call; some may have been before' : 'None of its tracks is finished';
+          throw new Error(`Only in part: ${called} is open in Logic. ${ready.length ? `Finished and saved: ${names(ready)}` : none}. It stopped at ${quoted(track.name, 60)}: ${why}. `
+            + `${later.length ? `${goOn ? 'Not looked at in this call' : 'Not begun'}: ${names(later)}. ` : ''}${/^Unknown|still may|may still/.test(why) ? 'That may still come, so look first. Then' : 'Once nothing is in the way,'} call this again with the same path, and it goes on from there.${[...replaced, ...(zoomed ? [IN_SIGHT] : [])].map((one) => ` ${one}`).join('')}`);
         }
       }
       const { tracks, holding } = await survey(home, cancelled).catch(() => ({ tracks: [] as Seat[], holding: () => [] as number[] }));
       const first = Math.min(...done.map(({ number }) => number));
       const empty = tracks.filter(({ number }) => number > first && !done.some((one) => one.number === number) && !holding().includes(number));
+      const off = done.filter((one) => one.off).map(({ number, name }) => `track ${number} ${quoted(name, 60)}`);
+      const but = off.length ? `, but ${off.length} ${off.length === 1 ? "isn't" : "aren't"} as in Patina: ${off.join(', ')}. Below it says what is different` : '';
       return [
         made ?? `${called} was open already, with ${done.filter(({ fresh }) => !fresh).length} of these tracks in it.`,
-        `${files.length ? `${wanted.length} of the ${song.tracks.length}` : `All ${wanted.length}`} tracks of Patina's song are in it now, and it is saved. Nobody has listened to it.`,
+        `${files.length ? `${wanted.length} of the ${song.tracks.length}` : `All ${wanted.length}`} tracks of Patina's song are in it now, and it is saved${but}. Nobody has listened to it.`,
         ...files.flatMap((track) => (isPlayed(track) ? [] : [`${quoted(track.name, 60)} isn't in it: it comes as a sound file, and nothing here can bring one in yet. The person can drag it to the beginning of bar 1, below the last track: ${quoted(track.audio, 300)}`])),
         ...replaced, ...(zoomed ? [IN_SIGHT] : []),
         ...empty.map(({ number, name }) => `Track ${number} ${quoted(name, 60)} is empty and not from Patina, perhaps left from a try that failed. The person can delete it.`), '',
