@@ -75,7 +75,7 @@ export interface UiWire {
   regions?(seen: Front, track?: number): Promise<Region[]>;
   /**
    * How loud each channel strip has got since playback last began, in the
-   * Mixer's order, on the same terms. Rejects if no Mixer is open.
+   * Mixer's order, on the same terms. None if the Mixer isn't open.
    */
   peaks?(seen: Front): Promise<Peak[]>;
   /**
@@ -84,6 +84,13 @@ export interface UiWire {
    * allow it. It never makes macOS ask them.
    */
   photo?(seen: Front): Promise<Uint8Array>;
+  /**
+   * Which parts of the window in front are open, on the same terms. One that
+   * has no switch in Logic's control bar is left out.
+   */
+  panes?(seen: Front): Promise<Partial<Record<Pane, boolean>>>;
+  /** Opens or closes one of them, on the terms of menu(). If it is so already, nothing is pressed. */
+  pane?(seen: Front, which: Pane, shown: boolean): Promise<'pressed' | 'unknown'>;
   /** Missing where dialogs can't be worked yet. */
   dialog?: DialogUi;
   /**
@@ -105,6 +112,9 @@ export interface Region {
   /** The number of its track. Missing if Logic doesn't say. */
   track?: number;
 }
+
+/** A part of Logic's window that can be opened and closed. */
+export type Pane = 'Mixer' | 'Editors' | 'Smart Controls';
 
 /** A channel strip in the Mixer. */
 export interface Peak {

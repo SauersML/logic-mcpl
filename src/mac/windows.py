@@ -20,6 +20,9 @@ SWITCHES = {"Mute": "mute", "Solo": "solo", "Record Enable": "armed"}
 # The tracks area holds an AXLayoutArea for each track, called like its header, and one more. A region is an AXLayoutItem in
 # it. Only its help text says where it is: 'Region starts at 1 bar  and ends at 71 bars , Audio region. An editable ...'
 # [measured in 13.0.1, with audio regions].
+# Parts of the main window with a switch in the control bar. All are called so in 13.0.1, and pressing "Mixer" opened it [measured].
+PANES = ("Mixer", "Editors", "Smart Controls")
+
 # What a channel strip says about its meter [measured in 13.0.1]. That the clip light says "on" is a guess.
 METER, PEAK, CLIPS = "peak level meter", re.compile(r"peak level meter(?:, ([+-]?\d+(?:\.\d+)?) dB)?"), {"signal clipping on": True, "signal clipping off": False}
 
@@ -293,17 +296,23 @@ class Windows:
                 raise Unread("macOS doesn't say which window is the one in front")
             return number
 
+    def bar(self, app):
+        """Everything in the control bar. There is a second one without any height, an AXGroup; this is the one that people see [measured]."""
+        get = self.mac.get
+        waiting, left = [bar for bar in get(self.main(app), "AXChildren") or [] if get(bar, "AXRole") == "AXToolbar"], 1000
+        while waiting and left:
+            element, left = waiting.pop(0), left - 1
+            yield element
+            waiting += get(element, "AXChildren") or []
+
     def tempo(self, seen):
         """What the control bar shows. Not every display mode shows it."""
         get = self.mac.get
         with self.mac.asking():
             pid = self.logic()
             self.must_be_in_front(pid, seen)
-            # There is a second control bar without any height, an AXGroup. This is the one that people see [measured].
-            waiting = [bar for bar in get(self.main(self.mac.app(pid)), "AXChildren") or [] if get(bar, "AXRole") == "AXToolbar"]
-            mode, left = None, 1000
-            while waiting and left:
-                element, left = waiting.pop(0), left - 1
+            mode = None
+            for element in self.bar(self.mac.app(pid)):
                 role = get(element, "AXRole")
                 if role == "AXSlider" and "Tempo" in (get(element, "AXDescription"), get(element, "AXTitle")):
                     tempo = get(element, "AXValue")
@@ -312,9 +321,45 @@ class Windows:
                     return tempo
                 if role == "AXPopUpButton" and get(element, "AXDescription") == "Display Mode":
                     mode = get(element, "AXValue")
-                waiting += get(element, "AXChildren") or []
             raise Unread(f"Logic's control bar shows no tempo in the display mode “{mode}”; “Beats & Project” shows it" if mode
                          else "Logic's control bar shows no tempo")
+
+    def panes(self, seen):
+        """Which parts of the front window are open, by their switches in the control bar. A part without a switch there is left out."""
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            return {name: shown for name, (_, shown) in self.pane_switches(self.mac.app(pid)).items()}
+
+    def pane(self, seen, name, shown):
+        """Opens or closes one of them, unless it is so already. The same answers as menu(), on the same terms."""
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            switch, now = self.pane_switches(self.mac.app(pid)).get(name, (None, None))
+            if not switch:
+                raise Refused(f"Logic's control bar has no switch for {name}")
+            if now == shown:
+                return "pressed"
+            self.must_be_in_front(pid, seen)  # finding the switch took a while
+            if self.leaving():
+                raise Refused("The client has left")
+            error = self.mac.press(switch)
+            if error in NOT_PRESSED:
+                raise Refused(f"macOS would not press the switch for {name} (error {error})")
+            return "unknown" if error else "pressed"
+
+    def pane_switches(self, app):
+        get, found = self.mac.get, {}
+        for element in self.bar(app):
+            name = get(element, "AXRole") == "AXCheckBox" and next((name for name in (get(element, "AXDescription"), get(element, "AXTitle")) if name in PANES), None)
+            if not name:
+                continue
+            shown = get(element, "AXValue")
+            if name in found or shown not in (0, 1):
+                raise Unread(f"Logic's control bar doesn't say whether {name} is open")
+            found[name] = element, bool(shown)
+        return found
 
     def regions(self, seen, number=None):
         """All of them, from the top track down, or only those of one track. Or Unread: one that is left out would look as
@@ -354,7 +399,7 @@ class Windows:
             return found
 
     def peaks(self, seen):
-        """Every strip of the Mixer in the front window, in Logic's order. The strips in the inspector aren't part of it."""
+        """Every strip of the Mixer in the front window, in Logic's order; none if it is closed. The strips in the inspector aren't part of it."""
         get = self.mac.get
         with self.mac.asking():
             pid = self.logic()
@@ -377,15 +422,15 @@ class Windows:
                     continue
                 for meter in inside:
                     if get(meter, "AXDescription") == METER:
-                        strips.append(self.peak(part, meter))
+                        strips.append(self.peak(inside, meter))
                         break
-            if not strips:
-                raise Unread("the front window shows no Mixer, or Logic isn't in English")
             return strips
 
-    def peak(self, strip, meter):
+    def peak(self, parts, meter):
+        """The strip itself can still be called as it was once; its name field has the name that people see [measured]."""
         get = self.mac.get
-        name, said, clips = get(strip, "AXDescription") or get(strip, "AXTitle"), PEAK.fullmatch(get(meter, "AXTitle") or ""), CLIPS.get(get(meter, "AXValue"))
+        name = next((get(part, "AXValue") for part in parts if get(part, "AXRole") == "AXTextField" and get(part, "AXDescription") == "name"), None)
+        said, clips = PEAK.fullmatch(get(meter, "AXTitle") or ""), CLIPS.get(get(meter, "AXValue"))
         if not isinstance(name, str) or not said or clips is None:
             raise Unread("a channel strip doesn't say its name and its peak as expected")
         return {"name": name, "clipped": clips, **({"db": float(said[1])} if said[1] else {})}

@@ -72,9 +72,9 @@ def area(*lanes):
 
 
 def strip(name, peak=None, clips="off"):
-    """A channel strip, with the parts and texts seen in Logic 13.0.1."""
+    """A channel strip, with the parts and texts seen in Logic 13.0.1. It calls itself by an old name."""
     meter = {"AXRole": "AXButton", "AXTitle": "peak level meter" + (f", {peak} dB" if peak else ""), "AXDescription": "peak level meter", "AXValue": f"signal clipping {clips}"}
-    return {"AXRole": "AXLayoutItem", "AXDescription": name, "AXChildren": [{"AXRole": "AXTextField", "AXDescription": "name", "AXValue": name}, meter]}
+    return {"AXRole": "AXLayoutItem", "AXDescription": "Deluxe Classic", "AXChildren": [{"AXRole": "AXTextField", "AXDescription": "name", "AXValue": name}, meter]}
 
 
 def control_bar(mode="Beats & Project", tempo=140.0):
