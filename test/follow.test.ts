@@ -40,6 +40,15 @@ test('of two with one name it is known for as long as only we change something',
   assert.notEqual(tracks.handle({ number: 1, name: 'Keys' }), lower);
 });
 
+test('a track that we gave the name of another is not mistaken for that one', () => {
+  const tracks = new OurTracks();
+  tracks.saw(list('Deep Bass'));
+  tracks.saw(list('Inst 1', 'Deep Bass'), true, { added: 1 });
+  tracks.renamed({ number: 1, name: 'Inst 1' }, 'Deep Bass'); // by a sound, while the list can't be read to its end
+  tracks.saw(list('Deep Bass')); // the person took ours away
+  assert.equal(tracks.made(1), false);
+});
+
 test('one that is gone does not come back by its name, and neither does one from before another project', () => {
   const tracks = new OurTracks();
   tracks.saw(list('Drums', 'Waltz'));

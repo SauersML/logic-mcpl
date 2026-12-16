@@ -148,9 +148,12 @@ export class OurTracks {
   }
 
   /** Logic shows that it is called `to` now, by our doing. For a list that can't be read to its end: nobody else would tell us. */
-  renamed(track: Followed, to: string): void {
-    const one = this.followed(track);
+  renamed({ number, name }: Followed, to: string): void {
+    const one = this.followed({ number, name });
     if (one) one.name = to;
+    // Otherwise the next list is compared with a name that is gone, and nobody notices that two had the new one.
+    const there = this.last.find((track) => track.number === number && track.name === name);
+    if (there) there.name = to;
   }
 
   /** Whether the track with this number is one of those, as far as the list tells. */
