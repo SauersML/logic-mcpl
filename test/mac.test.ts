@@ -39,6 +39,11 @@ test('the helper reads a channel strip and chooses in its menus', () => {
   assert.equal(status, 0, stderr);
 });
 
+test('sounds for Patina Test are put into one folder, and can all be taken back', () => {
+  const { status, stderr } = spawnSync('python3', [here('./presets_test.py')], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+});
+
 test('the helper reads the knobs of a plug-in', () => {
   const { status, stderr } = spawnSync('python3', [here('./plug_in_test.py')], { encoding: 'utf8' });
   assert.equal(status, 0, stderr);

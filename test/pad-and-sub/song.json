@@ -3,9 +3,10 @@
   "name": "Pad and Sub",
   "bars": 4,
   "midi": "song.mid",
+  "room": {"values": {"reverb_wet": 0.2}, "lanes": []},
   "tracks": [
-    {"name": "pad", "notes": true, "plugIn": {"type": "aumu", "subtype": "Ptst", "maker": "Saur", "makerName": "Sauers", "name": "Patina Test"}, "sound": "sounds/pad.aupreset", "volumeDb": -4.2, "pan": -8, "lanes": [{"knob": "Cutoff", "id": "cutoff", "unit": "Hz", "points": [[0, 640], [13440, 900], [26880, 480]]}], "leftOut": ["reverb_send 0.3", "stereo 1.5"]},
-    {"name": "sub", "notes": true, "plugIn": {"type": "aumu", "subtype": "Ptst", "maker": "Saur", "makerName": "Sauers", "name": "Patina Test"}, "sound": "sounds/sub.aupreset", "volumeDb": -6, "pan": 0, "lanes": [], "leftOut": []},
+    {"name": "pad", "notes": true, "plugIn": {"type": "aumu", "subtype": "Ptst", "maker": "Saur", "makerName": "Sauers", "name": "Patina Test"}, "sound": "sounds/Pad and Sub pad.aupreset", "volumeDb": -4.2, "pan": -8, "lanes": [{"knob": "Cutoff", "id": "cutoff", "unit": "Hz", "start": 640, "points": [[0, 640], [13440, 900], [26880, 480]]}], "leftOut": ["reverb_send 0.3", "stereo 1.5"]},
+    {"name": "sub", "notes": true, "plugIn": {"type": "aumu", "subtype": "Ptst", "maker": "Saur", "makerName": "Sauers", "name": "Patina Test"}, "sound": "sounds/Pad and Sub sub.aupreset", "volumeDb": -6, "pan": 0, "lanes": [], "leftOut": []},
     {"name": "rain (audio)", "audio": "audio/rain.wav", "why": "no plug-in plays rain", "volumeDb": -12, "pan": 20}
   ],
   "leftOut": ["reverb", "tape"]
