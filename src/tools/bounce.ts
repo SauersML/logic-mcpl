@@ -8,7 +8,6 @@ import { quoted } from '../view.js';
 import type { Clock, Control, DialogUi, UiWire } from '../wires.js';
 import { notNow } from './add-track.js';
 
-const BOUNCE = ['File', 'Bounce', 'Project or Section…'];
 /** When to look for a window after the press that opens it, in ms. Guess. */
 const LOOKS = [500, 1000, 2000];
 /** Guess. How long Logic needs to show a changed setting. */
@@ -19,26 +18,43 @@ const WAIT_MS = 40_000;
 const PERSON_MS = 30 * 60_000;
 
 /**
- * How the file should be: complete, as loud as the mix is, and nothing else
- * happens to the song or the person's discs. The names are from Logic 13.0.1's
- * own files; that "Add to Project" is on by itself was measured by
- * MongLong0214/logic-pro-mcp. What isn't here stays as the person has it.
+ * All that only the real Logic can tell about its two bounce windows, in one
+ * place. The names are from Logic 13.0.1's own files; which kind of control
+ * they are, the three identifiers, and that "Add to Project" is on by itself
+ * were measured by MongLong0214/logic-pro-mcp in Logic 13.0. We haven't seen
+ * the windows yet.
  */
-const WISHES: { kind: string; name: string; to: string | boolean }[] = [
-  { kind: 'CheckBox', name: 'Uncompressed', to: true },
-  { kind: 'CheckBox', name: 'Burn to CD / DVD', to: false },
-  { kind: 'PopUpButton', name: 'File Type:', to: 'WAVE' },
-  { kind: 'PopUpButton', name: 'Bit Depth:', to: '24-bit' },
-  { kind: 'PopUpButton', name: 'Format:', to: 'Interleaved' },
-  { kind: 'PopUpButton', name: 'Normalize:', to: 'Off' },
-  { kind: 'CheckBox', name: 'Include Audio Tail', to: true },
-  { kind: 'CheckBox', name: 'Add to Project', to: false },
-];
-
-/** In every save window of macOS [measured by MongLong0214/logic-pro-mcp in Logic 13.0]. */
-const NAME_FIELD = 'saveAsNameTextField';
-const WHERE = 'where popup';
-const SAVE = 'OKButton';
+const LOGIC = {
+  menu: ['File', 'Bounce', 'Project or Section…'],
+  /**
+   * How the file should be: complete, as loud as the mix is, and nothing else
+   * happens to the song or the person's discs. What isn't here stays as the
+   * person has it.
+   */
+  wishes: [
+    { kind: 'CheckBox', name: 'Uncompressed', to: true },
+    { kind: 'CheckBox', name: 'Burn to CD / DVD', to: false },
+    { kind: 'PopUpButton', name: 'File Type:', to: 'WAVE' },
+    { kind: 'PopUpButton', name: 'Bit Depth:', to: '24-bit' },
+    { kind: 'PopUpButton', name: 'Format:', to: 'Interleaved' },
+    { kind: 'PopUpButton', name: 'Normalize:', to: 'Off' },
+    { kind: 'CheckBox', name: 'Include Audio Tail', to: true },
+    { kind: 'CheckBox', name: 'Add to Project', to: false },
+  ],
+  /** Only the first window has this. */
+  first: { kind: 'CheckBox', name: 'Add to Project' },
+  start: 'Start:',
+  end: 'End:',
+  /** "35 1 1 1" is bar 35 [guess]. */
+  bar: /^\s*(\d+)\b/,
+  ok: { kind: 'Button', name: 'OK' },
+  cancel: { kind: 'Button', name: 'Cancel' },
+  nameField: { id: 'saveAsNameTextField' },
+  /** It shows only the last name of the folder. */
+  where: { id: 'where popup' },
+  /** Every save window of macOS has a button with this identifier. Only this one calls it "Bounce". */
+  bounce: { id: 'OKButton', name: 'Bounce' },
+};
 
 /** A window of ours is open, and we don't touch it any more. A person can finish it. */
 class YourTurn extends Error {}
@@ -52,10 +68,10 @@ type Pressing = { dialog: DialogUi; clock: Clock; cancelled: AbortSignal };
  */
 async function press(goal: Target, lastBar: number | undefined, on: Pressing, disk: Disk): Promise<string[]> {
   const notes: string[] = [];
-  let seen = await opened(on, (list) => one(list, { kind: 'PopUpButton', name: 'File Type:' }) !== undefined || one(list, { kind: 'CheckBox', name: 'Uncompressed' }) !== undefined, 'the Bounce window');
+  let seen = await opened(on, (list) => one(list, LOGIC.first) !== undefined, 'the Bounce window');
 
   const changed: string[] = [];
-  for (const { kind, name, to } of WISHES) {
+  for (const { kind, name, to } of LOGIC.wishes) {
     const which = one(seen, { kind, name });
     if (which === undefined) throw new YourTurn(`there is no single ${quoted(name, 40)} in the Bounce window`);
     const was = seen[which]!.value;
@@ -67,24 +83,23 @@ async function press(goal: Target, lastBar: number | undefined, on: Pressing, di
   }
   if (changed.length) notes.push(`Changed in the Bounce window: ${changed.join(', ')}. Logic may keep that for the next bounce.`);
 
-  const [from, to] = ['Start:', 'End:'].map((name) => barOf(seen, name));
+  const [from, to] = [LOGIC.start, LOGIC.end].map((name) => barOf(seen, name));
   if (lastBar !== undefined && to !== undefined && to <= lastBar) throw new YourTurn(`"End" is at bar ${to}, so bar ${lastBar} would be missing or cut off`);
   if (from !== undefined && to !== undefined) notes.push(`It goes from bar ${from} to the beginning of bar ${to}.`);
   else notes.push("From where to where it goes couldn't be read in the window, so check the length.");
 
-  await confirm(on, seen, one(seen, { kind: 'Button', name: 'OK' }), '"OK" in the Bounce window');
-  seen = await opened(on, (list) => one(list, { id: NAME_FIELD }) !== undefined, 'the window for the name');
+  await confirm(on, seen, one(seen, LOGIC.ok), '"OK" in the Bounce window');
+  seen = await opened(on, (list) => one(list, LOGIC.nameField) !== undefined, 'the window for the name');
 
-  const where = seen[one(seen, { id: WHERE }) ?? -1]?.value;
+  const where = seen[one(seen, LOGIC.where) ?? -1]?.value;
   if (where !== basename(goal.folder)) throw new YourTurn(`the file would go to ${said(where)}, and not to ${quoted(goal.folder, 300)}`);
-  seen = await change(on, seen, one(seen, { id: NAME_FIELD })!, goal.name);
-  const name = seen[one(seen, { id: NAME_FIELD }) ?? -1]?.value;
+  seen = await change(on, seen, one(seen, LOGIC.nameField)!, goal.name);
+  const name = seen[one(seen, LOGIC.nameField) ?? -1]?.value;
   if (name !== goal.name && name !== `${goal.name}.wav`) throw new YourTurn(`the name should be ${said(goal.name)}, but it shows ${said(name)}`);
-  if (seen[one(seen, { id: WHERE }) ?? -1]?.value !== where) throw new YourTurn('the folder changed while the name was set');
+  if (seen[one(seen, LOGIC.where) ?? -1]?.value !== where) throw new YourTurn('the folder changed while the name was set');
   // All this took a while, and Logic would ask whether to replace a file.
   await target(goal.folder, goal.name, disk).catch(() => { throw new YourTurn(`by now there is a file called ${said(goal.name)}, so take another name`); });
-  // Every save window has that button. Only this one calls it so.
-  await confirm(on, seen, one(seen, { id: SAVE, name: 'Bounce' }), 'the last button, "Bounce",');
+  await confirm(on, seen, one(seen, LOGIC.bounce), 'the last button, "Bounce",');
   return notes;
 }
 
@@ -126,8 +141,8 @@ async function confirm({ dialog, cancelled }: Pressing, seen: Control[], which: 
 /** Nobody waits for the bounce any more, so our window goes away again. Only ours, and only once. */
 async function letGo(dialog: DialogUi): Promise<void> {
   const seen = await dialog.controls().catch(() => undefined);
-  if (!seen || one(seen, { kind: 'PopUpButton', name: 'File Type:' }) === undefined && one(seen, { id: NAME_FIELD }) === undefined) return;
-  const cancel = one(seen, { kind: 'Button', name: 'Cancel' });
+  if (!seen || one(seen, LOGIC.first) === undefined && one(seen, LOGIC.nameField) === undefined) return;
+  const cancel = one(seen, LOGIC.cancel);
   if (cancel !== undefined) await dialog.press(seen, cancel).catch(() => {});
 }
 
@@ -137,10 +152,9 @@ function one(list: Control[], like: Partial<Control>): number | undefined {
   return fits.length === 1 ? fits[0] : undefined;
 }
 
-/** "35 1 1 1" is bar 35 [guess: nobody has seen yet how Logic says it]. */
 function barOf(list: Control[], name: string): number | undefined {
   const all = list.filter((control) => control.name === name && control.kind !== 'StaticText');
-  const bar = all.length === 1 ? /^\s*(\d+)\b/.exec(String(all[0]!.value ?? ''))?.[1] : undefined;
+  const bar = all.length === 1 ? LOGIC.bar.exec(String(all[0]!.value ?? ''))?.[1] : undefined;
   return bar === undefined ? undefined : Number(bar);
 }
 
@@ -184,7 +198,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     const later = notNow(seen);
     if (later) throw new Error(`${later}. Nothing was done.`);
     if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
-    await ui.menu(BOUNCE, seen); // it rejects if nothing was pressed; the window tells the rest
+    await ui.menu(LOGIC.menu, seen); // it rejects if nothing was pressed; the window tells the rest
 
     forget.abort();
     forget = new AbortController();
