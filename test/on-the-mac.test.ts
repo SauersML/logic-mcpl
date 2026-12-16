@@ -46,6 +46,24 @@ test('with nothing but what the Mac has, a Patina song gets its sounds, faders a
   await hangUp();
 });
 
+// What somebody has who just installs it, what the first trials open, and what a Patina song needs.
+for (const untried of ['', 'sound,notes', 'sound,notes,patina']) {
+  test(`${untried ? `with ${untried} open` : 'with every lock closed'}, a part that is written for bar 5 sounds in bar 5`, async () => {
+    const asThere = await onTheMac(untried);
+    let logic!: SimLogic;
+    const { ask, hangUp } = await together('mcpl', { tracks: ['Drums', 'Keys'], tempo: 90 }, undefined, (one) => {
+      logic = one;
+      asThere(one);
+    });
+    logic.show(); await logic.clock.pass(5000);
+    const said = await ask('logic_write_part', { part: '5 | C3 E3 G3 C4 |' });
+    const [track, ...more] = logic.tracks.filter(({ notes }) => notes.length);
+    assert.ok(track && !more.length, said);
+    assert.deepEqual(track.notes.map(({ at, pitch }) => [Math.round(at / 960), pitch]), [[16, 60], [17, 64], [18, 67], [19, 72]], said);
+    await hangUp();
+  });
+}
+
 /** The same file, but this track of it comes in later: its first event waits. */
 function later(file: Uint8Array, name: string, ticks: number): Uint8Array {
   const bytes = Buffer.from(file), title = Buffer.from([0, 0xff, 3, name.length, ...Buffer.from(name)]);

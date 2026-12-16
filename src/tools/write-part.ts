@@ -15,7 +15,7 @@ import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
-import { notYet, placeScore, scoreOf } from './place-part.js';
+import { fromTheTop, notYet, placeScore, scoreOf } from './place-part.js';
 import type { Placing, Score } from './place-part.js';
 import { canShow } from './show.js';
 
@@ -166,15 +166,16 @@ interface Wish { part: string; from?: string; track?: number; name?: string; bar
 /** Writes parts into the song without playing them: onto a track that is there, or onto a new one. */
 export function placePartTool(means: Placing): Tool {
   const placing = { written: new Written(), ...means };
+  /** Where nothing can move the playhead, only bar 1 can be reached. Then the region begins there, with silence before the first note. */
+  const inReach = (score: Score) => (placing.ui.playhead ? score : fromTheTop(score));
   const read = async ({ part, from, bar }: Wish): Promise<Score> => {
     if (from === undefined) {
-      return { ...scoreOf(parsePart(part)), ...(bar !== undefined && { from: bar }) };
+      return inReach({ ...scoreOf(parsePart(part)), ...(bar !== undefined && { from: bar }) });
     }
     if (!isAbsolute(from)) throw new Error(`${quoted(from, 200)} needs its whole path, from the first slash on`);
     const bytes = await placing.read(from).catch((error) => { throw new Error(`${quoted(from, 200)} can't be read: ${reasonOf(error)}`); });
-    // Where nothing can move the playhead, only bar 1 can be reached. Then the region begins there, with silence before the first note.
     const fromBar1 = bar === undefined && !placing.ui.playhead;
-    return { ...takeTrack(bytes, part, { fromBar1 }), ...(bar !== undefined && { from: bar }) };
+    return inReach({ ...takeTrack(bytes, part, { fromBar1 }), ...(bar !== undefined && { from: bar }) });
   };
   const running = () => {
     const { state } = placing.desk.transport;

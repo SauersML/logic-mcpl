@@ -2,7 +2,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Desk } from '../desk.js';
 import type { Note, Part, Track } from '../logic.js';
-import { writeMidi } from '../midifile.js';
+import { eventsOf, fileOf, writeMidi } from '../midifile.js';
+import { readMidi } from '../midiread.js';
 import type { Mixer } from '../mixer.js';
 import { meter } from '../notes.js';
 import type { LookAt } from '../picture.js';
@@ -82,6 +83,8 @@ export interface Load {
   /** The bars of the song that it will cover. */
   from: number;
   bars: number;
+  /** How many of them, from the first on, are only there because the region can't begin later. */
+  silent?: number;
 }
 
 export interface Goal {
@@ -127,7 +130,7 @@ export async function notYet(ui: PlaceUi): Promise<string | undefined> {
  */
 export async function placeRegion(load: Load, { number, name, onTop = false }: Goal, { ui, desk, mixer, clock, keep, saw = () => {} }: Placing, cancelled: AbortSignal): Promise<Placed> {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
-  const { from } = load;
+  const { from, silent = 0 } = load;
   const until = from + load.bars;
   const bars = barsOf(load);
 
@@ -185,6 +188,11 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   const target = findTrack({ transport: {}, tracks: first.tracks, allTracksSeen: true }, { number, name });
   const home = first.front;
   const there = first.regions.filter((region) => region.track === number && overlaps(region, from, until));
+  const covered = there.filter((region) => overlaps(region, from, from + silent));
+  if (covered.length) {
+    throw new Error(`Track ${number} ${quoted(name, 60)} has something before ${bars}: ${told(covered)}. Nothing here can move Logic's playhead yet, so the new region would begin at bar ${from} and cover that. Nothing was done. `
+      + 'Put the notes onto another track, or write everything for this track as one part onto a new one.');
+  }
   if (there.length && !onTop) {
     throw new Error(`Track ${number} ${quoted(name, 60)} has something in ${bars} already: ${told(there)}. Nothing was done. To add the notes on top of it, call again with onTop: true.`);
   }
@@ -296,21 +304,36 @@ export function scoreOf(part: Part): Score {
   return { file: (name) => writeMidi(part, { name, pad: true }), from: part.from, bars: part.bars, notes: part.notes.length, moves: part.curves?.map(({ shape, called = shape }) => called) ?? [], sounds: part.notes, bar: meter(part.time).bar };
 }
 
+/** The same, as a region that begins at bar 1: for as long as nothing can move the playhead. Every note stays where it is in the song. */
+export function fromTheTop(score: Score): Score {
+  const { from, bars, bar, sounds } = score, silent = from - 1, before = silent * bar, end = (silent + bars) * bar;
+  if (!silent) return score;
+  return {
+    ...score, from: 1, bars: silent + bars, silent, sounds: sounds.map((note) => ({ ...note, start: note.start + before })),
+    file: (name) => {
+      const { notes, messages } = readMidi(score.file(name)).tracks[0]!;
+      const moves = messages.filter(({ bytes: [status, number] }) => status !== 0xb0 || number !== 110); // it only holds the ends, and those are elsewhere now
+      return fileOf({ name, events: eventsOf(notes.map((note) => ({ ...note, start: note.start + before })), moves.map((one) => ({ ...one, at: one.at + before })), end), end });
+    },
+  };
+}
+
 /** Notes onto a track that is there, as a region with this name, and the answer for the agent. */
 export async function placeScore(score: Score, name: string, goal: Goal, placing: Placing, cancelled: AbortSignal): Promise<string> {
-  const { from, bars, notes, moves, remarks = [], sounds, bar } = score;
-  const { region, track, under, song } = await placeRegion({ bytes: score.file(name), name, from, bars }, goal, placing, cancelled);
+  const { from, bars, silent, notes, moves, remarks = [], sounds, bar } = score;
+  const { region, track, under, song } = await placeRegion({ bytes: score.file(name), name, from, bars, silent }, goal, placing, cancelled);
   const count = notes === 1 ? '1 note' : `${notes} notes`;
   return [
     `${count}${moves.length ? `, with ${listed(moves)},` : ''} ${notes === 1 ? 'is' : 'are'} on track ${track.number} ${quoted(track.name ?? goal.name, 60)}, ${barsOf(score)}: one region, ${name === goal.name ? '' : `${quoted(name, 60)}, `}which opens in the Piano Roll. They were not played.`,
     under.length ? `They lie on top of ${told(under)}, and both sound.` : '',
+    silent ? "The region begins at bar 1, with silence before the notes, because nothing here can move Logic's playhead yet." : '',
     ...remarks,
     placing.written?.add(region, sounds.map((note) => ({ ...note, start: note.start + (from - 1) * bar })), song, bar),
   ].filter(Boolean).join(' ') + `\n\n${await placing.lookAt({ number: track.number, name: track.name })}`;
 }
 
 const listed = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join());
-const barsOf = ({ from, bars }: { from: number; bars: number }) => (bars === 1 ? `bar ${from}` : `bars ${from}-${from + bars - 1}`);
+const barsOf = ({ from, bars, silent = 0 }: Pick<Load, 'from' | 'bars' | 'silent'>) => (bars - silent === 1 ? `bar ${from + silent}` : `bars ${from + silent}-${from + bars - 1}`);
 
 /** What an import has brought: one region, and the track that Logic has made for it, if it did. */
 function arrival(before: Song, now: Song): { now: Song; track?: Track } | string {

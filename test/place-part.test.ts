@@ -224,10 +224,49 @@ test('if Logic puts the file onto the selected track at once, that is all there 
   await hangUp();
 });
 
-test('if the playhead can\'t be moved, nothing comes into the song', async () => {
-  const { write, hangUp, logic, names, scores } = await studio(undefined, (one) => { delete one.wires.ui!.playhead; });
+test('if the playhead doesn\'t go where it should, nothing comes into the song', async () => {
+  const { write, hangUp, logic, names, scores } = await studio(undefined, (one) => { one.wires.ui!.playhead = async () => 'unknown'; });
   assert.match(await write(), /^The notes would go to the playhead, and that is at .*, not at the beginning of bar 5\. Nothing has changed in the song\.$/);
   assert.deepEqual([names().length, scores().length, logic.front.dialog], [3, 1, null]);
+  await hangUp();
+});
+
+const still = (one: SimLogic) => { delete one.wires.ui!.playhead; };
+
+test('where nothing can move the playhead, a part for a later bar begins at bar 1 with silence, and sounds where it should', async () => {
+  /** What the bass has afterwards, in ticks of the song, and the region that has it. */
+  const played = async (change: ((logic: SimLogic) => void) | undefined, args: object) => {
+    const { write, hangUp, logic, files } = await studio(undefined, change);
+    files.set('/one.mid', midiFile(960, [[[0, 0xff, 0x03, 3, ...chars('One')], [960, 0x90, 48, 70], [0, 0xb0, 1, 40], [0, 0xe0, 110, 64], [480, 0x80, 48, 0]]]));
+    const said = await write({ track: 3, name: 'Bass', ...args });
+    const [{ notes, controls }, { name, bar, bars }] = [logic.tracks[2]!, logic.scores.at(-1)!];
+    await hangUp();
+    return { said, sounds: { notes, controls }, lies: `${name} ${bar}-${bar + bars - 1}` };
+  };
+  const SILENCE = " The region begins at bar 1, with silence before the notes, because nothing here can move Logic's playhead yet.";
+  for (const [args, where, there, here] of [
+    [{}, 'bars 5-6', 'Bass 5-6', 'Bass 1-6'],
+    [{ bar: 9 }, 'bars 9-10', 'Bass 9-10', 'Bass 1-10'],
+    [{ from: '/one.mid', part: 'One', bar: 3 }, 'bar 3', 'One 3-3', 'One 1-3'],
+  ] as const) {
+    const [free, held] = [await played(undefined, args), await played(still, args)];
+    assert.ok(free.sounds.notes.length && free.sounds.controls.length, free.said);
+    if ('from' in args) assert.ok(free.sounds.controls.some(({ bytes }) => bytes[0] === 0xe0), 'a bend with 110 in it is no silent mark of ours');
+    assert.deepEqual(held.sounds, free.sounds, where);
+    assert.deepEqual([free.lies, held.lies], [there, here]);
+    assert.ok(held.said.includes(` track 3 "Bass", ${where}: one region, `) && held.said.split('\n')[0]!.includes(SILENCE), held.said);
+    assert.ok(!free.said.includes(SILENCE));
+  }
+  assert.ok(!(await played(still, { bar: 1 })).said.includes(SILENCE));
+});
+
+test('but it never covers what lies before those bars, not even on top', async () => {
+  const { write, hangUp, logic, scores } = await studio(undefined, still);
+  for (const args of [{}, { onTop: true }]) {
+    assert.equal(await write(args), 'Track 2 "Piano" has something before bars 5-6: "Melody", bars 1-4. Nothing here can move Logic\'s playhead yet, so the new region would begin at bar 1 and cover that. Nothing was done. '
+      + 'Put the notes onto another track, or write everything for this track as one part onto a new one.');
+  }
+  assert.deepEqual([scores().length, logic.imports.contents.size], [1, 0]);
   await hangUp();
 });
 
