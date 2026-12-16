@@ -16,6 +16,7 @@ import type { Track } from '../logic.js';
 import type { Front, MenuBar, MenuItem, Pane, Peak, Wires } from '../wires.js';
 import { SimAutomation, type Lane } from './automation.js';
 import { SimBounce } from './bounce.js';
+import { SimImport } from './import.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
 import { SimSlots } from './slots.js';
@@ -106,6 +107,10 @@ export class SimLogic {
 
   /** Its bounce windows. */
   readonly bounce: SimBounce;
+  /** Its import window for audio files. */
+  readonly imports: SimImport;
+  /** The audio that was brought in. */
+  readonly audio: { name: string; bar: number; bars: number; on: Strip }[] = [];
   /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
   readonly songs: SimSongs;
 
@@ -174,11 +179,16 @@ export class SimLogic {
       // No track is selected in a song that Logic has just made of a MIDI file [measured]. That it is the output then is a [guess].
       this.selected = (fresh ? undefined : this.tracks[0]) ?? this.stereoOut;
       if (song) [this.tempo, this.bar] = [song.tempo, song.beats * 4 * QUARTER / song.unit];
+      this.audio.length = 0;
       this.place = 0;
       this.show();
     });
     this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show());
-    const window = () => (this.songs.open ? this.songs : this.bounce);
+    this.imports = new SimImport(this.clock, () => {
+      const { open } = this.imports;
+      this.front.dialog = open ? { files: 'Open File', question: 'Change Project Sample Rate?', working: 'Importing…' }[open] : null;
+    }, (name) => this.addAudio(name));
+    const dialog = () => [this.imports, this.songs].find(({ open }) => open) ?? this.bounce;
     this.wires = {
       surface: {
         send: (message) => this.carry(message, 'logic', () => this.fromSurface(message)),
@@ -188,7 +198,25 @@ export class SimLogic {
         },
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
-      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen),
+      ui: {
+        front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen),
+        tempo: async (seen) => {
+          this.mustBeInFront(seen);
+          return this.tempo;
+        },
+        regions: async (seen, number) => {
+          this.mustBeInFront(seen);
+          const place = (bar: number) => `${bar} ${bar === 1 ? 'bar' : 'bars'}`;
+          if (number !== undefined && !this.tracks[number - 1]) throw new Error(`the tracks area shows no row for track ${number}`);
+          // What was recorded on a track is one region with the track's name, in whole bars; a note may be a little early or late [guess].
+          const recorded = this.tracks.filter(({ notes }) => notes.length).map((on) => {
+            const [from, to] = [Math.min(...on.notes.map(({ at }) => at)), Math.max(...on.notes.map(({ at, length }) => at + length))].map((at) => at / this.bar) as [number, number];
+            const start = Math.floor(from + 0.1);
+            return { name: on.name, bar: start + 1, bars: Math.max(1, Math.ceil(to - 0.1) - start), on };
+          });
+          return [...this.audio, ...recorded].map(({ name, bar, bars, on }) => ({ name, start: place(bar), end: place(bar + bars), track: this.tracks.indexOf(on) + 1 }))
+            .filter(({ track }) => number === undefined || track === number);
+        },
         peaks: async (seen) => this.levels(seen),
         panes: async (seen) => {
           this.mustBeInFront(seen);
@@ -205,7 +233,6 @@ export class SimLogic {
           else if (this.panes[which] !== shown) this.clock.after(200, () => this.pane(which, shown));
           return 'pressed';
         },
-        dialog: { controls: () => window().controls(), set: (seen, which, to) => window().set(seen, which, to), press: (seen, which) => window().press(seen, which) },
         lane: async (seen, parameter) => {
           this.mustBeInFront(seen);
           this.automation.shown = true;
@@ -227,7 +254,12 @@ export class SimLogic {
           this.clock.after(200, () => this.songs.take(path));
           return 'pressed';
         },
-        more: { menus: async (seen) => this.menus(seen) } },
+        dialog: {
+          controls: () => dialog().controls(), set: (...change) => dialog().set(...change), press: (...press) => dialog().press(...press),
+          file: (seen, path) => this.imports.file(seen, path),
+        },
+        more: { menus: async (seen) => this.menus(seen) },
+      },
       clock: this.clock,
       close: async () => {
         this.closed = true;
@@ -664,14 +696,15 @@ export class SimLogic {
     const name = path.join(' > ');
     const item = MENUS.find((one) => one.path.join(' > ') === name);
     if (!item) throw new Error(`Logic has no menu item ${name}. Nothing was pressed.`);
-    const grey = this.grey.has(name) || (name.startsWith('Track > ') && this.tracks.length > 0 && !this.tracks.includes(this.selected)); // [measured]
-    if (!item.on || grey) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
+    if (!item.on || this.isGrey(name)) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
     const does: Record<string, () => void> = {
       'Track > New Software Instrument Track': () => this.addTrack(),
+      'Track > New Audio Track': () => this.addTrack('audio'),
       'File > Bounce > Project or Section…': () => this.bounce.start(),
       'File > Close Project': () => this.songs.close(),
       'File > Save': () => this.songs.save(),
       'File > Save As…': () => this.songs.saveAs(),
+      'File > Import > Audio File…': () => this.imports.start(),
       'Mix > Create Track Automation > Create 1 Automation Point for Visible Parameter': () => this.automation.point(this.selected, this.place),
     };
     this.clock.after(200, does[name]!); // Logic takes its time after a press [guess]
@@ -684,10 +717,16 @@ export class SimLogic {
     this.panes[which] = shown;
   }
 
+  /** Without a selected track everything under Track is grey, and without an audio track the import of audio [both measured]. */
+  private isGrey(name: string): boolean {
+    return this.grey.has(name) || (name === 'File > Import > Audio File…' && !this.tracks.some(({ kind }) => kind === 'audio'))
+      || (name.startsWith('Track > ') && this.tracks.length > 0 && !this.tracks.includes(this.selected));
+  }
+
   private menus(seen: Front): MenuBar {
     this.mustBeInFront(seen);
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic.');
-    return { items: MENUS.map((item) => ({ ...item, on: item.on && !this.grey.has(item.path.join(' > ')) })), empty: [], all: true };
+    return { items: MENUS.map((item) => ({ ...item, on: item.on && !this.isGrey(item.path.join(' > ')) })), empty: [], all: true };
   }
 
   /** Volume and pan may be in the headers too, but nobody of us has seen them there yet. */
@@ -707,12 +746,17 @@ export class SimLogic {
     return [...this.tracks, this.stereoOut].map((one) => ({ name: one.name, db: this.peaks.get(one), clipped: (this.peaks.get(one) ?? 0) > 0 }));
   }
 
-  /** Below the selected track [manual], and then selected; its name is a [guess]. */
-  addTrack(): void {
-    const track = strip({ name: `Inst ${this.tracks.filter((one) => one.kind === 'instrument').length + 1}`, unnamed: true });
+  /** Below the selected track [manual], and then selected. "Audio 3" is the third audio track [measured], "Inst 3" a [guess]. */
+  addTrack(kind: 'instrument' | 'audio' = 'instrument'): void {
+    const track = strip({ name: `${kind === 'audio' ? 'Audio' : 'Inst'} ${this.tracks.filter((one) => one.kind === kind).length + 1}`, kind, unnamed: true });
     const above = this.tracks.indexOf(this.selected);
     this.tracks.splice(above < 0 ? this.tracks.length : above + 1, 0, track);
     this.select(track);
+  }
+
+  /** At the playhead, on the selected audio track, called like its file [measured]. */
+  private addAudio(file: string): void {
+    if (this.selected.kind === 'audio') this.audio.push({ name: file.replace(/\.[^.]*$/, ''), bar: this.place / this.bar + 1, bars: this.imports.bars, on: this.selected });
   }
 
   private isTrack(one: Strip): boolean {
@@ -723,6 +767,8 @@ export class SimLogic {
 /** The real Logic has about a thousand. Those that are on do something here; Undo is grey in a new song [guess]. */
 const MENUS: MenuItem[] = [
   { path: ['Track', 'New Software Instrument Track'], on: true, keys: '⌥⌘S' },
+  { path: ['Track', 'New Audio Track'], on: true },
+  { path: ['File', 'Import', 'Audio File…'], on: true },
   { path: ['File', 'Bounce', 'Project or Section…'], on: true, keys: '⌘B' },
   { path: ['File', 'Close Project'], on: true },
   { path: ['File', 'Save'], on: true, keys: '⌘S' },
