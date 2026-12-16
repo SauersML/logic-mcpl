@@ -167,8 +167,8 @@ export class SimLogic {
         },
         regions: async (seen) => {
           this.mustBeInFront(seen);
-          const place = (bar: number) => `${bar} ${bar === 1 ? 'bar' : 'bars'} `; // with that space [measured]
-          return this.audio.map(({ name, bar, bars }) => ({ name, start: place(bar), end: place(bar + bars) }));
+          const place = (bar: number) => `${bar} ${bar === 1 ? 'bar' : 'bars'}`;
+          return this.audio.map(({ name, bar, bars, on }) => ({ name, start: place(bar), end: place(bar + bars), track: this.tracks.indexOf(on) + 1 }));
         },
         dialog: {
           controls: () => dialog().controls(), set: (...change) => dialog().set(...change), press: (...press) => dialog().press(...press),

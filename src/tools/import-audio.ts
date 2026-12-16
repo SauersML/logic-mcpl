@@ -150,6 +150,8 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
         if (!found.length) { why = 'no region with its name can be seen'; continue; }
         const at = found.map(({ start }) => barOf(start));
         if (found.length > 1 || at[0] !== bar) throw new Left(`it is in the song, but ${found.length > 1 ? `${found.length} times` : `it begins at ${quoted(found[0]!.start, 40)}`}. Edit > Undo in Logic takes it back`);
+        const { track = number } = found[0]!;
+        if (track !== number) throw new Left(`it is in the song, but on track ${track} instead of ${number}. Edit > Undo in Logic takes it back`);
         const tempo = await ui.tempo(now);
         if (tempo !== args.tempo) throw new Left(`it is on track ${number}, but the song's tempo went from ${args.tempo} to ${tempo}. Edit > Undo in Logic takes it back, maybe in more than one step`);
         return { title, number, end: found[0]!.end };

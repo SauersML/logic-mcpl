@@ -2,7 +2,7 @@
 import ctypes, os, struct, sys, threading, unittest
 
 sys.dont_write_bytecode = True
-from cardboard import CardboardMac, header, helper, rail, song
+from cardboard import CardboardMac, area, control_bar, header, helper, rail, region, song
 import dialog
 from windows import Refused, Unread, Windows
 
@@ -540,6 +540,94 @@ class Files(unittest.TestCase):
         self.later = lambda: setattr(self.mac, "error", -25204)
         self.assertEqual(dialog.pick(self.windows, dialog.controls(self.windows), "/Users/x/Stems/1 Drums.wav"), "unknown")
         self.assertEqual(self.mac.pressed, ["1 selected", "Open"])
+
+
+class Song(unittest.TestCase):
+    """The tempo and the regions."""
+    def setUp(self):
+        self.mac, self.time, self.gone = CardboardMac(), 0.0, False
+        self.windows = Windows(self.mac, lambda: self.gone, self.pass_time, lambda: self.time)
+
+    def pass_time(self, seconds):
+        self.time += seconds
+
+    def window(self, *inside):
+        self.mac.logic["AXWindows"] = [{"AXRole": "AXWindow", "AXModal": False, "AXMain": False}, {**song(), "AXChildren": list(inside)}]
+
+    def fails(self, look, why):
+        with self.assertRaisesRegex((Unread, Refused), why):
+            look(HOME)
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_the_tempo_comes_from_the_bar_that_people_see(self):
+        for tempo in (140.0, 87.5):
+            toolbar, unseen = control_bar(tempo=tempo)
+            for order in ((toolbar, unseen), (unseen, toolbar)):
+                self.window(*order)
+                self.assertEqual(self.windows.tempo(HOME), tempo)
+
+    def test_a_tempo_that_is_not_shown_is_never_a_number(self):
+        self.window(*control_bar("Beats & Time (Large)", None))
+        self.fails(self.windows.tempo, "no tempo in the display mode “Beats & Time \\(Large\\)”; “Beats & Project” shows it$")
+        self.window(control_bar()[1])
+        self.fails(self.windows.tempo, "shows no tempo$")
+        for odd in ("140", None, True, 0.0, float("nan")):
+            self.window({"AXRole": "AXToolbar", "AXChildren": [{"AXRole": "AXSlider", "AXDescription": "Tempo", "AXValue": odd}]})
+            self.fails(self.windows.tempo, "can't be read")
+
+    def test_regions_with_their_places_and_tracks(self):
+        self.window(area(("Audio 2", [region("1 Drums")]), ("Keys", []), ("Keys", [region("Größe, “2” ", "1 bar 3 beats ", "9 bars, 2 beats ", "MIDI"), region("", "9 bars ", "11 bars ")])))
+        self.assertEqual(self.windows.regions(HOME), [
+            {"name": "1 Drums", "start": "1 bar", "end": "71 bars", "track": 1},
+            {"name": "Größe, “2” ", "start": "1 bar 3 beats", "end": "9 bars, 2 beats", "track": 3},
+            {"name": "", "start": "9 bars", "end": "11 bars", "track": 3},
+        ])
+
+    def test_a_region_in_a_lane_without_a_track_is_still_told(self):
+        lanes = area(("Bass", []))
+        lanes["AXChildren"][0]["AXChildren"][-1]["AXChildren"] = [region("lost")]
+        self.window(lanes)
+        self.assertEqual(self.windows.regions(HOME), [{"name": "lost", "start": "1 bar", "end": "71 bars"}])
+
+    def test_no_regions_is_said_only_of_an_empty_tracks_area(self):
+        self.window(area(("Bass", [])))
+        self.assertEqual(self.windows.regions(HOME), [])
+        self.window(*control_bar())
+        self.fails(self.windows.regions, "no tracks area")
+        blank = area()
+        blank["AXChildren"][0]["AXChildren"] = None
+        self.window(blank)
+        self.fails(self.windows.regions, "didn't say what is in the tracks area")
+        for odd in ({"AXHelp": None}, {"AXHelp": "Region beginnt bei 1 Takt"}, {"AXDescription": None}):
+            self.window(area(("Bass", [region("one"), {**region("two"), **odd}])))
+            self.fails(self.windows.regions, "as expected")
+
+    def test_it_reads_no_further_when_someone_types_or_a_window_opens(self):
+        def types(): self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField"})
+        def opens(): self.mac.numbers.append(2)
+        def leaves(): self.gone = True
+        for happens in (types, opens, leaves):
+            self.setUp()
+            many = [region(str(n)) for n in range(40)]
+            many[3]["AXHelp"] = lambda: happens() or region("3")["AXHelp"]
+            self.window(area(("Bass", many)))
+            self.fails(self.windows.regions, "while the regions were read")
+            self.assertLessEqual(self.mac.asked.count("AXHelp"), 10)
+
+    def test_regions_that_come_or_go_meanwhile_are_noticed(self):
+        one = region("one")
+        song = area(("Drums", [one]), ("Bass", []))
+        drums, bass = song["AXChildren"][0]["AXChildren"][:2]
+        for happens in (lambda: drums["AXChildren"].append(region("two")), lambda: bass.update(AXDescription="Track 2 “Piano”")):
+            one["AXHelp"] = lambda: happens() or region("one")["AXHelp"]
+            self.window(song)
+            self.fails(self.windows.regions, "changed while they were read")
+
+    def test_nothing_is_read_from_another_song_or_behind_a_dialog(self):
+        for look in (self.windows.tempo, self.windows.regions):
+            with self.assertRaisesRegex(Refused, "seen before"):
+                look({**HOME, "title": "Mine - Tracks"})
+        self.assertNotIn("AXHelp", self.mac.asked)
 
 
 if __name__ == "__main__":

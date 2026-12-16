@@ -152,6 +152,19 @@ test('a question of Logic\'s is left to the person, and a region of the wrong le
   await tail.hangUp();
 });
 
+test('a file that lands on another track is told, and nothing more is brought in', async () => {
+  const { add, hangUp, logic, imports, audio } = await studio();
+  const file = imports.file.bind(imports);
+  imports.file = async (...order) => {
+    const said = await file(...order);
+    if (audio().length === 1) logic.select(logic.tracks[2]!); // someone clicks on "1 Drums" while "2 Sub" is on its way
+    return said;
+  };
+  assert.match(await add(), /^Stopped at "2 Sub": it is in the song, but on track 3 instead of 4\. Edit > Undo in Logic takes it back\. 1 of 8 files is in: "1 Drums" on track 3, from bar 1\. Still to come: "2 Sub", /);
+  assert.deepEqual(audio(), ['1 Drums, bar 1, track 3', '2 Sub, bar 1, track 3']);
+  await hangUp();
+});
+
 test('it stops at once when someone plays, opens another song, or the tempo moves', async () => {
   const cases: [string, (logic: Awaited<ReturnType<typeof studio>>['logic']) => void, RegExp][] = [
     ['plays', (logic) => logic.play(), /^Stopped (before|at) .*(Logic is running|running)/],
