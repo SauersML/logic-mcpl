@@ -102,6 +102,9 @@ export class SimLogic {
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
 
+  /** Menu items that are greyed out, such as "File > Save". */
+  readonly grey = new Set<string>();
+
   /** Which parts of the window are open. Only one of them at a time [guess]. */
   readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'Smart Controls': false };
 
@@ -626,7 +629,7 @@ export class SimLogic {
     const name = path.join(' > ');
     const item = MENUS.find((one) => one.path.join(' > ') === name);
     if (!item) throw new Error(`Logic has no menu item ${name}. Nothing was pressed.`);
-    if (!item.on) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
+    if (!item.on || this.grey.has(name)) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
     const does: Record<string, () => void> = {
       'Track > New Software Instrument Track': () => this.addTrack(),
       'File > Bounce > Project or Section…': () => this.bounce.start(),
@@ -647,7 +650,7 @@ export class SimLogic {
   private menus(seen: Front): MenuBar {
     this.mustBeInFront(seen);
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic.');
-    return { items: MENUS.map((item) => ({ ...item })), empty: [], all: true };
+    return { items: MENUS.map((item) => ({ ...item, on: item.on && !this.grey.has(item.path.join(' > ')) })), empty: [], all: true };
   }
 
   /** Volume and pan may be in the headers too, but nobody of us has seen them there yet. */

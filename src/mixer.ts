@@ -170,6 +170,17 @@ export class Mixer {
   }
 
   /**
+   * For a moment after we have selected a track, nobody can say which strip is
+   * whose. If it is so now, this waits for the end of that and resolves to true.
+   */
+  async unclear(): Promise<boolean> {
+    const hidden = () => this.desk.transport.state === 'stopped' && this.showsLevels() && this.surface.layout === undefined;
+    if (!hidden()) return false;
+    for (let look = 1; look < LOOKS && hidden(); look++) await this.desk.until(() => false, LOOK_AGAIN_MS);
+    return true;
+  }
+
+  /**
    * Fader and pan of each track that is in the desk's view for certain. It only
    * looks, and only while Logic is stopped: automation moves faders. Call it
    * before the list is read, and what it returns with that list.
