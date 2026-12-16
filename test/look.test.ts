@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { eyesOn, mapOf, pictureOf } from '../src/picture.js';
+import type { Region } from '../src/wires.js';
+import { together } from './together.js';
+
+const region = (track: number, name: string, start: number, end: number): Region => ({ name, track, start: start === 1 ? '1 bar' : `${start} bars`, end: `${end} bars` });
+const WALTZ = [region(1, 'steel', 1, 46), region(2, 'nylon', 5, 13), region(2, 'nylon', 13, 46), region(3, 'cello', 17, 46)];
+
+/** An agent and a simulated Logic with these regions. */
+async function studio(regions: () => Region[]) {
+  return together('mcpl', { tracks: ['steel', 'nylon', 'cello'], tempo: 78 }, undefined, (logic) => { logic.wires.ui!.regions = async () => regions(); });
+}
+
+test('the whole song is a map', async () => {
+  const { ask, hangUp } = await studio(() => WALTZ);
+  assert.equal(await ask('logic_look'), [
+    '           1       9       17      25      33      41',
+    '1 "steel"  [============================================',
+    '2 "nylon"  ....[=======[================================',
+    '3 "cello"  ................[============================',
+    '',
+    'One sign is a bar. A region begins at "[".',
+  ].join('\n'));
+  await hangUp();
+});
+
+test('one track is a picture of what could be seen of it', async () => {
+  const { ask, hangUp } = await studio(() => WALTZ);
+  assert.equal(await ask('logic_look', { track: 2, name: 'nylon' }), [
+    'Track 2 "nylon"',
+    '  regions: "nylon" bars 5-12; "nylon" bars 13-45',
+    '  not looked at: sound, effects, notes, lines',
+  ].join('\n'));
+  assert.match(await ask('logic_look', { track: 2, name: 'cello' }), /^Track 2 is "nylon", not "cello"\./);
+  await hangUp();
+});
+
+test('regions that cannot be seen are never called none', async () => {
+  const { ask, hangUp, logic } = await studio(() => { throw new Error('someone began to type.'); });
+  assert.match(await ask('logic_look'), /^The regions can't be seen: someone began to type\. Nothing was done\.$/);
+  assert.match(await ask('logic_look', { track: 1 }), /not looked at: sound, effects, regions \(someone began to type\), notes, lines$/);
+  logic.wires.ui!.regions = async () => [{ name: 'lost', start: '1 bar', end: '3 bars' }];
+  assert.match(await ask('logic_look', { track: 1 }), /regions \(Logic doesn't say for each region which track it is on\)/);
+  logic.wires.ui!.regions = async () => [];
+  assert.match(await ask('logic_look', { track: 1 }), /regions: none\n/);
+  assert.match(await ask('logic_look'), /\n\nThere are no regions\.$/);
+  await hangUp();
+});
+
+test('what a tool has just confirmed is said in the same words, and a failed look spoils nothing', async () => {
+  const known = {
+    sound: { instrument: 'Sculpture', setting: 'Bowed Cello' }, effects: [],
+    notes: [{ from: 5, to: 12, count: 24, low: 'A2', high: 'E3' }, { from: 13, to: 13, count: 1, low: 'D3', high: 'D3' }],
+    lines: [{ what: 'volume', from: 5, to: 12, low: '-20.0 dB', high: '-8.0 dB' }],
+  };
+  assert.equal(pictureOf({ number: 3, name: 'cello', volumeDb: -8, pan: 8, mute: true }, known, [region(3, 'cello', 5, 13)]), [
+    'Track 3 "cello": volume -8.0 dB, pan R8, muted',
+    '  sound: "Sculpture" with "Bowed Cello"',
+    '  effects: none',
+    '  regions: "cello" bars 5-12',
+    '  notes: 24 in bars 5-12, A2 to E3; 1 in bar 13, all D3',
+    '  lines: volume in bars 5-12, -20.0 dB to -8.0 dB',
+  ].join('\n'));
+  const blind = eyesOn({ front: async () => { throw new Error('The screen is locked'); }, regions: async () => [] } as never, () => ({ transport: {}, tracks: [] }));
+  assert.equal(await blind({ number: 3, name: 'cello' }), 'Track 3 "cello"\n  not looked at: sound, effects, regions (The screen is locked), notes, lines');
+});
+
+test('a long song gets fewer signs, and a place that we cannot read is said', () => {
+  const tracks = [{ number: 1, name: 'A' }, { number: 12, name: 'B' }];
+  const map = mapOf(tracks, [region(1, 'a', -1, 131), region(12, 'b', 9, 10), { name: 'odd', track: 12, start: '3 bars 2 beats', end: '5 bars' }]);
+  assert.deepEqual(map.split('\n'), [
+    '        -1      31      63      95      127',
+    `1 "A"   [${'='.repeat(32)}`,
+    `12 "B"  ..[${'.'.repeat(30)}`,
+    '',
+    'One sign is 4 bars. A region begins at "[".',
+    "One region is not in the map, because Logic says their place in a way we don't know.",
+  ]);
+  const many = Array.from({ length: 9 }, (_, i) => region(1, `r${i}`, i + 1, i + 2));
+  assert.match(pictureOf({ number: 1, name: 'A' }, {}, many), /"r5" bar 6; and 3 more/);
+});
