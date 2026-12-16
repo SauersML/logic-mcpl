@@ -40,10 +40,12 @@ test('a climb, and the line meets the old one at both ends', async () => {
 
 test('a line leaves the song unsaved, and a call that draws nothing doesn\'t', async () => {
   const { line, hangUp, logic } = await studio();
-  assert.match(await line({ curve: '14 -6' }), /Nothing (?:was|has been) /);
   assert.equal(logic.songs.edited, false);
   assert.match(await line(), /^The volume of track 2 "Bass" moves now/);
   assert.equal(logic.songs.edited, true);
+  logic.songs.edited = false; // the person saves
+  assert.match(await line(), /moves like that already.* Nothing was drawn/);
+  assert.equal(logic.songs.edited, false);
   await hangUp();
 });
 
