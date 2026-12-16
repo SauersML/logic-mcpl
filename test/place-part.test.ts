@@ -681,11 +681,11 @@ test('a second part goes in too, though the window never shows a file that came 
 
 test('where even the first comes too late, only the whole path leads there', async () => {
   const late = (takesPaths: boolean) => studio(undefined, ({ imports }) => {
-    Object.assign(imports, { takesPaths, folder: '/Music/Logic/logic-mcpl parts', disk: { '/Music/Logic/logic-mcpl parts': ['old.mid'] } });
+    Object.assign(imports, { takesPaths, stale: ['audio', 'midi'], folder: '/Music/Logic/logic-mcpl parts', disk: { '/Music/Logic/logic-mcpl parts': ['old.mid'] } });
     imports.look();
   });
   const without = await late(false);
-  assert.equal(await without.write(), 'The file can\'t be chosen in Logic\'s import window: The window shows no file "logic-mcpl part.mid". The window is closed again. Nothing has changed in the song.');
+  assert.equal(await without.write(), 'The file can\'t be chosen in Logic\'s import window: The window shows no "logic-mcpl part.mid". It never shows a file that is newer than its first look at a folder, until Logic is started again. The window is closed again. Nothing has changed in the song.');
   await without.hangUp();
   const by = await late(true);
   assert.match(await by.write(), /^6 notes, with pedal, are on track 2 "Piano"/);

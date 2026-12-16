@@ -269,7 +269,7 @@ test('the window goes to the folder of the files if it offers it, and is closed 
 
   const gone = await studio();
   gone.imports.disk[FOLDER]!.splice(2, 1);
-  assert.match(await gone.add(), /^Stopped at "3 Growl": .*The window shows no file "3 Growl\.wav"\. The window is closed again\. Track 5 is new and empty\..* 2 of 8 files are in: /);
+  assert.match(await gone.add(), /^Stopped at "3 Growl": .*The window shows no "3 Growl\.wav"\. It never shows .*, until Logic is started again\. The window is closed again\. Track 5 is new and empty\. Someone can drag this file from the Finder to bar 1 of that track instead: "\/Music\/Stems\/3 Growl\.wav"\. 2 of 8 files are in: /);
   assert.deepEqual([gone.imports.open, gone.audio().length], [undefined, 2]);
   await gone.hangUp();
 });

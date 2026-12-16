@@ -3,8 +3,9 @@
  * playhead. Of a MIDI file it asks whether to take its tempo too, even if it
  * has none. An audio file goes onto the selected audio track, without a
  * question. The window never lists the files, as the helper on the Mac doesn't
- * either. It knows only those that were there when it first looked into their
- * folder [measured]. What it does with another sample rate, and all times, are a [guess].
+ * either. Of MIDI files it knows only those that were there when it first looked
+ * into their folder [measured]. For sound files see `stale`. What it does with
+ * another sample rate, and all times, are a [guess].
  */
 import { HAND } from '../tools/place-part.js';
 import type { Kept } from '../tools/place-part.js';
@@ -20,6 +21,11 @@ export class SimImport implements DialogUi {
   disk: Record<string, string[]> = {};
   /** Whether Cmd+Shift+G leads to a file by its whole path, also to one that the window doesn't know [guess]. If not, it is as if Logic weren't in front. */
   takesPaths = false;
+  /**
+   * Of which files it shows only those of its first look. In the real Logic probably of sound files too, and without `byPath` nothing here gets
+   * around that: a known gap. So this window is kinder than the real one, unless a test puts 'audio' in here.
+   */
+  readonly stale: ('audio' | 'midi')[] = ['midi'];
   private readonly known = new Map<string, string[]>();
   takesMs = 1500;
   /** How long each file is. */
@@ -43,9 +49,11 @@ export class SimImport implements DialogUi {
     this.to('files');
   }
 
-  /** What the window shows of the folder where it stands. Only the first look counts. */
+  /** What the window shows of the folder where it stands. If its list is `stale`, only the first look counts. */
   look(): string[] {
-    const files = this.known.get(this.folder) ?? [...this.disk[this.folder] ?? []];
+    const there = [...this.disk[this.folder] ?? []];
+    if (!this.stale.includes(this.kind)) return there;
+    const files = this.known.get(this.folder) ?? there;
     this.known.set(this.folder, files);
     return files;
   }
@@ -110,7 +118,7 @@ export class SimImport implements DialogUi {
     const below = folder.startsWith(`${this.folder}/`) && this.disk[folder];
     if (!below && last(folder) !== last(this.folder)) throw new Error(`The window doesn't show the folder "${last(folder)}". Nothing was pressed.`);
     if (below) this.folder = folder; // it goes down by itself, folder by folder [measured]
-    if (!this.look().includes(name)) throw new Error(`The window shows no file "${name}". Nothing was pressed.`);
+    if (!this.look().includes(name)) throw new Error(`The window shows no "${name}". It never shows a file that is newer than its first look at a folder, until Logic is started again. Nothing was pressed.`);
     this.take(path);
     return 'pressed';
   }

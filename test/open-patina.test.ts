@@ -199,6 +199,16 @@ test('a sound file that can\'t be copied to where Logic\'s window gets to stops 
   await hangUp();
 });
 
+test('a sound file that Logic\'s window doesn\'t know yet stops it, and the answer says why and what a person can do; by its path it comes in', async () => {
+  const stale = await visit(undefined, ({ imports }) => { imports.stale.push('audio'); });
+  assert.match(await stale.open(), /^Only in part: .* Finished and saved: "pad", "sub"\. It stopped at "rain \(audio\)": Stopped at "Pad and Sub rain": .*The window shows no "Pad and Sub rain\.wav"\. It never shows a file that is newer than its first look at a folder, until Logic is started again\. The window is closed again\. .* Someone can drag this file from the Finder to bar 1 of that track instead: "[^"]*Pad and Sub rain\.wav"\. /);
+  await stale.hangUp();
+  const byPath = await visit(undefined, ({ imports }) => { imports.stale.push('audio'); imports.takesPaths = true; });
+  await byPath.open();
+  assert.deepEqual(await byPath.song(), WHOLE);
+  await byPath.hangUp();
+});
+
 test('a sound file that a person has brought in by hand counts', async () => {
   const { logic, open, hangUp } = await visit();
   await open();

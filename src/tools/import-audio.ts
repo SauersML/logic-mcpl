@@ -144,8 +144,11 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     if (!shown) throw new Left(`the import window was asked for once, and it can't be seen. ${empty}`);
     await choose(shown, file).catch(async (error) => {
       const window = await letGo() ? 'The window is closed again' : 'The window may still be open, and then nothing else works in Logic until someone presses Cancel there';
-      throw new Left(`the file can't be chosen in Logic's import window: ${reasonOf(error)}. ${window}. ${empty}. Someone can bring this file in by hand, with that track selected: File > Import > Audio File…, and there ${quoted(file, 300)}. `
-        + 'The next time, the window should open in that folder, and the rest can be done from here');
+      const why = reasonOf(error);
+      // A known gap: a file that is newer than the window's list can only come in by its path, and that is locked. A person doesn't find it in there either.
+      const way = why.includes('window shows no ') ? `Someone can drag this file from the Finder to bar ${bar} of that track instead: ${quoted(file, 300)}`
+        : `Someone can bring this file in by hand, with that track selected: File > Import > Audio File…, and there ${quoted(file, 300)}. The next time, the window should open in that folder, and the rest can be done from here`;
+      throw new Left(`the file can't be chosen in Logic's import window: ${why}. ${window}. ${empty}. ${way}`);
     });
 
     const chosen = clock.now(), until = chosen + patience(bytes);
