@@ -14,7 +14,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "mac"))
 import helper
-from windows import Unread
+from windows import MENU, Unread
 
 MOOD = os.environ.get("CARDBOARD")
 
@@ -271,6 +271,9 @@ class CardboardMac:
 
     def window_numbers(self, pid):
         return list(self.numbers)
+
+    def layers(self, pid):
+        return {**{number: 0 for number in self.numbers}, **{-1 - i: MENU for i in range(len(self.up))}}
 
 
 if __name__ == "__main__":

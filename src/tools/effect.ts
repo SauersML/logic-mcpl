@@ -5,7 +5,7 @@ import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import type { LookAt } from '../picture.js';
-import { canReadKnobs } from '../plug-in.js';
+import { canReadKnobs, needsWindow, opensWindows } from '../plug-in.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, Strip, StripUi, UiWire } from '../wires.js';
@@ -84,7 +84,7 @@ export async function loadSetting(ui: Adding, { now, strip, at, label, said }: I
   const partly = `Only in part: ${said}`;
   if (cancelled.aborted) throw new Error(`${partly} Then the call was cut off, before the setting was chosen.`);
   const setting = path.at(-1)!;
-  const { took, shows } = await ui.strip.load(now, { track: strip.name, holds: label, effect: at }, path)
+  const { took, shows } = await ui.strip.load!(now, { track: strip.name, holds: label, effect: at }, path)
     .catch((error: unknown) => { throw new Error(`${partly} It is as Logic starts it: the setting was not loaded. ${whyOf(error).replace(/ ?Nothing was chosen\.$/, '').replace(/\.?$/, '.')}`); });
   const asks = await ui.front().then(notNow, () => undefined), person = asks && `${lowered(asks)}. Leave that to the person.`;
   if (letters(shows) !== letters(setting)) {
@@ -125,10 +125,10 @@ export function effectTool(
   { ui, clock }: { ui: Adding; clock: Clock }, settings: (effect: Instrument) => Setting[],
   mixer: Pick<Mixer, 'select'>, session: () => Session, placed: Placed, lookAt: LookAt, room = false,
 ): Tool {
-  const canRemove = ui.strip.remove !== undefined;
+  const canRemove = ui.strip.remove !== undefined, opens = opensWindows(ui);
   return {
     name: 'logic_effect',
-    description: "Put one more effect on a track, such as a reverb, after those it has, best with one of its settings. " + (ui.strip.knobs ? 'To turn its knobs afterwards, logic_plugin. ' : '')
+    description: "Put one more effect on a track, such as a reverb, after those it has" + (opens ? ', best with one of its settings. ' : `. It is as Logic starts it. ${needsWindow('Choosing one of its settings, or turning its knobs,')}. The person can do both there. `) + (ui.strip.knobs ? 'To turn its knobs afterwards, logic_plugin. ' : '')
       + (room ? 'For one room or echo that several tracks share, logic_send. ' : '')
       + (canRemove ? 'One that doesn\'t fit can go again: the same call with remove: true. That is only for what this tool has put there, while nobody else has changed the track\'s effects. All others stay, and nothing is replaced. Whether somebody has turned its knobs since can\'t be seen from here, so if the person may have worked with it, ask first. '
         : 'Nothing that is there is replaced, and no tool here takes an effect out again: the person can, with No Plug-in in the menu of its slot. ')
@@ -139,7 +139,7 @@ export function effectTool(
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check' },
-      effect: { type: 'string', maxLength: 200, description: '"ChromaVerb > Ambiences > Small Ambience", or "ChromaVerb" as Logic starts it. An Audio Unit is "Audio Units > its maker > its name"' },
+      effect: { type: 'string', maxLength: 200, description: `${opens ? '"ChromaVerb > Ambiences > Small Ambience", or ' : ''}"ChromaVerb" as Logic starts it. An Audio Unit is "Audio Units > its maker > its name"` },
       another: { enum: [true], description: 'Only if the track has this effect already and shall have a second one' },
       ...canRemove && { remove: { enum: [true], description: 'Takes this effect out again, and with it all that is set in it. Of two with this name the lower one goes' } },
     },
@@ -148,8 +148,9 @@ export function effectTool(
       const meant = effectCalled(asked.effect, settings);
       const nothing = asked.remove ? 'Nothing was taken out.' : 'Nothing was added.';
       if (typeof meant === 'string') throw new Error(`${meant} ${nothing}`);
-      if (isThere(meant)) return `${whatThere(meant, canReadKnobs(ui))} ${nothing}`;
+      if (isThere(meant)) return `${whatThere(meant, canReadKnobs(ui))}${opens || meant.of === undefined ? '' : ` ${needsWindow('Choosing one of them')}.`} ${nothing}`;
       const { instrument: wanted, path } = meant;
+      if (path && !opens && !asked.remove) throw new Error(`${needsWindow(`Choosing the setting ${quoted(path.at(-1)!, 60)}`)}. ${quoted(wanted.name, 60)} alone goes without it, as Logic starts it. ${nothing}`);
       if (asked.remove && asked.another) throw new Error(`One more and one less at once: say either another or remove. ${nothing}`);
       if (tooLoud(wanted) && !asked.remove) throw new Error(`${tooLoud(wanted)} ${nothing}`);
       if (session().transport.state !== 'stopped') throw new Error(`${asked.remove ? 'That' : 'A new effect'} could interrupt what is playing. Stop it with logic_transport first. ${nothing}`);

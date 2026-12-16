@@ -215,6 +215,32 @@ test("while a plug-in's window is in front, nothing in the Edit menu is taken fo
   assert.match(await ask({ command: 'Undo Transpose' }), /yes: "Edit > Undo Transpose, in /, 'an Undo with a name says what it takes back');
 });
 
+test('where plug-in windows stay shut, no menu command opens them, and they can still be hidden', async () => {
+  const items = ['Show All Plug-in Windows', 'Show/Hide All Plug-in Windows', 'Hide All Plug-in Windows'].map((name) => ({ path: ['Window', name], on: true }));
+  for (const shut of [true, false]) {
+    const pressed: string[] = [];
+    const { ask } = setUp(undefined, undefined, ({ strip }) => ({
+      more: { menus: async () => ({ items, empty: [], all: true }) }, menu: async (path) => { pressed.push(path[1]!); return 'pressed'; },
+      ...shut && { strip: { look: strip!.look.bind(strip), insert: strip!.insert.bind(strip) } },
+    }));
+    for (const { path } of items) {
+      const said = await ask({ command: path[1]! });
+      if (shut && path[1]!.startsWith('Show')) assert.match(said, /^ERROR Window > Show.* would bring plug-in windows up in front of whatever the person is doing\. They stay shut, unless the person allows them by starting this server with LOGIC_MCPL_PLUGIN_WINDOWS=1\. Nothing was pressed\.$/);
+    }
+    assert.deepEqual(pressed, items.map(({ path }) => path[1]!).slice(shut ? 2 : 0));
+  }
+});
+
+test("Logic's Sound Library is never opened, from no menu and by no button", async () => {
+  for (const name of ['Open Sound Library Manager…', 'Download All Available Sounds', 'Reinstall Sound Library']) assert.equal(careFor(['Logic Pro', 'Sound Library', name]).kind, 'never', name);
+  let pressed = 0;
+  const asks = [{ kind: 'StaticText', value: 'Some sounds are missing.' }, { kind: 'Button', name: 'Open Sound Library Manager…' }, { kind: 'Button', name: 'Cancel' }];
+  const { ask } = setUp(undefined, undefined, (wires) => ({ dialog: { ...wires.dialog!, controls: async () => (await wires.dialog!.controls()) && asks, press: async () => { pressed++; return 'pressed'; } } }));
+  assert.match(await ask({ command: 'Create Track Stack' }), /Buttons: "Open Sound Library Manager…", "Cancel"/);
+  assert.match(await ask({ press: 'Open Sound Library Manager' }), /^ERROR "Open Sound Library Manager…" brings Logic's Sound Library up in front of whatever the person is doing, so only they press it\. .*Nothing was pressed\.$/);
+  assert.equal(pressed, 0);
+});
+
 test('how careful to be with a command', () => {
   const kind = (path: string) => { const care = careFor(path.split(' > ')); return care.kind === 'ours' ? care.tool : care.kind; };
   // Paths as the real menus have them, seen in Logic 13.0.1.
@@ -229,13 +255,13 @@ test('how careful to be with a command', () => {
     'Edit > Trim > Fill within Locators', 'Edit > Delete MIDI Events > Duplicates', 'Edit > Convert > To Pattern Regions', 'Edit > Tempo > Write Project Tempo to Audio Files', 'Edit > Flex Pitch/Time', 'Track > Delete Unused Tracks', 'Record > Record Button Options > Record', 'Navigate > Stop Button Options > Stop', 'Navigate > Play Button Options > Play from Cycle Start', 'Navigate > Auto Set Locators > Enable Auto Set Locators', 'Edit > Undo …', 'Edit > Undo Move', 'Edit > Redo', 'Edit > Delete', 'Edit > Cut', 'Edit > Paste Replace', 'Edit > Join Regions/Notes', 'Edit > Delete Undo History', 'Track > Delete Unused Tracks', 'Track > Flatten Stack',
     'Track > Convert Folder Stack to Summing Stack', 'Track > Replace or Double Drum Track…', 'Mix > Delete Automation > Delete All Track Automation', 'Mix > Mastering Assistant…', 'Navigate > Delete Marker at Playhead Position',
     'File > Close Project', 'File > Save As…', 'File > Revert to > Saved\t\t12/15/26, 10:19:53 PM', 'File > Project Management > Clean Up…', 'File > Project Settings > Import Project Settings…', 'File > Import > MIDI File…',
-    'File > Export > Selection as MIDI File…', 'File > Bounce > Track in Place…', 'File > Movie > Remove Movie', 'File > Project Management > Rename…', 'File > Something New', 'Logic Pro > Sound Library > Download All Available Sounds', 'Jam > Summon the Horns', 'File > Project Settings > Metronome…', 'Mix > Autoselect Automation Parameter in Read Mode',
+    'File > Export > Selection as MIDI File…', 'File > Bounce > Track in Place…', 'File > Movie > Remove Movie', 'File > Project Management > Rename…', 'File > Something New', 'Jam > Summon the Horns', 'File > Project Settings > Metronome…', 'Mix > Autoselect Automation Parameter in Read Mode',
     'Window > Summon the Horns', 'Mix > Create Track Automation > Summon the Horns', 'Edit > Select > Summon the Horns', 'View > Enter Full Screen', 'Window > Minimize All', 'Window > Cycle Through Windows', 'Window > Full Screen Tile > Left of Screen',
     'Mix > Move Track Automation with Regions > Always', 'Record > Overlapping Audio Recordings > Create Tracks', 'File > Open Recent > Night Bus.logicx', 'File > Export > Project as Final Cut Pro XML…'];
   const never = ['Edit > Open in External Sample Editor', 'Logic Pro > Learn About Apple Creator Studio…', 'File > Share > AirDrop…', 'File > Share > Song to Music…', 'File > Share > Anything Else', 'Logic Pro > Quit Logic Pro', 'Logic Pro > Settings > My Info…', 'Logic Pro > Control Surfaces > Bypass All Control Surfaces',
     'Logic Pro > Key Commands > Edit Assignments…', 'Help > Provide Feedback', 'Track > Rename Track', 'Navigate > Rename Marker',
     'Window > Show Musical Typing', 'View > Hide Control Bar', 'Mix > Enable Automation Quick Access', 'Mix > Search and Add Plug-in…', 'Track > Search and Select Track…', 'Logic Pro > Hide Others', 'File > Open Recent > Clear Menu',
-    'Logic Pro > Sound Library > Relocate Sound Library…', 'Logic Pro > Settings > Reset All Settings Except Key Commands…', 'Edit > AutoFill > Passwords…', 'Edit > Start Dictation…'];
+    'Logic Pro > Sound Library > Open Sound Library Manager…', 'Logic Pro > Sound Library > Download All Available Sounds', 'Logic Pro > Sound Library > Reinstall Sound Library', 'Logic Pro > Sound Library > Relocate Sound Library…', 'Logic Pro > Settings > Reset All Settings Except Key Commands…', 'Edit > AutoFill > Passwords…', 'Edit > Start Dictation…'];
   for (const [all, one] of [[free, 'free'], [yes, 'yes'], [never, 'never']] as const) for (const path of all) assert.equal(kind(path), one, path);
   const because = (path: string) => { const care = careFor(path.split(' > ')); return ('because' in care ? care.because : undefined) ?? care.kind; };
   assert.match(because('Edit > Delete Undo History'), /nobody, not even the person, can take back/, 'not the mild reason of an Undo');

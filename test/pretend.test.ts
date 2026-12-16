@@ -16,7 +16,7 @@ function start(...words: string[]) {
   const note = join(folder, 'opened');
   writeFileSync(join(folder, 'helper.py'), `open(${JSON.stringify(note)}, 'w').close()\n`);
   const program = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/index.ts', import.meta.url)), ...words], {
-    env: { ...process.env, TMPDIR: folder, HOME: folder, LOGIC_MCPL_HELPER: join(folder, 'helper.py') },
+    env: { ...process.env, TMPDIR: folder, HOME: folder, LOGIC_MCPL_HELPER: join(folder, 'helper.py'), LOGIC_MCPL_PLUGIN_WINDOWS: '1' }, // a Patina song needs them for its sounds
   });
   return { program, opened: () => existsSync(note), wrote: () => existsSync(join(folder, 'Music')) };
 }

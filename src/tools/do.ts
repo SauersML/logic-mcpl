@@ -4,6 +4,7 @@ import type { Command, Findable } from '../commands.js';
 import { notAtRest } from '../logic.js';
 import type { Session, Track, Transport } from '../logic.js';
 import type { Texts } from '../mac/texts.js';
+import { ALLOWS, hasStrip, opensWindows } from '../plug-in.js';
 import type { Server, Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, MenuItem, UiWire } from '../wires.js';
@@ -20,6 +21,10 @@ const PRIVATE = /password|purchase|\bbuy\b|subscri|apple account|sign in|credit 
 /** What these work on is a step, not a selection. */
 const BACK = /\b(?:un|re)do\b/i;
 const BACK_OUT = /^(?:cancel|don.t allow|not now)$/i;
+/** Its window comes up in front of whatever the person is doing. Its menu commands are refused in care.ts. */
+const LIBRARY = /\bsound library\b/i;
+/** Commands that bring plug-in windows up. To hide or close them is always welcome. */
+const WINDOWS_UP = /^(?!.* > (?:hide|close) ).* > .*\bplug-in windows?\b/i;
 /** Buttons that lose music or a file for good. */
 const LOSES = /don.t save|discard|replace|overwrite|revert/i;
 /** Buttons that do more than the command's own yes has spoken of. */
@@ -105,6 +110,7 @@ export function doTool({ ui, clock, session, saw, server, texts, undone }: Hands
     if (controls.some(({ name, value }) => PRIVATE.test(`${name} ${value}`)) && !BACK_OUT.test(straight(which.name!))) {
       throw new Error(`This dialog is about the person's account, money, password or an agreement, so only they can answer it. ${asks(controls)} Nothing was pressed.`);
     }
+    if (LIBRARY.test(which.name!)) throw new Error(`${quoted(which.name!, 60)} brings Logic's Sound Library up in front of whatever the person is doing, so only they press it. Press "Cancel", or leave the dialog to them. Nothing was pressed.`);
     if (LOSES.test(straight(which.name!))) throw new Error(`${quoted(which.name!, 60)} can lose something for good, so only the person can press it. Press "Cancel", or leave the dialog to them. Nothing was pressed.`);
     const said = `${quoted(which.name!, 60)} in the dialog of ${command}`, target = `${said}${inSong(home.front)}`;
     const more = ASKS.find(([fits]) => fits.test(which.name!) && !fits.test(command)); // the yes to "Save As…" has spoken of saving
@@ -160,6 +166,7 @@ export function doTool({ ui, clock, session, saw, server, texts, undone }: Hands
       const care = careFor(item.path, front.title);
       if (care.kind === 'ours' && server.has(care.tool)) throw new Error(`${name} has a tool of its own here: ${care.tool}. Nothing was pressed.`);
       if (care.kind === 'never') throw new Error(`${name} is for the person alone: ${care.because}. Tell them where it is. Nothing was pressed.`);
+      if (WINDOWS_UP.test(name) && hasStrip(ui) && !opensWindows(ui)) throw new Error(`${name} would bring plug-in windows up in front of whatever the person is doing. They stay shut, unless the person allows them by starting this server with ${ALLOWS}. Nothing was pressed.`);
       if (!item.on) throw new Error(`${name} is greyed out in Logic now. That often means that nothing it could work on is selected, or that another part of the window has the keyboard. Nothing was pressed.`);
       if (item.path[0] === 'Edit' && isShort(before.items) && !/\b(?:un|re)do\b/i.test(item.path[1]!)) throw new Error(`${name} may act in a plug-in's window now, and not on the song. ${SHORT} Nothing was pressed.`);
       if (/^Edit > (?:Undo|Redo)(?: ?…)?$/.test(name)) { // "Undo …" stands below "Undo" [measured], and what it does nobody knows

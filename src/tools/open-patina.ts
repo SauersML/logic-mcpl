@@ -10,6 +10,7 @@ import { automationAside, hides, makeRoom } from '../panes.js';
 import { isPlayed, soundTitles } from '../patina-folder.js';
 import type { Lane, PatinaSong, PatinaTrack } from '../patina-folder.js';
 import type { Known, LookAt } from '../picture.js';
+import { needsWindow, opensWindows } from '../plug-in.js';
 import type { Answer, Tool } from '../server.js';
 import { isSong } from '../songs.js';
 import type { OurSongs, SongDisk } from '../songs.js';
@@ -169,6 +170,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     if (mine.length > 1) throw new Error(severalOf(mine));
     let seat = mine[0] ?? (isPlayed(track) ? tracks.find(({ number, name }) => number === half?.number && (half.name ?? name) === name && !holding().includes(number)) : undefined);
     const full = seat !== undefined && holding(titles).includes(seat.number), fresh = !full || seat?.number === half?.number;
+    if (isPlayed(track) && !full && !opensWindows(ui)) throw new Error(needsWindow('Choosing its sound'));
     if (seat) await select(seat);
     else {
       const last = tracks.at(-1);
@@ -214,7 +216,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
       }
       for (const lane of track.lanes) {
         if (!lane.on && !knobs) {
-          without.push(`how ${its(lane)} moves (nothing here can turn a plug-in's knob yet)`);
+          without.push(`how ${its(lane)} moves (${opensWindows(ui) ? "nothing here can turn a plug-in's knob yet" : "that needs the plug-in's own window, which stays shut"})`);
           continue;
         }
         await use('logic_transport', { action: 'to start' }, cancelled); // logic_automate goes back there, and then its fader says how the song begins
@@ -300,6 +302,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     description: 'Lay a Patina song out in Logic, as a song that the person can go on with there. It makes a new song with the tempo, time signature and markers of this one. '
       + 'Each of its tracks gets one in Logic, with its plug-in and sound, its notes in the Piano Roll, its fader and pan, and its moving knobs as automation. What no plug-in can play comes as audio. '
       + 'It takes about a minute for each track, longer for one with moving knobs, and saves after each. If it stops on the way, call it again with the same path: it goes on from there, and makes no track twice. '
+      + (opensWindows(ui) ? '' : `${needsWindow("Choosing each track's sound")}. Without that it begins no song. `)
       + 'The answer says what is on each track now, and what Patina does there that is left out in Logic. The open song is closed first, and only if it has nothing unsaved.'
       + (comparer ? ' With compare: true it lays nothing, and tells whether the finished song is as Patina meant it.' : ''),
     effect: 'edits',
@@ -326,6 +329,8 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
       if (isSong(front, home)) {
         if (!ours.has(front) && !goOn) refuse(`${called} is open in Logic, and it wasn't made since this server started. If it is the one that was begun from here, call again with goOn: true. Then what is missing goes below its last track, and the song is saved, with whatever else has changed in it`);
       } else {
+        const played = wanted.filter(isPlayed);
+        if (played.length && !opensWindows(ui)) refuse(`${needsWindow(`Choosing the sound of ${played.length === 1 ? quoted(played[0]!.name, 60) : `${played.length} of its tracks`}`)}. What works without a window: a track with the plug-in's own first sound, with logic_sound, and its notes, with logic_write_part`);
         if (await disk.times(home)) refuse(`There is a song ${called} already in ${quoted(folder, 300)}. If it was begun from here, open it in Logic and call again with goOn: true`);
         const corners = wanted.flatMap((track) => (isPlayed(track) ? track.lanes : [])).filter(({ on }) => on || knobs).reduce((sum, { points }) => sum + points.length, 0);
         const minutes = Math.round(wanted.length + minutesFor(corners));

@@ -2,23 +2,25 @@ import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
-import { alike, called, canTurnKnobs, isDoubtful, pick, placeOf, printed, same, says, slotsOf, withPlugIn } from '../plug-in.js';
-import type { OpenPlugIn, Readable, Turned } from '../plug-in.js';
+import { alike, called, canReadKnobs, canTurnKnobs, isDoubtful, needsWindow, pick, placeOf, printed, same, says, slotsOf, withPlugIn } from '../plug-in.js';
+import type { OpenPlugIn, Turned } from '../plug-in.js';
 import { likeThese, read } from '../readings.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import { NotThisKnob } from '../wishes.js';
-import type { PlugInKnob, PlugInKnobs, PlugInSlot, Strip } from '../wires.js';
+import type { PlugInKnob, PlugInKnobs, PlugInSlot, Strip, StripUi, UiWire } from '../wires.js';
 import { notNow, notSelected, otherShown } from './add-track.js';
 
 interface Wish { knob: string; to: string }
 type Asked = { track: number; name: string; plugin?: string; slot?: number; set?: Wish[] };
 
-export function pluginTool(ui: Readable, mixer: Pick<Mixer, 'select'>, session: () => Session): Tool {
-  const turns = canTurnKnobs(ui);
+/** Where plug-in windows stay shut, it tells what is in the slots, and asks for no more. */
+export function pluginTool(ui: UiWire & { strip: StripUi }, mixer: Pick<Mixer, 'select'>, session: () => Session): Tool {
+  const turns = canTurnKnobs(ui), reads = canReadKnobs(ui);
   return {
     name: 'logic_plugin',
-    description: "What is on a track already: its instrument and its effects. To choose another sound, take logic_sound. With `plugin`, all knobs of that one by name, and what each says now, in Logic's words, and where in its range a slider stands. "
+    description: !reads ? `What is on a track already: its instrument, and its effects from the top. To choose another instrument, take logic_sound. It selects the track. Only while Logic is stopped. ${needsWindow('Reading or turning a knob')}.`
+      : "What is on a track already: its instrument and its effects. To choose another sound, take logic_sound. With `plugin`, all knobs of that one by name, and what each says now, in Logic's words, and where in its range a slider stands. "
       + (turns ? 'With `set` it turns knobs until Logic shows what you asked for, and answers with the old and the new value of each. ' : '')
       + 'It selects the track, and for the knobs it opens the plug-in\'s window and closes it again, and with it any other that was open under this track\'s name. Only while Logic is stopped.'
       + (turns ? " Logic's Undo doesn't bring a knob back: set it to its old value." : ' It changes no knob.'),
@@ -28,7 +30,7 @@ export function pluginTool(ui: Readable, mixer: Pick<Mixer, 'select'>, session: 
       name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
       plugin: { type: 'string', description: '"instrument", or the name of the instrument or effect, as this tool lists it ("Tape Dly") or as Logic\'s menu has it ("Tape Delay")' },
       slot: { type: 'integer', minimum: 1, description: 'The place of the effect from the top, if the track has two of that name' },
-      ...turns && { set: {
+      ...(turns || !reads) && { set: { // where windows stay shut, whoever asks for it hears why
         type: 'array', minItems: 1, maxItems: 40, description: 'Knobs to set, in this order',
         items: {
           type: 'object', required: ['knob', 'to'], additionalProperties: false,
@@ -44,6 +46,7 @@ export function pluginTool(ui: Readable, mixer: Pick<Mixer, 'select'>, session: 
       // As in logic_effect: "?" asks what there is, and "ChromaVerb > ?" what is in that one.
       const plugin = said?.replace(/\s*(?:>\s*)?\??\s*$/, '') || undefined;
       const nothing = set ? 'Nothing was changed.' : 'Nothing was read.';
+      if (!canReadKnobs(ui) && (set || plugin !== undefined || slot !== undefined)) throw new Error(`${needsWindow(set ? 'Turning a knob' : 'Reading its knobs')}. ${nothing} With only \`track\` and \`name\`, this tool tells what is in each slot.`);
       if (set && plugin === undefined && slot === undefined) throw new Error(`Say with \`plugin\` whose knobs these are. ${nothing}`);
       const running = notAtRest(session().transport);
       if (running) throw new Error(`${running}. ${nothing}`);
@@ -53,7 +56,7 @@ export function pluginTool(ui: Readable, mixer: Pick<Mixer, 'select'>, session: 
       if (why) throw new Error(`${why}. ${nothing}`);
       const strip = await ui.strip.look(seen);
       if (strip.name !== name) throw new Error(`${otherShown(strip.name, name)}. ${nothing}`);
-      if (plugin === undefined && slot === undefined) return listed(number, strip);
+      if (!canReadKnobs(ui) || (plugin === undefined && slot === undefined)) return listed(number, strip);
       const { holds, effect } = theSlot(number, strip, plugin, slot, nothing);
       if (cancelled.aborted) throw new Error('Cancelled. No window was opened.');
       const where: PlugInSlot = { track: strip.name, holds, ...effect !== undefined && { effect } };

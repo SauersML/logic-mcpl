@@ -5,7 +5,7 @@ import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import type { OurTracks } from '../ours.js';
 import type { LookAt } from '../picture.js';
-import { canReadKnobs } from '../plug-in.js';
+import { canReadKnobs, needsWindow, opensWindows } from '../plug-in.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, Strip, StripUi, UiWire } from '../wires.js';
@@ -135,27 +135,31 @@ export function soundTool(
     }
   }
 
+  const opens = opensWindows(ui);
   return {
     name: 'logic_sound',
-    description: 'Choose the sound of a software instrument track, in place of the one it has: an instrument of Logic, best with one of its settings. logic_find with among: "sounds" tells which there are: copy its line as it stands. "Sculpture > ?" lists the settings of one instrument, or the folders they are in, and changes nothing. '
+    description: (opens ? 'Choose the sound of a software instrument track, in place of the one it has: an instrument of Logic, best with one of its settings. logic_find with among: "sounds" tells which there are: copy its line as it stands. '
+      : `Choose the instrument of a software instrument track, in place of the one it has. It begins with its own first sound. ${needsWindow('Choosing one of its settings')}. The person can choose one there. logic_find with among: "sounds" tells which instruments there are: each line begins with one. `)
+      + '"Sculpture > ?" lists the settings of one instrument, or the folders they are in, and changes nothing. '
       + (ui.strip.knobs ? 'To turn single knobs of it, logic_plugin. ' : '') + (ui.strip.add ? 'To put an effect behind it, logic_effect. ' : '')
       + 'It selects the track. The notes and the effects stay as they are. '
-      + 'A setting gives its name to a track that still has its name from Logic. An instrument alone renames nothing' + (rename ? ', and a name that you gave stays. ' : '. ')
-      + 'An Audio Unit works too: its name in Logic\'s menu, or "AU Instruments > maker > name > preset". Only while Logic is stopped. '
+      + (opens ? 'A setting gives its name to a track that still has its name from Logic. An instrument alone renames nothing' + (rename ? ', and a name that you gave stays. ' : '. ') : 'It renames nothing. ')
+      + `An Audio Unit works too: its name in Logic's menu, or "AU Instruments > maker > name${opens ? ' > preset' : ''}". Only while Logic is stopped. `
       + 'Nobody has listened: whether it fits, the person hears.',
     effect: 'edits',
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check' },
-      sound: { type: 'string', maxLength: 200, description: '"Sculpture > 08 Plucked Instruments > Nylon Fingered Guitar". "Nylon Fingered Guitar" is enough if there is only one. "Sculpture" alone chooses just the instrument' },
+      sound: { type: 'string', maxLength: 200, description: !opens ? '"Sculpture", or "AU Instruments > maker > name"' : '"Sculpture > 08 Plucked Instruments > Nylon Fingered Guitar". "Nylon Fingered Guitar" is enough if there is only one. "Sculpture" alone chooses just the instrument' },
       replaces: { type: 'string', minLength: 1, description: 'What the slot says now. Needed only if you did not put that there yourself: it goes, and so does what is set in it' },
     },
     required: ['track', 'name', 'sound'],
     run: async (asked: Asked, cancelled) => {
       const meant = soundCalled(asked.sound, settings);
       if (typeof meant === 'string') throw new Error(`${meant} Nothing was done.`);
-      if (isThere(meant)) return `${whatThere(meant, canReadKnobs(ui))} Nothing was done.`;
+      if (isThere(meant)) return `${whatThere(meant, canReadKnobs(ui))}${opens || meant.of === undefined ? '' : ` ${needsWindow('Choosing one of them')}.`} Nothing was done.`;
       const { instrument: wanted, path, nearest } = meant;
+      if (path && !opens) throw new Error(`${needsWindow(`Choosing the setting ${quoted(path.at(-1)!, 60)}`)}. ${quoted(wanted.name, 60)} alone goes without it, and begins with its own first sound. Nothing was done.`);
       if (session().transport.state !== 'stopped') throw new Error('A new instrument could interrupt what is playing. Stop it with logic_transport first. Nothing was done.');
       const which = { number: asked.track, name: asked.name, cancelled };
       const { after: chosen, confirmed } = await mixer.select(which).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} Nothing was done.`); });
@@ -210,7 +214,7 @@ export function soundTool(
 
       if (cancelled.aborted) throw new Error(`${begun}${(await nameNow(strip.name)).says} Then the call was cut off, before the setting was chosen.`);
       const name = path.at(-1)!;
-      const { took, shows } = await ui.strip.load(now, { track: strip.name, holds: strip.instrument! }, path)
+      const { took, shows } = await ui.strip.load!(now, { track: strip.name, holds: strip.instrument! }, path)
         .catch(async (error: unknown) => { throw new Error(`${begun}${(await nameNow(strip.name)).says} The setting was not loaded: ${whyOf(error).replace(/ ?Nothing was chosen\.$/, '').replace(/\.?$/, '.')}`); });
       const { now: after, asks } = await afterwards(asked.track, strip.name, strip.instrument!, wanted.name), { called, says } = await nameNow(after?.name);
       if (letters(shows) !== letters(name)) {

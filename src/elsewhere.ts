@@ -15,21 +15,21 @@ const BY_HAND = 'No tool here can do that yet, so ask the person.';
 /** Each thing with a verb or two, as people ask for it. */
 const wishes = (things: string, ...verbs: string[]) => things.split(', ').flatMap((thing) => [thing, ...verbs.map((verb) => `${verb} ${thing}`)]);
 
-/** `has` tells which of our own tools this server offers. */
-export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
+/** `has` tells which of our own tools this server offers. `windows`: whether plug-in windows may open for them. */
+export const elsewhere = (has: (tool: string) => boolean, windows = true): Elsewhere[] => [
   {
     name: 'an effect',
     also: [
       ...wishes('effect, plug-in, plugin, reverb, delay, echo, eq, equalizer, compressor, compression, sidechain, limiter, distortion, chorus effect, de-esser', 'insert', 'add'),
       ...wishes('boomy, muddy, harsh, too sharp, hiss, hum, noise, breaths, breaths too loud, s sounds, guitar amp, amp sound, frequency spectrum, too quiet in places, uneven volume'),
     ],
-    help: has('logic_effect') ? "logic_effect puts one into the free Audio FX slot of a track's channel strip, with one of its settings. How strong it is, the person sets in the effect's window."
+    help: has('logic_effect') ? `logic_effect puts one into the free Audio FX slot of a track's channel strip, ${windows ? 'with one of its settings' : 'as Logic starts it'}. How strong it is, the person sets in the effect's window.`
       : `Not a command: an effect goes into an empty Audio FX slot of the track's channel strip, in the Mixer. ${BY_HAND}`,
   },
   {
     name: 'a sound',
     also: wishes('sound, instrument, preset, patch, piano, organ, pad, strings, bass sound, synth, drum kit', 'choose', 'change'),
-    help: has('logic_sound') ? `logic_sound gives a track an instrument and one of its settings. Which there are: ask again with among: "sounds". Logic's ready-made patches, with their effects, are chosen by hand in its Browser: right-click on one, then Replace Patch.`
+    help: has('logic_sound') ? `logic_sound gives a track an instrument${windows ? ' and one of its settings' : ", with its own first sound: the person chooses a setting in the instrument's window"}. Which there are: ask again with among: "sounds". Logic's ready-made patches, with their effects, are chosen by hand in its Browser: right-click on one, then Replace Patch.`
       : `Not a command: to see which sounds there are, ask again with among: "sounds". Logic gives one to the selected track in its Browser, which the Library button in the control bar opens: right-click on the sound, then Replace Patch. ${BY_HAND}`,
   },
   {

@@ -90,6 +90,11 @@ test('whatever Logic does, the program that a person works in stays in front', (
   assert.equal(status, 0, stderr);
 });
 
+test('a plug-in window that Logic opens by itself is closed, and no other', () => {
+  const { status, stderr } = spawnSync('python3', [here('./uninvited_test.py')], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+});
+
 test('the helper reads a channel strip and chooses in its menus', () => {
   const { status, stderr } = spawnSync('python3', [here('./slots_test.py')], { encoding: 'utf8' });
   assert.equal(status, 0, stderr);

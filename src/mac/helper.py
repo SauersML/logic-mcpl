@@ -52,6 +52,7 @@ sys.dont_write_bytecode = True  # nothing appears beside this program
 import by_path, dialog, lanes, playhead, plug_in, presets, sends, slots, tracks_menu
 from front import BUTTON, Front
 from menus import menus
+from uninvited import Uninvited
 from windows import Halfway, Mac, Refused, Unread, Windows
 
 # Logic asks on both who we are. Only the surface may answer: from the keys, it could make Logic add a second one.
@@ -230,11 +231,12 @@ PRESSES = ("menu", "bounce", "track", "playhead", "change", "push", "pick", "pat
 NOT_LOGIC = ("check", "offer")  # these never ask Logic
 
 
-def answer(windows, order, greeters, front=None):
-    """What to say to one order about Logic's windows. All of them come through here, so `front` can keep Logic in the background."""
+def answer(windows, order, greeters, front=None, uninvited=None):
+    """What to say to one order about Logic's windows. All of them come through here, so `front` can keep Logic in the background, and
+    `uninvited` can close the plug-in windows that nobody asked for."""
     do = order["do"]
     if do == "back":
-        return {"result": beside(front.back) if front else None}
+        return {"result": " ".join(filter(None, [beside(guard.back) for guard in (front, uninvited) if guard])) or None}
     if do == "person":
         return {"result": bool(beside(front.person)) if front else False}
     if not front or do in NOT_LOGIC:
@@ -247,8 +249,12 @@ def answer(windows, order, greeters, front=None):
     except Exception:
         traceback.print_exc()
     beside(lambda: front.before(name))
+    if uninvited:
+        beside(lambda: uninvited.before(name or do))
     said = done(windows, order, greeters)
     beside(front.after)
+    if uninvited:
+        beside(lambda: uninvited.after(name or do))
     return said
 
 
@@ -375,7 +381,7 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
 
     mac, greeted, greeters, leaving = make_mac(), threading.Event(), [], threading.Event()
-    front = Front(make_mac(), leaving.is_set)
+    front, uninvited = Front(make_mac(), leaving.is_set), Uninvited(make_mac(), leaving.is_set)
 
     def heard(port, message, at):
         if port == "surface" and message == WHO_ARE_YOU:
@@ -397,9 +403,9 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
         windows = Windows(mac, leaving.is_set)
         while not leaving.is_set():
             order = orders.get()
-            tell(id=order["id"], **answer(windows, order, greeters, front))
+            tell(id=order["id"], **answer(windows, order, greeters, front, uninvited))
 
-    for job in (look, front.watch):
+    for job in (look, front.watch, uninvited.watch):
         threading.Thread(target=job, daemon=True).start()
     try:
         tell(ready=True, windows=bool(mac.allowed()))

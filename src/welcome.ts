@@ -73,10 +73,14 @@ export const CHECKED = [
   'patina_listen',
 ];
 
-/** `has` tells which tools this server offers, and which arguments they take. */
-export function welcome(has: (tool: string, arg?: string) => boolean): string {
+/** What needs a plug-in's window, where those stay shut. */
+const IN_WINDOWS = 'choosing a setting of an instrument or effect, or turning its knobs (plug-in windows stay shut)';
+
+/** `has` tells which tools this server offers, and which arguments they take. `windows`: whether plug-in windows may open. */
+export function welcome(has: (tool: string, arg?: string) => boolean, windows = true): string {
   if (!has('logic_transport')) return "Logic Pro can't be reached, so nothing in it can be changed from here. logic_session says why.";
   const missing = WISHES.filter(({ by = [] }) => ![by].flat().some((tool) => has(tool))).map(({ what, but }) => (but && has(but[0], but[1]) ? `${what} ${but[2]}` : what));
+  if (!windows && has('logic_sound')) missing.unshift(IN_WINDOWS);
   const way = WAY.filter(([tool]) => has(tool)).map((step) => step.join(' ')).join(', ');
   return "This is Logic Pro on somebody's Mac, and the song in it is theirs. Look with logic_session before you change anything. What it doesn't show, ask the person. "
     + (has('logic_new_song') ? `A song from nothing: ${way}. ` : '')

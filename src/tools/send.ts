@@ -4,7 +4,7 @@ import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
-import { canReadKnobs, canTurnKnobs, says, withPlugIn } from '../plug-in.js';
+import { canReadKnobs, canTurnKnobs, needsWindow, opensWindows, says, withPlugIn } from '../plug-in.js';
 import type { Halt } from '../plug-in.js';
 import type { Tool } from '../server.js';
 import { decibels, quoted } from '../view.js';
@@ -116,16 +116,18 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
     return `${put.said} ${how} ${dry}`;
   }
 
+  const opens = opensWindows(ui);
   const sent = (bus: string, track: string) => watch({ ui, clock }, (now) => ui.sends.look(now, track), (sends) => `its strip shows ${sends.map((one) => one.bus).join(', ') || 'no sends'}, not ${bus}`);
   return {
     name: 'logic_send',
     description: 'Put one or more tracks into the same room, or the same echo: each sends some of its sound to a bus of the song, and the bus has the effect. The more a track sends, the further back it stands in that room. For an effect on one track alone, take logic_effect. '
       + 'With an effect in `to`, a free bus gets it. The same call again, or `to` with its bus, finds it again: so you can add tracks, or change how much one sends. '
       + 'To see which effects there are, ask for `to: "reverb"`. The tracks keep their sound and volume. No tool here takes a send out again: the person can, with No Send in its menu. '
+      + (opens ? '' : `${needsWindow("Choosing one of the effect's settings, or turning its Dry down,")}. Until the person has turned Dry down there, the tracks get louder, too. `)
       + 'It selects the tracks one after the other. Only while Logic is stopped. Nobody has listened: whether it is too much or too little, the person hears.',
     effect: 'edits',
     args: {
-      to: { type: 'string', maxLength: 200, description: 'The room: an effect, best with one of its settings, "ChromaVerb > Ambiences > Small Ambience". Or the bus of one that is there, "Bus 1"' },
+      to: { type: 'string', maxLength: 200, description: `The room: an effect, ${opens ? 'best with one of its settings, "ChromaVerb > Ambiences > Small Ambience"' : '"ChromaVerb"'}. Or the bus of one that is there, "Bus 1"` },
       tracks: {
         type: 'array', minItems: 1, maxItems: 24, description: 'The tracks that go into it, all in one call',
         items: {
@@ -147,6 +149,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
       if (typeof meant === 'string') return no(`${meant} ${orBus}`);
       if (meant && isThere(meant)) return `${whatThere(meant, canReadKnobs(ui))} ${orBus} Nothing was sent.`;
       if (meant && tooLoud(meant.instrument)) no(tooLoud(meant.instrument)!);
+      if (meant?.path && !opens) no(`${needsWindow(`Choosing the setting ${quoted(meant.path.at(-1)!, 60)}`)}. ${quoted(meant.instrument.name, 60)} alone goes without it, as Logic starts it`);
       if (another && !meant) no('For a new room, `to` has to be an effect');
       const twice = tracks.find(({ track }, i) => tracks.findIndex((one) => one.track === track) < i);
       if (twice) no(`Track ${twice.track} is in the list twice`);
@@ -224,7 +227,7 @@ async function mustLead(sends: SendsUi, now: Front, track: string, bus: string):
 /** The tracks are heard already. If their dry sound came out of the room once more, they would only get louder. It never rejects, for the room is there all the same. */
 async function onlyTheRoom(ui: Sending, { strip, at, label }: InSlot, halt: Halt, cancelled: AbortSignal): Promise<string> {
   const unsure = (why: string) => `Whether the dry sound comes out of it, too, isn't known (${why.replace(/\.$/, '')}). If so, the tracks get louder, and the person can turn Dry down in its window.`;
-  if (!canTurnKnobs(ui)) return unsure("its knobs can't be reached from here yet");
+  if (!canTurnKnobs(ui)) return unsure(opensWindows(ui) ? "its knobs can't be reached from here yet" : "that is in the effect's window, which stays shut");
   try {
     const seen = await ui.front(), asks = notNow(seen);
     if (asks) return unsure(asks);

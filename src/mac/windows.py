@@ -12,6 +12,7 @@ from urllib.parse import unquote, urlparse
 
 TEXT_FIELDS = ("AXTextField", "AXTextArea", "AXComboBox")
 DIALOGS = ("AXDialog", "AXSystemDialog")
+MENU = 101  # the layer in which macOS shows menus [measured]
 # A track's header is an AXLayoutItem that says 'Track 3 "Bass"', with curly quotes, and once the track is muted or on solo
 # 'Track 3 "Bass", mute' or '…, solo' [measured in 13.0.1]. That both can stand there, and other such words, is a [guess]. The row
 # in the tracks area is called the same. Its switches are checkboxes, and a stack has a triangle: others have measured this in
@@ -368,6 +369,11 @@ class Mac:
         """The program's windows as the window server counts them. Logic itself is not asked."""
         return sorted(self.value(self.cf.CFDictionaryGetValue(w, self.name("kCGWindowNumber"))) for w in self.listed(pid, 0))
 
+    def layers(self, pid):
+        """The layer of each of the program's windows, by its number. on_top() leaves out what floats above the ordinary ones. Logic itself is not asked."""
+        entry = lambda window, key: int(self.value(self.cf.CFDictionaryGetValue(window, self.name(key))))
+        return {entry(window, "kCGWindowNumber"): entry(window, "kCGWindowLayer") for window in self.listed(pid, 0)}
+
     def listed(self, pid, which):
         """What the window server says of each window of the program: of all with 0, of those on the screen with 1."""
         found = self.own(self.ax.CGWindowListCopyWindowInfo(which, 0))
@@ -380,7 +386,7 @@ class Mac:
         their place there: one of them hung below something that no list of children names [measured]."""
         entry, found = self.cf.CFDictionaryGetValue, []
         for window in self.listed(pid, 1):
-            if self.value(entry(window, self.name("kCGWindowLayer"))) != 101:  # where macOS shows menus [measured]
+            if self.value(entry(window, self.name("kCGWindowLayer"))) != MENU:
                 continue
             place, at = (c_double * 4)(), c_void_p()
             self.ax.CGRectMakeWithDictionaryRepresentation(entry(window, self.name("kCGWindowBounds")), byref(place))

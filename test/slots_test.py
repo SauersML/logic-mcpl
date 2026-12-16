@@ -1,5 +1,5 @@
 """What src/mac/slots.py makes of a channel strip and its menus. mac.test.ts runs this; it needs no Mac."""
-import sys, unittest
+import os, sys, unittest
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -53,6 +53,9 @@ def plug_in(name, menu_button=None, **more):
 
 class Slots(unittest.TestCase):
     def setUp(self):
+        allowed = mock.patch.dict(os.environ, {slots.ALLOWED: "1"})  # most of this needs a plug-in's window
+        allowed.start()
+        self.addCleanup(allowed.stop)
         self.mac = Paper()
         self.windows = Windows(self.mac, sleep=lambda _: None)
         self.windows.steady = [1]
@@ -376,15 +379,21 @@ class Slots(unittest.TestCase):
             self.load("Tiny Plucks")
         self.assertEqual(len(windows), 2)  # closed again all the same
 
-    def test_the_window_that_logic_opens_by_itself_is_closed_and_no_other(self):
+    def test_unless_the_person_allows_it_no_window_is_opened_or_closed(self):
         windows = self.mac.logic["AXWindows"]
-        (theirs, _), (mine, _) = self.window("Nylon"), self.window("Nylon")
+        window, _ = self.window("Nylon", item("Solo Cello"))
+        theirs, _ = self.window("Nylon")
         windows.append(theirs)
-        self.list["AXChildren"], stereo = [], self.find("Stereo")
-        does = stereo["does"]
-        stereo["does"] = lambda: (does(), windows.append(mine))
-        self.assertEqual(self.insert("Sculpture"), "pressed")
-        self.assertEqual([window is theirs for window in windows], [False, True])
+        self.piano["AXChildren"][1]["does"] = lambda: windows.append(window)
+        for allowed in ("", "0", "yes"):
+            with mock.patch.dict(os.environ, {slots.ALLOWED: allowed}), self.assertRaisesRegex(Refused, r"^That needs the plug-in's own window, and the person hasn't allowed it \(LOGIC_MCPL_PLUGIN_WINDOWS=1\)$"):
+                self.load("Solo Cello")
+        with mock.patch.dict(os.environ, clear=True):
+            with self.assertRaisesRegex(Refused, "hasn't allowed it"):
+                self.load("Solo Cello")
+            self.assertEqual((self.mac.pressed, len(windows)), ([], 2))
+            self.assertEqual(self.insert("Sculpture"), "pressed")  # the instrument alone needs none
+        self.assertEqual((self.mac.pressed, len(windows)), (["list", "Stereo"], 2))
 
     def test_the_whole_path_counts_first(self):
         window, popup = self.window("Nylon", item("Soft Clav", does=lambda: popup.update(AXValue="top")), item("Clavs", item("Soft Clav", does=lambda: popup.update(AXValue="inside"))))

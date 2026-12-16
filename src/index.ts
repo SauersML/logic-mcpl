@@ -37,6 +37,10 @@ if (wish && !listening) log(`LOGIC_MCPL_LISTEN can be ${LEVELS.join(', ')}, not 
 const stray = process.env.LOGIC_MCPL_STOP_STRAY;
 if (stray && stray !== '1') log(`LOGIC_MCPL_STOP_STRAY can only be 1, not "${stray}". Going on without it.`);
 
+const windows = process.env.LOGIC_MCPL_PLUGIN_WINDOWS;
+if (windows && windows !== '1') log(`LOGIC_MCPL_PLUGIN_WINDOWS can only be 1, not "${windows}". Plug-in windows stay shut.`);
+const pluginWindows = windows === '1';
+
 const program = findPatina(process.env);
 if (process.env.LOGIC_MCPL_PATINA && !program) log(`LOGIC_MCPL_PATINA is "${process.env.LOGIC_MCPL_PATINA}", and that isn't the whole path of a program. Going on without Patina.`);
 const patina = program ? new Patina(program) : undefined;
@@ -48,8 +52,8 @@ if (word === '--pretend') {
   // A folder of its own each time: its songs are new each time, too, and the names of old bounces would be taken.
   const { wires, bounces, songs, parts, listen } = pretendLogic(mkdtempSync(join(tmpdir(), 'logic-mcpl-pretend-')));
   log(`This Logic is only pretended. Its bounces go to ${bounces.folder}`);
-  await serve(conn, wires, { log, listening, bounces, songs, parts, listen, patina, before: PRETENDED });
+  await serve(conn, wires, { log, listening, bounces, songs, parts, listen, patina, before: PRETENDED, pluginWindows });
 } else {
-  await serve(conn, await reachLogic(), { log, listening, bounces: { folder: process.env.LOGIC_MCPL_BOUNCES }, songs: { shelf }, patina, stopStray: stray === '1' });
+  await serve(conn, await reachLogic(), { log, listening, bounces: { folder: process.env.LOGIC_MCPL_BOUNCES }, songs: { shelf }, patina, stopStray: stray === '1', pluginWindows });
 }
 process.stdin.destroy(); // after a signal it is still open, and would keep us here

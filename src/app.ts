@@ -52,7 +52,7 @@ import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { canGo, playheadTool } from './tools/playhead.js';
 import { patinaTools } from './tools/patina.js';
 import { Changed } from './panes.js';
-import { canReadKnobs, canTurnKnobs, knobsInWindows } from './plug-in.js';
+import { canTurnKnobs, hasStrip, knobsInWindows, windowsShut } from './plug-in.js';
 import { pluginTool } from './tools/plugin.js';
 import { canRead, readPartTool } from './tools/read-part.js';
 import { renamer } from './tools/rename.js';
@@ -87,7 +87,7 @@ const OURS = join(homedir(), 'Music/Logic/logic-mcpl parts');
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, parts = {}, listen, stopStray = false, texts = readTexts, sounds = () => [...withPacks(readSounds()), ...settingsAsSounds()], settings = readSettings, patina, before = '' }: {
+export async function serve(conn: McplConnection, reached: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, parts = {}, listen, stopStray = false, pluginWindows = false, texts = readTexts, sounds = () => [...withPacks(readSounds()), ...settingsAsSounds()], settings = readSettings, patina, before = '' }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
@@ -101,6 +101,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   listen?: Listen;
   /** Whether playback that nobody here has started is stopped. */
   stopStray?: boolean;
+  /** Whether a plug-in's window may open for a setting or a knob. It comes up in front of the person. */
+  pluginWindows?: boolean;
   /** Where the names of Logic's commands come from. */
   texts?(): Texts;
   /** Which sounds there are. */
@@ -112,14 +114,15 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   /** What the agent reads before the welcome. */
   before?: string;
 } = {}): Promise<void> {
+  const wires = pluginWindows || 'problem' in reached ? reached : windowsShut(reached);
   const nothing: Session = { transport: {}, tracks: [] };
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
   let gone = 'problem' in wires ? wires.problem : undefined;
-  const about = (session: () => Session) => ({ version: '0.0.1', instructions: (has: (tool: string, arg?: string) => boolean) => before + welcome(has), whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
+  const about = (session: () => Session) => ({ version: '0.0.1', instructions: (has: (tool: string, arg?: string) => boolean) => before + welcome(has, pluginWindows), whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
   if ('problem' in wires) {
     const { problem } = wires;
     const server = new Server(about(() => nothing)).add(...(patina ? patinaTools(patina) : []));
-    return server.add(sessionTool(() => nothing, async () => [problem]), checkTool(async () => problem), findTool(texts, server, sounds)).serve(conn);
+    return server.add(sessionTool(() => nothing, async () => [problem]), checkTool(async () => problem), findTool(texts, server, sounds, pluginWindows)).serve(conn);
   }
 
   const { clock, check } = wires;
@@ -193,7 +196,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
     transportTool(desk, list, session), addTrackTool(wires, saw, mixer, rename),
     canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(OURS), read: parts.read ?? ((path) => readFile(path)), lookAt, saw, ours: tracks, rename, time: () => session().timeSignature }) : writePartTool(wires, desk, session, saw, timed, mixer, tracks),
-    findTool(texts, server, sounds),
+    findTool(texts, server, sounds, pluginWindows),
   );
   if (wires.ui?.regions) server.add(lookTool({ ui: wires.ui, clock, server }, session, lookAt, look, songs.shelf));
   const left = new AbortController();
@@ -234,7 +237,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     lines,
     lookAt: async (...track) => { await lookNow(); return lookAt(...track); } })); // its fader stands where the line is now
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts, undone: () => lines.maybeGone() }));
-  if (check) server.add(checkTool(async () => gone ?? check(), look, closedYet(wires.ui)));
+  if (check) server.add(checkTool(async () => gone ?? check(), look, closedYet(wires.ui), hasStrip(wires.ui) && !pluginWindows));
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
   desk.onTransport((seen, ours) => {
     if (seen.state === 'recording') tracks.recording();
@@ -245,7 +248,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     (number) => session().tracks.find((track) => track.number === number) ?? {},
     rename));
   if (canRemove(wires.ui)) server.add(removePartTool(wires.ui, clock, desk, mixer, tracks, saw));
-  if (canReadKnobs(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
+  if (hasStrip(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw, rename));
   if (canAddEffects(wires.ui)) server.add(effectTool({ ui: wires.ui, clock }, settings, mixer, session, placed, lookAt, canSend(wires.ui)));
   if (canSend(wires.ui)) server.add(sendTool({ ui: wires.ui, clock }, settings, mixer, session));

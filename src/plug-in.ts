@@ -1,19 +1,41 @@
 /**
  * The knobs of a plug-in, read and turned in its own window. The window opens
  * for it, shows Logic's plain list instead of what the maker drew, and closes
- * again when the work is done.
+ * again when the work is done. All of that only where the person has allowed
+ * such windows.
  */
 import { canBeOne } from './instruments.js';
 import type { FoundKnob, Knobs } from './movers.js';
 import { mayBeFalse, once } from './readings.js';
 import { quoted } from './view.js';
 import { fulfil, NotThisKnob, type Fulfilled, type Stand } from './wishes.js';
-import type { Front, PlugInKnob, PlugInKnobs, PlugInSlot, Strip, StripUi, UiWire } from './wires.js';
+import type { Front, PlugInKnob, PlugInKnobs, PlugInSlot, Strip, StripUi, UiWire, Wires } from './wires.js';
 
 export type Readable = UiWire & { strip: StripUi & Required<Pick<StripUi, 'knobs'>> };
 export type Turnable = UiWire & { strip: StripUi & Required<Pick<StripUi, 'knobs' | 'turn' | 'still' | 'shut'>> };
 export const canReadKnobs = (ui: UiWire | undefined): ui is Readable => !!ui?.strip?.knobs;
 export const canTurnKnobs = (ui: UiWire | undefined): ui is Turnable => canReadKnobs(ui) && !!ui.strip.turn && !!ui.strip.still && !!ui.strip.shut;
+
+export const hasStrip = (ui: UiWire | undefined): ui is UiWire & { strip: StripUi } => ui?.strip !== undefined;
+/** Whether a plug-in's window may open. If not, nothing that needs one is in the wires, and a tool says so before it presses anything. */
+export const opensWindows = (ui: UiWire | undefined): boolean => ui?.strip?.load !== undefined;
+
+/** The person sets this where the server is started. No tool has an argument for it, so no agent can allow it to itself. */
+export const ALLOWS = 'LOGIC_MCPL_PLUGIN_WINDOWS=1';
+/** `what` needs it: one thing, as the beginning of a sentence. It ends without a full stop. */
+export const needsWindow = (what: string) => `${what} needs the plug-in's own window, and that would come up in front of whatever the person is doing. So it stays shut, unless they allow it by starting this server with ${ALLOWS}`;
+
+/** The same wires without whatever opens a plug-in's window. What a strip shows by itself, and what its menus do, stays. */
+export function windowsShut(wires: Wires): Wires {
+  const { ui } = wires;
+  if (!hasStrip(ui)) return wires;
+  const { strip } = ui;
+  return { ...wires, ui: { ...ui, strip: {
+    look: (...what) => strip.look(...what), insert: (...what) => strip.insert(...what),
+    ...strip.add && { add: (...what: Parameters<NonNullable<StripUi['add']>>) => strip.add!(...what) },
+    ...strip.remove && { remove: (...what: Parameters<NonNullable<StripUi['remove']>>) => strip.remove!(...what) },
+  } } };
+}
 
 type Standing = Stand & { knob: PlugInKnob };
 export interface Turned extends Omit<Fulfilled<PlugInKnob>, 'before'> {

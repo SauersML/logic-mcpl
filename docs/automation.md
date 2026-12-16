@@ -8,7 +8,7 @@ The three examples are drawn in the pretended Logic each time our tests run. Nob
 
 ## Before you write
 
-- **Look where it stands.** A value is a place, not a change: `-6` puts the fader at -6 dB, wherever it was. `logic_session` tells you the fader, and `logic_plugin` the knob, in the words that your line needs too.
+- **Look where it stands.** A value is a place, not a change: `-6` puts the fader at -6 dB, wherever it was. `logic_session` tells you the fader, in the words that your line needs too. `logic_plugin` does the same for a knob, where the person has allowed plug-in windows.
 - **Plan the whole line.** Several stretches fit into one call, each on a line of its own. Bars where something moves already are refused, unless this tool has drawn that itself.
 - **To correct your own line, write those bars anew.** The answer says how they were before, in words that you can draw again. Each old corner gets a new point, so a line with many corners takes long to correct, too. It only works while the server that has drawn it still runs, and as long as nobody has changed the line. If a person has put a point between the places where the tool looked, it is still there: the answer names those places.
 - **Use few corners.** Each takes about four seconds to draw. To stay on a level, write a slope between two equal values.
@@ -17,7 +17,7 @@ The three examples are drawn in the pretended Logic each time our tests run. Nob
 
 ## A filter that opens over eight bars
 
-Track "Lead" plays Retro Synth, and a new section begins at bar 17.
+Track "Lead" plays Retro Synth, and a new section begins at bar 17. A knob is read in the plug-in's own window, so this one only works where the person has [allowed that](../README.md#with-your-own-logic). Volume and pan need no window.
 
 ```json
 { "name": "Lead", "what": "Cutoff", "curve": "9 0.15 ~ 13 0.25 ~ 16 0.5 ~ 17 0.85" }

@@ -1,12 +1,13 @@
 """What src/mac/plug_in.py reads from a plug-in's window. mac.test.ts runs this; it needs no Mac.
 
 The rows are cut out of a printout of Retro Synth's list in Logic 13.0.1."""
-import sys, unittest
+import os, sys, unittest
 from unittest import mock
 
 sys.dont_write_bytecode = True
 from cardboard import song
 import plug_in
+import slots
 from slots_test import FRONT, Paper, button, item, plug_in as filled, with_menu
 from windows import Refused, Unread, Windows
 
@@ -49,6 +50,9 @@ EMPTY = {"AXRole": "AXRow", "AXChildren": [{"AXRole": "AXCell", "AXChildren": []
 
 class Window(unittest.TestCase):
     def setUp(self):
+        allowed = mock.patch.dict(os.environ, {slots.ALLOWED: "1"})  # most of this needs a plug-in's window
+        allowed.start()
+        self.addCleanup(allowed.stop)
         self.mac = Paper()
         self.windows = Windows(self.mac, sleep=lambda _: None)
         self.windows.steady = [1]
@@ -95,6 +99,11 @@ class Knobs(Window):
         self.read()
         self.assertEqual(self.mac.pressed, ["open", "100%", "Controls", "100%", "Editor", "close"])
         self.assertFalse(self.listed)
+
+    def test_unless_the_person_allows_it_nothing_is_opened(self):
+        with mock.patch.dict(os.environ, {slots.ALLOWED: ""}), self.assertRaisesRegex(Refused, "^That needs the plug-in's own window, and the person hasn't allowed it"):
+            self.read()
+        self.assertEqual(self.mac.pressed, [])
 
     def test_who_likes_the_list_keeps_it(self):
         self.show(True)

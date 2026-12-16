@@ -17,7 +17,7 @@ const midi = async () => bytes;
 const HOME = '/Music/Logic/Pad and Sub.logicx';
 
 /** An agent at a Logic that can do all of it, as with --pretend. */
-async function visit(options?: SimOptions, prepare?: (logic: SimLogic) => void) {
+async function visit(options?: SimOptions, prepare?: (logic: SimLogic) => void, pluginWindows = true) {
   let logic!: SimLogic;
   const listen = async (files: string[]) => ({ each: files.map(() => SOUND), peakDb: SOUND.peakDb });
   const visitor = await together('mcp', options, undefined, (one) => {
@@ -25,7 +25,7 @@ async function visit(options?: SimOptions, prepare?: (logic: SimLogic) => void) 
     Object.assign(logic.songs, { midi, patina: async (folder: string) => (folder === path ? patina : Promise.reject(new Error("song.json can't be read: there is no such file"))) });
     logic.imports.bars = 4; // its window begins in Logic's own folder, offers no other one, and can't get to the song's
     prepare?.(logic);
-  }, { listen });
+  }, { listen, pluginWindows });
   visitor.files.set(join(path, 'song.mid'), bytes);
   /** All that a person would find in the song. */
   const song = async () => {
@@ -155,7 +155,7 @@ test('wherever it stops, a second call goes on from there and doubles nothing', 
 
 test("notes that were left on Logic's own track aren't taken for a finished one, also if the sound gave no name", async () => {
   const { open, song, hangUp } = await visit(undefined, (logic) => {
-    const ui = logic.wires.ui!, { menu } = ui, load = ui.strip!.load.bind(ui.strip);
+    const ui = logic.wires.ui!, { menu } = ui, load = ui.strip!.load!.bind(ui.strip);
     ui.strip!.load = (...args) => { delete logic.selected.unnamed; return load(...args); };
     ui.menu = async (path, seen) => (path.join(' > ') === 'Edit > Cut' ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : menu(path, seen));
   });
@@ -630,6 +630,18 @@ test('where no sound file can be brought in, the rest is laid out, and it says w
   const said = await open();
   assert.match(said, /\n2 of the 3 tracks of Patina's song are in it now, and it is saved\. Nobody has listened to it\.\n"rain \(audio\)" isn't in it: it comes as a sound file, and nothing here can bring one in yet\. The person can drag it to the beginning of bar 1, below the last track: "\/.*\/pad-and-sub\/audio\/rain\.wav"\n\nTrack 2 /);
   assert.deepEqual([await song(), logic.songs.edited], [WHOLE.slice(0, 3), false]);
+  await hangUp();
+});
+
+test('without plug-in windows, a song that was begun is not gone on with where a sound is missing, and it can still be compared', async () => {
+  const { logic, open, hangUp } = await visit({ tempo: 156, beatsPerBar: 7, tracks: [{ name: 'GM Device 1', kind: 'external' }, { name: 'pad' }] }, ({ songs, front }) => {
+    songs.put(HOME, { song: { tempo: 156, beats: 7, unit: 4, markers: [], tracks: 1 } });
+    Object.assign(front, { project: `${HOME}/`, title: 'Pad and Sub.logicx - Tracks' });
+  }, false);
+  const selected = logic.selected.name;
+  assert.match(await open({ goOn: true }), /^Only in part: "Pad and Sub" is open in Logic\. .* It stopped at "pad": Choosing its sound needs the plug-in's own window, .*LOGIC_MCPL_PLUGIN_WINDOWS=1\. Not looked at in this call: "sub", "rain \(audio\)"\./);
+  assert.deepEqual([logic.tracks.length, logic.selected.name, logic.slots.chosen], [2, selected, []]);
+  assert.match(await open({ compare: true }), /"pad" isn't finished; "sub" isn't in it; "rain \(audio\)" isn't in it\. Call this without compare/);
   await hangUp();
 });
 

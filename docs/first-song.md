@@ -34,10 +34,11 @@ logic_sound {"track": 2, "name": "Drums", "sound": "Patina"}
 logic_sound {"track": 3, "name": "Hats", "sound": "Patina"}
 logic_sound {"track": 4, "name": "Bass", "sound": "Patina"}
 logic_sound {"track": 5, "name": "Chords", "sound": "Patina"}
-logic_plugin {"track": 4, "name": "Bass", "plugin": "instrument", "set": [{"knob": "Filter Cutoff", "to": "45 % of its range"}]}
 ```
 
-`sound` is the plug-in's name in Logic's menu. Every Patina begins with the same plain sound, so turn some knobs. Without `set`, `logic_plugin` lists them all, with what each says now.
+`sound` is the plug-in's name in Logic's menu. Every Patina begins with the same plain sound, so the parts differ by their notes, by how high they play, and by their level. That needs no window.
+
+**Another sound, or a knob,** is in the plug-in's own window. That would come up in front of the person, so it [stays shut](../README.md#with-your-own-logic) unless they have allowed it. Tell them which track could use another sound: they can open Patina there and choose one. Where it is allowed, `logic_plugin` with `plugin: "instrument"` lists all knobs, and with `set` it turns them.
 
 ## 4. The levels, and one line
 

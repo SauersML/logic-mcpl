@@ -290,9 +290,9 @@ export interface StripUi {
    * The same with one of the instrument's own settings, ["08 Plucked
    * Instruments", "Nylon Fingered Guitar"], or of one of the effects, by its
    * place from 0 at the top. That takes the plug-in's window, which opens for
-   * it and closes again.
+   * it and closes again. Missing where such windows stay shut.
    */
-  load(seen: Front, slot: Slot & { effect?: number }, item: string[]): Promise<Loaded>;
+  load?(seen: Front, slot: Slot & { effect?: number }, item: string[]): Promise<Loaded>;
   /**
    * The same as insert(), in the free effect slot: one more effect, and those
    * that are there stay. If they aren't the ones in `effects` any more, it

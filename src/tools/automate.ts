@@ -6,6 +6,7 @@ import type { Mixer } from '../mixer.js';
 import { near, onTheStrip, theKnob, type Knobs, type Mover, type Seen } from '../movers.js';
 import { automationAside, type Aside, type Changed } from '../panes.js';
 import type { Known, LookAt } from '../picture.js';
+import { hasStrip, needsWindow, opensWindows } from '../plug-in.js';
 import type { Tool } from '../server.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
@@ -130,7 +131,7 @@ export async function drawLine(asked: Asked, drawing: DrawnWith, cancelled: Abor
 }
 
 async function draw({ track, name, what: called, plugin, slot, curve, canWait, keep }: Asked, { ui, desk, mixer, knobs, clock, time, lines, aside, log }: DrawnWith, cancelled: AbortSignal): Promise<Drawn> {
-  const strip = movingOf(called, plugin ?? slot, knobs !== undefined);
+  const strip = movingOf(called, plugin ?? slot, knobs !== undefined, hasStrip(ui) && !opensWindows(ui));
   let mover = strip && onTheStrip(strip, mixer, ui);
   const song = time();
   let line = parseLine(mover?.scale ?? ANY_KNOB, curve, song);
@@ -434,12 +435,12 @@ function spanOf({ short: what, scale: { say } }: Mover, { from, until, points }:
   return { what, from: first, to: last, low: say(Math.min(...values)), high: say(Math.max(...values)) };
 }
 
-/** Volume or pan; undefined if it can only be a knob. */
-function movingOf(called: string, plugin: string | number | undefined, knobs: boolean): Moving | undefined {
+/** Volume or pan; undefined if it can only be a knob. `shut`: plug-in windows aren't allowed. */
+function movingOf(called: string, plugin: string | number | undefined, knobs: boolean, shut: boolean): Moving | undefined {
   const what = called.trim().toLowerCase();
   if (plugin === undefined && (what === 'volume' || what === 'pan')) return what;
   if (knobs) return undefined;
-  throw new Error(`Only volume and pan can move with this tool yet, not ${quoted(called)}. ${/vol|gain|level|loud|fader/.test(what) ? 'You may mean volume. ' : ''}Nothing was done.`);
+  throw new Error(`${shut ? `Only volume and pan can move here, not ${quoted(called)}. ${needsWindow("A plug-in's knob")}.` : `Only volume and pan can move with this tool yet, not ${quoted(called)}.`} ${/vol|gain|level|loud|fader/.test(what) ? 'You may mean volume. ' : ''}Nothing was done.`);
 }
 
 /** The track that is meant. The outputs aren't in the list, so whoever wants to fade the song hears how. */

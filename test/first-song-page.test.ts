@@ -12,10 +12,10 @@ const LOCKED = 'rename,playhead,lane';
 test('the calls in docs/first-song.md make four tracks with Patina, with notes, a line and a file', async () => {
   const page = await readFile(new URL('../docs/first-song.md', import.meta.url), 'utf8');
   const calls = [...page.matchAll(/^(logic_\w+) (\{.*\})$/gm)].map(([, tool, args]) => [tool!, JSON.parse(args!) as object] as const);
-  assert.equal(calls.length, 17);
+  assert.equal(calls.length, 16);
   let song: SimLogic | undefined;
   const disk = diskOf(() => song, { seconds: 16, channels: 2, sampleRate: 44100, peakDb: -6, lufs: -19, picture: '▁▃▅▇▅▃▁' });
-  const { logic, raw, hangUp } = await together('mcp', { newInstrument: 'Deluxe Classic' }, { folder: '/Music/Logic/Bounces', disk }, await onTheMac(LOCKED));
+  const { logic, raw, hangUp } = await together('mcp', { newInstrument: 'Deluxe Classic' }, { folder: '/Music/Logic/Bounces', disk }, await onTheMac(LOCKED), { pluginWindows: false }); // as the server starts by itself
   song = logic;
   logic.songs.show(undefined, null, ''); // no song is open
   logic.click = true; // so it was in the first real song [measured]

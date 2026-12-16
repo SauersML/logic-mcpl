@@ -33,6 +33,7 @@ const NEVER: [RegExp, string][] = [
   [/\b(?:Buy|Purchase|Upgrade|Subscribe|Subscription|Sign In|Sign Out|Apple Account|Passwords?|AutoFill)\b/i, "it is about the person's money or account"],
   [/^Logic Pro > (?:Quit|Services|Provide|Privacy|Hide|Show All)|My Info$|^File > Open Recent > Clear/, 'it is about more than this song'],
   [/\b(?:relocat|mov)\w* .*\blibrary\b|^Logic Pro > .*\breset\b/i, 'it is about the whole of Logic on this Mac, and no Undo brings it back'],
+  [/\bSound Library\b/i, "Logic's Sound Library comes up in front of whatever they are doing, and it downloads and deletes sounds on this Mac"],
   [/Control Surfaces|Controller Assignments|Key Commands|EuControl|Rebuild Defaults|Automation Quick Access/, "it is about how the person's keys and controllers work, and we reach Logic through them ourselves"],
   [/^Help >|^Logic Pro > Learn About\b/, 'it opens pages for a person to read'],
   [/^(?!File).* > (?:Rename|Search and)\b/, 'it opens a field for typing, and until somebody types and presses Return, nothing else works'],

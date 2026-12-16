@@ -5,7 +5,7 @@ The strip is the left one in the inspector. Logic lists it from the bottom up: s
 menu as a click. Names there can be short: "E-Piano" for Vintage Electric Piano. All of a menu can be read as soon as it
 is open, without opening what is inside it [measured].
 """
-import re
+import os, re
 from contextlib import contextmanager
 from dialog import choose, pressed
 from windows import BEHIND, METER, NOT_PRESSED, Halfway, Refused, Unread
@@ -20,6 +20,7 @@ COMMANDS = {"No Plug-in", "Recent", "Drum Machine Designer", "Setting", "Undo", 
             "Save As…", "Save A Copy As…", "Save As Default", "Recall Default", "Initialize Setting", "Delete"}
 MOST = 5000  # elements in one search
 RENAME = ("Track", "Rename Track")
+ALLOWED = "LOGIC_MCPL_PLUGIN_WINDOWS"  # the person sets this to 1 where the server is started. A plug-in's window comes up in front of whatever they are doing
 
 
 def look(windows, seen):
@@ -78,7 +79,7 @@ def insert(windows, seen, slot, item):
     """Chooses the one item of the instrument slot's menu whose path ends with `item`. "pressed", or "unknown" if something
     may have happened. Raises Refused or Unread if nothing did.
 
-    Logic then opens the instrument's window by itself [measured]. That one is closed again, and no other."""
+    Logic then opens the instrument's window by itself [measured]. uninvited.py closes that one, and no other."""
     with windows.mac.asking():
         strip = as_seen(windows, seen, slot)
         return from_menu(windows, strip, strip.menu_button, "The instrument slot's menu", item)
@@ -103,11 +104,7 @@ def remove(windows, seen, slot):
         if not 0 <= slot["at"] < len(strip.effects):
             raise Refused(f"There is no effect {slot['at'] + 1}")
         took = choose(windows, strip.effect_menus[slot["at"]], "The effect slot's menu", "No Plug-in")
-        try:
-            windows.sleep(1)
-            windows.wait_until_steady(strip.pid)
-        except Unread:  # it is chosen all the same
-            pass
+        settle(windows, strip.pid)
         return took
 
 
@@ -165,20 +162,18 @@ def left(windows, app, field, why):
 
 
 def from_menu(windows, strip, button, called, item):
-    mac, before = windows.mac, named(windows, strip)
-    took = choose(windows, button, called, item, lambda menu: the_one(mac, menu, item))
-    try:
-        for _ in range(6):
-            windows.sleep(1)
-            windows.wait_until_steady(strip.pid)
-            fresh = [window for window in named(windows, strip) if not any(mac.same(window, one) for one in before)]
-            for window in fresh:
-                close(windows, strip.pid, window)
-            if fresh:
-                break
-    except Unread:  # then it stays open, and that harms nothing
-        pass
+    took = choose(windows, button, called, item, lambda menu: the_one(windows.mac, menu, item))
+    settle(windows, strip.pid)
     return took
+
+
+def settle(windows, pid):
+    """After a choice: until no window comes or goes any more."""
+    try:
+        windows.sleep(1)
+        windows.wait_until_steady(pid)
+    except Unread:  # it is chosen all the same
+        pass
 
 
 def load(windows, seen, slot, item):
@@ -203,7 +198,11 @@ def its_window(windows, strip, slot, keep=False):
     """The window of the plug-in in this slot, for as long as it is needed. Then it is closed again. With `keep` it stays, unless something goes wrong.
 
     A plug-in's window carries only the name of the track, and several tracks can have one name. So whatever is open under
-    this name is closed first, and the one that then comes out of our slot is the right one."""
+    this name is closed first, and the one that then comes out of our slot is the right one.
+
+    Refused before any press, unless the person has allowed plug-in windows."""
+    if os.environ.get(ALLOWED) != "1":
+        raise Refused(f"That needs the plug-in's own window, and the person hasn't allowed it ({ALLOWED}=1)")
     effect, pid = slot.get("effect"), strip.pid
     what, button = ("instrument", strip.open_button) if effect is None else ("effect", strip.open_buttons[effect])
     if not button:

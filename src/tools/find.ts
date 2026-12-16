@@ -13,8 +13,8 @@ const NOT_SEEN = "The names come from Logic's own files; whether one can be chos
 const NOBODY_PRESSES = 'Nothing was pressed, and no tool here can press a command of Logic yet: if none of our own is named above, tell the person where it is.';
 const NO_MENU = 'Where only a key command is named, we know no menu that has it. The person can look up or set its key in Logic Pro > Key Commands > Edit Assignments.';
 
-/** Commands and sounds are each read once, at the first search in them. The server tells which of our own tools it offers, and whether an edit is under way. */
-export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEditing'>, readSounds: () => Sound[] = () => []): Tool {
+/** Commands and sounds are each read once, at the first search in them. The server tells which of our own tools it offers, and whether an edit is under way. `windows`: whether plug-in windows may open, which a setting needs. */
+export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEditing'>, readSounds: () => Sound[] = () => [], windows = true): Tool {
   let sounds: Sound[] | undefined;
   /** `aside`: what is no command. If it fits about as well, it comes first, so that nobody goes around our own tools. */
   let ready: { finder: Finder<Findable>; aside: Set<Findable>; commands: Command[]; source: string; translated: string[] } | undefined;
@@ -23,7 +23,7 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
     const { version, language, commands } = read();
     const ours = Object.entries(TOOLS).filter(([name]) => server.has(name)).map(([name, also]) => ({ name, also, help: 'A tool of this server: call it directly.' }));
     const source = `the ${commands.length} commands of Logic Pro${version ? ` ${version}` : ''}`;
-    const aside: Findable[] = [...ours, ...elsewhere((tool) => server.has(tool))];
+    const aside: Findable[] = [...ours, ...elsewhere((tool) => server.has(tool), windows)];
     return { finder: new Finder<Findable>([...aside, ...commands]), aside: new Set(aside), commands, source, translated: translated(language) };
   };
   return {
@@ -44,7 +44,7 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
       if (server.isEditing) throw new Error('An edit is under way in Logic, and a search could make its notes late. Nothing was looked up. Ask again when it is done.');
       if (among === 'sounds') {
         if (!wish) throw new Error('For sounds, say with "for" what it should sound like, such as "warm electric piano".');
-        return soundsFor(sounds ??= readSounds(), wish, count, server.has('logic_sound'));
+        return soundsFor(sounds ??= readSounds(), wish, count, server.has('logic_sound'), windows);
       }
       const { finder, aside, commands, source, translated } = ready ??= open();
       if (area) return shelf(area, commands, [...aside], source, [...end(), ...translated], wish ? finder.find(wish, 40) : []);
@@ -134,8 +134,8 @@ function names(commands: Command[]): string {
   return [...like.values()].flatMap((same) => (same.length < 4 ? same : [`${same[0]} (and ${same.length - 1} more like it, to ${same.at(-1)})`])).join(' | ');
 }
 
-/** `canChoose`: logic_sound is there. It puts an instrument's settings on a track, but no patches, so those come first. */
-function soundsFor(sounds: Sound[], wish: string, count: number, canChoose: boolean): string {
+/** `canChoose`: logic_sound is there. It puts an instrument's settings on a track, but no patches, so those come first. `windows`: without them it puts only the instrument there. */
+function soundsFor(sounds: Sound[], wish: string, count: number, canChoose: boolean, windows: boolean): string {
   const [here, away] = [sounds.filter((sound) => sound.here), sounds.filter((sound) => !sound.here)];
   const mine = here.filter((sound) => !canChoose || sound.instrument), found = findSounds(mine, wish, count);
   const near = nearestTo(mine, wish, found, count), shown = near?.hits ?? found;
@@ -158,7 +158,8 @@ function soundsFor(sounds: Sound[], wish: string, count: number, canChoose: bool
     ...shown.map((hit, i) => `${i + 1}. ${path(hit.sound)}${about(hit) && `\n   ${about(hit)}`}`),
     ...near?.more && shown.length ? [near.more] : [],
     ...shown.length ? [] : [`${missing || patches ? 'Nothing that is ready fits' : 'Nothing fits among those that are here'}. Try one word for the instrument and one for its character, such as "warm pad".`],
-    ...shown.length && canChoose ? ['To put one on a track, give its line to logic_sound as "sound".'] : [],
+    ...shown.length && canChoose ? [windows ? 'To put one on a track, give its line to logic_sound as "sound".'
+      : 'logic_sound puts only the instrument of such a line on a track, with its own first sound. The setting is chosen in the instrument\'s window, and that stays shut here: tell the person its name.'] : [],
     `The words are Logic's own${shown.some(({ sound }) => sound.ours) ? ', except for what an agent has made' : ''}. Nothing was chosen, and nobody has listened.`,
   ].join('\n');
 }
