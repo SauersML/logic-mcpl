@@ -69,6 +69,19 @@ class Lanes(unittest.TestCase):
             self.assertEqual(self.show(*asked), asked[0])
             self.assertEqual((self.mac.pressed, self.knob["AXValueDescription"], self.mac.up), (["AXShowMenu", asked[0]], writes, []))
 
+    def test_a_plug_in_is_known_by_what_its_slot_shows(self):
+        """The slot is too narrow for the whole name. That the lane and its menu write all of it is a guess."""
+        self.entries += [item("Patina", self.choice("Filter Cutoff", "Patina: 14 = Filter Cutoff")), item("Patina Test", self.choice("Filter Cutoff", "Patina Test: 14 = Filter Cutoff"))]
+        self.assertEqual(self.show("Filter Cutoff", "Patina Tes"), "Filter Cutoff")
+        self.assertEqual(self.knob["AXValueDescription"], "Patina Test: 14 = Filter Cutoff")
+        self.mac.pressed.clear()
+        self.assertEqual((self.show("Filter Cutoff", "Patina Tes"), self.mac.pressed), ("Filter Cutoff", []), "it is there already")
+        self.assertEqual(self.show("Filter Cutoff", "Patina"), "Filter Cutoff")
+        self.assertEqual(self.knob["AXValueDescription"], "Patina: 14 = Filter Cutoff")
+        self.assertEqual(self.show("Cutoff", "RetroSyn"), "Cutoff")
+        for short, name, same in (("Patina Tes", "Patina Test", True), ("Patina", "Patina Test", False), ("Patina Test", "Patina", False), ("Tape Dly", "Tape Delay", True), ("Main", "Patina Test", False), ("P", "Pan", False)):
+            self.assertIs(lanes.shortens(short, name), same, (short, name))
+
     def test_a_midi_controller_is_not_the_fader(self):
         self.knob["AXValueDescription"] = "Ch. 1: 7 = Volume"
         self.assertEqual(self.show("Volume"), "Volume")
