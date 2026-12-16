@@ -73,7 +73,7 @@ def take(windows, folder, name):
     mac, get = windows.mac, windows.mac.get
     settled(windows, folder, name)
     _, rows, table, _ = shelf(windows, folder)
-    ours = [row for row in rows if called_so(get, row, name)]
+    ours = called(get, rows, name)
     if len(ours) != 1:
         raise Refused(f"The window shows {'more than one' if ours else 'no'} {name!r}")
     error = mac.select(table, ours)
@@ -83,7 +83,7 @@ def take(windows, folder, name):
     # Another error says nothing, and the list may have changed: what counts is what is selected now.
     _, rows, _, button = shelf(windows, folder)
     chosen = [row for row in rows if get(row, "AXSelected") is True]
-    if len(chosen) != 1 or not called_so(get, chosen[0], name):
+    if len(chosen) != 1 or not any(row is chosen[0] for row in called(get, rows, name)):
         raise Refused(f"{name!r} should be selected, and nothing else, but that isn't so")
     if get(button, "AXTitle") not in OPENS or get(button, "AXEnabled") is False:
         raise Refused("The button that opens it can't be pressed, or has another name")
@@ -100,7 +100,7 @@ def settled(windows, folder, name):
             windows.sleep(wait)
         try:
             shown, rows, *_ = shelf(windows)
-            if same_text(shown, folder) and any(called_so(windows.mac.get, row, name) for row in rows):
+            if same_text(shown, folder) and called(windows.mac.get, rows, name):
                 return True
             there = True
         except (Unread, Refused):
@@ -132,17 +132,31 @@ def shelf(windows, folder=None):
     return shown, rows, table[0], button[0]
 
 
-def called_so(get, row, name):
-    """Whether this row is the file. One in an open folder further down in the list is another file."""
-    if get(row, "AXDisclosureLevel"):
-        return False
-    waiting, left = [row], 30
+def called(get, rows, name):
+    """The rows with this name that lie in the folder itself. A file in an open folder further down in the list lies below a row that
+    has a name itself, and is another file. The window can also group its files, by date for example. Then each lies one level
+    down, below a heading such as "Today", and a heading has no text field, as a file has for its name [measured in 13.0.1].
+    Where that isn't so, nothing is found, and nothing is pressed."""
+    found, above = [], []
+    for row in rows:
+        level, names = get(row, "AXDisclosureLevel") or 0, names_in(get, row)
+        while above and above[-1][0] >= level:
+            above.pop()
+        if any(same_text(one, name) for one in names) and (above or not level) and not any(named for _, named in above):
+            found.append(row)
+        above.append((level, bool(names)))
+    return found
+
+
+def names_in(get, row):
+    """What stands in the text fields of this row. One of them is the file's name."""
+    found, waiting, left = [], [row], 30
     while waiting and left:
         element, left = waiting.pop(0), left - 1
-        if get(element, "AXRole") == "AXTextField" and same_text(get(element, "AXValue"), name):
-            return True
+        if get(element, "AXRole") == "AXTextField" and isinstance(get(element, "AXValue"), str):
+            found.append(get(element, "AXValue"))
         waiting[:0] = get(element, "AXChildren") or []
-    return False
+    return found
 
 
 def same_text(shown, wanted):
