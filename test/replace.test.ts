@@ -62,6 +62,19 @@ test('some bars are written anew, and all else is where it was, to the tick', as
   await hangUp();
 });
 
+test('bends stay where they are, unless the new text has a line for them', async () => {
+  const { write, swap, sounds, pitches, hangUp } = await studio();
+  await write('time 4/4\n1-4 | C3 _ _ _ | D3 _ _ _ | E3 _ _ _ | C3 _ _ _ |\n2-3 bend | 0 ~ 2 0 | 0 ~ -1 0 |');
+  const moves = () => sounds().filter((one) => one.includes(' move '));
+  const before = moves(), bends = (all: string[], bar: number) => all.filter((one) => one.startsWith(`${bar} move`) && / 224 \d+ \d+$/.test(one));
+  assert.ok(bends(before, 2).length > 2 && bends(before, 3).length > 2, before.join('; '));
+  assert.match(await swap(THIRD, '3'), /^Bar 3 of "Piano" .* As before in this bar, because the part has no line for it: bend\. /);
+  assert.deepEqual([moves(), pitches(3)], [before, [74, 71, 67, 62]]);
+  assert.match(await swap('time 4/4\n3 | E3 _ _ _ |\n3 bend | 0 |', '3'), /^Bar 3 of "Piano 2" on track 2 "Piano" is written anew: /);
+  assert.deepEqual([bends(moves(), 2), bends(moves(), 3).length < bends(before, 3).length], [bends(before, 2), true]);
+  await hangUp();
+});
+
 test('a region that isn\'t ours needs a yes of its own, each time', async () => {
   const notes = [0, 1, 2, 3].map((bar) => ({ at: bar * BAR + 7, length: 900, pitch: 60 + bar, velocity: 77 }));
   const { swap, lie, sounds, pitches, hangUp } = await studio({ name: 'Piano', notes, regions: [{ name: 'Take', bar: 1, bars: 4 }] });

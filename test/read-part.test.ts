@@ -50,11 +50,34 @@ test('some bars, a clean score, and every tick', async () => {
 test('what the text can\'t say is said beside it', async () => {
   const bend = Array.from({ length: 180 }, (_, i) => ({ at: i * 15, bytes: [0xe0, 0, 64 + Math.round(12 * Math.sin(i / 3))] }));
   const notes = [{ at: 0, length: 1000, pitch: 57, velocity: 90 }, { at: 960, length: 900, pitch: 57, velocity: 90 }];
-  const { read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes, controls: [...bend, { at: 0, bytes: [0xb0, 7, 99] }] }] });
+  const { logic, read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes, controls: [...bend, { at: 0, bytes: [0xb0, 7, 99] }] }] });
+  logic.regions.bends = false;
   const answer = await read(1, 'Lead');
   assert.match(answer, /- Not in the text: 180 events of the kind "Pitch Bend"\. Written back, that would be missing\./);
   assert.match(answer, /- Not in the text: controller 7 \(volume\): once in bar 1\./);
   assert.match(answer, /- 1 note sounds into the next one of the same pitch\./);
+  await hangUp();
+});
+
+test('a bend comes back as it was written, and can be written again', async () => {
+  const { ask, read, hangUp } = await setUp({ beatsPerBar: 4 });
+  let text = 'time 4/4\n1 | A2 |\n1 bend | 0 _ ~ 2 0 _ _ _ |';
+  const seen: string[] = [];
+  for (const number of [2, 3]) {
+    assert.match(await ask('logic_write_part', { part: text }), /^1 note/);
+    const answer = await read(number, `Inst ${number}`, { time: '4/4' });
+    assert.doesNotMatch(answer, /Not in the text|times as far/);
+    seen.push(text = answer.split('\n\n')[1]!);
+  }
+  assert.match(seen[0]!, /\n1 bend \| 0 _ ~ 2 0 _ _ _ \|/);
+  assert.equal(seen[1], seen[0]);
+  await hangUp();
+});
+
+test('if a track sets how far its pitch wheel goes, the answer says what that makes of its bends', async () => {
+  const range = [[101, 0], [100, 0], [6, 12]].map(([number, value]) => ({ at: 0, bytes: [0xb0, number!, value!] }));
+  const { read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes: at(0, 960), controls: [...range, { at: 960, bytes: [0xe0, 0, 96] }, { at: 1920, bytes: [0xe0, 0, 64] }] }] });
+  assert.match(await read(1, 'Lead'), /\n- This track sets its pitch wheel to go 12 semitones each way, and the text counts as if it went 2\. So its bends go 6 times as far as the text says\.\n?/);
   await hangUp();
 });
 

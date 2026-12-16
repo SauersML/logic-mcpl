@@ -1,6 +1,9 @@
+import { BEND } from '../curves.js';
 import { canList, lyingOn, notesOn } from '../event-list.js';
 import type { Listing } from '../event-list.js';
 import type { Session } from '../logic.js';
+import type { Message } from '../midiread.js';
+import { wheelIn } from '../midi-in.js';
 import { meter } from '../notes.js';
 import { automationAside } from '../panes.js';
 import { heardIn, home, textOf } from '../print.js';
@@ -27,8 +30,8 @@ export function readPartTool(ui: Listing, clock: Clock, session: () => Session, 
   const aside = automationAside({ ui, clock }, running);
   return {
     name: 'logic_read_part',
-    description: "Read the notes on a track, as the text that logic_write_part takes: pitches, lengths, velocities, pedal, bends and swells. So you can see what is there, change some of it, and write it again. "
-      + "Only what the text can say comes back; the answer names the rest. These are the notes as they are in the regions: what is set for a whole region, like Transpose or Loop, isn't in them. Logic must be stopped. The regions on the track get selected one after the other, and Logic's Event List opens for that long. Nothing in the song changes.",
+    description: "Read the notes on a track, as the text that logic_write_part takes: pitches, lengths, velocities, pedal, swells and bends. So you can see what is there, change some of it, and write it again. "
+      + "Only what the text can say comes back; the answer names the rest, such as a vibrato that is too fine for text, or bends that Logic's list doesn't tell clearly. These are the notes as they are in the regions: what is set for a whole region, like Transpose or Loop, isn't in them. Logic must be stopped. The regions on the track get selected one after the other, and Logic's Event List opens for that long. Nothing in the song changes.",
     effect: 'edits', // it works Logic's windows, so it waits for its turn
     busy: "Logic's Event List is being read",
     args: {
@@ -87,6 +90,7 @@ export function readPartTool(ui: Listing, clock: Clock, session: () => Session, 
         heard.from < from ? `A note begins just before bar ${from}, so the text starts with a silent bar ${from - 1} that gives it room.` : '',
         about.length ? `${listed(about)} ${about.length > 1 ? 'come' : 'comes'} close, but not exactly: what is played or drawn by hand is finer than text. Written back, it would be as it stands here.` : '',
         ...left.map(missing),
+        wheelSays(track.messages),
         ...beside,
         moved ? `${moved === 1 ? '1 note is' : `${moved} notes are`} shown on the beat and ${moved === 1 ? 'is' : 'are'} up to ${off} ${off === 1 ? 'tick' : 'ticks'} off it. round: 0 shows how much.` : '',
         cut ? `${cut === 1 ? '1 note sounds' : `${cut} notes sound`} into the next one of the same pitch. In the text ${cut === 1 ? 'it ends' : 'they end'} where that begins.` : '',
@@ -107,6 +111,12 @@ export function rangeOf(bars: string): { from: number; to: number } {
 
 /** A note just before the bar line is the next bar's. */
 const barAt = (tick: number, bar: number) => Math.floor(home(tick) / bar) + 1;
+/** The text counts a bend in semitones, for a wheel that goes 2 each way. A track may have set its own to go further. */
+function wheelSays(messages: Message[]): string {
+  const wheel = wheelIn(messages);
+  if (wheel === undefined || wheel === BEND || !messages.some(({ bytes: [status] }) => status === 0xe0)) return '';
+  return `This track sets its pitch wheel to go ${wheel} semitones each way, and the text counts as if it went ${BEND}. So its bends go ${Number((wheel / BEND).toFixed(2))} times as far as the text says.`;
+}
 const missing = (what: string) => `Not in the text: ${what}. Written back, that would be missing.`;
 const barsOf = (from: number, to: number) => (from === to ? `bar ${from}` : `bars ${from}-${to}`);
 const listed = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join());

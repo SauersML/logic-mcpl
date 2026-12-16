@@ -111,6 +111,26 @@ test('a value that is said twice stays there twice', () => {
   assert.deepEqual(put(old, { notes: [], messages: twice.slice(1, 2) }, 2, 1).messages, twice);
 });
 
+test('bends stay where they are, and a new one goes only where the wheel goes as far as the text thinks', () => {
+  const bend = (tick: number, value: number): Message => ({ at: tick, bytes: [0xe0, 0, value] });
+  const [tones, bends] = [[note(at(1)), note(at(2))], [bend(at(1, 960), 96), bend(at(2), 64)]];
+  const setsWheel = (semitones: number): Message[] => [[101, 0], [100, 0], [6, semitones], [38, 0], [101, 127], [100, 127]].map(([number, value]) => ({ at: 0, bytes: [0xb0, number!, value!] }));
+  // How far the wheel goes is set by several messages at one tick, and only counts in this order.
+  const old = region(1, 2, tones, [...setsWheel(12), ...bends]), woven = put(old, '2 | C4 D4 E4 F4 |', 2, 1);
+  assert.deepEqual(woven.messages, [...setsWheel(12), ...bends]);
+  assert.deepEqual(readMidi(woven.bytes).tracks[0]!.messages.slice(0, 6), setsWheel(12));
+  assert.equal(unlike(old.track, old, TIME), undefined);
+  const [first, second, ...others] = old.track.messages as [Message, Message, ...Message[]];
+  const jumbled = { ...old, track: { ...old.track, messages: [second, ...others.slice(0, 4), first, ...others.slice(4)] } };
+  assert.match(unlike(old.track, jumbled, TIME)!, /^its pitch wheel should go 12 and Logic's list says nothing clear about that$/);
+  assert.throws(() => put(jumbled, '2 | C4 D4 E4 F4 |', 2, 1), /sets how its instrument works, and Logic's list doesn't show in a clear order how/);
+  const slide = '2 | C4 D4 E4 F4 |\n2 bend | 0 ~ 2 0 |';
+  assert.throws(() => put(region(1, 2, tones, [...setsWheel(12), ...bends]), slide, 2, 1), /^Error: The region sets its pitch wheel to go 12 semitones each way, and a bend in the text is for one that goes 2\. It would go 6 times as far as it says there$/);
+  const { messages } = put(region(1, 2, tones, [...setsWheel(2), ...bends]), slide, 2, 1);
+  assert.deepEqual(messages.filter(({ bytes, at: tick }) => bytes[0] === 0xe0 && tick < at(2)), bends.slice(0, 1));
+  assert.ok(messages.some(({ bytes }) => bytes[0] === 0xe0 && bytes[2] === 127), 'and it gets to the top');
+});
+
 test('until a new line begins, the controller stays as it was', () => {
   const old = region(1, 4, [note(at(1))], [swell(at(1), 80)]);
   const woven = put(old, '2-3 | C4 D4 E4 F4 | C4 D4 E4 F4 |\n3 expression | 20 _ _ _ |', 2, 2);

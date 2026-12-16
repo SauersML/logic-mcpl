@@ -1071,6 +1071,10 @@ class Song(unittest.TestCase):
         self.window(event_list(*rows[:2], items="1,741 Events", off=("Notes", "Pitch Bend")))
         found = self.windows.events(HOME)
         self.assertEqual((found["count"], len(found["rows"]), found["hidden"]), (1741, 2, ["Notes", "Pitch Bend"]))
+        # A bend, with the whole number beside its two parts, or with another, or with its fine part written as a pitch: 70 * 128 + 5 is 773 above the middle.
+        bends = [("1 1 1 1", "Pitch Bend", 5, "5", 70, "773"), ("1 1 1 2", "Pitch Bend", 0, "0", 0, "-8192"), ("1 1 1 3", "Pitch Bend", 5, "5", 70, "774"), ("1 1 1 4", "Pitch Bend", 5, "F-2", 70, "773")]
+        self.window(event_list(*bends))
+        self.assertEqual([(row.get("number"), row.get("value")) for row in self.windows.events(HOME)["rows"]], [(5, 70), (0, 0), (None, None), (5, 70)])
         self.window(event_list(*rows, muted=(1, 3)))
         self.assertEqual([row.get("muted") for row in self.windows.events(HOME)["rows"]], [None, True, None, True])
         self.window(event_list(*rows, front="Marker"))

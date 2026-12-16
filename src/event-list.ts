@@ -154,12 +154,14 @@ function gathered(read: { region: Lying; list: EventList }[], time: string): Lis
   const muted: number[] = []; // the bar of each
   for (const { region: { from, to }, list } of read) {
     for (const kind of list.hidden) hidden.add(kind);
-    for (const { kind, at, channel = 1, number = 0, value = 0, length, muted: silent } of list.rows) {
+    for (const row of list.rows) {
+      const { kind, at, channel = 1, number = 0, value = 0, length, muted: silent } = row;
       const start = tickOf(at, time);
       if (silent && within(start, from, to)) muted.push(at[0]!);
       if (!within(start, from, to)) beyond++; // a border was drawn in over it: it is still there, and silent [manual]
       else if (kind === 'Note') track.notes.push({ start, length: ticksIn(length!, time), pitch: number, velocity: value });
       else if (kind === 'Control') track.messages.push({ at: start, bytes: [0xb0, number, value] });
+      else if (kind === 'Pitch Bend' && row.value !== undefined) track.messages.push({ at: start, bytes: [0xe0, number, value] });
       else others.set(kind, (others.get(kind) ?? 0) + 1);
       if (kind === 'Note' && !track.channels.includes(channel)) track.channels.push(channel);
     }

@@ -666,9 +666,30 @@ class Windows:
             row.update(channel=number("Ch", "AXValue"), number=number("Num", "AXValue"), value=number("Val", "AXValueDescription"))
         if kind == "Note":
             row["length"] = four("Length")
+        if kind == "Pitch Bend":
+            row.update(self.bend(cells))
         if MUTED in cells and self.filled(cells[MUTED]):
             row["muted"] = True
         return row
+
+    def bend(self, cells):
+        """The fine and the coarse part of a bend, 0 to 127 each. So Apple's guide has it (10.4.5), with the whole number from
+        -8192 to 8191 beside them, and nobody has seen it in 13.0.1 yet [guess]. So it is told only if the three agree.
+        If not, it stays one of those that can't be read."""
+        def numbers(name):
+            try:
+                found = self.mac.get(cells[name], "AXChildren") or []
+                said = [self.mac.get(found[0], one) for one in ("AXValueDescription", "AXDescription", "AXTitle", "AXValue")] if found else []
+            except Unread as unread:
+                if unread.error != FAILED:
+                    raise
+                return []
+            words = [str(one).replace("−", "-").strip() for one in said if one is not None]
+            return [int(float(one)) for one in words if re.fullmatch(r"[-+]?\d+(\.0)?", one)]
+        fine, coarse, whole = numbers("Num")[:1], numbers("Val")[:1], numbers("Length")
+        if not fine or not coarse or not 0 <= fine[0] <= 127 or not 0 <= coarse[0] <= 127 or coarse[0] * 128 + fine[0] - 8192 not in whole:
+            return {}
+        return {"number": fine[0], "value": coarse[0]}
 
     def filled(self, cell):
         """Whether anything is in a cell. Of an empty one Logic says that something went wrong [measured]. That it says more
