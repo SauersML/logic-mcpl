@@ -107,6 +107,7 @@ test('our own tools come first when they are meant, and only then', () => {
   const tool = findTool(() => ({ commands: some }), { has: (name) => name in TOOLS });
   const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
   for (const said of ['play', 'pause the song', 'stop', 'record', 'start recording']) assert.match(answer(said), /\n1\. logic_transport\n/, said);
+  for (const said of ['is Logic connected', 'why does nothing work']) assert.match(answer(said), /\n1\. logic_check\n/, said);
   for (const said of ['copy this to another track', 'add a marker here']) assert.doesNotMatch(answer(said), /logic_/, said);
 });
 

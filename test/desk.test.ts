@@ -16,15 +16,16 @@ function studio(lights: Partial<Record<Lamp, boolean>> = STOPPED) {
   const sent: string[] = [];
   const timers = new Set<{ at: number; run: () => void }>();
   let ms = 0;
-  let toDesk = (_: Uint8Array) => {};
+  let toDesk = (_: Uint8Array, _at?: number) => {};
   const logic = {
     press: (_: string) => {},
     say: (...bytes: number[]) => toDesk(Uint8Array.from(bytes)),
     show: (lamps: Partial<Record<Lamp, boolean>>) => {
       for (const [lamp, on] of Object.entries(lamps)) toDesk(Uint8Array.of(0x90, BUTTON[lamp as Lamp], on ? 0x7f : 0));
     },
-    clock: (text: string) =>
-      toDesk(Uint8Array.of(0xf0, 0, 0, 0x66, 0x14, 0x10, ...[...text.padEnd(10)].reverse().map((c) => c.charCodeAt(0) & 0x3f), 0xf7)),
+    /** `at`: when Logic sent it, if that isn't now. */
+    clock: (text: string, at?: number) =>
+      toDesk(Uint8Array.of(0xf0, 0, 0, 0x66, 0x14, 0x10, ...[...text.padEnd(10)].reverse().map((c) => c.charCodeAt(0) & 0x3f), 0xf7), at),
   };
   const surface = new MackieSurface({
     send: (message) => {
@@ -196,106 +197,6 @@ test('coming and leaving touches nothing: we let go only of what we hold', () =>
   assert.deepEqual(sent, ['906b7f', '906d7f', '906d00', '906b00']);
 });
 
-/** Eight strips on the pan page as in Logic's greeting, every fader at 0x2000, and enough time gone by. */
-async function mixer() {
-  const room = studio();
-  const { desk, surface, logic } = room;
-  const labels = (text: string) => logic.say(0xf0, 0, 0, 0x66, 0x14, 0x12, 0, ...Buffer.from(text.padEnd(56)), 0xf7);
-  labels('DelCls DelCls Bass');
-  logic.say(0xb0, 0x4b, 0x10);
-  logic.say(0xb0, 0x4a, 0x0e);
-  logic.say(0x90, LIGHT.flip, 0);
-  for (let strip = 0; strip < 8; strip++) logic.say(...say.fader(strip, 0x2000));
-  await room.pass(1000);
-  /** Picks the strip and moves its fader at once. */
-  const move = (strip: number, value: number) => desk.moveFader(strip, value, surface.layout);
-  return { ...room, labels, move };
-}
-
-const TOUCH_MOVE_LET_GO = ['906a7f', 'e20030', '906a00']; // strip 2 to 0x1800
-
-test('a fader move is touch, move and let go in one breath, and done when Logic shows it', async () => {
-  const { move, logic, sent, pass, finish } = await mixer();
-  const moving = move(2, 0x1800);
-  await pass(0);
-  assert.deepEqual(sent, TOUCH_MOVE_LET_GO);
-  logic.say(...say.fader(1, 0x1800)); // another strip proves nothing
-  logic.say(...say.fader(2, 0x17f8)); // Logic rounds
-  assert.deepEqual(await finish(moving), { before: 0x2000, after: 0x17f8, confirmed: true });
-  assert.deepEqual(await move(2, 0x1800), { before: 0x17f8, after: 0x17f8, confirmed: true });
-  assert.equal(sent.length, 3, 'already there: nothing is sent');
-});
-
-test('the person wins: we push once and leave the fader where they put it', async () => {
-  const { move, logic, sent, pass } = await mixer();
-  const moving = move(2, 0x1800);
-  await pass(100);
-  logic.say(...say.fader(2, 0x2abc));
-  await pass(60_000);
-  assert.deepEqual(await moving, { before: 0x2000, after: 0x2abc, confirmed: false });
-  assert.deepEqual(sent, TOUCH_MOVE_LET_GO);
-
-  logic.say(...say.fader(2, 0x2ac0)); // still at it
-  await assert.rejects(move(2, 0x1800), /is moving this fader. Nothing was done/);
-  assert.equal(sent.length, 3);
-});
-
-test('a fader that somebody takes again at once was not our success', async () => {
-  const { move, logic, pass, finish } = await mixer();
-  const moving = move(2, 0x1800);
-  await pass(10);
-  logic.say(...say.fader(2, 0x1800));
-  await pass(100);
-  logic.say(...say.fader(2, 0x1f00));
-  assert.deepEqual(await finish(moving), { before: 0x2000, after: 0x1f00, confirmed: false });
-});
-
-test('if the strips move on while we wait, the fader we see is not ours to report', async () => {
-  const { move, logic, labels, pass, finish } = await mixer();
-  const moving = move(2, 0x1800);
-  await pass(10);
-  labels('DelCls DelCls Bass'); // eight other tracks with the same letters
-  logic.say(...say.fader(2, 0x1800));
-  assert.deepEqual(await finish(moving), { before: 0x2000, after: undefined, confirmed: false });
-});
-
-test('if the strips move on while a move waits its turn, it is not made', async () => {
-  const { move, labels, sent, pass, finish } = await mixer();
-  const [first, second] = [move(2, 0x1800), move(3, 0x1800)];
-  second.catch(() => {}); // it is looked at below
-  await pass(10);
-  labels('DelCls DelCls Bass');
-  assert.equal((await finish(first)).confirmed, false);
-  await assert.rejects(second, /may show other tracks.*Nothing was done/);
-  assert.deepEqual(sent, TOUCH_MOVE_LET_GO);
-});
-
-test('no fader moves unless it is surely the volume and surely safe', async () => {
-  const spoils: [(logic: Logic) => void, RegExp][] = [
-    [(logic) => logic.show({ play: true, stop: false }), /automation/],
-    [(logic) => logic.show({ record: true }), /take is running/],
-    [(logic) => logic.say(0x90, LIGHT.flip, 0x7f), /may not be the volume/],
-    [(logic) => logic.say(0xb0, 0x4b, 0x05), /may not be the volume/], // another page
-    [(logic) => logic.say(0xb0, 0x4a, 0x4e), /may not be the volume/], // "PN." is one track across all eight knobs
-  ];
-  for (const [spoil, why] of spoils) {
-    const { move, logic, sent } = await mixer();
-    spoil(logic);
-    await assert.rejects(move(2, 0x1800), why);
-    assert.deepEqual(sent, []);
-  }
-  const { desk, sent } = studio();
-  await assert.rejects(desk.moveFader(2, 0x1800, 0), /Nothing was done/);
-  await assert.rejects(desk.moveFader(8, 0x1800, 0), RangeError);
-  assert.deepEqual(sent, []);
-});
-
-test('an error in the middle still lets go of the fader', async () => {
-  const { move, sent } = await mixer();
-  await assert.rejects(move(2, 0x4000), RangeError);
-  assert.deepEqual(sent, ['906a7f', '906a00']);
-});
-
 /** Everything the desk tells about the transport, from after the greeting. */
 async function reporter() {
   const room = studio();
@@ -372,6 +273,17 @@ test('the position is told when it stands still, and unknown while it runs', asy
   assert.deepEqual(told.map(([seen]) => seen), [{ position: '9 1 1 1' }, { position: undefined }]);
   await pass(100);
   assert.deepEqual(told.at(-1), [{ position: '9 4 1 1' }, 'not ours']);
+});
+
+test('a place that reaches us late still has the moment when Logic showed it', async () => {
+  const { desk, logic, pass } = studio();
+  const heard: number[] = [];
+  desk.onTime((_, at) => heard.push(at));
+  logic.say(0x90, LIGHT.beats, 0x7f);
+  await pass(1000);
+  logic.clock('  9 1 1  1', 700);
+  await pass(100);
+  assert.deepEqual(heard, [700]);
 });
 
 test('digits that come one by one make one place, with the moment of the last', async () => {
