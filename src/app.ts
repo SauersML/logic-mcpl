@@ -38,7 +38,6 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const { clock } = wires;
   const surface = new MackieSurface(wires.surface, () => clock.now());
   const desk = new Desk(surface, clock);
-  const mixer = new Mixer(surface, desk, wires.ui, clock);
   const state = new State(clock);
   const list = new TrackList(wires.ui, state, desk, clock);
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
@@ -58,8 +57,9 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const problem = await server.between(() => list.read(), () => list.old('An edit is under way'));
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
-  server.add(sessionTool(session, refresh), transportTool(desk), setTrackTool(mixer), listenTool(news, () => server.mayPush));
+  server.add(sessionTool(session, refresh), transportTool(desk), listenTool(news, () => server.mayPush));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
+  server.add(setTrackTool(new Mixer(surface, desk, wires.ui, clock)));
   try {
     surface.hello();
     await server.serve(conn);
