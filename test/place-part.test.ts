@@ -389,7 +389,7 @@ test('bars of rest at the end belong to the part', async () => {
 
 test('a question we don\'t know stays open, and the answer has its words', async () => {
   const { write, hangUp, logic, scores } = await studio();
-  logic.imports.asksAbout = ['Piano bars 5-6.mid'];
+  logic.imports.asksAbout = ['logic-mcpl part.mid'];
   assert.match(await write(), /^A dialog is open in Logic, and only the person can answer it: "Change Project Sample Rate\?"\. It isn't clear whether anything has changed in the song\.$/);
   assert.deepEqual([logic.imports.tempo, scores().length], [[], 1]);
   await hangUp();

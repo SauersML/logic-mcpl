@@ -121,12 +121,12 @@ def settled(windows, folder, name):
     return there
 
 
-def shelf(windows, folder=None):
+def shelf(windows, folder=None, nobody_types=False):
     """What a window for opening a file shows: the last name of the folder, the rows of its list, the list, and the button.
-    Refused if it is not `folder`."""
+    Refused if it is not `folder`. `nobody_types`: that is known, though a text field of the window may have the keyboard."""
     get = windows.mac.get
     dialog, homes, field = opened(windows)
-    if homes or field:  # a person looks for something here
+    if (homes or field) and not nobody_types:  # a person looks for something here
         raise Unread("Someone is typing in Logic")
     if not dialog or known_as(get, dialog) != "open-panel":
         raise Refused("No window for opening a file is in front")
