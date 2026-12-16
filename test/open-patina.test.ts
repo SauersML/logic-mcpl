@@ -202,6 +202,27 @@ test('it says which tracks are ready, where it stopped and what is left', async 
   await hangUp();
 });
 
+test('while something is left to do, a finished track is told as it was then, and not looked at again', async () => {
+  for (const renamed of [false, true]) {
+    const looked: string[] = [];
+    const { logic, open, hangUp } = await visit(undefined, (one) => {
+      const ui = one.wires.ui!, { menu } = ui, strip = ui.strip!, look = strip.look.bind(strip);
+      let files = 0;
+      ui.menu = async (path, seen) => (path.join(' > ') === MIDI && ++files === 2 ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : menu(path, seen));
+      strip.look = async (seen) => { looked.push(one.selected.name); return look(seen); };
+    });
+    assert.match(await open(), /Finished and saved: "pad"\. It stopped at "sub"/);
+    looked.length = 0;
+    if (renamed) logic.tracks[1]!.name = 'Cloud'; // then somebody has been at it, and it is looked at
+    logic.show();
+    const said = await open();
+    assert.match(said, renamed ? /\nTrack 2 "Cloud"(?:(?!\nTrack 3)[^])*\n  was there already, /
+      : /\nTrack 2 "Pad and Sub pad"(?:(?!\nTrack 3)[^])*\n  left out: "reverb_send 0\.3", "stereo 1\.5"\n  as it was [\dmins ]+ ago, when it was finished; not looked at since\nTrack 3/);
+    assert.equal(looked.includes(logic.tracks[1]!.name), renamed);
+    await hangUp();
+  }
+});
+
 const POINT = 'Create 1 Automation Point for Visible Parameter';
 /** Logic makes no point the nth time. The pad's line has three. */
 const refuses = (nth: number) => ({ wires }: SimLogic) => {
