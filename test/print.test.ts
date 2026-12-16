@@ -86,6 +86,65 @@ test('chords have names, and black keys the ones of the key', () => {
   assert.equal(printPart(parsePart('1 | {Bbmaj7} |'), { flats: false }), '1 | {A#maj7} |');
 });
 
+test('a rolled chord comes back as one', () => {
+  for (const text of [
+    'time 3/4\n1 | (D2 A2 D3 F#3)~ |',
+    'time 3/4\nvel 36\n1 | (D2:48 A2 D3 F#3:40)~50 |',
+    '1 | {Am7}~ (E3 C3 A2)~40 _ . |',
+    "1 | . {C}'~30+20 (C3 E3 G3)=500~-20 . |",
+    '1 | (D2 D3 A2+90) (C3 G3)~45 _ (C2 G2+10) |',
+    'late 25\n1 | {C}~ E3 {F}~ E3 |',
+    'swing 67 1/8\n1 | C3 {C}~ D3 E3 {F}~30 D3 E3 D3 |',
+  ]) {
+    const { text: again, about, left } = around(text);
+    assert.deepEqual([again, about, left], [text, [], []]);
+  }
+  // Four thirty-seconds that are held are the same as a slow roll. Two are two notes.
+  assert.equal(printPart(parsePart('1 | (C3 E3 G3 C4)~120 |')), '1 | (C3 E3 G3 C4)~120 |');
+  assert.doesNotMatch(printPart(parsePart('1 | (C3 G3)~120 |')), /~|\+/);
+});
+
+test('a chord that a person has rolled is one too', () => {
+  const played = [[4, 3790, 50], [58, 3745, 57], [131, 3665, 62], [184, 3620, 66]].map(([start, length, pitch]) => ({ start: start!, length: length!, pitch: pitch!, velocity: 60 }));
+  const read = (notes: Note[], near: number) => textOf({ from: 1, bars: 1, time: '4/4', notes, messages: [] }, {}, near);
+  const { text, moved, off } = read(played, 12);
+  assert.equal(text, 'vel 60\n1 | (D2 A2 D3 F#3)=3804~ |');
+  assert.deepEqual([moved, off], [4, 11]);
+  assert.equal(read(played, 150).text, 'vel 60\n1 | (D2 A2 D3 F#3)~ |');
+  assert.deepEqual(parsePart(read(played, 0).text).notes, played); // every tick
+  // A run up a scale that isn't held is none.
+  const run = [0, 120, 240, 360].map((start, i) => ({ start, length: 120, pitch: 60 + i, velocity: 90 }));
+  assert.doesNotMatch(read(run, 12).text, /~/);
+});
+
+test('what was played as one chord is one, though no two fingers are alike', () => {
+  const hand = [[0, 3680, 52], [4, 3684, 59], [9, 3680, 62], [500, 460, 67], [506, 452, 71]].map(([start, length, pitch]) => ({ start: start!, length: length!, pitch: pitch!, velocity: 60 }));
+  const read = (notes: Note[], near: number, lanes = false) => textOf({ from: 1, bars: 1, time: '4/4', notes, messages: [] }, { lanes }, near);
+  const { text, off } = read(hand, 12);
+  assert.equal(text, 'vel 60\n1 | (E2 B2 D3)=3680 |\n1 | . (G3 B3)=460+20 . . . . . . |');
+  assert.equal(off, 9);
+  assert.deepEqual(parsePart(read(hand, 0).text).notes, hand);
+  // The same pitch twice in one chord would be one note too few.
+  const flam = [hand[0]!, { ...hand[1]!, length: 6 }, { ...hand[1]!, start: 11, length: 3672 }];
+  assert.equal(parsePart(read(flam, 12).text).notes.length, 3);
+});
+
+test('any rolled chords come back exactly', () => {
+  const below = dice(9);
+  for (let k = 0; k < 200; k++) {
+    const cells = Array.from({ length: 4 }, () => {
+      const pitches = [...new Set(Array.from({ length: 2 + below(4) }, () => 48 + below(24)))];
+      const one = (pitch: number) => `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][pitch % 12]}${Math.floor(pitch / 12) - 2}${below(3) ? '' : `:${20 + below(90)}`}${below(4) ? '' : `+${below(150)}`}`;
+      if (pitches.length < 2) return '.';
+      return `(${pitches.map(one).join(' ')})${["", "'", '=700'][below(3)]}${below(2) ? '' : `~${1 + below(75)}`}${below(3) ? '' : `+${below(60)}`}`;
+    });
+    const text = `1 | ${cells.join(' ')} |`;
+    const part = parsePart(text);
+    const again = textOf({ ...part, messages: [] }).text;
+    assert.deepEqual(parsePart(again).notes, part.notes, `${text}\n--- came back as\n${again}`);
+  }
+});
+
 test('drums say only what is played, always in the same order, and no velocity for all that would surprise a new hit', () => {
   const beat = '1-4 kick | x . . . x . . . |\n1 snare | . . x . . . x . |\n3-4 snare | . . x . . . x . |\n1-4 hat | x:50 x:50 x:50 x:50 x:50 x:50 x:50 x:50 |';
   assert.equal(printPart(parsePart(beat), { lanes: true }), beat);
