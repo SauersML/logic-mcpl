@@ -183,7 +183,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
-    transportTool(desk, list, session), addTrackTool(wires, saw, mixer),
+    transportTool(desk, list, session), addTrackTool(wires, saw, mixer, rename),
     canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(OURS), read: parts.read ?? ((path) => readFile(path)), lookAt, saw, ours: tracks, rename, time: () => session().timeSignature }) : writePartTool(wires, desk, session, saw, timed, mixer, tracks),
     findTool(texts, server, sounds),
   );
@@ -233,7 +233,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     rename));
   if (canRemove(wires.ui)) server.add(removePartTool(wires.ui, clock, desk, mixer, tracks, saw));
   if (canReadKnobs(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
-  if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
+  if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw, rename));
   if (canAddEffects(wires.ui)) server.add(effectTool({ ui: wires.ui, clock }, settings, mixer, session, placed, lookAt, canSend(wires.ui)));
   if (canSend(wires.ui)) server.add(sendTool({ ui: wires.ui, clock }, settings, mixer, session));
   try {

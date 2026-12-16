@@ -119,6 +119,25 @@ test('a new track gets a guitar in one call, and nothing has to be said about wh
   await hangUp();
 });
 
+test('a name that we gave stays when a sound comes, even if Logic gives the track another', async () => {
+  const { logic, ask, hangUp } = await studio(['Steel']);
+  logic.slots.renames = true;
+  await ask('logic_add_track', { name: 'Kick' });
+  const [said, picture] = (await ask('logic_sound', { track: 2, name: 'Kick', sound: 'ES2' })).split('\n\n');
+  assert.equal(said, 'Track 2 "Kick" has "ES2" now, in place of "E-Piano". Logic had called the track "Deluxe Classic", and it has its own name again. Nobody has listened.');
+  assert.match(picture!, /^Track 2 "Kick"/);
+  assert.equal(logic.tracks[1]!.name, 'Kick');
+  // Once more, with a setting: it is still known that the name is ours, and the sound, too.
+  assert.match(await ask('logic_sound', { ...DAWN, name: 'Kick' }), /^Track 2 "Kick" has "Sculpture" now, in place of "ES2"\. Its setting is "Nylon Fingered Guitar" .* Logic had called the track "Nylon Fingered Guitar", and it has its own name again\./);
+  assert.equal(logic.tracks[1]!.name, 'Kick');
+
+  logic.deaf.add('rename');
+  assert.match(await ask('logic_sound', { track: 2, name: 'Kick', sound: 'ES2' }), /^Track 2 "Kick" has "ES2" now, .* It was called "Kick" before\. Unknown: the track was given the name "Kick" once, and the track list says "Deluxe Classic"\. It may still come\./);
+  // Of a name that isn't ours nobody knows whether somebody wanted it, or Logic gave it. So it is only told.
+  assert.match(await ask('logic_sound', { track: 1, name: 'Steel', sound: 'ES2', replaces: 'E-Piano' }), /in place of "E-Piano"\. The track is called "Deluxe Classic" now\./);
+  await hangUp();
+});
+
 test("what somebody else put into the slot goes only if it is named", async () => {
   const { logic, ask, hangUp } = await studio();
   assert.equal(await ask('logic_sound', DAWN), 'Track 2 "Nylon" has "E-Piano" in its instrument slot, and it didn\'t get that from you. Nothing was changed. If it may go, ask again with replaces: "E-Piano".');

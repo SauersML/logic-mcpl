@@ -6,6 +6,8 @@ import { makeRoom } from '../panes.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, UiWire, Wires } from '../wires.js';
+import { asName, nameIt } from './name-it.js';
+import type { Rename } from './rename.js';
 
 /** The first is from the manual, the second was pressed in Logic 13. */
 const NEW_TRACK = { instrument: ['Track', 'New Software Instrument Track'], audio: ['Track', 'New Audio Track'] };
@@ -149,15 +151,19 @@ function pause(clock: Clock, ms: number): Promise<void> {
   return new Promise((resolve) => clock.after(ms, resolve));
 }
 
-export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixer?: Pick<Mixer, 'select'>): Tool {
+/** `rename`: only where a name can be given. */
+export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixer?: Pick<Mixer, 'select'>, rename?: Rename): Tool {
   const { ui, clock } = wires;
   return {
     name: 'logic_add_track',
     description: 'Add an empty software instrument track below the selected one, or at the end if none is selected, for the person to play or record on. For notes you write you need none: '
-      + 'logic_write_part makes a track of its own. The new track gets the instrument Logic gives new tracks; '
+      + 'logic_write_part makes a track of its own. ' + (rename ? 'With `name` it is called that at once. ' : '') + 'The new track gets the instrument Logic gives new tracks; '
       + (wires.ui?.strip ? 'logic_sound gives it another.' : 'choosing one is not possible yet, so tell the person if it matters.'),
     effect: 'edits',
-    run: async (_args, cancelled) => {
+    ...rename && { args: { name: { type: 'string', minLength: 1, maxLength: 100, description: 'What it is called, "Kick". Left out, it has the name that Logic gives new tracks, as others may, too' } } },
+    run: async ({ name: wish }: { name?: string }, cancelled) => {
+      const wanted = wish === undefined ? undefined : asName(wish);
+      if (wish !== undefined && wanted === undefined) throw new Error('name has to be one line with something in it, 100 characters at most. Nothing was done.');
       let also = '';
       const added = await addTrack(wires, cancelled, saw, mixer, 'instrument', async (front, list) => {
         const pressed = ui && await makeRoom({ ui, clock }, front, list, 1, cancelled);
@@ -168,10 +174,14 @@ export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixe
         throw also ? new Error(`${error.message.replace('Nothing was done.', 'No track was added.')}${also}`) : error;
       });
       if ('unknown' in added) throw new Error(`Unknown: the menu item was pressed once, but ${added.unknown}. Look with logic_session before you try again, or there may be two.${also}`);
-      const { track: { number, name, selected }, first } = added;
-      return `Track ${number}${name === undefined ? '' : ` ${quoted(name, 60)}`} is new and empty${selected ? ', and selected' : ''}. `
+      const { track: { number, name: given, selected }, first } = added;
+      const { called, says } = given === undefined ? { called: undefined, says: wanted && "It didn't get its name: Logic doesn't say what it is called now." }
+        : await nameIt(rename, { number, name: given, cancelled }, wanted);
+      const is = `Track ${number}${called === undefined ? '' : ` ${quoted(called, 60)}`} is new and empty${selected ? ', and selected' : ''}. `
         + (first ? `None of the tracks that Logic shows was selected, so track ${first.number} ${quoted(first.name ?? '?', 60)} was selected first, and the new one is below it. ` : '')
-        + `Its instrument was not chosen by us. Any track below it has moved down by one.${also}`;
+        + `Its instrument was not chosen by us. Any track below it has moved down by one.${says ? ` ${says}` : ''}${also}`;
+      if (wanted !== undefined && called !== wanted) throw new Error(`Only in part: ${is} Don't add another one: logic_set_track with newName names this one.`);
+      return is;
     },
   };
 }

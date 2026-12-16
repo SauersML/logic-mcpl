@@ -35,6 +35,8 @@ export class SimSlots implements StripUi {
   most = 20;
   /** This doesn't happen, although it was pressed. */
   stubborn?: 'insert' | 'load' | 'turn';
+  /** An instrument or a setting gives its track another name, even one that somebody has named [asked for; nobody has seen that yet]. */
+  renames = false;
   /** Logic asks this after an instrument was chosen, such as whether to download its sounds; or after a setting. */
   asks?: string;
   asksAfterSetting?: string;
@@ -58,6 +60,10 @@ export class SimSlots implements StripUi {
       this.clock.after(800, () => {
         const instrument = path.startsWith('AU ') ? says.slice(0, this.most).trim() : says;
         Object.assign(track, { instrument, setting: 'Default Preset', knobs: [...this.fresh(instrument), ...(track.knobs ?? []).filter(({ effect }) => effect !== undefined)] });
+        if (this.renames) {
+          track.name = 'Deluxe Classic';
+          this.show();
+        }
         if (this.asks) this.ask(this.asks);
       });
     }
@@ -122,7 +128,7 @@ export class SimSlots implements StripUi {
     this.chosen.push(path);
     if (this.stubborn !== 'load') {
       const name = path.split(' > ').at(-1)!;
-      Object.assign(track, { setting: name, ...track.unnamed && { name } });
+      Object.assign(track, { setting: name, ...(track.unnamed || this.renames) && { name } });
       this.show();
       if (this.asksAfterSetting) this.ask(this.asksAfterSetting);
     }
