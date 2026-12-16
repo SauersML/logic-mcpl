@@ -36,13 +36,18 @@ export class TrackList {
       if (front.typing === undefined) return this.old("It can't be seen whether someone is typing in Logic");
       if (front.dialog) return this.old(`Logic shows a dialog, ${quoted(front.dialog, 200)}`);
       const { tracks, all } = await this.ui.tracks(front);
-      this.takeProject(front);
-      this.takeTracks(tracks, all);
-      this.readAt = this.clock.now();
+      this.saw(front, { tracks, all });
       return all ? this.hidden(tracks) : 'The list of tracks could not be read to its end.';
     } catch (error) {
       return this.old(`Logic's window can't be read (${error instanceof Error ? error.message : String(error)})`);
     }
+  }
+
+  /** Also for a tool that has read the list itself. `ours`: all that is different since the last time is that tool's doing. */
+  saw(front: Front, { tracks, all }: { tracks: Track[]; all: boolean }, ours = false): void {
+    this.takeProject(front);
+    this.takeTracks(tracks, all, ours);
+    this.readAt = this.clock.now();
   }
 
   old(why: string): string {
@@ -81,7 +86,7 @@ export class TrackList {
    * has moved, a number is still the same track only if its name is the same,
    * and the only one.
    */
-  private takeTracks(tracks: Track[], all: boolean): void {
+  private takeTracks(tracks: Track[], all: boolean, ours: boolean): void {
     const { state } = this;
     const before = new Map(state.session.tracks.map(({ number }) => [number, state.last(number, 'name')]));
     const [end, now] = [lastOf(before.keys()), lastOf(tracks.map((t) => t.number))];
@@ -96,8 +101,8 @@ export class TrackList {
       // Its name stands once in the old list and once in the new.
       || (before.get(number) === name && name !== undefined && names.filter((other) => other === name).length === 2);
     for (const track of tracks) {
-      if (same(track)) state.heard('window', { track });
-      else state.replaced('window', track);
+      if (same(track)) state.heard('window', { track }, { ours });
+      else state.replaced('window', track, { ours });
     }
     // One that is only out of sight keeps what we knew.
     if (moved) for (const number of before.keys()) if (!tracks.some((t) => t.number === number)) state.forget(number);
