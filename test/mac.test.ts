@@ -22,11 +22,12 @@ test('what nobody has tried in the real Logic is there only for whoever tries it
     const { ui, close } = await cardboard();
     process.env.LOGIC_MCPL_UNTRIED = before;
     close();
-    return [ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.dialog?.file && 'import'].filter(Boolean).join();
+    return [ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.dialog?.file && 'import', ui!.dialog?.midi && 'notes'].filter(Boolean).join();
   };
   assert.equal(await there(''), '');
   assert.equal(await there('sound,import'), 'sound,import');
   assert.equal(await there('do'), 'do');
+  assert.equal(await there('notes'), 'notes');
 });
 
 test('the helper works out times, packets and pieces of SysEx', () => {
