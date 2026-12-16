@@ -52,7 +52,9 @@ Everything here works in the pretended Logic. That one is made from public docum
 | Bounce to a WAVE file | not yet |
 | Find a command or a sound by what it does | yes; it only reads Logic's own files |
 
-**Not possible yet:** choosing a track's sound, effects and sends, automation, reading notes back, and changing the tempo of a song that is there. The first four are being built.
+**Only with `--pretend` so far:** choosing a track's sound, and volume and pan that move during the song (automation).
+
+**Not possible yet:** effects and sends, getting notes back as text, and changing the tempo of a song that is there. The first two are being built.
 
 It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way for the server to speak first. So your agent hears it when you record or change something. With an ordinary MCP client all tools still work, and what happened waits for the agent's next look.
 
