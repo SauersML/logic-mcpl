@@ -32,6 +32,8 @@ export interface Track {
   mute?: boolean;
   solo?: boolean;
   armed?: boolean;
+  /** Input monitoring: what comes in is heard, also while nothing is recorded. */
+  monitor?: boolean;
   selected?: boolean;
   /** How long ago fader and pan were seen, in ms. Missing if that is from right now. */
   levelAge?: number;

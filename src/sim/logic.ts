@@ -50,6 +50,7 @@ export interface Strip {
   mute: boolean;
   solo: boolean;
   armed: boolean;
+  monitor: boolean;
   /** In a closed stack, or hidden: no header in the window, and the numbers go on as if there were one. [guess] */
   noHeader: boolean;
   notes: SimNote[];
@@ -104,7 +105,7 @@ export interface SimOptions {
 export type Fate = 'arrives' | 'lost' | 'twice' | { late: number };
 
 const strip = (from: Partial<Strip> & { name: string }): Strip => ({
-  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], controls: [], effects: [], sounds: [],
+  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, monitor: false, noHeader: false, notes: [], controls: [], effects: [], sounds: [],
   ...(from.kind ?? 'instrument') === 'instrument' && { instrument: GIVEN }, ...from,
 });
 
@@ -324,6 +325,19 @@ export class SimLogic {
           const track = this.tracks[number - 1];
           if (track?.name !== name || track.noHeader || !this.inSight(track)) throw new Error(`Logic's window has no header of track ${number} "${name}". Nothing was pressed.`);
           this.clock.after(200, () => this.select(track));
+          return 'pressed';
+        },
+        flip: async (seen, { number, name }, which, on) => {
+          this.mustBeInFront(seen);
+          const track = this.tracks[number - 1];
+          if (track?.name !== name || track.noHeader || !this.inSight(track)) return 'none';
+          if (track[which] === on) return 'already';
+          this.clock.after(100, () => {
+            if (this.deaf.has('flip')) return;
+            if (which === 'armed') this.arm(track, !track.armed);
+            else track[which] = !track[which]; // a press turns it over, whatever we wanted; that no track gets selected with it is a [guess]
+            this.show();
+          });
           return 'pressed';
         },
         tempo: async (seen) => {
@@ -1074,7 +1088,7 @@ export class SimLogic {
     const read = this.tracks.slice(0, this.typingAfter);
     const all = this.tracks.length <= this.typingAfter;
     if (!all) this.front.typing = true;
-    const headers = read.map((one, i) => ({ number: i + 1, name: one.name, ...(this.tracks.includes(this.selected) && { selected: one === this.selected }), armed: one.armed, mute: one.mute, solo: one.solo }));
+    const headers = read.map((one, i) => ({ number: i + 1, name: one.name, ...(this.tracks.includes(this.selected) && { selected: one === this.selected }), armed: one.armed, monitor: one.monitor, mute: one.mute, solo: one.solo }));
     const tracks = headers.filter((_, i) => !read[i]!.noHeader && this.inSight(read[i]!));
     const last = this.tracks[(tracks.at(-1)?.number ?? 0) - 1];
     const more = last !== undefined && this.endOf(last) - (this.sight.fills ? 1 : 0) >= this.sight.height; // as may_go_on in windows.py sees it

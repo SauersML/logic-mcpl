@@ -209,7 +209,7 @@ test('front, menu, tracks, tempo and regions go through, and a refusal says that
   const front = await wires.ui!.front();
   assert.deepEqual(front, { typing: false, project: null, title: 'Untitled - Tracks', dialog: null });
   assert.equal(await wires.ui!.menu(['File', 'New'], front), 'pressed');
-  const off = { mute: false, solo: false };
+  const off = { mute: false, solo: false, monitor: false };
   assert.deepEqual(await wires.ui!.tracks(front), { all: true, shut: [], tracks: [
     { number: 1, name: 'Drums', selected: true, armed: false, ...off }, { number: 2, name: 'Bass', selected: false, armed: true, ...off },
   ] });

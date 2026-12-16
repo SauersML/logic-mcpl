@@ -170,7 +170,7 @@ class Orders(unittest.TestCase):
             def __getattr__(self, name):
                 raise ValueError("a mistake of ours")
         more = {"seen": {}, "path": ["File", "New"], "slot": {"track": "Bass", "holds": None, "effects": []}, "item": ["ES2"], "track": "Bass", "knob": {"name": "Cutoff", "row": 1}, "to": 1,
-                "drawn": True, "which": 0, "name": "Mixer", "shown": True, "parameter": "Volume", "place": [5, 1, 1, 1], "bus": "Bus 1", "db": -6}
+                "drawn": True, "switch": "mute", "on": True, "which": 0, "name": "Mixer", "shown": True, "parameter": "Volume", "place": [5, 1, 1, 1], "bus": "Bus 1", "db": -6}
         for do, lost in self.sent().items():
             if do in ("back", "person"):  # they don't ask the windows, see front_test.py
                 continue
@@ -510,7 +510,7 @@ class Headers(unittest.TestCase):
 
     def test_number_name_and_switches(self):
         read = self.show(header(1, "Drums"), header(2, "Say “Track 9” twice", mute=1), header(3, "Größe\n2", armed=1), selected=1)
-        off = {"mute": False, "solo": False, "armed": False, "selected": False}
+        off = {"mute": False, "solo": False, "armed": False, "monitor": False, "selected": False}
         self.assertEqual(read, {"all": True, "shut": [], "tracks": [
             {**off, "number": 1, "name": "Drums"},
             {**off, "number": 2, "name": "Say “Track 9” twice", "mute": True, "selected": True},
@@ -1534,6 +1534,55 @@ class Song(unittest.TestCase):
         self.lines(0.0)
         self.mac.logic["AXWindows"][1]["AXChildren"][-1]["AXChildren"][-1]["AXChildren"][0]["AXChildren"] = Unread("Logic did not say what AXChildren is (error -25204)")
         self.fails(self.windows.regions, "error -25204")  # something else, in Logic's own words
+
+    def test_a_switch_is_set_in_the_header_of_its_own_track_and_nothing_gets_selected(self):
+        headers = [header(1, "Kick"), header(2, "Deluxe Classic"), header(3, "Deluxe Classic", mute=1)]
+        self.window(rail(*headers))
+        for one in headers:
+            for box in one["AXChildren"][1:5]:
+                box["does"] = lambda box=box: box.update(AXValue=1 - box["AXValue"])
+        twin = {"number": 3, "name": "Deluxe Classic"}
+        for switch, on in (("armed", True), ("monitor", True), ("solo", True), ("solo", False), ("mute", False)):
+            self.assertEqual(self.windows.flip(HOME, twin, switch, on), "pressed")
+            self.assertEqual(self.windows.flip(HOME, twin, switch, on), "already")
+        self.assertEqual(self.mac.pressed, ["Record Enable", "Input Monitoring", "Solo", "Solo", "Mute"])
+        read = self.windows.tracks(HOME)["tracks"]
+        self.assertEqual([[track[name] for name in ("mute", "solo", "armed", "monitor")] for track in read], [[False] * 4, [False] * 4, [False, False, True, True]])
+        self.assertEqual([track["number"] for track in read if track["selected"]], [1])
+
+    def test_no_switch_is_pressed_that_is_not_surely_the_right_one(self):
+        headers = [header(1, "Kick", mute=-1), header(2, "Bass")]
+        self.window(rail(*headers))
+        flip = lambda number, name, switch="mute": lambda seen: self.windows.flip(seen, {"number": number, "name": name}, switch, True)
+        self.fails(flip(1, "Kick"), "doesn't tell now whether Mute is on")
+        for number, name in ((3, "Bass"), (2, "Bas")):
+            self.assertEqual(flip(number, name)(HOME), "none")
+        headers[1]["AXChildren"].pop(4)
+        self.assertEqual(flip(2, "Bass", "monitor")(HOME), "none")
+        self.window(rail(headers[1], headers[1]))
+        self.fails(flip(2, "Bass"), "more than one header")
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_nothing_is_pressed_in_the_middle_of_a_drag(self):
+        self.window(rail(header(1, "Kick")))
+        start = self.time
+        self.mac.hold = lambda: self.time < start + 3
+        self.assertEqual(self.windows.flip(HOME, {"number": 1, "name": "Kick"}, "mute", True), "pressed")
+        self.assertGreaterEqual(self.time, start + 3)
+        self.mac.pressed.clear()
+        self.mac.hold = True
+        self.fails(lambda seen: self.windows.flip(seen, {"number": 1, "name": "Kick"}, "solo", True), "held a button of the mouse or a key for 10 seconds")
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_a_track_that_moves_while_we_wait_is_not_taken_for_another(self):
+        one = header(1, "Kick")
+        self.window(rail(one))
+        def lets_go():
+            one["AXDescription"] = "Track 1 “Snare”"
+            return False
+        self.mac.hold = lets_go
+        self.fails(lambda seen: self.windows.flip(seen, {"number": 1, "name": "Kick"}, "mute", True), "The tracks have just changed")
+        self.assertEqual(self.mac.pressed, [])
 
     def test_the_track_headers_are_found_behind_regions_that_cannot_be_read(self):
         deeper = lambda *inside: {"AXRole": "AXGroup", "AXChildren": list(inside)}

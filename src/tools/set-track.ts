@@ -3,9 +3,10 @@ import { whyOf } from '../mixer.js';
 import type { Mixer, Moved, Volume } from '../mixer.js';
 import type { Tool } from '../server.js';
 import { decibels, nameOf, panned, quoted } from '../view.js';
+import { listed } from './place-part.js';
 import type { Rename, Renamed } from './rename.js';
 
-interface Asked { track: number; name: string; select?: true; volumeDb?: number; pan?: number; mute?: boolean; solo?: boolean; newName?: string }
+interface Asked { track: number; name: string; select?: true; volumeDb?: number; pan?: number; mute?: boolean; solo?: boolean; arm?: boolean; monitor?: boolean; newName?: string }
 
 /** Says what Logic shows now. Throws if that isn't what was asked for. */
 type Step = [what: string, set: () => Promise<string>];
@@ -15,7 +16,7 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
   return {
     name: 'logic_set_track',
     description: `Set one track's volume, pan, mute or solo, ${rename ? 'select it, or give it another name' : 'or select it'}, several at once if you like. ${rename ? '' : 'It can\'t give a track another name yet. '}` + "Takes a few seconds for each. "
-      + 'Only while Logic is stopped. In projects with more than eight tracks it works for the selected track and some around it, so select it first. '
+      + 'The person keeps their selection, unless you give select' + (rename ? ' or newName' : '') + `. Only while Logic is stopped${mixer.canArm ? ', but for arm and monitor' : ''}. `
       + "If the person moves the same fader, it stays where they put it. No automation is written.",
     effect: 'edits',
     args: {
@@ -26,6 +27,10 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
       pan: { type: 'integer', minimum: -64, maximum: 63, description: '-64 is left, 0 the middle, 63 right' },
       mute: { type: 'boolean' },
       solo: { type: 'boolean', description: 'Silences all tracks that are not soloed, for the person too' },
+      ...mixer.canArm && {
+        arm: { type: 'boolean', description: 'Record enable: a take goes onto this track, too. Also while Logic plays' },
+        monitor: { type: 'boolean', description: 'Input monitoring: what the microphone or keyboard sends is heard. Also while Logic plays. Many at once cost power' },
+      },
       ...rename && { newName: { type: 'string', minLength: 1, maxLength: 100, description: 'What it is called from now on, "Melody". Selects it, too. A name that the person has given stays, unless they want another' } },
     },
     required: ['track', 'name'],
@@ -34,7 +39,7 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
       const newName = asked.newName?.trim();
       if (newName !== undefined && (!rename || !newName || /\p{Cc}/u.test(newName))) throw new Error(`${rename ? 'newName has to be one line with something in it' : "A track can't get another name from here yet"}. Nothing was done.`);
       const steps = stepsFor({ ...asked, ...newName !== undefined && { newName } }, mixer, cancelled, (fact) => tell({ number: asked.track, ...fact }), rename);
-      if (steps.length === 0) throw new Error(`Give at least one of select, volumeDb, pan, mute${rename ? ', solo and newName' : ' and solo'}. Nothing was done.`);
+      if (steps.length === 0) throw new Error(`Give at least one of ${listed(['select', 'volumeDb', 'pan', 'mute', 'solo', ...(mixer.canArm ? ['arm', 'monitor'] : []), ...(rename ? ['newName'] : [])])}. Nothing was done.`);
       const said: string[] = [];
       for (const [i, [, set]] of steps.entries()) {
         try {
@@ -66,7 +71,7 @@ const mayGoBack = (what: string) => `logic_automate has drawn a line for its ${w
 class Unsure extends Error {}
 
 /** A solo ends first and begins last: while one is on, the desk can't tell what is muted. */
-function stepsFor({ track, name, select, volumeDb, pan, mute, solo, newName }: Asked, mixer: Mixer, cancelled: AbortSignal, tell: (fact: Partial<Track>) => void, rename?: Rename): Step[] {
+function stepsFor({ track, name, select, volumeDb, pan, mute, solo, arm, monitor, newName }: Asked, mixer: Mixer, cancelled: AbortSignal, tell: (fact: Partial<Track>) => void, rename?: Rename): Step[] {
   const which = { number: track, name, cancelled };
   const steps: Step[] = [];
   /** Passes the change on, once Logic has confirmed it. */
@@ -97,6 +102,18 @@ function stepsFor({ track, name, select, volumeDb, pan, mute, solo, newName }: A
     steps.push(['mute', async () => {
       const change = await mixer.setMute(which, mute);
       return switched(told(change, { mute: change.after }), 'mute', ['not muted', 'muted']);
+    }]);
+  }
+  if (arm !== undefined) {
+    steps.push(['arm', async () => {
+      const change = await mixer.setArmed(which, arm);
+      return switched(told(change, { armed: change.after }), 'record enable', ['not armed', 'armed']);
+    }]);
+  }
+  if (monitor !== undefined) {
+    steps.push(['monitor', async () => {
+      const change = await mixer.setMonitor(which, monitor);
+      return switched(told(change, { monitor: change.after }), 'input monitoring', ['input monitoring off', 'input monitoring on']);
     }]);
   }
   if (solo === true) steps.push(soloStep);

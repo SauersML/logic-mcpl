@@ -1,0 +1,205 @@
+/**
+ * The tools work beside a person in the same Logic, here the simulated one. What is measured is what the person loses: their
+ * selection, their playback, their place in the song, and whatever they do at the same moment. It says nothing about what
+ * the real Logic does.
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Desk } from '../src/desk.js';
+import { MackieSurface } from '../src/mackie.js';
+import { Mixer } from '../src/mixer.js';
+import { SimLogic, type SimOptions, type Strip } from '../src/sim/logic.js';
+import { placeOf } from '../src/strips.js';
+import { setTrackTool } from '../src/tools/set-track.js';
+
+const BAND = ['Kick', 'Snare', 'Hat', 'Bass', 'Keys', 'Pad', 'Lead', 'Choir'];
+const MORE = ['Horn', 'Oboe', 'Flute', 'Harp', 'Viola', 'Cello', 'Bell', 'Gong'];
+/** Three banks, and the third one looks like the first. */
+const LONG = [...BAND, ...MORE, ...BAND, 'Tuba', 'Drone'];
+
+async function studio(tracks: SimOptions['tracks'] = LONG, selected = 1) {
+  const logic = new SimLogic({ tracks });
+  const { clock } = logic;
+  const surface = new MackieSurface(logic.wires.surface, () => clock.now());
+  const sent: string[] = [];
+  const send = logic.wires.surface.send.bind(logic.wires.surface);
+  const desk = new Desk(surface, clock);
+  const cancel = new AbortController();
+  const mixer = new Mixer(surface, desk, logic.wires.ui, clock);
+  const tool = setTrackTool(mixer);
+  surface.hello();
+  await clock.pass(1000);
+  logic.select(logic.tracks[selected - 1]!);
+  await clock.pass(3000);
+  logic.wires.surface.send = (message, at) => {
+    if (message[0] !== 0xf0 && !(message[0] === 0x90 && message[2] === 0)) sent.push(Buffer.from(message).toString('hex'));
+    send(message, at);
+  };
+  const set = (number: number, what: object) => Promise.resolve(tool.run({ track: number, name: logic.tracks[number - 1]!.name, ...what }, cancel.signal)).then(String);
+  const letters = () => Array.from({ length: 8 }, (_, i) => surface.strip(i).label).join();
+  return { logic, clock, surface, desk, mixer, set, sent, cancel, letters };
+}
+
+const levels = ({ volumeDb, pan, mute, solo, armed, monitor }: Strip) => ({ volumeDb: Math.round(volumeDb * 10) / 10, pan, mute, solo, armed, monitor });
+const NEW = { volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, monitor: false };
+/** All tracks are new, but for these. */
+const only = (logic: SimLogic, changed: Record<number, Partial<typeof NEW>>, why?: string) =>
+  assert.deepEqual(logic.tracks.map(levels), logic.tracks.map((_, i) => ({ ...NEW, ...changed[i + 1] })), why);
+const [LEFT, RIGHT] = ['902e7f', '902f7f'];
+
+test('the four switches of any track, by its own header: nothing gets selected, and the desk stands still', async () => {
+  const { logic, clock, set, sent } = await studio();
+  assert.equal(await clock.finish(set(19, { mute: true, arm: true, monitor: true })), 'Track 19 "Hat": muted, armed, input monitoring on.');
+  only(logic, { 19: { mute: true, armed: true, monitor: true } }, 'and not its double, track 3');
+  assert.equal(await clock.finish(set(19, { mute: false, arm: false, monitor: false, solo: true })), 'Track 19 "Hat": not muted, not armed, input monitoring off, soloed.');
+  only(logic, { 19: { solo: true } });
+  assert.equal(await clock.finish(set(19, { solo: false, arm: false })), 'Track 19 "Hat": not soloed, not armed already.');
+  only(logic, {});
+  assert.equal(logic.selected, logic.tracks[0], 'the selection stays the person’s');
+  assert.deepEqual(sent, []);
+});
+
+test('record enable and input monitoring change while the person listens, and their playback runs on', async () => {
+  const { logic, clock, desk, set, sent } = await studio();
+  logic.play();
+  await clock.pass(2000);
+  const before = desk.transport.position;
+  assert.equal(await clock.finish(set(12, { arm: true, monitor: true })), 'Track 12 "Harp": armed, input monitoring on.');
+  await assert.rejects(clock.finish(set(12, { mute: true })), /^Error: While Logic plays, .*Nothing was done\.$/);
+  await assert.rejects(clock.finish(set(12, { volumeDb: -6 })), /^Error: While Logic plays, .*Nothing was done\.$/);
+  assert.equal(desk.transport.state, 'playing');
+  assert.notEqual(desk.transport.position, before, 'it runs on');
+  assert.equal(logic.selected, logic.tracks[0]);
+  only(logic, { 12: { armed: true, monitor: true } });
+  assert.deepEqual(sent, []);
+});
+
+test('nothing is armed in the middle of a take, or behind a question', async () => {
+  for (const [spoil, why] of [[(logic: SimLogic) => logic.record(), /A take is running/], [(logic: SimLogic) => logic.openDialog('Save?'), /dialog/]] as const) {
+    const { logic, clock, set } = await studio();
+    spoil(logic);
+    await clock.pass(500);
+    await assert.rejects(clock.finish(set(12, { arm: true })), (error: Error) => why.test(error.message) && error.message.endsWith('Nothing was done.'));
+    only(logic, {});
+  }
+});
+
+test('a switch that Logic does not show is no reason to press something else', async () => {
+  const { logic, clock, set, sent } = await studio();
+  logic.wires.ui!.flip = async () => 'none';
+  await assert.rejects(clock.finish(set(3, { monitor: true })), /Logic shows no switch for input monitoring in this track's header now\..*Nothing was done\.$/);
+  assert.deepEqual(sent, []);
+  assert.equal(await clock.finish(set(3, { mute: true })), 'Track 3 "Hat": muted.', 'the desk can do that one');
+  only(logic, { 3: { mute: true } });
+});
+
+test('a press that came to nothing is not made again', async () => {
+  const { logic, clock, set } = await studio();
+  let presses = 0;
+  const flip = logic.wires.ui!.flip!;
+  logic.wires.ui!.flip = async (...what) => { presses++; return flip(...what); };
+  logic.deaf.add('flip');
+  await assert.rejects(clock.finish(set(5, { arm: true })), /^Error: Unknown: record enable was sent to Logic, and it hasn't shown the result\. /);
+  await assert.rejects(clock.finish(set(5, { arm: true })), /hasn't answered our last push on record enable.*Nothing was done\.$/);
+  assert.equal(presses, 1);
+  only(logic, {});
+});
+
+test('the person wins: a switch that they press at the same moment is not pressed after them', async () => {
+  for (let wait = 0; wait <= 400; wait += 20) {
+    const { logic, clock, set } = await studio();
+    clock.after(wait, () => { logic.tracks[4]!.mute = !logic.tracks[4]!.mute; logic.show(); });
+    const done = await clock.finish(set(5, { mute: true })).then(() => true, () => false);
+    const now = logic.tracks[4]!.mute;
+    await clock.pass(5000);
+    assert.equal(logic.tracks[4]!.mute, now, 'nothing comes afterwards');
+    if (done && wait < 100) assert.equal(now, true, `after ${wait} ms`);
+    only(logic, { 5: { mute: now } });
+  }
+});
+
+test('volume and pan of a track in another bank: the desk goes there and back, and the selection stays', async () => {
+  for (const [selected, wanted] of [[1, 12], [1, 19], [1, 26], [20, 2], [26, 9], [10, 1]] as const) {
+    const what = `${wanted}, with ${selected} selected`;
+    const { logic, clock, set, sent, letters } = await studio(LONG, selected);
+    const home = letters();
+    assert.match(await clock.finish(set(wanted, { volumeDb: -12, pan: 20 })), /: volume -12\.0 dB \(was about 0\.0\), pan R20 \(was C\)\.$/, what);
+    only(logic, { [wanted]: { volumeDb: -12, pan: 20 } }, what);
+    assert.equal(logic.selected, logic.tracks[selected - 1], what);
+    await clock.pass(3000);
+    assert.equal(letters(), home, `${what}: the desk is back`);
+    assert.equal(sent.filter((one) => one === LEFT).length, sent.filter((one) => one === RIGHT).length, what);
+  }
+});
+
+test('where the letters could be those of several banks, nothing is moved, and the desk goes back', async () => {
+  const { logic, clock, set, sent, letters } = await studio([...Array<string>(24).fill('Strings'), 'Flute']);
+  const home = letters();
+  await assert.rejects(clock.finish(set(20, { volumeDb: -12 })), /can't tell for certain which of its strips.*Nothing was done\.$/);
+  only(logic, {});
+  await clock.pass(3000);
+  assert.equal(letters(), home);
+  assert.ok(sent.length > 0 && sent.every((one) => [LEFT, RIGHT].includes(one)));
+  assert.match(await clock.finish(set(1, { volumeDb: -12 })), /volume -12\.0 dB/, 'and here it still knows its way');
+});
+
+test('two tracks on one strip shift the banks: then nobody counts', async () => {
+  const { logic, clock, set } = await studio([...BAND, ...MORE, 'Tuba']);
+  logic.tracks.splice(3, 0, { ...logic.tracks[0]!, name: 'Kick', shares: logic.tracks[0] });
+  logic.show();
+  await clock.pass(3000);
+  const wanted = logic.tracks.findIndex(({ name }) => name === 'Viola') + 1;
+  await clock.finish(set(wanted, { volumeDb: -12 })).catch(() => {});
+  for (const track of logic.tracks) assert.ok(track.name === 'Viola' || track.volumeDb === 0, `${track.name} was moved`);
+});
+
+test('whatever the person selects, and whenever: it stays selected, and no other track than the one we name is moved', async () => {
+  let sure = 0;
+  for (const to of [2, 12, 20, 26]) {
+    for (let wait = 0; wait <= 3000; wait += 75) {
+      const { logic, clock, set } = await studio();
+      clock.after(wait, () => logic.select(logic.tracks[to - 1]!));
+      const done = await clock.finish(set(19, { volumeDb: -12 })).then(() => true, () => false);
+      await clock.pass(5000);
+      const when = `${to} selected after ${wait} ms`;
+      assert.equal(logic.selected, logic.tracks[to - 1], when);
+      const moved = logic.tracks.flatMap(({ volumeDb }, i) => (volumeDb ? [i + 1] : []));
+      assert.deepEqual(moved.filter((number) => number !== 19), [], when);
+      if (done) {
+        sure++;
+        assert.deepEqual(moved, [19], when);
+      }
+      // The next one works again, wherever the desk was left.
+      assert.match(await clock.finish(set(to, { pan: 5 })), /pan R5/, when);
+    }
+  }
+  assert.ok(sure > 40, `${sure} times sure`);
+});
+
+test('if the person starts to play while the desk is away, it stays quiet, and is back once they have stopped', async () => {
+  for (let wait = 0; wait <= 4000; wait += 200) {
+    const { logic, clock, mixer, set, sent, letters } = await studio();
+    const home = letters();
+    clock.after(wait, () => logic.play());
+    await clock.finish(set(19, { volumeDb: -12 })).catch(() => {});
+    await clock.pass(1000);
+    assert.ok(!sent.includes('905d7f'), 'nobody has pressed stop');
+    logic.stop();
+    await clock.pass(3000);
+    await clock.finish(mixer.goHome());
+    await clock.pass(1000);
+    assert.equal(letters(), home, `after ${wait} ms`);
+    assert.equal(logic.selected, logic.tracks[0]);
+  }
+});
+
+test('where the desk stands is only said if all strips fit one place', () => {
+  const song = (...names: string[]) => names.map((name, i) => ({ number: i + 1, name, selected: i === 0 }));
+  const strips = (...labels: string[]) => labels.map((label) => ({ label, selected: false }));
+  const tracks = song(...LONG);
+  assert.equal(placeOf(strips(...MORE), tracks, 2, 16), 9);
+  assert.equal(placeOf(strips(...BAND), tracks, 10, 24), 17, 'its double at 1 has the light, and is no whole bank away');
+  assert.equal(placeOf(strips(...BAND.slice(4), 'Tuba', 'Drone', 'St Out', 'Master'), tracks, 18, 32), 21, 'the last bank, with the outputs behind it');
+  assert.equal(placeOf(strips(...MORE), tracks, 10, 24), undefined, 'not there');
+  assert.equal(placeOf(strips(...Array<string>(8).fill('Pad')), song(...Array<string>(30).fill('Pad')), 2, 16), undefined, 'anywhere');
+});

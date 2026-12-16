@@ -109,6 +109,25 @@ function findPins(strips: SeenStrip[], tracks: Track[], whole: boolean): Pin[] {
   return pins.filter((pin) => pin.alone || pin.number === behindLast || claims(pin.number) === 1);
 }
 
+/**
+ * Where the desk stands after a step to another bank: the number of the track under its first strip. All strips have to fit
+ * the list there, and nowhere else from `from` to `to`; or else nobody can tell, and it is undefined. What stands behind the
+ * last track must be something that the list doesn't have. `tracks` must be without gaps.
+ */
+export function placeOf(strips: SeenStrip[], tracks: Track[], from: number, to: number): number | undefined {
+  const byNumber = new Map(tracks.map((track) => [track.number, track]));
+  const last = Math.max(...byNumber.keys());
+  const places: number[] = [];
+  for (let first = Math.max(1, from); first <= Math.min(to, last); first++) {
+    const fit = strips.every((strip, i) => {
+      const track = byNumber.get(first + i);
+      return track ? couldBe(strip, track) : !tracks.some(({ name }) => fits(strip.label, name));
+    });
+    if (fit) places.push(first);
+  }
+  return places.length === 1 ? places[0] : undefined;
+}
+
 function couldBe(strip: SeenStrip, track: Track): boolean {
   const sameLight = strip.selected === undefined || track.selected === undefined || strip.selected === track.selected;
   return sameLight && fits(strip.label, track.name);

@@ -150,7 +150,7 @@ export function panned(pan: number): string {
 
 function notesOf(t: Track): string {
   return [
-    t.selected && 'selected', t.armed && 'armed', t.solo && 'solo', t.mute && 'muted',
+    t.selected && 'selected', t.armed && 'armed', t.monitor && 'input monitoring', t.solo && 'solo', t.mute && 'muted',
     t.instrument === undefined ? t.kind : quoted(t.instrument),
     t.moves?.length && `(${t.moves.join(' and ')} ${t.moves.length > 1 ? 'follow' : 'follows'} a line)`,
     t.mayMove?.length && `(${t.mayMove.join(' and ')} may follow a line)`,
