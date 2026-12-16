@@ -10,6 +10,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { disk } from '../bounce.js';
 import type { Disk } from '../bounce.js';
+import { readSettings } from '../mac/settings.js';
 import { meter } from '../notes.js';
 import { midiAt } from '../songs.js';
 import type { Shelf } from '../tools/new-song.js';
@@ -32,9 +33,10 @@ const FIRST = '/Music/Logic/Pretended song.logicx';
 export const PRETENDED = 'This Logic is only pretended: nobody\'s song is here, so try whatever you like. Time goes about ten times as fast, and a bounce holds plain tones in place of the instruments. A song that you make is kept only until this program ends. '
   + 'Don\'t tell anybody that something is in their Logic now. ';
 
-/** `folder` gets a folder "Bounces". */
-export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk }; songs: { folder: string; shelf: Shelf } } {
+/** `folder` gets a folder "Bounces". `settings`: which ones an instrument has; those of the Logic on this Mac, as for the tools. */
+export function pretendLogic(folder: string, settings = readSettings): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk }; songs: { folder: string; shelf: Shelf } } {
   const logic = new SimLogic();
+  logic.slots.settings = (instrument) => settings(instrument);
   const first = { tempo: 120, beats: 4, unit: 4, markers: [], tracks: 0 };
   logic.songs.put(FIRST, { song: first });
   logic.songs.show(first, FIRST);
