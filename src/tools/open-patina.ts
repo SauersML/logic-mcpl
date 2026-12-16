@@ -1,5 +1,5 @@
 import { basename, extname, join } from 'node:path';
-import { placeText, SCALES } from '../automation.js';
+import { lineText, SCALES } from '../automation.js';
 import { GIVEN } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { meter, pitchName } from '../notes.js';
@@ -14,6 +14,7 @@ import { decibels, panned, quoted } from '../view.js';
 import type { Clock, Front, Marks, UiWire } from '../wires.js';
 import { addTrack, notNow } from './add-track.js';
 import type { Saw } from './add-track.js';
+import { HalfALine } from './automate.js';
 import { reasonOf } from './bounce.js';
 
 /** How long Logic may take to show what one step has done. Guess. */
@@ -152,12 +153,13 @@ export function openPatinaTool({ ui, clock, session, refresh, folder, disk, read
       for (const lane of track.lanes.filter(({ on }) => on)) {
         await use('logic_transport', { action: 'to start' }, cancelled); // logic_automate goes back there, and then its fader says how the song begins
         try {
-          await use('logic_automate', { track: seat.number, name: seat.name, what: lane.knob, curve: curveOf(lane, song.frame.time) }, cancelled);
+          await use('logic_automate', { track: seat.number, name: seat.name, what: lane.knob, curve: lineText(withinReach(lane), song.frame.time) }, cancelled);
           drawn.push(lane);
           if (lane.knob === 'volume' && lane.points.some(([, db]) => db > HIGHEST)) without.push(`its volume above ${HIGHEST} dB, because Logic's fader ends there`);
         } catch (error) {
-          if (!/ moves already where /.test(reasonOf(error))) throw error;
-          kept.push(lane);
+          if (error instanceof HalfALine || cancelled.aborted) throw error;
+          if (/ moves already where /.test(reasonOf(error))) kept.push(lane);
+          else without.push(`how its ${lane.knob} moves (${reasonOf(error)})`); // nothing of it was drawn, and the next time it is tried again
         }
       }
     } else if (fresh) await levels(seat);
@@ -167,7 +169,7 @@ export function openPatinaTool({ ui, clock, session, refresh, folder, disk, read
     if (!fresh || drawn.length) await refresh(); // somebody may have moved its fader since, or now its line does
     const marks = await look(), { instrument, effects } = await ui.strip.look(await calm(home, cancelled));
     const picture = await lookAt(seat, { ...inWords(marks, drawn, track, song), effects, ...(instrument && { sound: { instrument, ...(setting !== undefined && { setting }) } }) });
-    return { number: seat.number, fresh, said: [picture, ...remarks(track, seat, marks, instrument, { kept, without, fresh })].join('\n') };
+    return { number: seat.number, fresh, said: [picture, ...remarks(track, seat, marks, instrument, { drawn, kept, without, fresh })].join('\n') };
   };
 
   /** Those of these lines whose knob the plug-in doesn't have. Only a whole list of its knobs can tell. */
@@ -179,9 +181,9 @@ export function openPatinaTool({ ui, clock, session, refresh, folder, disk, read
   };
 
   /** What isn't as in Patina, and what Logic doesn't do of it. It goes below the picture that every tool gives of a track. */
-  const remarks = (track: PatinaTrack, { number, name }: Seat, { notes }: Marks, instrument: string | null | undefined, { kept, without, fresh }: { kept: Lane[]; without: string[]; fresh: boolean }): string[] => {
+  const remarks = (track: PatinaTrack, { number, name }: Seat, { notes }: Marks, instrument: string | null | undefined, { drawn, kept, without, fresh }: { drawn: Lane[]; kept: Lane[]; without: string[]; fresh: boolean }): string[] => {
     const { volumeDb, pan } = session().tracks.find((one) => one.number === number) ?? {};
-    const rides = (knob: string) => isPlayed(track) && track.lanes.some((lane) => lane.on && lane.knob === knob); // then it stands wherever its line is
+    const rides = (knob: string) => [...drawn, ...kept].some((lane) => lane.knob === knob); // then it stands wherever its line is
     const off = [
       isPlayed(track) && notes.length !== track.notes && `it has ${track.notes} notes there`,
       isPlayed(track) && instrument !== track.plugIn.name && `it has ${quoted(track.plugIn.name, 60)} there`,
@@ -196,7 +198,7 @@ export function openPatinaTool({ ui, clock, session, refresh, folder, disk, read
       ...(fresh ? [] : ['  was there already, and what was on it was left as it is']),
       ...(off.length ? [`  not as in Patina: ${off.join('; ')}`] : []),
       ...kept.map(({ knob }) => `  its ${knob} moved already. That line was left as it is, and nobody has compared it with Patina's`),
-      ...(missing.length ? [`  left out: ${missing.map((one) => quoted(one, 120)).join(', ')}`] : []),
+      ...(missing.length ? [`  left out: ${missing.map((one) => quoted(one, 240)).join(', ')}`] : []),
     ];
   };
 
@@ -257,11 +259,8 @@ const namesOf = (track: PatinaTrack): string[] => [track.name, ...(isPlayed(trac
 
 const onFader = (db: number) => Math.min(HIGHEST, Math.max(LOWEST, db));
 
-/** What the fader or pan does, as logic_automate reads it. A straight line from each point to the next. */
-function curveOf(lane: Lane, time: string): string {
-  const { bar, beats } = meter(time);
-  return `time ${time}\n${lane.points.map(([at, value]) => `${placeText(at, { bar, beat: bar / beats })} ${onStrip(lane, value)}`).join(' ~ ')}`;
-}
+/** Patina's volume can go higher than a fader. */
+const withinReach = (lane: Lane): Lane => (lane.knob === 'volume' ? { ...lane, points: lane.points.map(([at, db]) => [at, Math.min(HIGHEST, db)]) } : lane);
 
 const onStrip = ({ knob }: Lane, value: number) => (knob === 'pan' ? SCALES.pan.say(Math.round(value)) : SCALES.volume.say(value < LOWEST ? -Infinity : Math.min(HIGHEST, value)));
 
