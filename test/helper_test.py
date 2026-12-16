@@ -1,11 +1,11 @@
 """What helper.py works out by itself. mac.test.ts runs this; it needs no Mac."""
-import ctypes, os, struct, sys, tempfile, threading, unittest
+import ctypes, os, struct, subprocess, sys, tempfile, threading, unittest
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from cardboard import CardboardMac, area, control_bar, header, helper, rail, region, song
+from cardboard import CardboardMac, area, control_bar, header, helper, rail, region, song, strip
 import dialog
-from windows import Refused, Unread, Windows
+from windows import Mac, Refused, Unread, Windows
 
 
 class Pieces(unittest.TestCase):
@@ -103,6 +103,16 @@ class Knocking(unittest.TestCase):
 
     def test_a_greeting_that_comes_as_we_close_does_not_count(self):
         self.assertEqual(self.knock(greets_at=2, late=True)[-1], "greeted")
+
+
+@unittest.skipUnless(sys.platform == "darwin", "asks macOS")
+class Programs(unittest.TestCase):
+    def test_which_program_has_a_number(self):
+        mac = Mac()
+        with subprocess.Popen(["/bin/sleep", "20"]) as child:
+            self.assertEqual(mac.program(child.pid), "/bin/sleep")
+            child.kill()
+        self.assertEqual(mac.program(2 ** 31 - 1), "")
 
 
 class Condition(unittest.TestCase):
@@ -244,9 +254,46 @@ class Looking(unittest.TestCase):
         self.mac.logic["AXMenuBar"]["AXChildren"][0]["AXChildren"][0]["AXChildren"][0]["AXEnabled"] = other
         self.refused("not what was seen before .title")
 
+    def test_a_picture_is_only_of_the_window_in_front_and_only_if_the_person_allows_it(self):
+        self.assertEqual(self.windows.photo(HOME), 1)
+        self.mac.logic["AXWindows"][0]["number"] = 5  # somebody else's
+        with self.assertRaisesRegex(Unread, "doesn't say which window"):
+            self.windows.photo(HOME)
+        self.mac.sees = False
+        with self.assertRaisesRegex(Refused, "Screen & System Audio Recording"):
+            self.windows.photo(HOME)
+        with self.assertRaisesRegex(Refused, "not what was seen before .title"):
+            self.windows.photo({**HOME, "title": "Mine - Tracks"})
+
     def test_a_client_that_has_left_presses_nothing(self):
         self.gone = True
         self.refused("client has left")
+
+    def test_a_song_is_handed_over_once_and_on_the_same_terms(self):
+        with tempfile.TemporaryDirectory() as folder:
+            song, letter = f"{folder}/Night Bus.logicx", f"{folder}/letter.pdf"
+            for path in (song, letter):
+                open(path, "w").close()
+            self.assertEqual(self.windows.open(song, HOME), "pressed")
+            self.mac.error = 1
+            self.assertEqual(self.windows.open(song, HOME), "unknown")
+            self.assertEqual(self.mac.pressed, [f"77 gets {song}"] * 2)
+            self.mac.pressed.clear()
+            for path in (letter, f"{folder}/None.mid", "Night Bus.logicx", "-a", ""):
+                with self.assertRaisesRegex(Refused, "not the whole path"):
+                    self.windows.open(path, HOME)
+            with self.assertRaisesRegex(Refused, "not what was seen before .title"):
+                self.windows.open(song, {**HOME, "title": "Mine - Tracks"})
+            self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField"}
+            with self.assertRaisesRegex(Refused, "Someone is typing"):
+                self.windows.open(song, HOME)
+            self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXLayoutArea"}
+            self.gone = True
+            with self.assertRaisesRegex(Refused, "client has left"):
+                self.windows.open(song, HOME)
+            said = helper.answer(self.windows, {"do": "open", "path": song, "seen": HOME}, None)
+            self.assertEqual(said, {"error": "The client has left. Nothing was opened."})
+            self.assertEqual(self.mac.pressed, [])
 
 
 class Headers(unittest.TestCase):
@@ -693,6 +740,17 @@ class Song(unittest.TestCase):
             {"name": "", "start": "9 bars", "end": "11 bars", "track": 3},
         ])
 
+    def test_the_regions_of_one_track(self):
+        self.window(area(("Bass", [region("one")]), ("Keys", []), ("Bass", [region("two"), region("three")])))
+        names = lambda number: [found["name"] for found in self.windows.regions(HOME, number)]
+        self.assertEqual([names(1), names(2), names(3)], [["one"], [], ["two", "three"]])
+        self.fails(lambda seen: self.windows.regions(seen, 4), "no row for track 4$")
+
+    def test_a_region_of_another_track_that_cannot_be_read_does_not_matter(self):
+        self.window(area(("Bass", [region("one")]), ("Keys", [{**region("odd"), "AXHelp": None}])))
+        self.assertEqual([found["name"] for found in self.windows.regions(HOME, 1)], ["one"])
+        self.fails(lambda seen: self.windows.regions(seen, 2), "as expected")
+
     def test_a_region_in_a_lane_without_a_track_is_still_told(self):
         lanes = area(("Bass", []))
         lanes["AXChildren"][0]["AXChildren"][-1]["AXChildren"] = [region("lost")]
@@ -733,8 +791,38 @@ class Song(unittest.TestCase):
             self.window(song)
             self.fails(self.windows.regions, "changed while they were read")
 
+    def mixer(self, *strips):
+        """With the inspector, which shows two strips of its own."""
+        group = lambda name, *inside: {"AXRole": "AXGroup", "AXDescription": name, "AXChildren": list(inside)}
+        self.window(group("Inspector", group("", strip("Bass", "-9.9"), strip("Stereo Out", "-9.9"))), area(("Bass", [region("one")])),
+                    group("", {"AXRole": "AXLayoutArea", "AXDescription": "Mixer", "AXChildren": list(strips)}))
+
+    def test_the_peak_of_every_strip_in_the_mixer(self):
+        self.mixer(strip("Bass", "-3.4"), strip("Bass"), strip("Größe", "+2.1", "on"), strip("Stereo Out", "-1.0"))
+        self.assertEqual(self.windows.peaks(HOME), [
+            {"name": "Bass", "clipped": False, "db": -3.4},
+            {"name": "Bass", "clipped": False},
+            {"name": "Größe", "clipped": True, "db": 2.1},
+            {"name": "Stereo Out", "clipped": False, "db": -1.0},
+        ])
+
+    def test_silence_is_only_said_of_a_meter_that_says_it(self):
+        self.mixer()
+        self.fails(self.windows.peaks, "no Mixer")
+        for odd in ({"AXTitle": None}, {"AXTitle": "peak level meter, laut"}, {"AXValue": None}, {"AXValue": "signal clipping vielleicht"}):
+            other = strip("Bass")
+            other["AXChildren"][-1].update(odd)
+            self.mixer(strip("Drums", "-6.0"), other)
+            self.fails(self.windows.peaks, "as expected")
+
+    def test_the_meters_are_left_alone_when_someone_types(self):
+        first, *rest = [strip(str(n)) for n in range(30)]
+        first["AXDescription"] = lambda: self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField"}) or "0"
+        self.mixer(first, *rest)
+        self.fails(self.windows.peaks, "while the meters were read")
+
     def test_nothing_is_read_from_another_song_or_behind_a_dialog(self):
-        for look in (self.windows.tempo, self.windows.regions):
+        for look in (self.windows.tempo, self.windows.regions, self.windows.peaks):
             with self.assertRaisesRegex(Refused, "seen before"):
                 look({**HOME, "title": "Mine - Tracks"})
         self.assertNotIn("AXHelp", self.mac.asked)

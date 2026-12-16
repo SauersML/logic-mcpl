@@ -2,14 +2,15 @@ import type { Desk } from '../desk.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import type { LiveKnob, Panel, Panels, StripPlugins } from '../panel.js';
+import type { LookAt } from '../picture.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import { fulfil } from '../wishes.js';
 import type { Fulfilled } from '../wishes.js';
 
-interface Asked { number: number; name: string; plugin?: string; slot?: number; set?: { knob: string; to: string }[] }
+interface Asked { track: number; name: string; plugin?: string; slot?: number; set?: { knob: string; to: string }[] }
 
-export function pluginTool(panels: Panels, mixer: Mixer, desk: Desk): Tool {
+export function pluginTool(panels: Panels, mixer: Mixer, desk: Desk, lookAt: LookAt): Tool {
   return {
     name: 'logic_plugin',
     description: "A track's instrument and effects, and their knobs by name. Without `plugin` it lists what is on the track. With it, it lists that one's knobs and what each says now. "
@@ -17,7 +18,7 @@ export function pluginTool(panels: Panels, mixer: Mixer, desk: Desk): Tool {
       + 'It selects the track, in place of the one the person had selected, and works only while Logic is stopped. It puts no plug-in on a track and takes none off.',
     effect: 'edits',
     args: {
-      number: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
+      track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
       plugin: { type: 'string', minLength: 1, description: '"instrument", or the name of the instrument or effect as this tool lists it' },
       slot: { type: 'integer', minimum: 1, maximum: 15, description: 'The place of the effect from the top, if the track has two of that name' },
@@ -32,8 +33,8 @@ export function pluginTool(panels: Panels, mixer: Mixer, desk: Desk): Tool {
         },
       },
     },
-    required: ['number', 'name'],
-    run: async ({ number, name, plugin, slot, set = [] }: Asked, cancelled) => {
+    required: ['track', 'name'],
+    run: async ({ track: number, name, plugin, slot, set = [] }: Asked, cancelled) => {
       if (set.length && plugin === undefined && slot === undefined) throw new Error('Say with `plugin` whose knobs these are. Nothing was done.');
       const { state } = desk.transport;
       if (state !== 'stopped') throw new Error(`${state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first'}. Nothing was done.`);
@@ -49,7 +50,9 @@ export function pluginTool(panels: Panels, mixer: Mixer, desk: Desk): Tool {
         if (plugin === undefined && slot === undefined) return listed(strip);
         const panel = await panels.panel(whichSlot(strip, plugin, slot));
         if (!set.length) return knobsOf(panel);
-        return await turned(panels, panel, set, cancelled);
+        const said = await turned(panels, panel, set, cancelled);
+        const { instrument, effects } = strip;
+        return `${said}\n\n${await lookAt({ number, name: after.name }, { ...(instrument && { sound: { instrument } }), effects: effects.filter((effect) => effect !== undefined) })}`;
       } catch (error) {
         throw new Error(`${error instanceof Error ? error.message : String(error)}${chosen}`);
       }
