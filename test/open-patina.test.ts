@@ -498,6 +498,7 @@ test('a third call changes nothing, and leaves what the person has changed', asy
   const said = await open();
   assert.deepEqual((await song()).map(({ name, volumeDb, notes }) => [name, volumeDb, notes]), [['GM Device 1', 0, 0], ['Pad and Sub pad', -9, 11], ['Pad and Sub sub', -6, 8], ['Audio 1', -12, 0]]);
   assert.match(said, /  was there already, and what was on it was left as it is\n  not as in Patina: it is at -4\.2 dB there\n/);
+  assert.match(said, /\nAll 3 tracks of Patina's song are in it now, and it is saved, but 1 isn't as in Patina: track 2 "Pad and Sub pad"\. Below it says what is different\. Nobody has listened to it\.\n/);
   await hangUp();
 });
 
@@ -510,7 +511,13 @@ test('a song that was begun before this server started needs a word for it', asy
   assert.match(await open(), /^"Pad and Sub" is open in Logic, and it wasn't made since this server started\. .* call again with goOn: true\..*Nothing was done\.$/);
   assert.match(await open({ compare: true }), /\. "sub" isn't in it; "rain \(audio\)" isn't in it\. Call this without compare/, 'to compare it needs none');
   assert.equal(logic.tracks.length, 2);
-  assert.match(await open({ goOn: true }), /not as in Patina: it has "Patina Test" there\n  left out: [^\n]*"how 'Filter Cutoff' moves \(It has no 'Patina Test'\./);
+  // Logic is still at something that an earlier call has begun. Whether that call has finished "pad", nobody has looked yet.
+  logic.front.dialog = 'Importing…';
+  assert.equal(await open({ goOn: true }), 'Only in part: "Pad and Sub" is open in Logic. None of its tracks was finished in this call; some may have been before. It stopped at "pad": A dialog is open in Logic, and only the person can answer it: "Importing…". '
+    + 'Not looked at in this call: "sub", "rain (audio)". Once nothing is in the way, call this again with the same path, and it goes on from there.');
+  assert.equal(logic.tracks.length, 2);
+  logic.front.dialog = null;
+  assert.match(await open({ goOn: true }), /, but 1 isn't as in Patina: track 2 "pad"\. [^]*not as in Patina: it has "Patina Test" there\n  left out: [^\n]*"how 'Filter Cutoff' moves \(It has no 'Patina Test'\./);
   assert.deepEqual((await song()).map(({ name, notes, lines }) => [name, notes, lines.length]), [['GM Device 1', 0, 0], ['pad', 12, 0], ['Pad and Sub sub', 8, 0], ['Audio 1', 0, 0]]);
   await hangUp();
 });
