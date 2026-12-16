@@ -978,6 +978,20 @@ class Song(unittest.TestCase):
         self.window(lanes)
         self.assertEqual(self.windows.regions(HOME), [{"name": "lost", "start": "1 bar", "end": "71 bars"}])
 
+    def test_the_space_below_the_last_track_may_fail_to_say_a_name(self):
+        lanes = area(("Bass", [region("one")]), ("Keys", []))
+        below = lanes["AXChildren"][0]["AXChildren"][-1]
+        below.update(AXDescription=Unread("Logic did not say it", -25201), AXChildren=None)
+        self.window(lanes)
+        for number, names in ((None, ["one"]), (1, ["one"]), (2, [])):
+            self.assertEqual([found["name"] for found in self.windows.regions(HOME, number)], names)
+        self.assertEqual(self.windows.choose(HOME, self.windows.regions(HOME)[0]), "pressed")
+        self.mac.pressed.clear()
+        below["AXChildren"] = [region("lost")]
+        self.fails(self.windows.regions, "did not say it")
+        below.update(AXDescription=Unread("Logic did not say it", -25204), AXChildren=None)
+        self.fails(self.windows.regions, "did not say it")
+
     def test_no_regions_is_said_only_of_an_empty_tracks_area(self):
         self.window(area(("Bass", [])))
         self.assertEqual(self.windows.regions(HOME), [])
