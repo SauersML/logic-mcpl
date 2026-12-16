@@ -234,7 +234,7 @@ def opened(windows):
 def parts(mac, dialog):
     """Roles and elements from the top, and whether each is a control. It doesn't look into a control, nor into a list of the
     person's files."""
-    private = PRIVATE + ("AXTable",) if known_as(mac.get, dialog) in FILES else PRIVATE
+    private = PRIVATE + ("AXTable",) if known_as(mac.get, dialog) in (None, *FILES) else PRIVATE  # not known counts as files
     waiting, left = [dialog], MOST
     while waiting:
         element, left = waiting.pop(0), left - 1
