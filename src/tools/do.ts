@@ -148,6 +148,7 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
       if (care.kind === 'ours' && server.has(care.tool)) throw new Error(`${name} has a tool of its own here: ${care.tool}. Nothing was pressed.`);
       if (care.kind === 'never') throw new Error(`${name} is for the person alone: ${care.because}. Tell them where it is. Nothing was pressed.`);
       if (!item.on) throw new Error(`${name} is greyed out in Logic now. That often means that nothing it could work on is selected, or that another part of the window has the keyboard. Nothing was pressed.`);
+      if (item.path[0] === 'Edit' && isShort(before.items) && !/\b(?:un|re)do\b/i.test(item.path[1]!)) throw new Error(`${name} may act in a plug-in's window now, and not on the song. ${SHORT} Nothing was pressed.`);
       if (/^Edit > (?:Undo|Redo)(?: ?…)?$/.test(name)) { // "Undo …" stands below "Undo" [measured], and what it does nobody knows
         const step = lastStep(before);
         throw new Error(`Logic's Edit menu doesn't say at the moment what ${quoted(item.path[1]!, 20)} would act on, so nobody could agree to it.${step ? ` For the last step it has ${quoted(`Edit > Undo ${step}`, 100)}.` : ''} Nothing was pressed.`);
@@ -198,6 +199,10 @@ function hits(path: string[], { front, list }: Sight): string {
   return `${what}, with ${chosen.length ? `track ${some}${chosen.length > 8 ? ` and ${chosen.length - 8} more` : ''}` : 'no track'} selected${list.more ? ', and perhaps others below the window' : ''}${song}`;
 }
 
+/** Then the Edit menu has nine items, Cut and Delete among them, and none for regions and notes [measured in Logic 13.0.1]. */
+const isShort = (items: MenuItem[]) => items.some(({ path }) => path[0] === 'Edit') && !items.some(({ path }) => path[0] === 'Edit' && path[1] === 'Select');
+const SHORT = 'Logic\'s Edit menu is the short one, as it is while a plug-in\'s window is in front. "Window > Hide All Plug-in Windows" should bring the whole one back.';
+
 /** The one item that is meant. Or what stands in its way. */
 function findItem(items: MenuItem[], asked: string, commands: () => Command[]): { item: MenuItem } | { already: string } {
   const wanted = asked.split(/\s+>\s+/).map(plain);
@@ -220,7 +225,7 @@ function findItem(items: MenuItem[], asked: string, commands: () => Command[]): 
     : known.some(({ keys }) => keys.length) ? " By Logic's files it is a key command, and those can't be reached from here yet." : '';
   const things = items.map((item): Findable => ({ name: item.path.at(-1)!, menus: [item.path.slice(0, -1).join(' > ')] }));
   const near = new Finder(things).find(wanted.at(-1)!, 4).map(({ thing }) => `${thing.menus![0]} > ${thing.name}`);
-  throw new Error(`Logic's menu bar has no ${quoted(asked, 100)} now.${where}${near.length ? ` Nearest: ${near.join('; ')}.` : ''} Nothing was pressed.`);
+  throw new Error(`Logic's menu bar has no ${quoted(asked, 100)} now.${where}${near.length ? ` Nearest: ${near.join('; ')}.` : ''}${isShort(items) ? ` ${SHORT}` : ''} Nothing was pressed.`);
 }
 
 /** Everything about the song that is different and can be seen from outside, one sentence each. */
@@ -229,6 +234,7 @@ function differences(before: Sight, after: Sight, menu: string[]): string[] {
   const [undo, was] = [lastStep(after), lastStep(before)];
   if (undo !== undefined && was !== undefined && undo !== was) said.push(undo ? `Logic's last step is now ${quoted(undo, 80)}.` : 'There is nothing left to undo.');
   if (after.front.title !== before.front.title) said.push(`In front is now ${quoted(after.front.title || 'no window', 100)}.`);
+  if (isShort(before.items) && !isShort(after.items)) said.push('The Edit menu is the whole one again.');
   const place = (sight: Sight) => sight.items.filter(({ path }) => path[0] === menu[0]);
   const [old, now] = [place(before), place(after)];
   const [mark, marked] = [old, now].map((some) => some.find(({ path }) => path.join('>') === menu.join('>')));

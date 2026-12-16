@@ -153,6 +153,8 @@ export class SimLogic {
   tempoTrack = false;
   /** The Edit menu says only "Undo", and not what. When Logic does that, nobody knows; it does it often [measured]. */
   vague = false;
+  /** A plug-in's window is in front. Then the Edit menu is short [measured]. */
+  plugInFront = false;
   /** What Undo in the Edit menu would take back. */
   private step?: { name: string; back(): void };
   /** Menu items that do nothing although they were pressed, by their path. */
@@ -740,6 +742,7 @@ export class SimLogic {
       'Edit > Delete': () => {}, // it acts on regions, and which ones are selected here nobody has said
       'Edit > Select > All': () => {}, // which regions are selected, nobody sees from outside
       'Navigate > Go To > Position…': () => this.openDialog('Go to Position', ['Cancel', 'OK']),
+      'Window > Hide All Plug-in Windows': () => { this.plugInFront = false; }, // that the song's window is in front then is a [guess]
       'Track > Global Tracks > Show Tempo Track': () => { this.tempoTrack = true; },
       'Track > Global Tracks > Hide Tempo Track': () => { this.tempoTrack = false; },
       ...this.step && { [`Edit > Undo ${this.step.name}`]: () => {
@@ -767,7 +770,7 @@ export class SimLogic {
    */
   private items(): MenuItem[] {
     const track = this.isTrack(this.selected);
-    return [
+    const all: MenuItem[] = [
       { path: ['Logic Pro', 'Quit Logic Pro'], on: true, keys: '⌘Q' },
       { path: ['File', 'Close Project'], on: true },
       { path: ['File', 'Save'], on: true, keys: '⌘S' },
@@ -789,6 +792,8 @@ export class SimLogic {
       { path: ['Navigate', 'Go To', 'Next Marker'], on: false },
       { path: ['Mix', 'Create Track Automation', 'Create 1 Automation Point for Visible Parameter'], on: true },
     ];
+    if (!this.plugInFront) return all;
+    return [...all.filter(({ path }) => path[0] !== 'Edit' || path.length === 2), { path: ['Window', 'Hide All Plug-in Windows'], on: true, keys: 'V' }];
   }
 
   private did(name: string, back: () => void): void {

@@ -188,12 +188,24 @@ test('what is grey, unknown, or somewhere else is said', async () => {
   assert.match(await ask({ command: 'Transpose by one semitone' }), /Nearest: Edit > Transpose > \+1 Semitone/);
 });
 
+test("while a plug-in's window is in front, nothing in the Edit menu is taken for the song's", async () => {
+  const { ask, logic } = setUp();
+  logic.selected = logic.tracks[1]!;
+  logic.plugInFront = true;
+  assert.match(await ask({ command: '+1 Semitone' }), /^ERROR Logic's menu bar has no "\+1 Semitone" now\..* Logic's Edit menu is the short one, .*"Window > Hide All Plug-in Windows" should bring the whole one back\. Nothing was pressed\.$/);
+  assert.match(await ask({ command: 'Edit > Delete' }), /^ERROR Edit > Delete may act in a plug-in's window now, and not on the song\. .*Nothing was pressed\.$/);
+  assert.match(await ask({ command: 'Hide All Plug-in Windows' }), /^Window > Hide All Plug-in Windows: pressed\. The Edit menu is the whole one again\./);
+  assert.match(await ask({ command: '+1 Semitone' }), /pressed\. Logic's last step is now "Transpose"/);
+  logic.plugInFront = true;
+  assert.match(await ask({ command: 'Undo Transpose' }), /yes: "Edit > Undo Transpose, in /, 'an Undo with a name says what it takes back');
+});
+
 test('how careful to be with a command', () => {
   const kind = (path: string) => { const care = careFor(path.split(' > ')); return care.kind === 'ours' ? care.tool : care.kind; };
   // Paths as the real menus have them, seen in Logic 13.0.1.
   assert.equal(careFor(['Window', 'Lid Closed.logicx - Mixer'], 'Lid Closed.logicx - Tracks').kind, 'free', 'another window of the same song');
   for (const title of ['Night Bus.logicx - Tracks', '']) assert.equal(careFor(['Window', 'Lid Closed.logicx - Tracks'], title).kind, 'yes', 'perhaps another song');
-  const free = ['Edit > Select > All Following of Same Track', 'Edit > Select > Muted Regions', 'Edit > Select > Deselect All', 'Edit > Move > To Playhead', 'Track > New Tracks…', 'Track > Other > New Track With Same Channel',
+  const free = ['Window > Hide All Plug-in Windows', 'Edit > Select > All Following of Same Track', 'Edit > Select > Muted Regions', 'Edit > Select > Deselect All', 'Edit > Move > To Playhead', 'Track > New Tracks…', 'Track > Other > New Track With Same Channel',
     'Track > Global Tracks > Show Tempo Track', 'Track > Create Track Stack…', 'Track > Hide Selected Track', 'Track > Sort Tracks by > Track Name', 'Track > Assign Track Color…', 
     'Mix > Create Automation > Create 1 Automation Point at Region Borders', 'View > Show Inspector', 'Window > Open Event List', 'Window > Open Audio File Editor', 'Edit > Transpose > -12 Semitones', 'Navigate > Go To > Next Marker', 'Navigate > Set Locators by Selection and Enable Cycle', 'Navigate > Go To > Selection Start', 'Navigate > Create Marker'];
   const yes = ['Record > Record Button Options > Record', 'Navigate > Stop Button Options > Stop', 'Navigate > Play Button Options > Play from Cycle Start', 'Navigate > Auto Set Locators > Enable Auto Set Locators', 'Edit > Undo …', 'Edit > Undo Move', 'Edit > Redo', 'Edit > Delete', 'Edit > Cut', 'Edit > Paste Replace', 'Edit > Join Regions/Notes', 'Edit > Delete Undo History', 'Track > Delete Unused Tracks', 'Track > Flatten Stack',
