@@ -147,6 +147,7 @@ class Slots(unittest.TestCase):
         window = {"AXRole": "AXWindow", "AXSubrole": "AXDialog", "AXModal": False, "AXTitle": title}
         window["AXCloseButton"] = {"AXTitle": "close", "does": lambda: self.mac.logic["AXWindows"].remove(window)}
         window["AXChildren"] = [{"AXRole": "AXMenuButton", "AXDescription": "view", "AXTitle": "100%"}, {"AXRole": "AXPopUpButton", "AXValue": "None", "AXHelp": SIDE_CHAIN},
+                                {"AXRole": "AXPopUpButton", "AXHelp": "Filter Type pop-up menu. Choose the filter type."},  # in Retro Synth, with four more like it
                                 {"AXRole": "AXCheckBox", "AXDescription": "bypass", "AXTitle": " "}, popup, {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXPopUpButton", "AXValue": "Pick"}]}]
         return window, popup
 
