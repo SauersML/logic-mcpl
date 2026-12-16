@@ -57,9 +57,10 @@ export interface UiWire {
    */
   menu(path: string[], seen: Front): Promise<'pressed' | 'unknown'>;
   /**
-   * Once an edit is over: if Logic was in the background and has come to the
-   * front by itself, the program that was there before is put back at once. If
-   * Logic is still in front all the same, this is a sentence for the answer.
+   * Once a tool is done: if Logic was in the background and has come to the
+   * front by itself, the program that was there before has been put back at
+   * once. This says for how long Logic was there, whether a key went down
+   * meanwhile, or why it still is in front.
    */
   back?(): Promise<string | undefined>;
   /**

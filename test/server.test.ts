@@ -314,10 +314,10 @@ test('a tool that fails says why, and the server carries on', async () => {
   await hangUp();
 });
 
-test('what is to be done after an edit is done however it went, and its answer tells of it', async () => {
+test('what is to be done after a tool is done however it went, and its answer tells of it', async () => {
   const { log, tools } = desk();
   let more: string | undefined, fails = false;
-  const server = new Server({ version: '0', whyNoEdits: () => undefined, log: (line) => log.push(line), afterEdit: async () => {
+  const server = new Server({ version: '0', whyNoEdits: () => undefined, log: (line) => log.push(line), afterwards: async () => {
     log.push('after');
     if (fails) throw new Error('no idea');
     return more;
@@ -328,11 +328,11 @@ test('what is to be done after an edit is done however it went, and its answer t
   more = 'And the lights are on.';
   assert.deepEqual(await says('louder', { db: 1 }), ['Louder.\nAnd the lights are on.', undefined]);
   assert.deepEqual(await says('broken'), ['It broke. And the lights are on.', true]);
-  assert.deepEqual(await says('session'), ['Fine.', undefined]); // no edit
+  assert.deepEqual(await says('session'), ['Fine.\nAnd the lights are on.', undefined]); // reading can open a list, too
   assert.deepEqual(await says('transport', { action: 'stop' }), ['stop', undefined]); // another edit may be in the middle of something
   fails = true;
   assert.deepEqual(await says('louder', { db: 1 }), ['Louder.', undefined]);
-  assert.deepEqual(log, ['louder', 'after', 'louder', 'after', 'after', 'session', 'stop', 'louder', 'after', 'after an edit: no idea']);
+  assert.deepEqual(log, ['louder', 'after', 'louder', 'after', 'after', 'session', 'after', 'stop', 'louder', 'after', 'afterwards: no idea']);
   await hangUp();
 });
 

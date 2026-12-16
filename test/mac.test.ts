@@ -77,6 +77,11 @@ test('the helper works out times, packets and pieces of SysEx', () => {
   assert.equal(status, 0, stderr);
 });
 
+test('whatever Logic does, the program that a person works in stays in front', () => {
+  const { status, stderr } = spawnSync('python3', [here('./front_test.py')], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+});
+
 test('the helper reads a channel strip and chooses in its menus', () => {
   const { status, stderr } = spawnSync('python3', [here('./slots_test.py')], { encoding: 'utf8' });
   assert.equal(status, 0, stderr);

@@ -2,7 +2,7 @@
 
 Looking can do harm: asked about its windows while a person renames a track, Logic can take the keyboard away from
 them, and once it crashed when it was asked while a window was opening. So the keyboard focus is read first, nothing
-more if someone is typing, and never while windows come and go. Only stay() runs on a timer, and it doesn't ask Logic.
+more if someone is typing, and never while windows come and go. Nothing here runs on a timer.
 """
 import ctypes, re, struct, subprocess, time
 from contextlib import contextmanager
@@ -54,9 +54,8 @@ QUIET = 10
 # Logic stays behind the program that a person works in, so nothing here ever brings it to the front. Behind another program, Logic 13.0.1
 # greys out Save, Save As…, Close and much of Edit, whatever there is to save [measured].
 BEHIND = "while Logic is in the background, and it isn't brought to the front for that"
-# After an order we look for WATCH seconds more, because a song that opens takes a while. CHOSE: so long after a click or a key it can
-# have been the person who chose Logic. TRIES: so often the other program goes back to the front, and then Logic stays [all guesses].
-WATCH, CHOSE, TRIES = 20, 1.0, 2
+# So many seconds after a click or a key it can have been the person who chose the program in front [guess].
+CHOSE = 1.0
 UNSEEN = f"It can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for {QUIET} seconds"
 
 
@@ -228,6 +227,10 @@ class Mac:
         """How many keys have gone down since the Mac started: on the devices themselves, and in this session, which may count ours too."""
         return tuple(self.ax.CGEventSourceCounterForEventType(source, 10) for source in (1, 0))  # kCGEventKeyDown
 
+    def since_a_touch(self):
+        """Seconds since a key or a button of the mouse went down. Moving the mouse doesn't count."""
+        return min(self.ax.CGEventSourceSecondsSinceLastEventType(source, kind) for source in (0, 1) for kind in (1, 3, 10, 25))
+
     def since_a_key(self):
         """Seconds since a key went down."""
         return min(self.ax.CGEventSourceSecondsSinceLastEventType(source, 10) for source in (0, 1))
@@ -305,7 +308,7 @@ class Mac:
 
     def on_top(self):
         """The process numbers of all programs with an ordinary window on the screen, the one on top first. The window server says so:
-        no program is asked, and so this may run on a timer."""
+        no program is asked, and so front.py may ask this again and again."""
         found, pids = self.own(self.ax.CGWindowListCopyWindowInfo(1, 0)), []  # 1: on the screen, the one in front first
         for window in self.value(found) if found else []:
             layer, pid = (self.value(self.cf.CFDictionaryGetValue(window, self.name(key))) for key in ("kCGWindowLayer", "kCGWindowOwnerPID"))
@@ -413,8 +416,6 @@ class Windows:
         self.mac, self.leaving, self.sleep, self.now = mac, leaving, sleep, now
         self.steady = None  # the windows that were there when none came or went
         self.kept = None  # the number of the plug-in's window that plug_in.knobs() has left open, 0 if macOS doesn't tell it
-        self.home, self.first, self.until = None, None, 0.0  # the program in front of Logic, the one with the window on top, and how long we look
-        self.tries, self.left = TRIES, False  # how often we still put it back, and whether Logic was left in front because of the person
 
     def front(self):
         with self.mac.asking():
@@ -439,64 +440,6 @@ class Windows:
         if error in NOT_PRESSED:
             raise Refused(f"macOS would not press the menu item {name} (error {error})")
         return "unknown" if error else "pressed"
-
-    def remember(self):
-        """Before each order: which program is in front, so that stay() can keep it there. None if that is Logic itself, for then
-        the person is there. The others are only asked if another window is on top than the last time."""
-        with self.mac.asking():
-            first = self.on_top()
-            if first is not None and self.mac.is_logic(first):
-                if not self.watching():
-                    self.home = self.first = None
-                return
-            if first != self.first or not self.home:
-                home = self.mac.front_program()
-                self.first, self.home = first, None if home is None or self.mac.is_logic(home) else home
-            self.until, self.tries, self.left = self.now() + WATCH, TRIES, False
-
-    def on_top(self):
-        return next(iter(self.mac.on_top()), None)
-
-    def watching(self):
-        """Whether stay() should look once more, although nobody has asked for anything."""
-        return self.home is not None and self.now() < self.until
-
-    def stay(self):
-        """After each order, and again and again for a while: if Logic or one of its windows has come up by itself, the program that was
-        in front before goes back there. Not if the person has chosen Logic, and only twice: then it may be them all the same."""
-        if not self.watching():
-            return
-        with self.mac.asking():
-            first = self.on_top()
-            if first is None or not self.mac.is_logic(first) or not self.tries:
-                return
-            if self.mac.chosen(self.home):
-                self.home, self.first, self.left = None, None, True
-                return
-            self.tries -= 1
-            before = self.mac.app(self.home)
-            self.mac.bring(before)  # an error says nothing: what counts is what is on top then
-            try:  # that alone may leave a window of Logic's above theirs, if Logic only opened it and didn't come forward itself [guess]
-                window = self.mac.get(before, "AXFocusedWindow") or self.mac.get(before, "AXMainWindow")
-                if window:
-                    self.mac.perform(window, "AXRaise")
-            except Unread:
-                pass
-
-    def back(self):
-        """Once an edit is over: None if Logic is in the background, or was in front from the start. Else a sentence that says why it isn't."""
-        left, self.left = self.left, False
-        if not self.home and not left:
-            return None
-        with self.mac.asking():
-            for _ in range(5):
-                first = self.on_top()
-                if first is None or not self.mac.is_logic(first):
-                    return None
-                self.sleep(0.2)
-        if left:
-            return "Logic is in front now. Someone clicked or pressed a key just as it came up, so it was left there."
-        return "Logic came to the front by itself and is still there: the program that was there before doesn't come back."
 
     def open(self, path, seen):
         """Hands Logic a song or a MIDI file. The same answers as menu(), on the same terms."""
