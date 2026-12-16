@@ -35,6 +35,8 @@ export interface Strip {
   mute: boolean;
   solo: boolean;
   armed: boolean;
+  /** In a closed stack, or hidden: no header in the window, and the numbers go on as if there were one. [guess] */
+  noHeader: boolean;
   notes: SimNote[];
 }
 
@@ -42,6 +44,8 @@ export interface SimOptions {
   /** Tracks from the top. A bare name is a software instrument. */
   tracks?: (string | (Partial<Strip> & { name: string }))[];
   tempo?: number;
+  /** What the third number of the time display counts in, 16 for sixteenths. A person can change it in the LCD [manual]. */
+  division?: number;
   beatsPerBar?: number;
   /** Bars of count-in before a recording. One is a [guess] at Logic's own setting. */
   countIn?: number;
@@ -52,8 +56,11 @@ export interface SimOptions {
   apartMs?: number;
 }
 
+/** What becomes of a message on its way. `late`: so many ms, and whatever comes after it waits too, because a MIDI port keeps the order. */
+export type Fate = 'arrives' | 'lost' | 'twice' | { late: number };
+
 const strip = (from: Partial<Strip> & { name: string }): Strip => ({
-  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, notes: [], ...from,
+  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], ...from,
 });
 
 export class SimLogic {
@@ -67,12 +74,19 @@ export class SimLogic {
   readonly master = strip({ name: 'Master', kind: 'master' });
   selected: Strip;
   tempo: number;
+  private readonly division: number;
   click = false;
   /** In ticks. Bars 1 to 4 are a [guess] at a new song's own setting. */
   cycle = { on: false, from: 0, to: 16 * QUARTER };
   /** Which half of an answer comes first. Nobody has measured it, so a test should try both. */
   drawsFirst: Part = 'display';
   front: Front = { typing: false, project: null, title: 'Untitled - Tracks', dialog: null };
+  /**
+   * The gremlin: asked about every message between the surface and Logic. Nobody has seen macOS
+   * lose, double or hold up a message between two programs, so this shows what
+   * we survive, not what to expect.
+   */
+  gremlin?: (message: Uint8Array, to: 'surface' | 'logic') => Fate;
 
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
@@ -95,6 +109,8 @@ export class SimLogic {
   private answering = new Set<Part>();
   private dialog?: { buttons: string[]; kind: string };
   private closed = false;
+  private gone = false;
+  private onTheWay = { surface: { count: 0, last: 0 }, logic: { count: 0, last: 0 } }; // messages held up, and when the last of them arrives
   private first = 0; // the strip under the first fader
   private touched = new Set<number>();
   private blinkOn = false;
@@ -107,6 +123,7 @@ export class SimLogic {
     this.tracks = (options.tracks ?? []).map((track) => strip(typeof track === 'string' ? { name: track } : track));
     this.selected = this.tracks[0] ?? this.stereoOut;
     this.tempo = options.tempo ?? 120;
+    this.division = options.division ?? 16;
     this.bar = (options.beatsPerBar ?? 4) * QUARTER;
     this.countIn = options.countIn ?? 1;
     this.answerMs = options.answerMs ?? 30;
@@ -114,7 +131,7 @@ export class SimLogic {
     this.first = options.firstStrip ?? 0;
     this.wires = {
       surface: {
-        send: (message) => this.fromSurface(message),
+        send: (message) => this.carry(message, 'logic', () => this.fromSurface(message)),
         onMessage: (listener) => {
           // The greeting comes about a quarter of a second after the port appears [measured].
           if (this.listeners.push(listener) === 1) this.clock.after(260, () => this.greet());
@@ -130,6 +147,19 @@ export class SimLogic {
   }
 
   // --- What a person does in Logic's window -------------------------------
+
+  /** The song goes on at another tempo from here, as its tempo track may have it. */
+  changeTempo(tempo: number): void {
+    this.locate(this.position);
+    this.tempo = tempo;
+  }
+
+  /** The person puts the playhead at this tick, also while it runs. */
+  locate(ticks: number): void {
+    this.place = ticks;
+    this.since = this.clock.now();
+    this.show();
+  }
 
   /** Where the playhead is, in ticks from bar 1. */
   get position(): number {
@@ -212,6 +242,13 @@ export class SimLogic {
     this.show();
   }
 
+  /** Logic is gone, in the middle of whatever it was doing. It says nothing to the surface [guess], and nothing reaches it any more. */
+  quit(): void {
+    this.gone = true;
+    this.running = 'stopped';
+    this.place = 0;
+  }
+
   /** Draw the surface again, after a change. Never at once, and in two halves. Many changes at once make one answer. */
   show(): void {
     if (!this.blinking) this.blink();
@@ -259,7 +296,28 @@ export class SimLogic {
   }
 
   private emit(message: Uint8Array): void {
-    if (!this.closed) for (const listener of this.listeners) listener(message);
+    if (this.gone) return;
+    this.carry(message, 'surface', () => {
+      if (!this.closed) for (const listener of this.listeners) listener(message);
+    });
+  }
+
+  private carry(message: Uint8Array, to: 'surface' | 'logic', arrive: () => void): void {
+    const fate = this.gremlin?.(message, to) ?? 'arrives';
+    if (fate === 'lost') return;
+    const line = this.onTheWay[to];
+    const at = Math.max(line.count ? line.last : 0, this.clock.now() + (typeof fate === 'object' ? fate.late : 0));
+    for (let times = fate === 'twice' ? 2 : 1; times > 0; times--) {
+      if (!line.count && at === this.clock.now()) arrive();
+      else {
+        line.count++;
+        line.last = at;
+        this.clock.after(at - this.clock.now(), () => {
+          line.count--;
+          arrive();
+        });
+      }
+    }
   }
 
   private face(): Face {
@@ -267,7 +325,7 @@ export class SimLogic {
     const lights = new Map<number, boolean>();
     const soloed = this.tracks.some((track) => track.solo);
     shown.forEach((one, i) => {
-      lights.set(0x00 + i, one.armed && this.blinkOn);
+      lights.set(0x00 + i, one.armed && (this.blinkOn || running === 'recording')); // steady while it records [manual]
       lights.set(0x08 + i, one.solo);
       // A solo lights the mute light of every track it silences, though their own mute is off [measured].
       lights.set(0x10 + i, one.mute || (soloed && !one.solo && this.isTrack(one)));
@@ -349,8 +407,8 @@ export class SimLogic {
     let text: string;
     if (this.beats) {
       const bar = String(Math.floor(ticks / this.bar) + 1).padStart(3).slice(-3);
-      const sixteenth = QUARTER / 4;
-      text = bar + two(Math.floor(inBar / QUARTER) + 1) + two(Math.floor((inBar % QUARTER) / sixteenth) + 1) + String((inBar % sixteenth) + 1).padStart(3, '0');
+      const step = (QUARTER * 4) / this.division;
+      text = bar + two(Math.floor(inBar / QUARTER) + 1) + two(Math.floor((inBar % QUARTER) / step) + 1) + String((inBar % step) + 1).padStart(3, '0');
     } else {
       // Bar 1 at one hour, 25 frames: [guess].
       const seconds = 3600 + (ticks * 60) / (this.tempo * QUARTER);
@@ -362,6 +420,7 @@ export class SimLogic {
 
   private fromSurface(message: Uint8Array): void {
     if (this.closed) throw new Error('A message was sent to Logic after the wires were closed.');
+    if (this.gone) return;
     const [status = 0, a = 0, b = 0] = message;
     if (status === 0xf0) return; // answers to "who are you?"; a surface that Logic knows is greeted without them [measured]
     if (status === 0x90 && a >= 0x68 && a <= 0x70) {
@@ -446,6 +505,7 @@ export class SimLogic {
 
   private fromKeys(message: Uint8Array): void {
     if (this.closed) throw new Error('A note was sent to Logic after the wires were closed.');
+    if (this.gone) return;
     const [status = 0, pitch = 0, velocity = 0] = message;
     const kind = status & 0xf0;
     if (kind !== 0x90 && kind !== 0x80) return;
@@ -453,9 +513,9 @@ export class SimLogic {
     const at = Math.round(this.position);
     // What is played before the recording begins is lost [guess].
     if (kind === 0x80 || velocity === 0 || this.running !== 'recording' || at < this.recordFrom) return;
-    // Onto every armed track; with none armed, onto the selected one [manual].
+    // Onto the selected track, armed or not, and onto every other armed one [manual].
     const armed = this.tracks.filter((track) => track.armed);
-    const onto = (armed.length ? armed : [this.selected]).filter((track) => track.kind === 'instrument');
+    const onto = [...new Set([this.selected, ...armed])].filter((track) => track.kind === 'instrument');
     this.held.set(pitch, { at, velocity, onto });
   }
 
@@ -470,6 +530,7 @@ export class SimLogic {
   // --- Menus: only what the first goal needs, until we have seen the real names ---
 
   private look(): Front {
+    if (this.gone) throw new Error('Logic is not running.');
     return this.front.typing ? { typing: true } : { ...this.front };
   }
 
@@ -495,7 +556,8 @@ export class SimLogic {
     const read = this.tracks.slice(0, this.typingAfter);
     const all = this.tracks.length <= this.typingAfter;
     if (!all) this.front.typing = true;
-    return { tracks: read.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed, mute: one.mute, solo: one.solo })), all };
+    const headers = read.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed, mute: one.mute, solo: one.solo }));
+    return { tracks: headers.filter((_, i) => !read[i]!.noHeader), all };
   }
 
   /** Below the selected track [manual], and then selected; its name is a [guess]. */
