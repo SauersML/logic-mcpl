@@ -87,7 +87,7 @@ export function pretendLogic(folder: string, settings = readSettings): { logic: 
     },
     bounces: {
       folder: bounces,
-      about: 'These are plain, quiet tones and not the instruments. Compare this loudness with that of another bounce here, and never with real music.',
+      about: 'These are plain, quiet tones and not the instruments. Compare this loudness with that of another bounce here, and never with real music. The pretended Mixer adds up the heights of all notes, so with several at once its Stereo Out usually reads one to three dB above this peak.',
       disk: {
         ...disk,
         list: (path) => {
