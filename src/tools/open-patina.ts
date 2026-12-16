@@ -3,6 +3,7 @@ import { lineText, SCALES } from '../automation.js';
 import { GIVEN } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { meter, pitchName } from '../notes.js';
+import { automationAside } from '../panes.js';
 import { isPlayed } from '../patina-folder.js';
 import type { Lane, PatinaSong, PatinaTrack } from '../patina-folder.js';
 import type { Known, LookAt } from '../picture.js';
@@ -63,6 +64,9 @@ export function openPatinaTool({ ui, knobs, clock, session, refresh, folder, dis
   /** A track that was begun and isn't finished, for the next call. Logic may still call it "Inst 3", and without a name nobody has seen yet whether it came. */
   let begun: { home: string; track: string; number: number; name?: string } | undefined;
 
+  /** logic_automate shows automation, and the person is to see its lines at the end. Before each look at the regions it has to go. */
+  const aside = automationAside({ ui, clock }, () => (session().transport.state === 'stopped' ? undefined : 'Logic is running'));
+
   /** What is in front, if it is this song and Logic may be touched. */
   const calm = async (home: string, cancelled: AbortSignal): Promise<Front> => {
     if (cancelled.aborted) throw new Error('Cancelled');
@@ -77,6 +81,8 @@ export function openPatinaTool({ ui, knobs, clock, session, refresh, folder, dis
 
   /** All tracks, and which of them have a region with one of these names. */
   const survey = async (home: string, cancelled: AbortSignal): Promise<{ tracks: Seat[]; holding(titles?: string[]): number[] }> => {
+    await calm(home, cancelled);
+    await aside.hide();
     const front = await calm(home, cancelled), list = await ui.tracks(front);
     saw(front, list, false);
     if (!list.all || list.more || outOfSight(list)) throw new Error("Logic doesn't show all of its tracks, so nobody can tell what is there already. The person can open closed stacks and make the window higher");
@@ -174,6 +180,7 @@ export function openPatinaTool({ ui, knobs, clock, session, refresh, folder, dis
 
     if (!fresh || drawn.length) await refresh(); // somebody may have moved its fader since, or now its line does
     const marks = await look(), { instrument, effects } = await ui.strip.look(await calm(home, cancelled));
+    await aside.hide();
     const picture = await lookAt(seat, { ...inWords(marks, drawn, song), ...(fresh && !kept.length && !drawn.length && { lines: [] }), effects, ...(instrument && { sound: { instrument, ...(setting !== undefined && { setting }) } }) });
     return { number: seat.number, fresh, said: [picture, ...remarks(track, seat, marks, instrument, { drawn, kept, without, again, fresh })].join('\n') };
   };
@@ -215,7 +222,7 @@ export function openPatinaTool({ ui, knobs, clock, session, refresh, folder, dis
       goOn: { type: 'boolean', description: 'true goes on in the open song of that name, although it wasn\'t made since this server started. It is saved then, with whatever the person has changed in it' },
     },
     required: ['path'],
-    run: async ({ path, goOn }: { path: string; goOn?: boolean }, cancelled) => {
+    run: ({ path, goOn }: { path: string; goOn?: boolean }, cancelled) => aside.during(async () => {
       const refuse = (why: string): never => { throw new Error(`${why}. Nothing was done.`); };
       const song = await read(path).catch((error) => refuse(`${quoted(path, 300)} can't be laid out: ${reasonOf(error)}`));
       const home = join(folder, `${song.name}.logicx`), called = quoted(song.name, 100);
@@ -249,7 +256,7 @@ export function openPatinaTool({ ui, knobs, clock, session, refresh, folder, dis
         ...empty.map(({ number, name }) => `Track ${number} ${quoted(name, 60)} is empty and not from Patina, perhaps left from a try that failed. The person can delete it.`), '',
         ...done.map(({ said }) => said), ...(song.leftOut.length ? ['', `Left out of the whole song: ${song.leftOut.map((one) => quoted(one, 120)).join(', ')}.`] : []),
       ].join('\n');
-    },
+    }),
   };
 }
 

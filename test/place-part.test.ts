@@ -68,6 +68,44 @@ test('while an editor is open nothing is cut, because that could be notes that a
   await hangUp();
 });
 
+/** Shows automation over the tracks, and notes every press on its switch. */
+function lines(logic: SimLogic): boolean[] {
+  const ui = logic.wires.ui!, pane = ui.pane!, pressed: boolean[] = [];
+  logic.automation.shown = true;
+  ui.pane = (seen, which, shown) => { if (which === 'Automation') pressed.push(shown); return pane(seen, which, shown); };
+  return pressed;
+}
+
+test('automation steps aside while a part is written, and is there again afterwards', async () => {
+  const { write, ask, hangUp, logic, scores } = await studio();
+  const pressed = lines(logic);
+  assert.match(await ask('logic_look'), /Automation is shown over the tracks, and then Logic doesn't tell what lies there/);
+  assert.deepEqual(pressed, [], 'whoever only looks presses nothing');
+  assert.match(await write(), /^6 notes, .*They were not played\.\n\nTrack 2 "Piano".*\n  regions: "Melody" bars 1-4; "Piano" bars 5-6\n/s);
+  assert.deepEqual([pressed, logic.automation.shown, scores().length], [[false, true], true, 2]);
+  assert.match(await write(), /^Track 2 "Piano" has something in bars 5-6 already: .* Nothing was done\. .*onTop: true\.$/);
+  assert.deepEqual([pressed, logic.automation.shown], [[false, true, false, true], true]); // also when it is refused
+  assert.match(await write({ name: undefined }), /needs its name too/);
+  assert.equal(pressed.length, 4, 'nor for a call that is wrong in itself');
+  await hangUp();
+});
+
+test('automation that cannot step aside, or cannot come back', async () => {
+  const { write, hangUp, logic, scores } = await studio();
+  const pressed = lines(logic), ui = logic.wires.ui!, { views, pane } = ui;
+  ui.views = async () => ({}); // two switches look alike, or none is there
+  assert.equal(await write(), "Automation is shown over the tracks, and then Logic doesn't tell what lies there. Nothing was done.");
+  assert.deepEqual(pressed, []);
+  ui.views = views;
+  ui.pane = async () => 'pressed'; // and nothing comes of it
+  assert.equal(await write(), "Automation is shown over the tracks, and then Logic doesn't tell what lies there. It was asked once to hide it, and it can't be seen that it did. No notes were written.");
+  assert.equal(scores().length, 1);
+  ui.pane = async (seen, which, shown) => (shown ? 'pressed' : pane!(seen, which, shown));
+  assert.match(await write(), /^6 notes, .*\n\nAutomation was hidden for this, and still is: Logic was asked once to show it, and it can't be seen that it did\. logic_show can show it again\.$/s);
+  assert.deepEqual([logic.automation.shown, scores().length], [false, 2]);
+  await hangUp();
+});
+
 test('while there may be tracks below the window nothing is begun, and if the new one lands there, the answer says so', async () => {
   const { write, ask, hangUp, logic, names } = await studio();
   const ui = logic.wires.ui!;

@@ -62,3 +62,57 @@ export async function openPane({ ui, clock }: { ui: UiWire; clock: Clock }, home
     },
   };
 }
+
+/** Automation out of the way of the regions. */
+export interface Aside {
+  /** Hides it if Logic shows it now. A tool calls this before it looks at the regions. Rejects if it can't be seen that it went. */
+  hide(): Promise<void>;
+  /** Does the tool's work, and then shows automation again if `hide` has taken it away. If that fails, the answer says so. */
+  during(work: () => Promise<string>): Promise<string>;
+}
+
+/**
+ * While Logic shows automation over the tracks, it doesn't tell what lies there
+ * [measured]. That it does once automation is hidden is a [guess]. If nobody can
+ * tell whether it is shown, nothing is pressed: then the regions say what is wrong.
+ */
+export function automationAside({ ui, clock }: { ui: UiWire; clock: Clock }, busy: () => string | undefined): Aside {
+  /** The song in which we have hidden it. */
+  let hidden: Front | undefined;
+
+  const shows = async (front: Front) => (await ui.views?.(front).catch(() => undefined))?.Automation;
+  /** Presses once, and waits until it is so. */
+  const turn = async (front: Front, shown: boolean): Promise<boolean> => {
+    await ui.pane!(front, 'Automation', shown);
+    return await until(clock, MOVES_MS, undefined, async () => ((await shows(await ui.front())) === shown ? true : undefined)) ?? false;
+  };
+  const showAgain = async (home: Front): Promise<string> => {
+    const left = (why: string) => `Automation was hidden for this, and still is: ${why.replace(/\.$/, '')}. logic_show can show it again.`;
+    try {
+      const now = await ui.front();
+      const why = busy() ?? notNow(now) ?? (sameProject(now, home) ? undefined : 'another project is in front now');
+      if (why) return left(why);
+      return await shows(now) || await turn(now, true) ? '' : left("Logic was asked once to show it, and it can't be seen that it did");
+    } catch (error) {
+      return left(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  return {
+    hide: async () => {
+      if (!ui.pane || !ui.views) return;
+      const front = await ui.front();
+      if (busy() || notNow(front) || !await shows(front)) return; // whoever asked will find that out, too, and say it better
+      hidden = front;
+      if (!await turn(front, false)) throw new Error("Automation is shown over the tracks, and then Logic doesn't tell what lies there. It was asked once to hide it, and it can't be seen that it did");
+    },
+    during: async (work) => {
+      hidden = undefined;
+      const [done] = await Promise.allSettled([work()]);
+      const problem = hidden ? await showAgain(hidden) : '';
+      if (done.status === 'fulfilled') return [done.value, problem].filter(Boolean).join('\n\n');
+      if (problem) throw new Error(`${(done.reason as Error).message} ${problem}`);
+      throw done.reason;
+    },
+  };
+}

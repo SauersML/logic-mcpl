@@ -251,6 +251,7 @@ export class SimLogic {
         },
         regions: async (seen, number) => {
           this.mustBeInFront(seen);
+          if (this.automation.shown) throw new Error("Automation is shown over the tracks, and then Logic doesn't tell what lies there"); // [measured]
           const place = (bar: number) => `${bar} ${bar === 1 ? 'bar' : 'bars'}`;
           if (number !== undefined && !this.tracks[number - 1]) throw new Error(`the tracks area shows no row for track ${number}`);
           // What was recorded on a track is one region with the track's name, in whole bars; a note may be a little early or late [guess].
