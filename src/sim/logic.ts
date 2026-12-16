@@ -876,7 +876,10 @@ export class SimLogic {
       'File > Import > MIDI File…': () => this.imports.start('midi'),
       'Edit > Cut': () => this.cut(),
       'Edit > Paste': () => this.paste(),
-      'Mix > Create Track Automation > Create 1 Automation Point for Visible Parameter': () => this.automation.point(this.selected, this.place),
+      'Mix > Create Track Automation > Create 1 Automation Point for Visible Parameter': () => {
+        this.automation.point(this.selected, this.place);
+        this.songs.edited = true;
+      },
     };
     if (!does[name] && !this.deaf.has(name)) throw new Error(`Nobody has said what ${name} does here.`);
     this.clock.after(200, () => this.deaf.has(name) || does[name]!()); // Logic takes its time after a press [guess]
