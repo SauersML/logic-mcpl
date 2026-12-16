@@ -57,7 +57,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const problem = await server.between(() => list.read(), () => list.old('An edit is under way'));
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
-  server.add(sessionTool(session, refresh), transportTool(desk), listenTool(news, () => server.mayPush));
+  server.add(sessionTool(session, refresh), transportTool(desk, list, session), listenTool(news, () => server.mayPush));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(new Mixer(surface, desk, wires.ui, clock)));
   try {
