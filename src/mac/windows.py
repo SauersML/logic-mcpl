@@ -4,13 +4,18 @@ Looking can do harm: asked about its windows while a person renames a track, Log
 them, and once it crashed when it was asked while a window was opening. So the keyboard focus is read first, nothing
 more if someone is typing, and never while windows come and go. Nothing here runs on a timer.
 """
-import ctypes, time
+import ctypes, re, time
 from contextlib import contextmanager
 from ctypes import POINTER, byref, c_bool, c_char_p, c_double, c_float, c_int32, c_long, c_uint32, c_void_p
 from urllib.parse import unquote, urlparse
 
 TEXT_FIELDS = ("AXTextField", "AXTextArea", "AXComboBox")
 DIALOGS = ("AXDialog", "AXSystemDialog")
+# A track's header is an AXLayoutItem that says 'Track 3 "Bass"', with curly quotes. Its switches are checkboxes, and a
+# stack has a triangle. Others have measured this in Logic 12.3 and 13.0 (MongLong0214/logic-pro-mcp, docs/observations);
+# we haven't yet. In other languages Logic uses other words, and then nothing is found.
+RAIL, HEADER = "Tracks header", re.compile(r"Track (\d+) “(.*)”", re.DOTALL)
+SWITCHES = {"Mute": "mute", "Solo": "solo", "Record Enable": "armed"}
 # With these errors macOS never handed the press to Logic: a bad argument, Accessibility not allowed. No other error says
 # so for sure: a pop-up button answered -25205, "no such attribute", and opened [measured].
 NOT_PRESSED = (-25201, -25211)
@@ -39,6 +44,7 @@ class Mac:
             (cf, "CFArrayGetValueAtIndex", c_void_p, c_void_p, c_long),
             (cf, "CFNumberGetValue", c_bool, c_void_p, c_long, c_void_p),
             (cf, "CFDictionaryGetValue", c_void_p, c_void_p, c_void_p), (cf, "CFRelease", None, c_void_p),
+            (cf, "CFEqual", c_bool, c_void_p, c_void_p),
             (ax, "AXIsProcessTrusted", c_bool), (ax, "AXUIElementCreateApplication", c_void_p, c_int32),
             (ax, "AXUIElementCopyAttributeValue", c_int32, c_void_p, c_void_p, POINTER(c_void_p)),
             (ax, "AXUIElementPerformAction", c_int32, c_void_p, c_void_p),
@@ -102,6 +108,10 @@ class Mac:
             raise Unread(f"Logic did not say what {attribute} is (error {error})")
         return self.value(self.own(out.value))
 
+    def same(self, one, other):
+        """Whether two references mean the same element. Each answer brings new ones."""
+        return self.cf.CFEqual(one, other)
+
     def press(self, element):
         """The error, 0 for none. Never call it twice for one wish."""
         return self.ax.AXUIElementPerformAction(element, self.name("AXPress"))
@@ -142,7 +152,7 @@ class Mac:
 
 
 class Windows:
-    """front() and menu() of src/wires.ts. `leaving` tells whether the client is gone: then nothing is pressed any more."""
+    """front(), menu() and tracks() of src/wires.ts. `leaving` tells whether the client is gone: then nothing is pressed any more."""
     def __init__(self, mac, leaving=lambda: False, sleep=time.sleep, now=time.monotonic):
         self.mac, self.leaving, self.sleep, self.now = mac, leaving, sleep, now
         self.steady = None  # the windows that were there when none came or went
@@ -166,6 +176,82 @@ class Windows:
             if error in NOT_PRESSED:
                 raise Refused(f"macOS would not press the menu item {name} (error {error})")
             return "unknown" if error else "pressed"
+
+    def tracks(self, seen):
+        """The headers from the top, as far as nobody types and no window comes or goes."""
+        get = self.mac.get
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            app = self.mac.app(pid)
+            rail = self.rail(app)
+            inside = get(rail, "AXChildren")
+            if inside is None:
+                raise Unread("Logic didn't say which tracks there are")
+            headers = [item for item in inside if get(item, "AXRole") == "AXLayoutItem"]
+
+            def selection():
+                chosen = get(rail, "AXSelectedChildren") or []
+                return [any(self.mac.same(header, one) for one in chosen) for header in headers]
+
+            chosen = selection()
+            found, shut, said = [], [], []
+            for header in headers:
+                if self.keyboard(app).get("typing") is not False or self.mac.window_numbers(pid) != self.steady or self.leaving():
+                    break
+                said.append(get(header, "AXDescription"))
+                number_and_name = HEADER.fullmatch(said[-1] or "")
+                if not number_and_name:
+                    raise Unread("a track's header doesn't say its number and name as expected")
+                track = {"number": int(number_and_name[1]), "name": number_and_name[2]}
+                if any(chosen):  # In Logic one always is. Otherwise it hasn't told us which.
+                    track["selected"] = chosen[len(found)]
+                if self.switches(header, track):
+                    shut.append(track["number"])
+                found.append(track)
+            else:
+                # A track that moves takes its name to another header, and may leave its switches behind. If both have the
+                # same name, only the selection tells, because whoever drags a track selects it [guess].
+                now = [get(header, "AXDescription") for header in headers]
+                if said != now or chosen != selection() or len(get(rail, "AXChildren") or []) != len(inside):
+                    raise Unread("the tracks changed while they were read")
+            return {"tracks": found, "all": len(found) == len(headers), "shut": shut}
+
+    def rail(self, app):
+        """Where the headers are: in the front window, level by level, and never inside regions, strips or long lists."""
+        get = self.mac.get
+        level = [window for window in get(app, "AXWindows") or [] if get(window, "AXMain")]
+        if not level:
+            raise Unread("no song is in front")
+        left = 3000
+        while level:
+            below = []
+            for element in level:
+                left -= 1
+                if left < 0:
+                    break
+                role = get(element, "AXRole")
+                if role == "AXGroup" and (get(element, "AXDescription") or "").strip() == RAIL:
+                    return element
+                if role not in ("AXLayoutItem", "AXTable", "AXOutline", "AXBrowser"):
+                    below += get(element, "AXChildren") or []
+            level = below
+        raise Unread("the front window shows no track headers, or Logic isn't in English")
+
+    def switches(self, header, track):
+        """Adds what the header's switches say. Returns whether it is a closed stack: its tracks have no headers."""
+        get, shut = self.mac.get, False
+        for child in get(header, "AXChildren") or []:
+            role = get(child, "AXRole")
+            if role == "AXDisclosureTriangle":
+                shut = get(child, "AXValue") != 1
+            elif role == "AXCheckBox":
+                switch, value = SWITCHES.get(get(child, "AXDescription")), get(child, "AXValue")
+                if switch and value in (0, 1):  # -1: silenced by another track's solo
+                    track[switch] = value == 1
+        if track.get("solo") and not track.get("mute"):
+            track.pop("mute", None)  # a soloed track shows its own mute as off, even if it is on
+        return shut
 
     def logic(self):
         found = self.mac.logics()

@@ -40,6 +40,23 @@ def song(title="Untitled - Tracks", document=None):
     return {"AXRole": "AXWindow", "AXSubrole": "AXStandardWindow", "AXMain": True, "AXModal": False, "AXTitle": title, "AXDocument": document}
 
 
+def header(number, name, stack=None, **switches):
+    """As others have seen it in Logic 13.0: mute, solo and armed are 0 or 1, and `stack` is 1 if it is open."""
+    boxes = [{"AXRole": "AXCheckBox", "AXDescription": word, "AXValue": switches.get(key, 0)}
+             for word, key in (("Mute", "mute"), ("Solo", "solo"), ("Record Enable", "armed"), ("Input Monitoring", "monitor"))]
+    arrow = [] if stack is None else [{"AXRole": "AXDisclosureTriangle", "AXValue": stack}]
+    return {"AXRole": "AXLayoutItem", "AXDescription": f"Track {number} “{name}”",
+            "AXChildren": [{"AXRole": "AXRadioButton", "AXDescription": "Has Focus"}, *arrow, *boxes, {"AXRole": "AXTextField", "AXDescription": name}]}
+
+
+def rail(*headers, selected=0):
+    """The headers as deep in the window as in Logic, beside something else."""
+    found = {"AXRole": "AXGroup", "AXDescription": "Tracks header", "AXChildren": list(headers), "AXSelectedChildren": list(headers)[selected:selected + 1]}
+    for role in ("AXScrollArea", "AXGroup", "AXSplitGroup", "AXGroup"):
+        found = {"AXRole": role, "AXChildren": [{"AXRole": "AXGroup", "AXDescription": "Inspector"}, found]}
+    return found
+
+
 def menu(title, *items):
     return {"AXTitle": title, "AXChildren": [{"AXRole": "AXMenu", "AXChildren": list(items)}]}
 
@@ -49,7 +66,7 @@ class CardboardMac:
     def __init__(self):
         self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked = [], 0, [1], [77], False, []
         self.logic = {
-            "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [song()],
+            "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [rail(header(1, "Drums"), header(2, "Bass", armed=1))]}],
             "AXMenuBar": {"AXChildren": [menu("File", {"AXTitle": "New", "AXEnabled": True}, {"AXTitle": "Save", "AXEnabled": False},
                                              {"AXTitle": "Hang", "AXEnabled": True})]},
         }
@@ -64,6 +81,9 @@ class CardboardMac:
         if isinstance(value, Exception):
             raise value
         return value() if callable(value) else value
+
+    def same(self, one, other):
+        return one is other
 
     def press(self, element):
         self.pressed.append(element["AXTitle"])
