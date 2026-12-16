@@ -82,7 +82,7 @@ export class SimImport implements DialogUi {
   /** As nearIn() in nearby.ts does it on a Mac. */
   readonly near = async (_: string, name: string): Promise<string> => {
     const there = this.disk[PARTS] ??= [];
-    if (!there.includes(name)) there.push(name);
+    for (const one of [HAND, name]) if (!there.includes(one)) there.push(one);
     return `${PARTS}/${name}`;
   };
 

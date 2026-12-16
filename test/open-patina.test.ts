@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { isPlayed, readPatina } from '../src/patina-folder.js';
 import type { SimLogic, SimOptions } from '../src/sim/logic.js';
 import { laneOf } from '../src/sim/automation.js';
+import { PARTS } from '../src/sim/import.js';
 import { midiAt } from '../src/songs.js';
 import type { Sound } from '../src/sound.js';
 import { together } from './together.js';
@@ -199,11 +200,31 @@ test('a sound file that can\'t be copied to where Logic\'s window gets to stops 
   await hangUp();
 });
 
-test('a sound file that Logic\'s window doesn\'t know yet stops it, and the answer says why and what a person can do; by its path it comes in', async () => {
-  const stale = await visit(undefined, ({ imports }) => { imports.stale.push('audio'); });
+test('the sound files are there before Logic\'s window looks into our folder for the first time, whatever comes first in the song', async () => {
+  for (const tracks of [patina.tracks, [...patina.tracks].reverse()]) {
+    const { logic, open, hangUp } = await visit(undefined, ({ imports, songs }) => {
+      imports.stale.push('audio');
+      Object.assign(songs, { patina: async () => ({ ...patina, tracks }) });
+    });
+    assert.match(await open(), /^Made "Pad and Sub"[^]*\nAll 3 tracks of Patina's song are in it now/, tracks[0]!.name);
+    assert.equal(logic.audio.filter(({ name }) => name === 'Pad and Sub rain').length, 1);
+    await hangUp();
+  }
+});
+
+test('a sound file that Logic\'s window doesn\'t know stops it, and the answer says why and what a person can do; by its path it comes in', async () => {
+  /** It has looked into our folder before, since Logic was started. */
+  const looked = ({ imports }: SimLogic) => {
+    const { folder } = imports;
+    imports.stale.push('audio');
+    Object.assign(imports, { folder: PARTS, disk: { [PARTS]: ['logic-mcpl part.mid'] } });
+    imports.look();
+    imports.folder = folder;
+  };
+  const stale = await visit(undefined, looked);
   assert.match(await stale.open(), /^Only in part: .* Finished and saved: "pad", "sub"\. It stopped at "rain \(audio\)": Stopped at "Pad and Sub rain": .*The window shows no "Pad and Sub rain\.wav"\. It never shows a file that is newer than its first look at a folder, until Logic is started again\. The window is closed again\. .* Someone can drag this file from the Finder to bar 1 of that track instead: "[^"]*Pad and Sub rain\.wav"\. /);
   await stale.hangUp();
-  const byPath = await visit(undefined, ({ imports }) => { imports.stale.push('audio'); imports.takesPaths = true; });
+  const byPath = await visit(undefined, (logic) => { looked(logic); logic.imports.takesPaths = true; });
   await byPath.open();
   assert.deepEqual(await byPath.song(), WHOLE);
   await byPath.hangUp();
