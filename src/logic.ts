@@ -42,14 +42,27 @@ export interface Session {
   tracks: Track[];
 }
 
+/** A note in a part. Time is in Logic's ticks, 960 to a quarter note: a triplet has no exact length in beats. */
 export interface Note {
-  /** Beats from the start of the part; 0 is its first beat. */
+  /** Ticks from the start of the part's first bar. */
   start: number;
-  /** Length in beats. */
+  /** Length in ticks. */
   length: number;
   /** MIDI note number. Logic calls 60 "C3". */
   pitch: number;
+  /** 1 to 127. */
   velocity: number;
+}
+
+/** Notes for one track, in one time signature. */
+export interface Part {
+  /** The bar of the song it starts in. */
+  from: number;
+  /** How many bars it covers, silence included. */
+  bars: number;
+  /** "4/4", "6/8". */
+  time: string;
+  notes: Note[];
 }
 
 /** What an edit did. `confirmed` is true only when Logic itself showed the new value. */
