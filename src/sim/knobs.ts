@@ -41,15 +41,13 @@ export class SimKnobs implements Knobs {
     return { track, plugin: one.plugin, ...(one.slot !== undefined && { slot: one.slot }), name, shows: shows(place) };
   };
 
-  set = async ({ track, name, plugin, slot }: FoundKnob, wish: string, cancelled?: AbortSignal): Promise<{ done: boolean; shows: string }> => {
+  set = async ({ track, name, plugin, slot }: FoundKnob, wish: string): Promise<{ done: boolean; shows: string }> => {
     const one = this.the(track, name, plugin, slot), goal = read(wish)?.value;
     if (goal === undefined) throw new Error(`"${wish}" is not a number. Nothing was turned`);
     await this.takes(TURN_MS);
-    if (!cancelled?.aborted) {
-      this.turned.push(wish);
-      const off = (place: number) => Math.abs(read(one.shows(place))!.value - goal);
-      if (off(one.place) > 0) one.place = Array.from({ length: this.places + 1 }, (_, i) => i / this.places).reduce((best, place) => (off(place) < off(best) ? place : best));
-    }
+    this.turned.push(wish);
+    const off = (place: number) => Math.abs(read(one.shows(place))!.value - goal);
+    one.place = Array.from({ length: this.places + 1 }, (_, i) => i / this.places).reduce((best, place) => (off(place) < off(best) ? place : best));
     const shows = one.shows(one.place);
     return { done: fits(shows, wish), shows };
   };

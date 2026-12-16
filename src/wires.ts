@@ -221,8 +221,6 @@ export interface MenuItem {
 export interface Marks {
   /** In ticks from bar 1. */
   notes: { at: number; pitch: number }[];
-  /** The knobs of its plug-in that move. */
-  lines: { knob: string; points: [at: number, value: number][] }[];
 }
 
 /**
@@ -236,8 +234,6 @@ export interface Understudy {
   offer(sound: string, plugIn: { makerName: string; name: string }, song: string): Promise<string[]>;
   /** Puts the part of this name out of a MIDI file onto it, as one region with that name, where it is in the file. */
   notes(seen: Front, file: string, part: string): Promise<'pressed' | 'unknown'>;
-  /** Draws a line for a knob of its plug-in, straight from point to point. Rejects if there is one. */
-  line(seen: Front, knob: string, points: [at: number, value: number][]): Promise<'pressed' | 'unknown'>;
 }
 
 export interface Region {
