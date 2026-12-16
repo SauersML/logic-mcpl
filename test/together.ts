@@ -25,7 +25,7 @@ export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { t
   prepare?.(logic);
   const up = new PassThrough();
   const down = new PassThrough();
-  const served = serve(McplConnection.fromStreams(up, down), logic.wires, { bounces });
+  const served = serve(McplConnection.fromStreams(up, down), logic.wires, { bounces, songs: { folder: '/Music/Logic', shelf: logic.songs } });
   const host = McplConnection.fromStreams(down, up);
   const events: PushEventParams[] = [];
   host.on('request', (request) => {

@@ -116,7 +116,7 @@ function velocityOf(text: string | undefined, otherwise: number): number {
 }
 
 /** Ticks in a bar, and how many beats it has. */
-function meter(time: string): { beats: number; bar: number } {
+export function meter(time: string): { beats: number; bar: number } {
   const m = /^(\d{1,2})\/(1|2|4|8|16|32)$/.exec(time);
   if (!m || Number(m[1]) < 1) throw new Error(`"${time}" is not a time signature. Write it like 4/4 or 6/8`);
   return { beats: Number(m[1]), bar: Number(m[1]) * (QUARTER * 4 / Number(m[2])) };
