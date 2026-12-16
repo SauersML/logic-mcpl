@@ -4,8 +4,8 @@ import type { Session } from '../logic.js';
 import { temposOf, writeSong } from '../midifile.js';
 import type { Beginning, TempoChange } from '../midifile.js';
 import type { Tool } from '../server.js';
-import { closeSong, openFile, songIn, until } from '../songs.js';
-import type { SongDisk } from '../songs.js';
+import { Unsaved, closeSong, neverSaved, openFile, songIn, until } from '../songs.js';
+import type { OurSongs, SongDisk } from '../songs.js';
 import { quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, UiWire } from '../wires.js';
 import { notNow } from './add-track.js';
@@ -47,10 +47,12 @@ export interface Shelf extends SongDisk {
   read(path: string, markers: string[]): Promise<Saved | undefined>;
 }
 
-export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogUi; clock: Clock }, session: () => Session, { folder, shelf, saw, told }: {
+export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogUi; clock: Clock }, session: () => Session, { folder, shelf, ours, saw, told }: {
   /** Where the songs go. */
   folder: string;
   shelf: Shelf;
+  /** Gets each song that is saved. */
+  ours: OurSongs;
   saw: Saw;
   /** Hears what the saved song says about itself. */
   told(saved: Saved): void;
@@ -107,7 +109,13 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     if (old !== null) {
       const { state } = session().transport;
       if (state !== 'stopped') throw new Error(`${state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first'}. Nothing was done.`);
-      seen = await closeSong(stage, seen, cancelled).catch((error: Error) => { throw new Error(`${error.message}${/Nothing was done\.$/.test(error.message) ? '' : ' No new song was made.'}`); });
+      const before = seen;
+      seen = await closeSong(stage, seen, cancelled).catch((error: Error) => {
+        if (error instanceof Unsaved && !neverSaved(before)) {
+          if (ours.has(before)) throw new Error(`${quoted(old, 100)} has something unsaved, so it stays open. logic_save saves it, and then you can ask again. Nothing was done.`);
+          throw new Error(error.message.replace(/Nothing was done\.$/, `If they want it saved, logic_save does that with name: ${quoted(old, 100)}. Nothing was done.`));
+        }
+        throw new Error(`${error.message}${/Nothing was done\.$/.test(error.message) ? '' : ' No new song was made.'}`); });
       closed = ` ${quoted(old, 100)} is closed. It had nothing unsaved.`;
     }
 
@@ -134,6 +142,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     const song = join(folder, `${name}.logicx`);
     const saved = await until(clock, WRITES_MS, cancelled, () => shelf.read(song, markers.map((marker) => marker.name)));
     if (!saved) throw new Error(`Unknown: the new song is open in Logic, and Save was pressed once, but there is no complete song at ${quoted(song, 300)} yet. It may still come. Look there, and don't make it again.${closed}`);
+    ours.add(song);
     await shelf.clear(path).catch(() => {});
 
     // Logic never tells us a song's tempo. Its file does.

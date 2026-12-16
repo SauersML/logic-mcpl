@@ -22,6 +22,8 @@ const RATE = 44_100;
 const HANGS = 480;
 /** How loud one note at full velocity is. Eight of them fit. */
 const TONE = 0.12;
+/** The song that is open at the beginning. It is on the disk, so that it can be saved: nobody is there to give it a name. */
+const FIRST = '/Music/Logic/Pretended song.logicx';
 
 export const PRETENDED = 'This Logic is only pretended: nobody\'s song is here, so try whatever you like. Time goes about ten times as fast, and a bounce holds plain tones in place of the instruments. A song that you make is kept only until this program ends. '
   + 'Don\'t tell anybody that something is in their Logic now. ';
@@ -29,7 +31,9 @@ export const PRETENDED = 'This Logic is only pretended: nobody\'s song is here, 
 /** `folder` gets a folder "Bounces". */
 export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk }; songs: { folder: string; shelf: Shelf } } {
   const logic = new SimLogic();
-  logic.front.title = 'Pretended song - Tracks';
+  const first = { tempo: 120, beats: 4, unit: 4, markers: [], tracks: 0 };
+  logic.songs.put(FIRST, { song: first });
+  logic.songs.show(first, FIRST);
   const { clock, wires, bounce } = logic;
   const bounces = join(folder, 'Bounces');
   mkdirSync(bounces, { recursive: true });
@@ -88,7 +92,7 @@ function lastBar(logic: SimLogic): number {
 
 /** Ticks in a bar, and where in the file a tick comes, in samples from bar 1. */
 function timesOf({ songs, front, tempo }: SimLogic): { bar: number; placeOf(tick: number): number } {
-  const song = songs.files.get(front.project?.replace(/\/$/, '') ?? '')?.song; // the first song has no file
+  const song = songs.files.get(front.project?.replace(/\/$/, '') ?? '')?.song;
   const tempos = song?.tempos?.length ? song.tempos : [{ at: 0, bpm: tempo }];
   return {
     bar: song ? meter(`${song.beats}/${song.unit}`).bar : 4 * 960,

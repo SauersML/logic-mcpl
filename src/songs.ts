@@ -18,6 +18,8 @@ const LOGIC = {
   save: ['File', 'Save'],
   close: ['File', 'Close Project'],
   cancel: 'Cancel',
+  /** How the question about an unsaved song begins [measured, and in Logic's own files]. */
+  unsaved: /^Do you want to save /,
   /** A song without a name of its own has a file all the same. When it closes, Logic asks, and may delete that [measured]. */
   unnamed: /^Untitled\b/,
 };
@@ -33,6 +35,8 @@ export interface Times { born: number; written: number }
 export interface SongDisk {
   /** Undefined if nothing is there. */
   times(path: string): Promise<Times | undefined>;
+  /** What time it is for those, in ms. Our own clock begins somewhere else. */
+  now(): number;
 }
 
 /** A song is a folder. What is in it when it is saved, is in one file for each of its alternatives [measured]. */
@@ -49,9 +53,29 @@ export const songDisk: SongDisk = {
     const written = files.flatMap((file) => (file ? [file.mtimeMs] : []));
     return { born: all.birthtimeMs, written: Math.max(0, ...written) };
   },
+  now: Date.now,
 };
 
 export interface Stage { ui: UiWire; clock: Clock; disk: SongDisk }
+
+/** The songs that this server has made since it started. Their files tell, because a title proves nothing. */
+export class OurSongs {
+  private readonly paths = new Set<string>();
+
+  add(path: string): void {
+    this.paths.add(plain(path));
+  }
+
+  has({ project }: Front): boolean {
+    return !!project && this.paths.has(plain(project));
+  }
+}
+
+/** A song stays open, because Logic asked whether to save it. */
+export class Unsaved extends Error {}
+
+/** Whether the song in front has no name of its own yet. */
+export const neverSaved = (front: Front) => !front.project || LOGIC.unnamed.test(songName(front)!);
 
 /**
  * The song in front: its name, null if none is open, or undefined if that
@@ -64,12 +88,16 @@ export function songIn(front: Front): string | null | undefined {
   return songName(front);
 }
 
-/** Saves the song in front where it already is. Resolves once the disk has it. Presses nothing else, whatever Logic asks. */
-export async function saveSong({ ui, clock, disk }: Stage, seen: Front, cancelled: AbortSignal): Promise<void> {
+/**
+ * Saves the song in front where it already is. Resolves once the disk has it,
+ * with when it was written, and when the time before. Presses nothing else,
+ * whatever Logic asks.
+ */
+export async function saveSong({ ui, clock, disk }: Stage, seen: Front, cancelled: AbortSignal): Promise<{ path: string; before: number; written: number }> {
   const name = open(seen);
   const path = seen.project && plain(seen.project);
-  const before = path && !LOGIC.unnamed.test(songName(seen)!) ? await disk.times(path) : undefined;
-  if (!path || !before) throw new Error(`${name} has never been saved under a name of its own, so the person has to do that. Nothing was done.`);
+  const before = path && !neverSaved(seen) ? await disk.times(path) : undefined;
+  if (!path || !before) throw new Error(`${name} has never been saved under a name of its own, so the person has to do that first, with File > Save As… in Logic. Nothing was done.`);
   stopIf(cancelled);
   await ui.menu(LOGIC.save, seen); // it rejects if nothing was pressed; the disk tells the rest
   let last = 0;
@@ -81,7 +109,7 @@ export async function saveSong({ ui, clock, disk }: Stage, seen: Front, cancelle
     last = written;
     return written > before.written && still && !asked ? true : undefined; // the same twice: it isn't being written any more
   });
-  if (done) return;
+  if (done) return { path, before: before.written, written: last };
   if (asked) throw new Error(`Unknown: ${name} should be saved, and now Logic shows a window: ${quoted(asked, 300)} We pressed nothing in it. The person has to look.`);
   throw new Error(`Unknown: Save was pressed once for ${name}, but its file is ${last > before.written ? 'still changing' : 'as old as before. Perhaps there was nothing to save'}. Ask the person to look before you go on.`);
 }
@@ -114,7 +142,7 @@ export async function closeSong({ ui, clock }: Stage, seen: Front, cancelled: Ab
       const front = await ui.front();
       return front.dialog === null && sameProject(front, seen) ? true : undefined;
     });
-    if (back) throw new Error(`${name} is still open, because Logic asked: ${asked} We answered Cancel, since only the person can decide that. Ask them. Nothing was done.`);
+    if (back) throw new (LOGIC.unsaved.test(now.dialog!) ? Unsaved : Error)(`${name} is still open, because Logic asked: ${asked} We answered Cancel, since only the person can decide that. Ask them. Nothing was done.`);
   }
   throw new Error(`Logic asks something because ${name} should close: ${asked} Only the person can decide that, and nothing else works in Logic until then. Ask them.`);
 }
