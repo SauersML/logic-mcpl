@@ -39,7 +39,6 @@ import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { doTool } from './tools/do.js';
 import { canAddEffects, effectTool } from './tools/effect.js';
-import { eventsTool } from './tools/events.js';
 import { findTool } from './tools/find.js';
 import { canImportAudio, importAudioTool } from './tools/import-audio.js';
 import type { Listen } from './tools/import-audio.js';
@@ -49,6 +48,7 @@ import { canSetLocators, locatorsTool } from './tools/locators.js';
 import { lookTool } from './tools/look.js';
 import { newSongTool } from './tools/new-song.js';
 import type { Saved, Shelf } from './tools/new-song.js';
+import { notifyTool } from './tools/notify.js';
 import { canLay, openPatinaTool } from './tools/open-patina.js';
 import { openSongTool } from './tools/open-song.js';
 import { canPlayThrough, playThroughTool } from './tools/play-through.js';
@@ -200,7 +200,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   // Logic never tells us the tempo, but its clock shows it while we play.
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
-    sessionTool(session, refresh), eventsTool(news, () => server.mayPush),
+    sessionTool(session, refresh), notifyTool(news, () => server.mayPush),
     transportTool(desk, list, session), addTrackTool(wires, saw, mixer, rename),
     canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(OURS), read: parts.read ?? ((path) => readFile(path)), lookAt, saw, ours: tracks, rename, time: () => session().timeSignature }) : writePartTool(wires, desk, session, saw, timed, mixer, tracks),
     findTool(texts, server, sounds, pluginWindows),
