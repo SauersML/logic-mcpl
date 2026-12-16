@@ -45,11 +45,13 @@ Everything here works in the pretended Logic. That one is made from public docum
 |---|---|
 | Connect, and see where the playhead stands | yes |
 | Make a new song with a tempo, time signature and markers | not yet |
-| See the tracks: names, muted, soloed, armed, selected | not yet |
+| See the tracks: names, muted, soloed, armed, selected | not yet through the server. The part of it that reads Logic's window has read three tracks there, started by a script of ours |
+| See the song as a map, and open the piano roll or the Mixer | not yet |
 | See and set volume, pan, mute and solo | not yet |
 | Play, stop and record | not yet |
 | Write a part | not yet |
 | Bounce to a WAVE file | not yet |
+| Save a song where it already is, with a picture of its window if you like | not yet |
 | Find a command or a sound by what it does | yes; it only reads Logic's own files |
 
 **Only with `--pretend` so far, until it has been tried in the real Logic:** choosing a track's sound, volume and pan that move during the song (automation), bringing in audio files, reading the knobs of a plug-in, and any other command of Logic's menu bar.
