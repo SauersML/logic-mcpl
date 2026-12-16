@@ -58,7 +58,7 @@ export function pluginTool(ui: Readable, mixer: Pick<Mixer, 'select'>, session: 
       const whose = `${quoted(holds, 60)}${effect === undefined ? '' : ` in slot ${effect + 1}`} on track ${number} ${quoted(name, 60)}`;
       if (!set) return knobsOf(whose, await ui.strip.knobs(seen, where));
       if (!turns) throw new Error(`Knobs can't be turned here yet. ${nothing}`);
-      return withPlugIn(ui, seen, where, (open) => granted(whose, open, set, cancelled));
+      return withPlugIn(ui, seen, where, () => notAtRest(session().transport), (open) => granted(whose, open, set, cancelled));
     },
   };
 }
@@ -105,7 +105,7 @@ async function granted(whose: string, { knobs, turn }: OpenPlugIn, set: Wish[], 
     const left = (from: number) => (from < wishes.length ? ` Not tried: ${wishes.slice(from).map((one) => `"${called(knobs, one.knob)}"`).join(', ')}.` : '');
     const done = said.length ? `${whose}: ${said.join(', ')}. ` : '';
     if (cancelled.aborted) throw new Error(`${done}Cancelled.${left(i)}`);
-    const result = await turn(knob, to, cancelled).catch((error: unknown) => { throw new Error(`${done}${whyOf(error)}${left(i)}`); });
+    const result = await turn(knob, to, cancelled).catch((error: unknown) => { throw new Error(`${done}${whyOf(error).replace(/\.?$/, '.')}${left(i)}`); });
     if (!result.done) throw new Error(`${done}${notDone(name, to, result)}${left(i + 1)}`);
     const [before, after] = [says(result.before), says(result.after!)];
     said.push(`${name} ${after}${same(before, after) ? ' already' : ` (was ${before})`}`);
@@ -113,8 +113,9 @@ async function granted(whose: string, { knobs, turn }: OpenPlugIn, set: Wish[], 
   return `${whose}: ${said.join(', ')}.`;
 }
 
-function notDone(name: string, to: string, { before, after, back, unknown, saw }: Turned): string {
+function notDone(name: string, to: string, { before, after, back, unknown, halted, saw }: Turned): string {
   if (unknown || !after) return `Unknown: ${name} was being turned, and Logic hasn't said where it is now. Before, it was at ${says(before)}. Look with this tool before you try again.`;
+  if (halted) return `${halted}. ${name} was on its way to ${quoted(to, 40)} then, and stands at ${says(after)} (was ${says(before)}).`;
   const words = saw.filter(Boolean).slice(0, 24).map((text) => quoted(text, 40));
   return `${name} never showed ${quoted(to, 40)}. It is ${back ? 'back ' : ''}at ${says(after)}${back ? '' : `, the nearest it has (was ${says(before)})`}.`
     + (back && words.length ? ` On the way it showed ${words.join(', ')}.` : '');

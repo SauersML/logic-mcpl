@@ -10,13 +10,14 @@ const row = (...words: string[]): Words => (place) => words[Math.min(words.lengt
 /** A knob with so many steps, and every place it was turned to. `told`: the steps it seems to have, or none. */
 function knob(shows: Words, place: number, steps = 1000, told: number | undefined = steps) {
   const turns: number[] = [], stand = (at: number): Stand => ({ place: at, shows: shows(at) });
-  return { turns, wish: (wish: string, turn?: (at: number, turns: number[]) => Stand | undefined, cancelled?: AbortSignal): Promise<Fulfilled<Stand>> => fulfil({
+  return { turns, wish: (wish: string, turn?: (at: number, turns: number[]) => Stand | undefined, cancelled?: AbortSignal, halt?: () => string | undefined): Promise<Fulfilled<Stand>> => fulfil({
     now: stand(place), ...told && { step: 1 / told },
     async turn(there) {
       const at = Math.round(there * steps) / steps;
       turns.push(at);
       return turn ? turn(at, turns) : stand(at);
     },
+    halt,
   }, wish, cancelled) };
 }
 
@@ -82,6 +83,20 @@ test('if Logic falls silent on the way, the wish is unknown; before the first mo
   const shut = await knob(hertz, 0.5).wish('4 kHz', (at, turns) => { if (turns.length === 3) throw new Error('shut'); return { place: at, shows: hertz(at) }; });
   assert.equal(shut.unknown, true);
   await assert.rejects(knob(hertz, 0.5).wish('4 kHz', () => { throw new Error('The window is shut'); }), /window is shut/);
+});
+
+test('once it may not be moved any more, it stays where it is, also if the call is cancelled then', async () => {
+  for (const wish of ['4 kHz', '40 kHz', '30 % of its range']) for (const most of [0, 1, 3]) {
+    const one = knob(hertz, 0.5), stop = new AbortController();
+    const asked = one.wish(wish, undefined, stop.signal, () => { if (one.turns.length < most) return undefined; stop.abort(); return 'Logic is playing'; });
+    if (!most) await assert.rejects(asked, /^Error: Logic is playing$/);
+    else if (wish.includes('%')) assert.equal((await asked).done, true, 'one turn is all it needs');
+    else {
+      const { done, halted, unknown, back, after } = await asked;
+      assert.deepEqual([done, halted, unknown, back, after], [false, 'Logic is playing', undefined, undefined, { place: one.turns.at(-1), shows: hertz(one.turns.at(-1)!) }]);
+    }
+    assert.ok(one.turns.length <= most, `${wish}: ${one.turns.length} turns`);
+  }
 });
 
 test('cancelled on the way, the knob goes back', async () => {

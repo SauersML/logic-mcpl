@@ -1,9 +1,11 @@
 import { isThere, letters, pathOf, saysSo, whatThere } from '../instruments.js';
 import type { Chosen, Instrument, Setting } from '../instruments.js';
+import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import { canReadKnobs, canTurnKnobs, says, withPlugIn } from '../plug-in.js';
+import type { Halt } from '../plug-in.js';
 import type { Tool } from '../server.js';
 import { decibels, quoted } from '../view.js';
 import type { Clock, Front, Send, SendSlot, SendsUi, UiWire } from '../wires.js';
@@ -74,7 +76,9 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
     const put: InSlot = at < 0 ? await addEffect({ ui, clock }, { whose, seen, before: strip, cancelled, again: AGAIN }, instrument)
       : { now: seen, strip, at, label: strip.effects[at]!, said: `${whose} has ${quoted(instrument.name, 60)}.` };
     const how = path ? await loadSetting(ui, put, path, cancelled, AGAIN) : 'It is as Logic starts it.';
-    return `${put.said} ${how} ${await onlyTheRoom(ui, put, cancelled)}`;
+    const halt = () => notAtRest(session().transport), dry = await onlyTheRoom(ui, put, halt, cancelled), plays = halt();
+    if (plays) throw new Error(`Only in part: ${put.said} ${how} Its Dry may not be turned down yet. ${plays}`); // so the room isn't ready, and the next call does it
+    return `${put.said} ${how} ${dry}`;
   }
 
   const sent = (bus: string, track: string) => watch({ ui, clock }, (now) => ui.sends.look(now, track), (sends) => `its strip shows ${sends.map((one) => one.bus).join(', ') || 'no sends'}, not ${bus}`);
@@ -183,13 +187,13 @@ async function mustLead(sends: SendsUi, now: Front, track: string, bus: string):
 }
 
 /** The tracks are heard already. If their dry sound came out of the room once more, they would only get louder. It never rejects, for the room is there all the same. */
-async function onlyTheRoom(ui: Sending, { strip, at, label }: InSlot, cancelled: AbortSignal): Promise<string> {
+async function onlyTheRoom(ui: Sending, { strip, at, label }: InSlot, halt: Halt, cancelled: AbortSignal): Promise<string> {
   const unsure = (why: string) => `Whether the dry sound comes out of it, too, isn't known (${why.replace(/\.$/, '')}). If so, the tracks get louder, and the person can turn Dry down in its window.`;
   if (!canTurnKnobs(ui)) return unsure("its knobs can't be reached from here yet");
   try {
     const seen = await ui.front(), asks = notNow(seen);
     if (asks) return unsure(asks);
-    return await withPlugIn(ui, seen, { track: strip.name, holds: label, effect: at }, async ({ knobs, turn }) => {
+    return await withPlugIn(ui, seen, { track: strip.name, holds: label, effect: at }, halt, async ({ knobs, turn }) => {
       const dry = knobs.filter(({ name }) => /^dry(?: level| signal)?$/i.test(name.trim()));
       if (dry.length !== 1) return unsure(`it has ${dry.length ? 'several knobs' : 'no knob'} called Dry`);
       const { done, after } = await turn(dry[0]!, '0 % of its range', cancelled);

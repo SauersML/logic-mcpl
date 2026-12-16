@@ -21,22 +21,27 @@ export interface OpenPlugIn extends PlugInKnobs {
   turn(knob: PlugInKnob, wish: string, cancelled?: AbortSignal): Promise<Turned>;
 }
 
+/** Why no knob may be turned now, as when somebody has begun to play. Asked before each turn, for one wish can take many. */
+export type Halt = () => string | undefined;
+
 /** Keeps the plug-in's window open for as long as `work` takes. `only`: just this knob is read, which is quicker. */
-export async function withPlugIn<T>(ui: Turnable, seen: Front, slot: PlugInSlot, work: (open: OpenPlugIn) => Promise<T>, only?: Pick<PlugInKnob, 'name' | 'row'>): Promise<T> {
+export async function withPlugIn<T>(ui: Turnable, seen: Front, slot: PlugInSlot, halt: Halt, work: (open: OpenPlugIn) => Promise<T>, only?: Pick<PlugInKnob, 'name' | 'row'>): Promise<T> {
   const { drawn = false, ...found } = await ui.strip.knobs(seen, slot, { keep: true, only });
   try {
-    return await work({ ...found, turn: (knob, wish, cancelled) => turned(ui, seen, slot.track, knob, wish, cancelled) });
+    return await work({ ...found, turn: (knob, wish, cancelled) => turned(ui, seen, slot.track, halt, knob, wish, cancelled) });
   } finally {
     await ui.strip.shut(seen, slot.track, drawn).catch(() => undefined); // then it stays open, and that harms nothing
   }
 }
 
-async function turned(ui: Turnable, seen: Front, track: string, knob: PlugInKnob, wish: string, cancelled?: AbortSignal): Promise<Turned> {
+async function turned(ui: Turnable, seen: Front, track: string, halt: Halt, knob: PlugInKnob, wish: string, cancelled?: AbortSignal): Promise<Turned> {
   if (knob.row === undefined) throw new Error('This knob has no row in the list. Nothing was turned.');
   const at = { name: knob.name, row: knob.row };
   const to = async (what: number | string | boolean) => (await ui.strip.turn(seen, track, at, what)).knob;
   const { kind, low, high, value } = knob;
   if (kind !== 'Slider') {
+    const why = halt();
+    if (why) throw new Error(why);
     const after = await to(kind === 'CheckBox' ? onOrOff(wish) : knob.choices?.find((one) => same(one, wish)) ?? wish);
     return { before: knob, after, done: after !== undefined && same(says(after), kind === 'CheckBox' ? says({ ...knob, value: onOrOff(wish) }) : wish), ...after === undefined && { unknown: true }, saw: [] };
   }
@@ -50,6 +55,7 @@ async function turned(ui: Turnable, seen: Front, track: string, knob: PlugInKnob
       const there = low + place * (high - low), step = Math.round(there), now = await to(Math.abs(there - step) < 1e-6 ? step : there);
       return now && stand(now);
     },
+    halt,
   }, wish, cancelled);
   return { ...rest, before: before.knob, ...after && { after: after.knob } };
 }
@@ -60,8 +66,8 @@ function onOrOff(wish: string): boolean {
   return word === 'on' || word === 'true';
 }
 
-/** `Knobs` for logic_automate. A plug-in's names are remembered, so that only the first look reads all of them. `front` rejects while someone is typing or a dialog is open. */
-export function knobsInWindows(ui: Turnable, front: () => Promise<Front>): Knobs {
+/** `Knobs` for logic_automate. A plug-in's names are remembered, so that only the first look reads all of them. `front` rejects while someone is typing or a dialog is open. Reading goes on while `halt` has a reason, turning doesn't. */
+export function knobsInWindows(ui: Turnable, front: () => Promise<Front>, halt: Halt): Knobs {
   const known = new Map<string, PlugInKnob[]>();
   /** Why nobody could look at the knobs of these. */
   const unseen = new Map<string, string>();
@@ -129,14 +135,14 @@ export function knobsInWindows(ui: Turnable, front: () => Promise<Front>): Knobs
       const where = { track, holds: place!.holds, ...place!.effect !== undefined && { effect: place!.effect } };
       const turnIt = async (knob: PlugInKnob | undefined, turn: OpenPlugIn['turn']) => {
         if (!knob) throw new Error(`${quoted(plugin, 60)} has no knob ${quoted(name, 60)} any more. Nothing was turned.`);
-        const { done, after, back, unknown } = await turn(knob, wish, cancelled);
+        const { done, after, back, unknown, halted } = await turn(knob, wish, cancelled);
         // `nearest`: what was asked for lies between two steps, and this is the closer one. Without it the knob doesn't go that far, or was put back.
-        const how = { done, ...after && { shows: says(after) }, ...!done && !back && !unknown && knob.kind === 'Slider' && { nearest: true } };
+        const how = { done, ...after && { shows: says(after) }, ...halted ? { halted } : !done && !back && !unknown && knob.kind === 'Slider' && { nearest: true } };
         return how;
       };
-      if (line) return turnIt(await again(seen, where, name, true), (...what) => turned(ui, seen, track, ...what));
+      if (line) return turnIt(await again(seen, where, name, true), (...what) => turned(ui, seen, track, halt, ...what));
       const names = known.get(plugin), one = names && pick(names, name)[0];
-      return withPlugIn(ui, seen, where, ({ knobs, turn }) => turnIt((one ? knobs : pick(knobs, name))[0], turn), one && { name: one.name, row: one.row });
+      return withPlugIn(ui, seen, where, halt, ({ knobs, turn }) => turnIt((one ? knobs : pick(knobs, name))[0], turn), one && { name: one.name, row: one.row });
     },
     async during(work) {
       if (line) return work();
