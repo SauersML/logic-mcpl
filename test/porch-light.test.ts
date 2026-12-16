@@ -75,3 +75,14 @@ test('Porch Light, from the first call to the last', async () => {
     });
   });
 });
+
+test('it does not begin in a project that is not new, or with cycle on', async () => {
+  const fits = async (tracks: string[], cycle = false) => {
+    const { logic, ask } = await together('mcp', { tracks });
+    logic.setCycle(cycle);
+    await logic.clock.pass(1000);
+    const { tool, args, fine } = write().next().value as Call;
+    return fine.test(await ask(tool, args));
+  };
+  assert.deepEqual([await fits(['Deluxe Classic']), await fits(['Deluxe Classic', 'Audio 1']), await fits(['Deluxe Classic'], true), await fits([])], [true, false, false, false]);
+});

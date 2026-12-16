@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MackieSurface } from '../src/mackie.js';
 import { together } from './together.js';
 
 test('the agent plays, the person presses stop, and the agent hears it', async () => {

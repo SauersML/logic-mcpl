@@ -226,7 +226,9 @@ export interface Call {
  * minutes before you call it lost.
  *
  * Still by hand, until there are tools for it: the sounds, between the two
- * halves, and the bounce at the end. If no sounds can be chosen, leave the
+ * halves, and the bounce at the end. Leave the last track selected after the
+ * sounds: of exactly eight tracks, the desk only knows the last one for certain
+ * while it is selected. If no sounds can be chosen, leave the
  * drums out: the other six also work on the electric piano.
  */
 export function* porchLight(voices = PORCH_LIGHT): Generator<Call, void, string> {
@@ -236,7 +238,7 @@ export function* porchLight(voices = PORCH_LIGHT): Generator<Call, void, string>
 /** Returns the numbers of the new tracks. */
 export function* write(voices = PORCH_LIGHT): Generator<Call, number[], string> {
   const numbers: number[] = [];
-  yield { tool: 'logic_session', args: {}, fine: /■ Stopped/ };
+  yield { tool: 'logic_session', args: {}, fine: ONE_TRACK_AT_REST };
   for (const { part } of voices) {
     const answer = yield { tool: 'logic_write_part', args: { part, canWait: true }, fine: WRITTEN };
     numbers.push(Number(WRITTEN.exec(answer)![1]));
@@ -251,9 +253,13 @@ export function* mix(voices: Voice[], numbers: number[]): Generator<Call, void, 
     const number = numbers[i]!;
     const name = new RegExp(`^ *${number} +"([^"]*)"`, 'm').exec(session)?.[1];
     if (name === undefined) throw new Error(`Track ${number} isn't in the session, or has no name there.`);
-    yield { tool: 'logic_set_track', args: { number, name, volumeDb, pan }, fine: /^Track \d+ "[^"]*": volume -\d+\.\d dB[^:]*, pan [^:]*\.$/ };
+    yield { tool: 'logic_set_track', args: { number, name, volumeDb, pan }, fine: SET };
   }
   yield { tool: 'logic_transport', args: { action: 'to start' }, fine: /^At bar 1\.$/ };
 }
 
+/** Logic's own new song may come with cycle on and more tracks. Better to notice before the first note than after the seventh part. */
+const ONE_TRACK_AT_REST = /■ Stopped[^\n]*cycle off[^]*\n *1 +"(?![^]*\n *2 +")/;
 const WRITTEN = /^Played \d+ notes, .* of the new track (\d+)[ ,]/;
+/** If Logic doesn't write the volume, the fader still stands where we think it should: that will do. */
+const SET = /^Track \d+ "[^"]*": (volume|the fader is where) -\d+\.\d dB.*, pan .*\.$/;
