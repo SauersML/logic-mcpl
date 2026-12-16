@@ -59,12 +59,12 @@ function valueOf(shape: Shape, text: string): number {
   return value;
 }
 
-/** The cells of all lines of one shape, as a curve for a part from `origin` to `over`, in ticks of the song. Throws with every mistake, one a line. */
+/** The cells of all lines of one shape, as a curve for a part from `origin` to `over`, in ticks of the song. In a part that is late, `origin` is that much earlier. Throws with every mistake, one a line. */
 export function curveOf(shape: Shape, cells: ShapeCell[], origin: number, over: number): Curve {
   const { low, high, rest } = CONTROLS[shape];
   const wrong: string[] = [];
   const points: Point[] = [];
-  const add = (at: number, value: number, glides = false) => void points.push({ at: at - origin, value, glides });
+  const add = (at: number, value: number, glides = false) => void points.push({ at: Math.max(0, at - origin), value, glides });
   const inOrder = [...cells].sort((a, b) => a.start - b.start);
   /** The first number of the line we are in. */
   let first: number | undefined;
@@ -130,7 +130,7 @@ export function messagesOf({ curves = [], bars, time }: Part): Array<{ at: numbe
       for (let t = at + STEP; t < next.at; t += STEP) send(t, value + ((next.value - value) * (t - at)) / (next.at - at));
     }
     // A pedal left down would ring for ever. The others stay: a jump back would be heard in the last note's tail.
-    if (shape === 'pedal') send(end, rest);
+    if (shape === 'pedal') send(Math.max(end, points.at(-1)?.at ?? 0), rest); // in a late part, it may only just have gone down
     return sent;
   }).sort((a, b) => a.at - b.at);
 }
