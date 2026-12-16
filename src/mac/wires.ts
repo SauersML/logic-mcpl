@@ -134,6 +134,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       controls: async () => (await ask<Control[] | null>({ do: 'controls' })) ?? undefined,
       set: (seen, which, to) => ask<'pressed' | 'unknown'>({ do: 'change', seen, which, to }, 'unknown'),
       press: (seen, which) => ask<'pressed' | 'unknown'>({ do: 'push', seen, which }, 'unknown'),
+      file: (seen, folder, name) => ask<'pressed' | 'unknown'>({ do: 'pick', seen, folder, name }, 'unknown'),
     },
   };
   return {

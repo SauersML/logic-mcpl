@@ -194,7 +194,7 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-PRESSES = ("menu", "change", "push")  # the orders after which something may have happened
+PRESSES = ("menu", "change", "push", "pick")  # the orders after which something may have happened
 
 
 def answer(windows, order, greeters):
@@ -212,6 +212,8 @@ def answer(windows, order, greeters):
             return {"result": dialog.change(windows, order["seen"], order["which"], order["to"])}
         if order["do"] == "push":
             return {"result": dialog.push(windows, order["seen"], order["which"])}
+        if order["do"] == "pick":
+            return {"result": dialog.pick(windows, order["seen"], order["folder"], order["name"])}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
         return {"error": f"{why}. Nothing was {'changed' if order['do'] == 'change' else 'pressed'}." if order["do"] in PRESSES else str(why)}

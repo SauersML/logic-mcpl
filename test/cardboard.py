@@ -102,6 +102,12 @@ class CardboardMac:
         element[attribute] = text
         return self.error
 
+    def select(self, table, rows):
+        self.pressed.append(f"{len(rows)} selected")
+        for row in table["AXChildren"]:
+            row["AXSelected"] = any(row is one for one in rows)
+        return self.error
+
     def allowed(self):
         return MOOD != "blind"
 

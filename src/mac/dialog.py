@@ -1,14 +1,18 @@
-"""A dialog that our own press has just opened: what is in it, one change, one press of a button. helper.py uses this.
+"""A dialog that our own press has just opened: what is in it, one change, one press of a button, one file chosen.
+helper.py uses this.
 
 Every order brings the whole dialog as it was read before. It is read again first, and if anything in it is different,
 nothing happens. So a person who changes something meanwhile is never overruled, and what was checked is what is confirmed.
 """
+from unicodedata import normalize
+
 from windows import DIALOGS, NOT_PRESSED, TEXT_FIELDS, Refused, Unread
 
 KINDS = ("AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXTextField", "AXComboBox", "AXSlider", "AXStaticText")
-# A save window can show the person's files. Those are nobody's business here.
+# A window for files shows the person's own. Only pick() looks into its list, for one name, and tells of no other.
 PRIVATE = ("AXOutline", "AXBrowser", "AXList", "AXGrid", "AXMenu")
-MOST = 600  # elements in one dialog
+MOST = 600  # elements in one dialog, files in one list
+OPENS = ("Open", "Import")  # what Logic 13.0.1 calls that button, for audio and for MIDI files [measured]
 NAME_FIELD = "saveAsNameTextField"  # macOS calls it that in every save window, and nothing else
 
 
@@ -42,15 +46,88 @@ def push(windows, seen, which):
         return pressed(windows.mac.press(element), what.get("name") or "the button")
 
 
+def pick(windows, seen, folder, name):
+    """In a window for opening a file: selects this one file, looks whether it is so, and presses the button once. Only if
+    the window shows this folder. What else is in the list is never told. Refused means that the button wasn't pressed."""
+    mac, get = windows.mac, windows.mac.get
+    with mac.asking():
+        unchanged(windows, seen)
+        rows, table, _ = shelf(windows, folder)
+        ours = [row for row in rows if called_so(get, row, name)]
+        if len(ours) != 1:
+            raise Refused(f"The window shows {'more than one' if ours else 'no'} file {name!r}")
+        error = mac.select(table, ours)
+        if error in NOT_PRESSED:
+            raise Refused(f"macOS would not select {name!r} (error {error})")
+        windows.sleep(0.5)
+        # Another error says nothing, and the list may have changed: what counts is what is selected now.
+        rows, _, button = shelf(windows, folder)
+        chosen = [row for row in rows if get(row, "AXSelected") is True]
+        if len(chosen) != 1 or not called_so(get, chosen[0], name):
+            raise Refused(f"{name!r} should be selected, and nothing else, but that isn't so")
+        if get(button, "AXTitle") not in OPENS or get(button, "AXEnabled") is False:
+            raise Refused("The button that opens the file can't be pressed, or has another name")
+        if windows.leaving():
+            raise Refused("The client has left")
+        return pressed(mac.press(button), "the button")
+
+
+def shelf(windows, folder):
+    """The rows of the list in a window for opening a file, the list, and the button. It has to show this folder."""
+    get = windows.mac.get
+    dialog, homes, field = opened(windows)
+    if homes or field:  # a person looks for something here
+        raise Unread("Someone is typing in Logic")
+    if not dialog or get(dialog, "AXIdentifier") != "open-panel":
+        raise Refused("No window for opening a file is in front")
+    known = {}
+    for _, element in parts(windows.mac, dialog):
+        known.setdefault(get(element, "AXIdentifier"), []).append(element)
+    where, table, button = (known.get(one, []) for one in ("where popup", "ListView", "OKButton"))
+    if len(where) != 1 or not same_text(get(where[0], "AXValue"), folder):
+        raise Refused(f"The window doesn't show the folder {folder!r}")
+    if len(table) != 1 or len(button) != 1:
+        raise Refused("The window doesn't show its files as a list")
+    rows = [row for row in get(table[0], "AXChildren") or [] if get(row, "AXRole") == "AXRow"]
+    if len(rows) > MOST:
+        raise Refused("The folder has more in it than can be looked through")
+    return rows, table[0], button[0]
+
+
+def called_so(get, row, name):
+    """Whether this row is the file. One in an open folder further down in the list is another file."""
+    if get(row, "AXDisclosureLevel"):
+        return False
+    waiting, left = [row], 30
+    while waiting and left:
+        element, left = waiting.pop(0), left - 1
+        if get(element, "AXRole") == "AXTextField" and same_text(get(element, "AXValue"), name):
+            return True
+        waiting[:0] = get(element, "AXChildren") or []
+    return False
+
+
+def same_text(shown, wanted):
+    """The disk and the windows may write the same letter in two ways."""
+    return isinstance(shown, str) and normalize("NFC", shown) == normalize("NFC", wanted)
+
+
 def pressed(error, called):
     if error in NOT_PRESSED:
         raise Refused(f"macOS would not touch {called} (error {error})")
     return "unknown" if error else "pressed"
 
 
-def as_seen(windows, seen, which):
+def unchanged(windows, seen):
     found = read(windows)
-    if not found or [what for what, _ in found] != seen or not 0 <= which < len(found):
+    if not found or [what for what, _ in found] != seen:
+        raise Refused("The dialog is not what was seen before")
+    return found
+
+
+def as_seen(windows, seen, which):
+    found = unchanged(windows, seen)
+    if not 0 <= which < len(found):
         raise Refused("The dialog is not what was seen before")
     if found[which][0].get("enabled") is False:
         raise Refused("That is greyed out")
@@ -88,6 +165,18 @@ def choose(windows, button, called, wanted):
 
 def read(windows):
     """Pairs of what a control says and the control itself, or None without a dialog."""
+    mac = windows.mac
+    dialog, _, field = opened(windows)
+    if not dialog:
+        return None
+    found = [(described(mac.get, element, role), element) for role, element in parts(mac, dialog) if role in KINDS]
+    if field and not any(mac.same(field, element) for _, element in found):
+        raise Unread("Someone is typing in Logic")
+    return found
+
+
+def opened(windows):
+    """The one open dialog, or None, and where the keyboard is, as typing_in() says."""
     mac, get = windows.mac, windows.mac.get
     pid = windows.logic()
     if mac.screen_locked():
@@ -99,23 +188,22 @@ def read(windows):
     dialogs = [dialog for window in get(app, "AXWindows") or [] for dialog in windows.dialogs_in(window)]
     if homes and not any(mac.same(home, dialog) for home in homes for dialog in dialogs) or field and not dialogs:
         raise Unread("Someone is typing in Logic")
-    if not dialogs:
-        return None
     if len(dialogs) > 1:
         raise Unread("More than one dialog is open in Logic")
-    found, waiting, left = [], [dialogs[0]], MOST
+    return dialogs[0] if dialogs else None, homes, field
+
+
+def parts(mac, dialog):
+    """Roles and elements from the top. It doesn't look into a control, nor into a list of the person's files."""
+    waiting, left = [dialog], MOST
     while waiting:
         element, left = waiting.pop(0), left - 1
         if left < 0:
             raise Unread("The dialog has more in it than expected")
-        role = get(element, "AXRole")
-        if role in KINDS:
-            found.append((described(get, element, role), element))
-        elif role not in PRIVATE:
-            waiting[:0] = get(element, "AXChildren") or []
-    if field and not any(mac.same(field, element) for _, element in found):
-        raise Unread("Someone is typing in Logic")
-    return found
+        role = mac.get(element, "AXRole")
+        yield role, element
+        if role not in KINDS and role not in PRIVATE:
+            waiting[:0] = mac.get(element, "AXChildren") or []
 
 
 def typing_in(mac, app):

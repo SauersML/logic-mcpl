@@ -102,6 +102,14 @@ export interface DialogUi {
   set(seen: Control[], which: number, to: string | boolean): Promise<'pressed' | 'unknown'>;
   /** Presses the button `seen[which]` once, on the same terms. So what was checked is what is confirmed. */
   press(seen: Control[], which: number): Promise<'pressed' | 'unknown'>;
+  /**
+   * In a window for opening a file, which our own press has opened: selects
+   * the file `name`, checks that nothing else is selected, and presses the
+   * button once. Only if the window shows `folder`, the last name of a path,
+   * which is all it tells. Rejects if the button wasn't pressed; the file may
+   * be selected then. What else is in the folder is never told.
+   */
+  file?(seen: Control[], folder: string, name: string): Promise<'pressed' | 'unknown'>;
 }
 
 /** What may stand between us and Logic on this Mac. */

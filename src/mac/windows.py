@@ -41,6 +41,7 @@ class Mac:
             (cf, "CFStringGetCString", c_bool, c_void_p, c_void_p, c_long, c_uint32),
             (cf, "CFStringGetLength", c_long, c_void_p), (cf, "CFGetTypeID", c_long, c_void_p),
             (cf, "CFBooleanGetValue", c_bool, c_void_p), (cf, "CFArrayGetCount", c_long, c_void_p),
+            (cf, "CFArrayCreate", c_void_p, c_void_p, c_void_p, c_long, c_void_p),
             (cf, "CFArrayGetValueAtIndex", c_void_p, c_void_p, c_long),
             (cf, "CFNumberGetValue", c_bool, c_void_p, c_long, c_void_p),
             (cf, "CFDictionaryGetValue", c_void_p, c_void_p, c_void_p), (cf, "CFRelease", None, c_void_p),
@@ -123,6 +124,12 @@ class Mac:
     def put(self, element, attribute, text):
         """Writes a text into an attribute, without the keyboard. The error, 0 for none."""
         return self.ax.AXUIElementSetAttributeValue(element, self.name(attribute), self.own(self.cf.CFStringCreateWithCString(None, text.encode(), 0x08000100)))
+
+    def select(self, table, rows):
+        """Makes these the selected rows of a list. The error, 0 for none; whether it is so has to be read."""
+        keeping = ctypes.addressof(c_void_p.in_dll(self.cf, "kCFTypeArrayCallBacks"))
+        these = self.own(self.cf.CFArrayCreate(None, (c_void_p * len(rows))(*rows), len(rows), keeping))
+        return self.ax.AXUIElementSetAttributeValue(table, self.name("AXSelectedRows"), these)
 
     def allowed(self):
         """Whether the person allows Accessibility for the app that started us. This never makes macOS ask them."""
