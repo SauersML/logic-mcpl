@@ -463,6 +463,33 @@ test('a line of ours is drawn anew, and none of its old points is left', async (
   await hangUp();
 });
 
+test('with the playhead at the first place already, the line is seen all the same', async () => {
+  const { line, drawn, logic, hangUp } = await studio();
+  await line({ curve: '1 -12 ~ 3 -3 ~ 5 -9' });
+  const first = drawn(2), bass = logic.tracks[1]!;
+  /** As right after opening a song: at bar 1, and the fader shows what was saved, not where its line is. */
+  const opened = async () => {
+    logic.locate(0);
+    bass.volumeDb = -4;
+    logic.show();
+    await logic.clock.pass(5000);
+  };
+  await opened();
+  const said = await line({ curve: '1 -10 ~ 3 -2 ~ 5 -8' });
+  assert.equal(before(said), '1.1 -12.0 dB ~ 3.1 -3.0 dB ~ 5.1 -9.0 dB, and stays there to the end of the song');
+  assert.equal(logic.position, 0, 'and it is back at bar 1');
+  assert.notDeepEqual(drawn(2), first);
+
+  const theirs = await studio((logic) => { for (const [bar, db] of [[1, -20], [2, -4]] as const) { logic.locate((bar - 1) * BAR); logic.tracks[1]!.volumeDb = db; logic.automation.point(logic.tracks[1]!, logic.position); } });
+  theirs.logic.locate(0);
+  theirs.logic.tracks[1]!.volumeDb = -4;
+  theirs.logic.show();
+  await theirs.logic.clock.pass(5000);
+  assert.match(await theirs.line({ curve: '1 -12, 2 as before' }), /moves already where you want to draw: -20\.0 dB at 1\.1/, "a person's line that only moves in bar 1 isn't overlooked");
+  await theirs.hangUp();
+  await hangUp();
+});
+
 test('only some bars of it: the rest of the line stays as it was', async () => {
   const { line, drawn, logic, hangUp } = await studio();
   await line({ curve: '5 -12 ~ 9 0 ~ 13 -20, 17 as before' });
