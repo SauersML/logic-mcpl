@@ -104,8 +104,10 @@ export function knobsInWindows(ui: Turnable, front: () => Promise<Front>): Knobs
       return withPlugIn(ui, seen, { track, holds: where!.holds, ...where!.effect !== undefined && { effect: where!.effect } }, async ({ knobs, turn }) => {
         const [knob] = one ? knobs : pick(knobs, name);
         if (!knob) throw new Error(`${quoted(plugin, 60)} has no knob ${quoted(name, 60)} any more. Nothing was turned.`);
-        const { done, after } = await turn(knob, wish, cancelled);
-        return { done, ...after && { shows: says(after) } };
+        const { done, after, back, unknown } = await turn(knob, wish, cancelled);
+        // `nearest`: what was asked for lies between two steps, and this is the closer one. Without it the knob doesn't go that far, or was put back.
+        const how = { done, ...after && { shows: says(after) }, ...!done && !back && !unknown && knob.kind === 'Slider' && { nearest: true } };
+        return how;
       }, one && { name: one.name, row: one.row });
     },
   };

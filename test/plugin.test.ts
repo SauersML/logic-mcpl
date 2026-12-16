@@ -81,6 +81,10 @@ test('find and set, as logic_automate needs them', async () => {
   const mix = await knobs.find('Lead', 'Mix', 'Comp', 3);
   assert.deepEqual([mix.slot, mix.shows], [3, '50']);
   assert.deepEqual(await knobs.set(mix, '20'), { done: true, shows: '20' });
+  const volume = await knobs.find('Lead', 'Output Volume');
+  assert.deepEqual(await knobs.set(volume, '-37 dB'), { done: false, shows: '-38.0 dB', nearest: true }, 'between two steps');
+  assert.deepEqual(await knobs.set(volume, '-6.5 dB'), { done: true, shows: '-6.5 dB' });
+  assert.deepEqual(await knobs.set(volume, '40 dB'), { done: false, shows: '-6.5 dB' }, 'out of reach');
   assert.equal((await knobs.find('Lead', 'Oscillator 1 Shape (knob 2)')).shows, '0.400');
   await assert.rejects(knobs.find('Lead', 'Oscillator 1 Shape'), /several knobs called "Oscillator 1 Shape": "Oscillator 1 Shape \(knob 1\)"/);
   await assert.rejects(knobs.find('Lead', 'Wobble'), /No knob is called "Wobble" on this track\. logic_plugin lists them/);
