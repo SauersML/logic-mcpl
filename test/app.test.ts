@@ -29,7 +29,7 @@ test('a take begins and ends only by those words, and says where it goes', async
   assert.equal(await ask('logic_transport', { action: 'record' }), 'Recording on 1 "Drums". It goes on until someone stops it, or you do with endTake: true.');
   assert.equal(logic.state, 'recording');
   await logic.clock.pass(4000);
-  assert.equal(await ask('logic_transport', { action: 'stop' }), 'A take is running. To end it, stop with endTake: true. Nothing was done.');
+  assert.equal(await ask('logic_transport', { action: 'stop' }), 'A take is running. If it is yours, or the person wants it ended, stop with endTake: true. Nothing was done.');
   assert.equal(await ask('logic_transport', { action: 'play', endTake: true }), 'A take is running: somebody is recording, so wait until that has ended. Nothing was done.');
   assert.equal(logic.state, 'recording');
   assert.equal(await ask('logic_transport', { action: 'stop', endTake: true }), 'Stopped at 2 1 2 145. The take has ended.');

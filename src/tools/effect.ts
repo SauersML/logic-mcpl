@@ -69,7 +69,7 @@ const listed = (effects: string[]) => effects.map((one) => quoted(one, 40)).join
 const effectWatch = (at: { ui: Adding; clock: Clock }) => stripWatch(at, ({ name, effects }) => `the strip of ${quoted(name, 60)} shows ${listed(effects)}`);
 
 /** One more effect on the strip that is in the inspector, `before` as it was just seen there. `whose`: 'Track 2 "Waltz"'. */
-export async function addEffect({ ui, clock }: { ui: Adding; clock: Clock }, { whose, seen, before, cancelled, again = 'The same call again looks first, and adds no second one.' }: Where, wanted: Instrument): Promise<InSlot> {
+export async function addEffect({ ui, clock }: { ui: Adding; clock: Clock }, { whose, seen, before, cancelled, again = 'The same call again looks first.' }: Where, wanted: Instrument): Promise<InSlot> {
   const whenIt = effectWatch({ ui, clock });
   await ui.strip.add(seen, { track: before.name, effects: before.effects }, pathOf(wanted)).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} Nothing was added.`); });
   const came = await whenIt(({ name, effects }) => name === before.name && addedTo(before.effects, effects) !== undefined, seen, cancelled);
