@@ -3,37 +3,17 @@ import { test } from 'node:test';
 import { parsePart } from '../src/notes.js';
 import { playPart, type OnTime } from '../src/play.js';
 import { SimLogic, type SimOptions } from '../src/sim/logic.js';
-
-/** The time display, read as the manual describes it: a place is whole when no more digits come. */
-function display(logic: SimLogic): OnTime {
-  const digits = Array<number>(10).fill(0);
-  const listeners = new Set<Parameters<OnTime>[0]>();
-  let forget = () => {};
-  logic.wires.surface.onMessage(([status = 0, a = 0, b = 0]) => {
-    if (status !== 0xb0 || a < 0x40 || a > 0x49) return;
-    digits[a - 0x40] = b & 0x3f;
-    const at = logic.clock.now();
-    forget();
-    forget = logic.clock.after(5, () => tell(at));
-  });
-  const tell = (at: number) => {
-    const text = digits.map((digit) => String.fromCharCode(digit)).reverse().join('');
-    const [bar, beat, sixteenth, tick] = [text.slice(0, 3), text.slice(3, 5), text.slice(5, 7), text.slice(7)].map(Number) as [number, number, number, number];
-    if (Number.isNaN(bar + beat + sixteenth + tick)) return; // a dialog's kind, not a time
-    for (const listener of listeners) listener({ bar, beat, sixteenth, tick }, at);
-  };
-  return (listener) => (listeners.add(listener), () => void listeners.delete(listener));
-}
+import { atTheDesk } from './at-the-desk.js';
 
 async function record(text: string, options: SimOptions = {}, meanwhile: (logic: SimLogic, cancel: AbortController) => void = () => {}) {
   const logic = new SimLogic({ tracks: ['Ours'], ...options });
-  const onTime = display(logic);
+  const { desk } = atTheDesk(logic);
   await logic.clock.pass(300);
   const cancel = new AbortController();
   const part = parsePart(text);
   logic.record();
   meanwhile(logic, cancel);
-  const played = playPart(part, logic.wires, onTime, cancel.signal);
+  const played = playPart(part, logic.wires, (listener) => desk.onTime(listener), () => (cancel.signal.aborted ? 'Cancelled' : undefined));
   const result = await logic.clock.finish(played.catch((error: Error) => error), 300_000);
   if (logic.state !== 'stopped') logic.stop();
   return { result, part, notes: logic.tracks[0]!.notes };
@@ -47,10 +27,12 @@ for (const tempo of [61.3, 120, 174]) {
     const byPlace = [...notes].sort((a, b) => a.at - b.at || a.pitch - b.pitch);
     assert.equal(byPlace.length, part.notes.length);
     // In each chord the order of notes is free.
+    const late = (5 * tempo * 960) / 60_000; // the first beat of the song, on purpose
     part.notes.forEach((want, i) => {
-      const got = byPlace.filter((note) => note.pitch === want.pitch && Math.abs(note.at - want.start) <= 4)[0];
+      const more = want.start === 0 ? late : 0;
+      const got = byPlace.filter((note) => note.pitch === want.pitch && Math.abs(note.at - want.start - more) <= 4)[0];
       assert.ok(got, `note ${i} at ${want.start}`);
-      assert.ok(Math.abs(got.length - want.length) <= 6, `length of note ${i}`);
+      assert.ok(Math.abs(got.length - want.length + more) <= 6, `length of note ${i}`);
       assert.equal(got.velocity, want.velocity);
     });
   });
@@ -92,7 +74,7 @@ test('a display that makes no sense is given up on', async () => {
     again();
     return () => {};
   };
-  const played = playPart(parsePart('1 | C3 |'), logic.wires, nonsense, new AbortController().signal);
+  const played = playPart(parsePart('1 | C3 |'), logic.wires, nonsense, () => undefined);
   assert.match(String(await logic.clock.finish(played.catch((error: Error) => error))), /can't be followed|jumped/);
 });
 
@@ -142,22 +124,23 @@ test('a tempo change on the way is told', async () => {
 
 test('a display without bars and beats is said to be one', async () => {
   const logic = new SimLogic({ tracks: ['Ours'] });
-  const played = playPart(parsePart('1 | C3 |'), logic.wires, () => () => {}, new AbortController().signal);
+  const played = playPart(parsePart('1 | C3 |'), logic.wires, () => () => {}, () => undefined);
   assert.match(String(await logic.clock.finish(played.catch((error: Error) => error))), /shows no bars, beats and sixteenths that we can read/);
 });
 
 test('a display that comes up to 15 ms early or late is still followed, and that is told', async () => {
   for (const tempo of [75, 120, 174]) {
     const logic = new SimLogic({ tracks: ['Ours'], tempo });
-    const onTime = display(logic);
+    const { desk } = atTheDesk(logic);
     await logic.clock.pass(300);
     logic.record();
     let i = 0;
-    const trembling: OnTime = (listener) => onTime((shown, at) => listener(shown, at + 15 * Math.sin(7 * i++)));
+    const trembling: OnTime = (listener) => desk.onTime((shown, at) => listener(shown, at + 15 * Math.sin(7 * i++)));
     const part = parsePart('1-4 | C3 D3 E3 F3 |');
-    const played = await logic.clock.finish(playPart(part, logic.wires, trembling, new AbortController().signal));
+    const played = await logic.clock.finish(playPart(part, logic.wires, trembling, () => undefined));
     const { notes } = logic.tracks[0]!;
+    assert.equal(notes.length, 16); // not one lost in the count-in
     const off = Math.max(...notes.map((note, n) => Math.abs(note.at - part.notes[n]!.start)));
-    assert.ok(notes.length === 16 && off <= played.furthest, `${tempo} bpm: ${off} ticks off, ${played.furthest} told`);
+    assert.ok(off <= played.furthest, `${tempo} bpm: ${off} ticks off, ${played.furthest} told`);
   }
 });

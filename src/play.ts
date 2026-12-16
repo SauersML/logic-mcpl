@@ -48,6 +48,9 @@ const CLEARLY = 10;
 /** Guess. Readings this close to a line on average, in ticks, can be from an even run. */
 const EVEN = 40;
 
+/** Guess, in ms. A note that comes a moment before bar 1 is still in the count-in, and Logic may lose it. So the first beat of the song is aimed at this much late. */
+const NOT_EARLY = 5;
+
 /** Tells when Logic will be at a tick, from where it was during the last few seconds. */
 class Follower {
   private seen: Point[] = [];
@@ -120,10 +123,10 @@ function wrongDivision(what: string): Error {
  * Call it when Logic has set off. It waits for the part's first bar, plays,
  * and returns when the part's last bar is over. It throws, with every key let
  * go, when Logic's time stops, jumps, doesn't fit the part's time signature or
- * doesn't count in sixteenths,
- * or when `cancelled` is aborted.
+ * doesn't count in sixteenths, or when `over` gives a reason to stop. That is
+ * asked before every note.
  */
-export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' | 'clock'>, onTime: OnTime, cancelled: AbortSignal): Promise<Played> {
+export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' | 'clock'>, onTime: OnTime, over: () => string | undefined): Promise<Played> {
   checkPart(part);
   const [beats = 4, unit = 4] = part.time.split('/').map(Number);
   const beat = (QUARTER * 4) / unit;
@@ -148,10 +151,11 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
     if (shown.beat > beats || !follower.saw(ticks, at)) jumped ??= shown;
   });
 
-  /** Waits until Logic is at `ticks`, and returns how late we are. */
-  const until = async (ticks: number): Promise<number> => {
+  /** Waits until Logic is at `ticks`, and `more` ms after that. Returns how late we are. */
+  const until = async (ticks: number, more = 0): Promise<number> => {
     for (;;) {
-      if (cancelled.aborted) throw new Error('Cancelled');
+      const reason = over();
+      if (reason) throw new Error(reason);
       if (jumped && readings) {
         const { instead } = countsIn(readings, beat, bar);
         if (instead) throw wrongDivision(`counts in ${instead}`); // read in sixteenths, it only seems to jump
@@ -163,7 +167,7 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
       }
       const when = follower.when(ticks);
       if (when === undefined && clock.now() - began > 3000) throw new Error("Logic's time display can't be followed");
-      const left = (when ?? Infinity) - clock.now();
+      const left = (when ?? Infinity) + more - clock.now();
       if (left <= 0) return -left;
       // In short steps, because the line gets better on the way and something may happen.
       await new Promise<void>((resolve) => clock.after(left > 40 ? Math.min(left - 20, 50) : left, resolve));
@@ -173,7 +177,7 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
   let latestMs = 0;
   try {
     for (const { at, on, bytes } of events) {
-      const late = await until(at);
+      const late = await until(at, on && at === 0 ? NOT_EARLY : 0);
       if (readings) { // before the first note: in another division, every one would be in the wrong place
         const { sixteenths, instead } = countsIn(readings, beat, bar);
         if (instead) throw wrongDivision(`counts in ${instead}`);
