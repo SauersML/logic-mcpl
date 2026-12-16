@@ -16,6 +16,8 @@ const LOOKS = [400, 800, 1600, 3000];
 const REST_MS = 400;
 /** In a dialog with one of these words, only Cancel can be pressed from here. Nobody but the person agrees to terms. */
 const PRIVATE = /password|purchase|\bbuy\b|subscri|apple account|sign in|credit card|licen[cs]e agreement|terms (?:of|and)\b|\bi agree\b/i;
+/** What these work on is a step, not a selection. */
+const BACK = /\b(?:un|re)do\b/i;
 const BACK_OUT = /^(?:cancel|don.t allow|not now)$/i;
 /** Buttons that lose music or a file for good. */
 const LOSES = /don.t save|discard|replace|overwrite|revert/i;
@@ -37,6 +39,16 @@ export interface Hands { ui: UiWire; clock: Clock; session(): Session; saw: Saw;
 export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool {
   let open: Open | undefined;
   let commands: Command[] | undefined;
+
+  /** What the Edit menu works on, for a yes: regions by name and place, and notes if an editor is open, for it may have the keyboard. */
+  const chosen = async (front: Front): Promise<string> => {
+    const [regions, panes] = [await ui.regions?.(front).catch(() => undefined), await ui.panes?.(front).catch(() => undefined)];
+    if (!regions || regions.some(({ selected }) => selected === undefined)) return ", on the selected regions or notes, which can't be named from here";
+    const some = regions.filter(({ selected }) => selected);
+    const named = some.slice(0, 8).map(({ name, start, track }) => `${quoted(name, 40)} at ${start.trim()}${track === undefined ? '' : ` (track ${track})`}`).join(', ');
+    const on = some.length ? `, on region${some.length === 1 ? '' : 's'} ${named}${some.length > 8 ? ` and ${some.length - 8} more` : ''}` : ', with no region selected that is in sight';
+    return panes?.Editors === false ? on : `${on}, or on the selected notes in the editor, which can't be named from here`;
+  };
 
   const sight = async (front: Front, menus?: string[]): Promise<Sight> => {
     const bar = await ui.more!.menus(front, menus);
@@ -128,7 +140,7 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
     checksItself: true, // while a dialog is open Logic's surface is dark, and that is just when "press" is needed
     args: {
       command: { type: 'string', minLength: 2, maxLength: 200, description: 'Its name as in the menu, or its whole path: "Edit > Transpose > +1 Semitone"' },
-      yes: { type: 'string', maxLength: 600, description: 'Word for word what the refusal has asked for. Give it only if the person wants this, or if it is about your own work' },
+      yes: { type: 'string', maxLength: 1500, description: 'Word for word what the refusal has asked for. Give it only if the person wants this, or if it is about your own work' },
       press: { type: 'string', minLength: 1, maxLength: 100, description: 'Instead of a command: a button in the dialog that your last command has opened' },
     },
     run: async ({ command, yes, press }: { command?: string; yes?: string; press?: string }, cancelled) => {
@@ -148,9 +160,13 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
       if (care.kind === 'ours' && server.has(care.tool)) throw new Error(`${name} has a tool of its own here: ${care.tool}. Nothing was pressed.`);
       if (care.kind === 'never') throw new Error(`${name} is for the person alone: ${care.because}. Tell them where it is. Nothing was pressed.`);
       if (!item.on) throw new Error(`${name} is greyed out in Logic now. That often means that nothing it could work on is selected, or that another part of the window has the keyboard. Nothing was pressed.`);
-      if (/^Edit > (?:Undo|Redo)$/.test(name)) throw new Error(`Logic's Edit menu doesn't say at the moment what ${item.path[1]} would act on, so nobody could agree to it. Nothing was pressed.`);
+      if (item.path[0] === 'Edit' && isShort(before.items) && !/\b(?:un|re)do\b/i.test(item.path[1]!)) throw new Error(`${name} may act in a plug-in's window now, and not on the song. ${SHORT} Nothing was pressed.`);
+      if (/^Edit > (?:Undo|Redo)(?: ?…)?$/.test(name)) { // "Undo …" stands below "Undo" [measured], and what it does nobody knows
+        const step = lastStep(before);
+        throw new Error(`Logic's Edit menu doesn't say at the moment what ${quoted(item.path[1]!, 20)} would act on, so nobody could agree to it.${step ? ` For the last step it has ${quoted(`Edit > Undo ${step}`, 100)}.` : ''} Nothing was pressed.`);
+      }
       if (care.kind !== 'free') {
-        const target = `${name}${hits(item.path, before)}`;
+        const target = `${name}${item.path[0] === 'Edit' && !BACK.test(item.path[1]!) ? await chosen(front) : ''}${hits(item.path, before)}`;
         const because = care.kind === 'yes' ? care.because : 'it needs care';
         if (yes === undefined) throw new Error(`This needs a yes, because ${because}. If the person wants it, or if it is about your own work, call again with yes: ${JSON.stringify(target)}. Nothing was pressed.`);
         if (plain(yes) !== plain(target)) throw new Error(`That yes was for something else. Now it would be: ${JSON.stringify(target)}. Look whether that is still what is wanted. Nothing was pressed.`);
@@ -185,22 +201,28 @@ const inSong = ({ title }: Front) => (title ? `, in ${quoted(songOf(title), 60)}
 function hits(path: string[], { front, list }: Sight): string {
   const song = inSong(front);
   if (path[1] === 'Open Recent') return song.replace(', in', ', while this is open:');
-  if (/^(?:File|Logic Pro|Window|View|Record)$/.test(path[0]!) || /\b(?:un|re)do\b/i.test(path[1]!)) return song; // an Undo names what it takes back
+  if (/^(?:File|Logic Pro|Window|View|Record)$/.test(path[0]!) || BACK.test(path[1]!)) return song; // an Undo names what it takes back
   if (!list?.all) throw new Error("It can't be seen which tracks are selected, so nobody could say what this would hit. Nothing was pressed.");
   const chosen = list.tracks.filter(({ selected }) => selected);
   if (!chosen.length && list.more) throw new Error('No track that is in sight is selected, and the track list goes on below the window, so nobody could say what this would hit. Select the track first. Nothing was pressed.');
   const some = chosen.slice(0, 8).map(({ number, name = '?' }) => `${number} ${quoted(name, 40)}`).join(', ');
-  // Logic says which regions are selected, but not yet to us; and whether the keyboard is in the piano roll, nobody can tell from here.
-  const what = path[0] === 'Edit' ? ", on the selected regions or notes, which can't be named from here" : '';
-  return `${what}, with ${chosen.length ? `track ${some}${chosen.length > 8 ? ` and ${chosen.length - 8} more` : ''}` : 'no track'} selected${list.more ? ', and perhaps others below the window' : ''}${song}`;
+  return `, with ${chosen.length ? `track ${some}${chosen.length > 8 ? ` and ${chosen.length - 8} more` : ''}` : 'no track'} selected${list.more ? ', and perhaps others below the window' : ''}${song}`;
 }
+
+/** Then the Edit menu has nine items, Cut and Delete among them, and none for regions and notes [measured in Logic 13.0.1]. */
+const isShort = (items: MenuItem[]) => items.some(({ path }) => path[0] === 'Edit') && !items.some(({ path }) => path[0] === 'Edit' && path[1] === 'Select');
+const SHORT = 'Logic\'s Edit menu is the short one, as it is while a plug-in\'s window is in front. "Window > Hide All Plug-in Windows" should bring the whole one back.';
 
 /** The one item that is meant. Or what stands in its way. */
 function findItem(items: MenuItem[], asked: string, commands: () => Command[]): { item: MenuItem } | { already: string } {
   const wanted = asked.split(/\s+>\s+/).map(plain);
   const ends = (path: string[], names: string[]) => names.length <= path.length && names.every((name, i) => plain(path[path.length - names.length + i]!) === name);
   const fits = items.filter(({ path }) => ends(path, wanted));
-  const found = fits.length > 1 ? fits.filter(({ path }) => path.length === wanted.length) : fits;
+  const whole = fits.length > 1 ? fits.filter(({ path }) => path.length === wanted.length) : fits;
+  // "Undo" and "Undo …" stand in the same menu [measured]. There, and only there, every letter counts.
+  const menuOf = ({ path }: MenuItem) => path.slice(0, -1).join(' > '), last = (name: string) => straight(name).toLowerCase().trim();
+  const twins = fits.length > 1 && fits.every((one) => menuOf(one) === menuOf(fits[0]!));
+  const found = twins ? fits.filter(({ path }) => last(path.at(-1)!) === last(asked.split(/\s+>\s+/).at(-1)!)) : whole;
   if (found.length === 1) return { item: found[0]! };
   if (fits.length) throw new Error(`Logic has that in more than one menu: ${fits.slice(0, 8).map(({ path }) => path.join(' > ')).join('; ')}. Say which. Nothing was pressed.`);
   // "Show Mixer" is called "Hide Mixer" while it is shown.
@@ -213,7 +235,7 @@ function findItem(items: MenuItem[], asked: string, commands: () => Command[]): 
     : known.some(({ keys }) => keys.length) ? " By Logic's files it is a key command, and those can't be reached from here yet." : '';
   const things = items.map((item): Findable => ({ name: item.path.at(-1)!, menus: [item.path.slice(0, -1).join(' > ')] }));
   const near = new Finder(things).find(wanted.at(-1)!, 4).map(({ thing }) => `${thing.menus![0]} > ${thing.name}`);
-  throw new Error(`Logic's menu bar has no ${quoted(asked, 100)} now.${where}${near.length ? ` Nearest: ${near.join('; ')}.` : ''} Nothing was pressed.`);
+  throw new Error(`Logic's menu bar has no ${quoted(asked, 100)} now.${where}${near.length ? ` Nearest: ${near.join('; ')}.` : ''}${isShort(items) ? ` ${SHORT}` : ''} Nothing was pressed.`);
 }
 
 /** Everything about the song that is different and can be seen from outside, one sentence each. */
@@ -222,6 +244,7 @@ function differences(before: Sight, after: Sight, menu: string[]): string[] {
   const [undo, was] = [lastStep(after), lastStep(before)];
   if (undo !== undefined && was !== undefined && undo !== was) said.push(undo ? `Logic's last step is now ${quoted(undo, 80)}.` : 'There is nothing left to undo.');
   if (after.front.title !== before.front.title) said.push(`In front is now ${quoted(after.front.title || 'no window', 100)}.`);
+  if (isShort(before.items) && !isShort(after.items)) said.push('The Edit menu is the whole one again.');
   const place = (sight: Sight) => sight.items.filter(({ path }) => path[0] === menu[0]);
   const [old, now] = [place(before), place(after)];
   const [mark, marked] = [old, now].map((some) => some.find(({ path }) => path.join('>') === menu.join('>')));

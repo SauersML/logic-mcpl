@@ -23,11 +23,21 @@ async function setUp(options: SimOptions = {}) {
 test('eight bars go onto a new track, and the answer says what and where', async () => {
   const { logic, write, notes } = await setUp();
   const answer = await write(BASS);
-  assert.match(String(answer), /^Played 40 notes, E1 to A1, into bars 1-8 of the new track 2 "Inst 2", at 120 bpm\. Every track below it has moved down by one\. The playhead is at "9 1 1 \d+" now\. Logic doesn't show us the notes/);
+  assert.match(String(answer), /^Played 40 notes, E1 to A1, into bars 1-8 of the new track 2 "Inst 2", at 120 bpm\. Every track below it has moved down by one\. The playhead is at "9 1 1 \d+" now\. Nobody has checked the notes in Logic: /);
   assert.deepEqual(notes(), [0, 40, 0]);
   assert.equal(logic.state, 'stopped');
   const first = logic.tracks[1]!.notes.slice(0, 5).map((note) => [note.pitch, Math.round(note.at / 10) * 10]);
   assert.deepEqual(first, [[45, 10], [45, 960], [45, 1440], [43, 2400], [40, 3360]]);
+});
+
+test('the answer says how to see the notes, if that is possible', async () => {
+  const { logic, write } = await setUp();
+  const { ui } = logic.wires;
+  assert.match(String(await write('1 | C3 |')), / Nobody has checked the notes in Logic: logic_show with what: "piano roll" opens them for the person\. Its instrument /);
+  ui!.photo = async () => new Uint8Array();
+  assert.match(String(await write('1 | C3 |')), / opens them for the person, and then logic_look with picture: true shows them to you\. Its instrument /);
+  delete ui!.panes;
+  assert.match(String(await write('1 | C3 |')), / now\. Logic doesn't show us the notes, so listen to them\. Its instrument /);
 });
 
 test('a pad swells, and afterwards its instrument is back at rest, outside the take', async () => {
