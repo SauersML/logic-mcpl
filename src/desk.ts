@@ -25,7 +25,12 @@ type Button = 'play' | 'stop' | 'record' | 'cycle' | 'click';
 /** These undo each other, so while one is unanswered the other can't be trusted either. */
 const MOVES: Button[] = ['play', 'stop', 'record'];
 
-const START = '1 1 1 1';
+const barLine = (bar: number) => `${bar} 1 1 1`;
+const START = barLine(1);
+/** The clock has three digits for the bar. */
+const LAST_BAR = 999;
+/** Guess. So many clicks of the wheel at once, once the first has shown that a click is a bar. */
+const CLICKS = 16;
 
 /** A place as the clock shows it, all counting from 1. During a count-in the bar can be 0 or less. */
 export interface Time { bar: number; beat: number; sixteenth: number; tick: number }
@@ -131,21 +136,31 @@ export class Desk {
    * and fro between bar 1 and the cycle (manual, "Stop"), hence at most two.
    */
   toStart(): Promise<Change<Transport['position']>> {
-    return this.alone(async () => {
-      this.ready();
-      if (this.state !== 'stopped') throw refused('Logic is playing');
-      this.refuseIfLate('stop');
-      const before = this.surface.position;
-      for (let presses = 0; presses < 2 && this.surface.position !== START; presses++) {
-        const from = this.surface.position;
-        this.asked.set('position', { value: START, until: this.clock.now() + OURS_MS });
-        this.surface.press('stop');
-        // Only while stopped: if somebody presses play now, a second stop would take that away.
-        const moved = () => this.state === 'stopped' && this.surface.position !== undefined && this.surface.position !== from;
-        if (!(await this.shown(moved))) break;
+    return this.travel(START, () => this.rewind());
+  }
+
+  /**
+   * To the beginning of a bar, if stopped, with the wheel: one click is one bar
+   * (reported for older versions). Settings in Logic can make it less than that,
+   * or a jump to the end of the song. So we turn a little, look, and leave the
+   * wheel alone as soon as the clock isn't where the clicks should have brought
+   * it. Then somebody else may be moving the playhead, too.
+   */
+  toBar(bar: number): Promise<Change<Transport['position']>> {
+    return this.travel(barLine(bar), async () => {
+      if (!Number.isInteger(bar) || bar < 1 || bar > LAST_BAR) throw new RangeError(`bar must be a whole number from 1 to ${LAST_BAR}, not ${bar}`);
+      if (this.surface.isLit('scrub') !== false) throw refused('SCRUB may be on: then the wheel plays the sound under the playhead');
+      const onBarLine = () => /^(\d+) 1 1 1$/.exec(this.surface.position ?? '')?.[1];
+      if (onBarLine() === undefined && !(await this.rewind())) return;
+      let here = Number(onBarLine());
+      for (let most = 1; here !== bar; most = CLICKS) {
+        const clicks = Math.max(-most, Math.min(most, bar - here));
+        here += clicks;
+        const there = barLine(here);
+        this.asked.set('position', { value: there, until: this.clock.now() + OURS_MS });
+        this.surface.wheel(clicks);
+        if (!(await this.shown(() => this.state === 'stopped' && this.surface.position === there))) return;
       }
-      const after = this.surface.position;
-      return { before, after, confirmed: after === START };
     });
   }
 
@@ -199,6 +214,32 @@ export class Desk {
       const confirmed = await this.shown(() => near(now()));
       return { before, after: now(), confirmed };
     });
+  }
+
+  /** Moves the playhead, if stopped. */
+  private travel(to: string, move: () => Promise<unknown>): Promise<Change<Transport['position']>> {
+    return this.alone(async () => {
+      this.ready();
+      if (this.state !== 'stopped') throw refused('Logic is playing');
+      this.refuseIfLate('stop');
+      const before = this.surface.position;
+      await move();
+      const after = this.surface.position;
+      return { before, after, confirmed: after === to };
+    });
+  }
+
+  /** Whether it brought us to bar 1. */
+  private async rewind(): Promise<boolean> {
+    for (let presses = 0; presses < 2 && this.surface.position !== START; presses++) {
+      const from = this.surface.position;
+      this.asked.set('position', { value: START, until: this.clock.now() + OURS_MS });
+      this.surface.press('stop');
+      // Only while stopped: if somebody presses play now, a second stop would take that away.
+      const moved = () => this.state === 'stopped' && this.surface.position !== undefined && this.surface.position !== from;
+      if (!(await this.shown(moved))) break;
+    }
+    return this.surface.position === START;
   }
 
   private get state(): Transport['state'] {

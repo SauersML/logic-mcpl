@@ -37,9 +37,10 @@ export const STRIP_BUTTON = { arm: 0x00, solo: 0x08, mute: 0x10, select: 0x18 } 
 /**
  * Lights to read, never to press. `save` is lit while the project has unsaved
  * changes, `flip` while the faders do what the knobs did, `replace` while a
- * recording wipes what was there.
+ * recording wipes what was there, `scrub` while the wheel does more than move
+ * the playhead.
  */
-export const LIGHT = { flip: 0x32, save: 0x50, replace: 0x58, smpte: 0x71, beats: 0x72, anySolo: 0x73 } as const;
+export const LIGHT = { flip: 0x32, save: 0x50, replace: 0x58, scrub: 0x65, smpte: 0x71, beats: 0x72, anySolo: 0x73 } as const;
 
 const TOUCH = 0x68;
 /** SHIFT, OPTION, CONTROL and CMD. We never hold them, only let go of them. */
@@ -139,6 +140,8 @@ export const say = {
   /** Turn a knob: ticks to the right, or to the left if negative. */
   turn: (strip: number, ticks: number) =>
     bytes(0xb0, 0x10 + check('strip', strip, 0, STRIPS - 1), check('ticks', Math.abs(ticks), 1, 0x3f) | (ticks < 0 ? 0x40 : 0)),
+  /** One click of the big wheel. */
+  wheel: (forward: boolean) => bytes(0xb0, 0x3c, forward ? 0x01 : 0x41),
   hello: () => sysex(0x01, ...ascii(SERIAL), ...RIDDLE),
   welcome: (right: boolean) => sysex(right ? 0x03 : 0x04, ...ascii(SERIAL)),
   version: () => sysex(0x14, ...ascii('V1.00')),
@@ -233,6 +236,11 @@ export class MackieSurface {
 
   turn(strip: number, ticks: number): void {
     this.wire.send(say.turn(strip, ticks));
+  }
+
+  /** Click by click: what Logic makes of several clicks in one message isn't known. */
+  wheel(clicks: number): void {
+    for (let click = 0; click < Math.abs(clicks); click++) this.wire.send(say.wheel(clicks > 0));
   }
 
   touch(strip: number, down: boolean): void {

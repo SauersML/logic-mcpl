@@ -18,6 +18,7 @@ function studio(lights: Partial<Record<Lamp, boolean>> = STOPPED) {
   let toDesk = (_: Uint8Array) => {};
   const logic = {
     press: (_: string) => {},
+    turn: (_: number) => {},
     say: (...bytes: number[]) => toDesk(Uint8Array.from(bytes)),
     show: (lamps: Partial<Record<Lamp, boolean>>) => {
       for (const [lamp, on] of Object.entries(lamps)) toDesk(Uint8Array.of(0x90, BUTTON[lamp as Lamp], on ? 0x7f : 0));
@@ -29,6 +30,7 @@ function studio(lights: Partial<Record<Lamp, boolean>> = STOPPED) {
     send: (message) => {
       sent.push(Buffer.from(message).toString('hex'));
       const [status, id, value] = message;
+      if (status === 0xb0 && id === 0x3c) logic.turn(value === 1 ? 1 : -1);
       const button = Object.entries(BUTTON).find(([, number]) => number === id)?.[0];
       if (status !== 0x90 || value !== 0x7f || !button) return;
       pressed.push(button);
@@ -417,4 +419,86 @@ test('on the way to bar 1 we do not stop a person who presses play', async () =>
   assert.equal((await finish(desk.toStart())).confirmed, false);
   assert.deepEqual(pressed, ['stop']);
   assert.equal(desk.transport.state, 'playing');
+});
+
+/** A Logic with a wheel. `click` says where one click of it leads. */
+async function wheel(start: string, click = (bar: number, by: number) => `${bar + by}`.padStart(3) + ' 1 1  1') {
+  const room = studio();
+  const turns: number[] = [];
+  let bar = parseInt(start);
+  room.logic.say(0x90, LIGHT.beats, 0x7f);
+  room.logic.say(0x90, LIGHT.scrub, 0);
+  room.logic.clock(start);
+  room.logic.press = () => room.logic.clock(`  ${(bar = 1)} 1 1  1`);
+  room.logic.turn = (by) => {
+    turns.push(by);
+    room.logic.clock(click(bar, by));
+    bar += by;
+  };
+  await room.pass(200);
+  return { ...room, turns };
+}
+
+test('to a bar and back, one click of the wheel for each bar', async () => {
+  const { desk, turns, pressed, finish } = await wheel('  1 1 1  1');
+  assert.deepEqual(await finish(desk.toBar(40)), { before: '1 1 1 1', after: '40 1 1 1', confirmed: true });
+  assert.deepEqual(turns, Array(39).fill(1));
+  assert.deepEqual(await finish(desk.toBar(38)), { before: '40 1 1 1', after: '38 1 1 1', confirmed: true });
+  assert.deepEqual(turns.slice(39), [-1, -1]);
+  await finish(desk.toBar(38));
+  assert.equal(turns.length, 41);
+  assert.deepEqual(pressed, []);
+});
+
+test('from the middle of a bar it starts at bar 1', async () => {
+  const { desk, turns, pressed, finish } = await wheel('  9 3 2 17');
+  assert.deepEqual(await finish(desk.toBar(3)), { before: '9 3 2 17', after: '3 1 1 1', confirmed: true });
+  assert.deepEqual([pressed, turns], [['stop'], [1, 1]]);
+});
+
+test('if a click of the wheel is not a bar, one click is all it takes to find out', async () => {
+  for (const clock of ['  5 1 2  1', '200 1 1  1', '  5 1 1  1', '  9 1 1  1']) {
+    const { desk, turns, finish } = await wheel('  5 1 1  1', () => clock);
+    const change = await finish(desk.toBar(30));
+    assert.equal(change.confirmed, false, clock);
+    assert.equal(change.after, clock.trim().split(/\s+/).join(' '));
+    assert.deepEqual(turns, [1]);
+  }
+});
+
+test('the wheel rests as soon as somebody else has the playhead', async () => {
+  for (const somebody of ['plays', 'moves the playhead', 'opens a dialog'] as const) {
+    const { desk, logic, turns, pressed, pass } = await wheel('  1 1 1  1');
+    const going = desk.toBar(200);
+    while (turns.length < 1 + 16) await pass(50);
+    if (somebody === 'plays') logic.show({ play: true, stop: false });
+    if (somebody === 'moves the playhead') logic.clock(' 77 1 1  1');
+    if (somebody === 'opens a dialog') logic.clock('ALERT');
+    for (let i = 0; i < 100; i++) await pass(50);
+    assert.equal((await going).confirmed, false, somebody);
+    assert.equal(turns.length, 17, somebody);
+    assert.deepEqual(pressed, []);
+  }
+});
+
+test('the wheel stays untouched when it could do something else, or the bar is no bar', async () => {
+  const { desk, logic, turns, pressed, finish } = await wheel('  9 3 2 17');
+  for (const bar of [0, -1, 1.5, NaN, 1000]) await assert.rejects(finish(desk.toBar(bar)), RangeError);
+  logic.say(0x90, LIGHT.scrub, 1);
+  await assert.rejects(finish(desk.toBar(5)), /SCRUB/);
+  logic.say(0x90, LIGHT.scrub, 0);
+  logic.show({ stop: false, play: true });
+  await assert.rejects(finish(desk.toBar(5)), /playing/);
+  assert.deepEqual([turns, pressed], [[], []]);
+});
+
+test('each stop on the way to a bar is told as ours', async () => {
+  const { desk, finish, pass } = await wheel('  1 1 1  1');
+  const told: [unknown, boolean][] = [];
+  desk.onTransport((seen, ours) => 'position' in seen && seen.position && told.push([seen.position, ours]));
+  await finish(desk.toBar(30));
+  await pass(1000);
+  assert.ok(told.length > 0);
+  assert.ok(told.every(([, ours]) => ours), JSON.stringify(told));
+  assert.equal(told.at(-1)![0], '30 1 1 1');
 });
