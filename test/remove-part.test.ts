@@ -30,7 +30,7 @@ async function setUp({ parts = [PART], alike = false } = {}) {
   await logic.clock.pass(5000);
   song.heard();
   const names = () => logic.tracks.map(({ name, notes }) => `${name} ${notes.length}`);
-  return { ...song, names, presses: () => presses, remove: (number: number, name: string) => ask('logic_remove_part', { number, name }) };
+  return { ...song, names, presses: () => presses, remove: (number: number, name: string) => ask('logic_remove_part', { track: number, name }) };
 }
 
 test('a part is taken back with its track, and all else stays as it was', async () => {
@@ -291,7 +291,7 @@ test('who cancels before Logic has asked gets no yes', async () => {
     cancel.abort();
   };
   const tool = removePartTool(ui, logic.clock, desk, {} as Mixer, ours, (_, list, byUs, did) => ours.saw(list, byUs, did));
-  await assert.rejects(logic.clock.finish(Promise.resolve(tool.run({ number: 2, name: 'Hook' }, cancel.signal))), /^Error: Track 2 "Hook": Cancelled\. The track is still there\.$/);
+  await assert.rejects(logic.clock.finish(Promise.resolve(tool.run({ track: 2, name: 'Hook' }, cancel.signal))), /^Error: Track 2 "Hook": Cancelled\. The track is still there\.$/);
   assert.deepEqual([logic.tracks.length, logic.front.dialog], [2, null]);
 });
 

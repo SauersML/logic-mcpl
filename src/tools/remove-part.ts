@@ -142,11 +142,12 @@ export function removePartTool(ui: Ready, clock: Clock, desk: Desk, mixer: Mixer
       + 'To correct a part, write the new one first and listen, and then take back the old one.',
     effect: 'edits',
     args: {
-      number: { type: 'integer', minimum: 1, description: "The track's number in Logic's list now" },
+      track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list now" },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
     },
-    required: ['number', 'name'],
-    run: async (which: { number: number; name: string }, cancelled) => {
+    required: ['track', 'name'],
+    run: async ({ track: number, name }: { track: number; name: string }, cancelled) => {
+      const which = { number, name };
       const track = `Track ${which.number} ${quoted(which.name, 60)}`;
       const byHand = ' If the person wants it gone, they can select it and choose Track > Delete Track in Logic.';
       let nothing = 'Nothing was done.';
