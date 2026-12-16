@@ -15,10 +15,11 @@ test('what is on a track', async () => {
 
 test('every knob by name, in the words of Logic', async () => {
   const { ask } = await together('mcp', { tracks: TRACKS });
-  const said = ['"RetroSyn" on track 1 "Lead", 9 knobs.', '"Oscillator 1 Shape (knob 1)": 0.000', '"Oscillator 1 Shape (knob 2)": 0.400', 'Global:', '"Output Volume": -6.5 dB', 'Filter:', '"Cutoff": 0.484', '"Filter Type": LP 24dB Lush',
+  const said = ['"RetroSyn" on track 1 "Lead", 9 knobs.', '"Oscillator 1 Shape (knob 1)": 0.000 (0 % of its range)', '"Oscillator 1 Shape (knob 2)": 0.400 (40 % of its range)', 'Global:', '"Output Volume": -6.5 dB (56 % of its range)', 'Filter:', '"Cutoff": 0.484 (48 % of its range)', '"Filter Type": LP 24dB Lush',
     '"Mono": on', '"Filter State": Active (of Bypass, Active)', '"Width": at 25 % of its range', '"Bend": Logic doesn\'t say (Slider) (greyed out)'].join('\n');
   assert.equal(await ask('logic_plugin', { ...LEAD, plugin: 'instrument' }), said);
-  assert.equal(await ask('logic_plugin', { ...LEAD, plugin: 'retrosyn' }), said);
+  for (const plugin of ['retrosyn', 'RetroSyn > ?', 'RetroSyn >']) assert.equal(await ask('logic_plugin', { ...LEAD, plugin }), said, plugin);
+  for (const plugin of ['?', '']) assert.equal(await ask('logic_plugin', { ...LEAD, plugin }), await ask('logic_plugin', LEAD), 'what there is');
 });
 
 test('an effect, by name or by its place', async () => {

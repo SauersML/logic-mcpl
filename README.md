@@ -39,7 +39,7 @@ Chords go by name, `1-8 | {Dm7} _ _ . {Dm7}' . . . |`, and swells, bends and vib
 
 > Track 2 "Deluxe Classic": volume -8.0 dB (was about 0.0), pan L15 (was C).
 
-To see what there is before it chooses, your agent asks in the same place, and that changes nothing: `reverb` lists the reverbs, `ChromaVerb > ?` the folders that its settings are in, and `Tape Delay > ?` its settings by name, because they are in no folder. For the sound of a track it's the same: `Sculpture > ?`.
+To see what there is before it chooses, your agent asks in the same place, and that changes nothing: `reverb` lists the reverbs, `ChromaVerb > ?` the folders that its settings are in, and `Tape Delay > ?` its settings by name, because they are in no folder. For the sound of a track it's the same: `Sculpture > ?`. Once one is on a track, `logic_plugin` lists its knobs: what each says now, and where in its range it stands.
 
 ## Where it stands
 

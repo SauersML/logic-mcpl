@@ -57,6 +57,15 @@ export function instrumentCalled(asked: string): Instrument {
 
 export const pathOf = ({ name, menu }: Instrument): string[] => [...menu ? parts(menu) : [], name];
 
+/**
+ * Nothing at all, or a ">" with nothing behind it, is a question that wasn't finished, so it is the same as "?". Without its
+ * end, "ChromaVerb >" would be ChromaVerb, and that would put one on the track.
+ */
+export const finished = (said: string): string => (said.trim() ? said.replace(/\s*>\s*$/, ' > ?') : '?');
+
+/** Only the menu of a slot knows which Audio Units there are, and nobody opens that for a question. `folder`: how it is called there. */
+export const unitsThere = (folder: string): There => ({ there: `Which Audio Units there are can't be listed from here: the menu of the slot in Logic shows them. One is asked for as "${folder} > its maker > its name".` });
+
 /** "Synthesizer > Sculpture" in its parts. A ">" without spaces belongs to a name: Sculpture has "0002 LFO>pick pad". */
 export const parts = (path: string): string[] => path.split(/(?:^|\s)>(?:\s|$)/).map((part) => part.trim()).filter(Boolean);
 
@@ -87,7 +96,7 @@ export interface There { there: string; /** The one plug-in that was asked about
 export const isThere = (meant: object | string): meant is There => typeof meant === 'object' && 'there' in meant;
 
 /** `knobs`: whether logic_plugin is here. Settings are all that the disk tells; knobs can only be read in a plug-in that is on a track. */
-export const whatThere = ({ there, of }: There, knobs: boolean): string => `${there}${of !== undefined && knobs ? ` Once it is on a track, logic_plugin lists the knobs of ${of} and what each says.` : ''}`;
+export const whatThere = ({ there, of }: There, knobs: boolean): string => `${there}${of !== undefined && knobs ? ` Once it is on a track, logic_plugin lists the knobs of ${of}, what each says and where in its range it stands.` : ''}`;
 
 const listed = (names: string[]) => `${names.slice(0, 40).join(', ')}${names.length > 40 ? ` and ${names.length - 40} more` : ''}`;
 
@@ -127,9 +136,9 @@ export interface Chosen {
  * "AU Instruments > Sauers > Patina > Pad", or "Patina > Pad" if it is on the disk. Or what there is, or a sentence about why not.
  */
 export function soundCalled(asked: string, settings: (instrument: Instrument) => Setting[]): Chosen | There | string {
-  const said = parts(asked.replace(/^\s*\d+\. /, '')), name = said.at(-1); // copied with its number, "2. Sculpture > …"
-  if (name === undefined) return 'No sound was named.';
-  if (name === '?' && said.length === 1) return { there: `Logic's instruments are: ${INSTRUMENTS.map((one) => one.name).join(', ')}. "Sculpture > ?" tells the settings of one, and logic_find with among: "sounds" searches them all.` };
+  const said = parts(finished(asked.replace(/^\s*\d+\. /, ''))), name = said.at(-1); // copied with its number, "2. Sculpture > …"
+  if (name === undefined || (name === '?' && said.length === 1)) return { there: `Logic's instruments are: ${INSTRUMENTS.map((one) => one.name).join(', ')}. "Sculpture > ?" tells the settings of one, and logic_find with among: "sounds" searches them all.` };
+  if (letters(said[0]!) === 'auinstruments' && (said.length === 1 || said.slice(1, 3).includes('?'))) return unitsThere('AU Instruments');
   if (letters(said[0]!) === 'auinstruments') return settingInMenu(instrumentCalled(said.slice(0, 3).join(' > ')), said.slice(3), settings); // then its maker, then its name [measured]
   const from = said.length > 1 && INSTRUMENTS.some(({ menu }) => letters(menu!) === letters(said[0]!)) && INSTRUMENTS.some(is(said[1]!)) ? 1 : 0;
   const instrument = INSTRUMENTS.find((one) => is(said[from]!)(one) && (!from || letters(one.menu!) === letters(said[0]!)));

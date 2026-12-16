@@ -267,7 +267,7 @@ test("Retro Synth's volume goes in the whole steps it has, and nothing else move
   // Halves are looks between two steps, for -37.5 dB. It comes to rest on whole ones.
   assert.ok(logic.slots.moves.every((to) => Number.isInteger(Number(to) * 2)) && Number.isInteger(volume.place * 84), String(logic.slots.moves));
   const said = await ask('logic_plugin', { track: 1, name: 'Lead', plugin: 'RetroSyn' });
-  assert.match(said, /"Oscillator 1 Shape \(knob 1\)": 0\.000\n"Oscillator 1 Shape \(knob 2\)": 0\.400\n/);
-  assert.match(await ask('logic_plugin', { track: 1, name: 'Lead', plugin: 'Comp' }), /"Output Volume": 10$/m);
+  assert.match(said, /"Oscillator 1 Shape \(knob 1\)": 0\.000 \(0 % of its range\)\n"Oscillator 1 Shape \(knob 2\)": 0\.400 \(40 % of its range\)\n/);
+  assert.match(await ask('logic_plugin', { track: 1, name: 'Lead', plugin: 'Comp' }), /"Output Volume": 10 \(12 % of its range\)$/m);
   await hangUp();
 });

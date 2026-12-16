@@ -71,7 +71,7 @@ test('each of them is listed by name, with a value in words', async () => {
     const { ask, hangUp } = await start();
     await ask(`logic_${tool}`, { ...PAD, [tool]: what });
     const said = await ask('logic_plugin', { ...PAD, plugin: says });
-    assert.ok(said.split('\n').includes(knob), `${what}: ${said}`);
+    assert.ok(said.split('\n').some((line) => line === knob || line.startsWith(`${knob} (`)), `${what}: ${said}`);
     await hangUp();
   }
 });
