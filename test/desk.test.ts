@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Desk } from '../src/desk.js';
 import type { Transport } from '../src/logic.js';
@@ -470,5 +471,17 @@ test('it does not set off for bar 1 when the clock shows time', async () => {
   logic.say(0x90, LIGHT.beats, 0);
   logic.say(0x90, LIGHT.smpte, 0x7f);
   await assert.rejects(finish(desk.toStart()), /shows time, not bars.*Nothing was done/);
+  assert.deepEqual(pressed, []);
+});
+
+test('a real greeting from Logic 13 with no project open: nothing is known, and nothing is pressed', async () => {
+  const { desk, surface, logic, pressed } = studio({});
+  const recording = readFileSync(new URL('./recordings/logic-13.0.1-no-project.txt', import.meta.url), 'utf8');
+  for (const line of recording.split('\n')) if (line && !line.startsWith('#')) logic.say(...line.split(' ').map((byte) => parseInt(byte, 16)));
+  assert.deepEqual([surface.mode, surface.isLit('stop'), surface.isLit('cycle')], ['PN', false, false]);
+  assert.deepEqual(desk.transport, { state: undefined, position: undefined, cycle: undefined, click: undefined });
+  for (const press of [desk.play(), desk.stop(), desk.setCycle(true), desk.setClick(true), desk.toStart()]) {
+    await assert.rejects(press, /hasn't said what the transport is doing. Nothing was done/);
+  }
   assert.deepEqual(pressed, []);
 });
