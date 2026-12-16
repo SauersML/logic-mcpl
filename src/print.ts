@@ -400,6 +400,8 @@ export function curvesOf(messages: Message[], part: Pick<Part, 'from' | 'bars' |
     const [a, b] = [list[0]!, list.at(-1)!].map(({ at }) => part.from + Math.min(part.bars - 1, Math.floor(at / bar)));
     return a === b ? `bar ${a}` : `bars ${a} to ${b}`;
   };
+  /** A pedal that is neither up nor down. */
+  const half = (list: Message[]) => list.some(({ bytes: [kind, number, value] }) => kind === 0xb0 && number === 64 && value !== 0 && value !== 127);
   for (const { shape, is, cent } of SENT) {
     const mine = messages.filter(({ bytes }) => is(bytes));
     if (!mine.length) continue;
@@ -407,15 +409,17 @@ export function curvesOf(messages: Message[], part: Pick<Part, 'from' | 'bars' |
     const ours = trace(shape, steps, 0, FINE, part);
     if (ours.exact) {
       curves.push({ shape, points: ours.points });
-      if (shape === 'pedal' && mine.some(({ bytes }) => bytes[2] !== 0 && bytes[2] !== 127)) about.push(shape);
+      if (half(mine)) about.push(shape);
       continue;
     }
     // Somebody played or drew it. Then its rough shape on coarse cells says more than each of its points.
     const ways = LOOSE.map((loose) => trace(shape, steps, loose * cent, shape === 'pedal' ? 8 : 4, part).points);
     const points = ways.find((way) => way.length <= ENOUGH * part.bars) ?? ways.at(-1)!;
-    if (shape === 'pedal' || apart(shape, steps, points, part) <= OFF * cent) {
+    const off = apart(shape, steps, points, part) / cent;
+    if (shape === 'pedal' || off <= OFF) {
       curves.push({ shape, points });
-      about.push(shape);
+      // A live take is a few ticks off, and that is not worth a word.
+      if (off > 1 || half(mine)) about.push(shape);
       continue;
     }
     const values = steps.map(({ raw }) => valueOf(shape, raw));
@@ -490,7 +494,7 @@ function trace(shape: Shape, steps: Step[], tolerance: number, cells: number, { 
   const nice = (at: number) => Math.min(over, Math.round(at / fine) * fine);
   /** 0 on a beat, more on finer cells. */
   const level = (at: number) => [1, 2, 3, 4, 6, 8, 12, 24].findIndex((parts) => Number.isInteger(at * parts * beats / bar));
-  const begins = steps[0]!.at === 0;
+  const begins = steps[0]!.at <= (tolerance > 0 ? fine / 2 : 0);
   const points: Point[] = [{ at: 0, value: begins ? valueOf(shape, steps[0]!.raw) : RANGES[shape].rest, glides: false }];
   let exact = tolerance === 0;
 
@@ -539,7 +543,7 @@ function trace(shape: Shape, steps: Step[], tolerance: number, cells: number, { 
       i += to.steps;
       continue;
     }
-    const lifts = shape === 'pedal' && raw === 127 && last.value === 0 && at - last.at <= LIFT;
+    const lifts = shape === 'pedal' && raw === 127 && last.value === 0 && at - last.at <= LIFT + (tolerance > 0 ? fine / 2 : 0);
     const to = lifts ? last.at + LIFT : nice(at);
     if (to !== at) exact = false;
     if (to <= last.at && points.length > 1) points.pop();
