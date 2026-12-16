@@ -81,11 +81,12 @@ def strip(name, peak=None, clips="off"):
     return {"AXRole": "AXLayoutItem", "AXDescription": "Deluxe Classic", "AXChildren": [{"AXRole": "AXTextField", "AXDescription": "name", "AXValue": name}, meter]}
 
 
-def roll(*notes, legend=("Eight notes", "on Track Nylon Fingered Guitar")):
+def roll(*notes, legend=("Eight notes", "on Track Nylon Fingered Guitar"), shows="Piano Roll"):
     """The Editors pane with the piano roll, as printed from Logic 13.0.1, without most of its knobs."""
     part = lambda role, name, *inside: {"AXRole": role, "AXDescription": name, "AXChildren": list(inside)}
     handles = [part("AXHandle", "move left border"), part("AXHandle", "move right border")]
-    return part("AXGroup", "Piano Roll", part("AXRadioGroup", "", part("AXRadioButton", "Piano Roll")), part("AXGroup", "Piano Roll", part("AXSplitGroup", "",
+    return part("AXGroup", "Piano Roll", part("AXRadioGroup", "", *[{**part("AXRadioButton", tab), "AXValue": float(tab == shows)} for tab in ("Piano Roll", "Score", "Smart Tempo")]),
+        part("AXGroup", "Piano Roll", {**part("AXCheckBox", "Show/Hide Automation"), "AXValue": 0.0}, part("AXSplitGroup", "",
         part("AXGroup", "Piano Roll legend", *[part("AXStaticText", text) for text in legend]), part("AXScrollArea", "Piano Roll keyboard", part("AXButton", "C♯8")),
         part("AXScrollArea", None, part("AXLayoutArea", "Piano Roll", *[part("AXLayoutItem", note, *handles) for note in notes]), part("AXScrollBar", None)))))
 

@@ -11,6 +11,7 @@ const BAR = 3840;
 async function studio(change: (logic: SimLogic) => void = () => {}, options: SimOptions = { tracks: ['Drums', { name: 'Bass', volumeDb: -4 }, 'Strings'] }) {
   const all = await together('mcpl', options);
   const { logic } = all;
+  logic.wires.ui!.regions = async () => [{ name: 'Song', start: '1 bar', end: '49 bars', track: 1 }];
   await logic.wires.ui!.playhead!(logic.front, 3);
   await logic.clock.pass(5000);
   change(logic);
@@ -74,7 +75,7 @@ test('what moves already is left as it is', async () => {
   const { line, drawn, hangUp } = await studio((logic) => {
     logic.automation.line(logic.tracks[1]!, 'Volume').push({ at: 4 * BAR, value: -4 }, { at: 5 * BAR, value: -20 });
   });
-  assert.match(await line(), /^The volume of track 2 "Bass" moves already in these bars: -4\.0 dB at 5\.1, -20\.0 dB at 6\.1\. .* Nothing was drawn\. The playhead may have moved/);
+  assert.match(await line(), /^The volume of track 2 "Bass" moves already where you want to draw: -4\.0 dB at 5\.1, -1\d\.\d dB at 5\.3\. Its old points .* Nothing was drawn\. The playhead may have moved/);
   assert.equal(drawn(2).length, 2);
   await hangUp();
 });
@@ -163,8 +164,37 @@ test('an open end looks for old points up to the last region', async () => {
     logic.wires.ui!.regions = async () => [{ name: 'Riff', start: '1 bar', end: '21 bars', track: 2 }];
     logic.automation.line(logic.tracks[1]!, 'Volume').push({ at: 14 * BAR, value: -4 }, { at: 15 * BAR, value: -20 });
   });
-  assert.match(await line({ curve: '5- | -6 |' }), /moves already in these bars: -4\.0 dB at 5\.1, -20\.0 dB at 16\.1\./);
-  assert.equal(drawn(2).length, 2);
+  const already = 2;
+  assert.match(await line({ curve: '5- | -6 |' }), /moves already where you want to draw: -4\.0 dB at 5\.1, -20\.0 dB at 16\.1\. Your line goes to the end of the song\. To leave what comes later as it is, end yours before that: write the bars it is for, like 9-12 \|, not 9- \|\. Nothing was drawn/);
+  assert.match(await line({ curve: '5 -6' }), /end yours before that: add ", 6 as before"\. Nothing was drawn/);
+  for (const curve of ['5 -6, 20 as before', '14 -6 ~ 16 0']) assert.match(await line({ curve }), /Its old points would stay between the new ones/); // to the end or not: they are in the way
+  assert.match(await line({ curve: '5 -6, 6 as before' }), /^The volume of track 2 "Bass" moves now/);
+  assert.equal(drawn(2).length, already + 4);
+  await hangUp();
+});
+
+test('the same pattern a second time is no news to the bar lines, but to its corners', async () => {
+  const { line, drawn, hangUp } = await studio();
+  const pattern = { curve: '13-16 | 0 ~ ~ -inf |' };
+  assert.match(await line(pattern), / dB\)\. The pattern of one bar comes 4 times in bars 13-16; one slope over all of them is written as places\. Logic has shown/);
+  const { length } = drawn(2);
+  assert.match(await line(pattern), /moves already where you want to draw: 0\.0 dB at 13\.1, -∞ dB at 13\.4\. Its old points .*\. Nothing was drawn/);
+  assert.equal(drawn(2).length, length);
+  await hangUp();
+});
+
+test('a fade-in before a fade-out, when nobody can tell where the song ends', async () => {
+  const { line, drawn, hangUp, logic } = await studio((logic) => { logic.wires.ui!.regions = undefined; });
+  assert.match(await line({ curve: '13 0 ~ 17 -inf' }), /Before, it was -4\.0 dB there\. We can't see where the song ends, and have looked for older points only up to 81\.1: any that come later are still there\.$/);
+  assert.match(await line({ curve: '1 -inf ~ 5 0' }), /moves already where you want to draw: .* Your line goes to the end of the song\. .* add ", 6 as before"\. Nothing was drawn/);
+  const { length } = drawn(2);
+  assert.match(await line({ curve: '1 -inf ~ 5 0, 6 as before' }), /: 1\.1 -∞ dB ~ 5\.1 0\.0 dB, 6\.1 as before \(-4\.0 dB\)\. .* Before, it was -4\.0 dB there\.$/);
+  assert.ok(drawn(2).length > length);
+  // A Logic that lets the playhead go only as far as bar 30.
+  const { playhead } = logic.wires.ui!;
+  logic.wires.ui!.playhead = async (seen, bar, ...rest) => playhead!(seen, Math.min(bar, 30), ...rest);
+  assert.match(await line({ track: 3, name: 'Strings', curve: '13 0 ~ 17 -6' }), /only up to 25\.1: any that come later are still there\. /);
+  assert.match(await line({ track: 1, name: 'Drums', curve: '30 -6' }), /only up to 30\.1: any that come later are still there\./);
   await hangUp();
 });
 
@@ -219,7 +249,8 @@ test('a song whose time is known needs no time in the line', async () => {
 });
 
 test('every example in the notation works', () => {
-  const [places, more, ...bars] = LINE_NOTATION.split('\n').filter((line) => /^ {2}\d/.test(line));
+  const [fade, places, more, ...bars] = LINE_NOTATION.split('\n').filter((line) => /^ {2}\d/.test(line));
+  assert.deepEqual(parseLine('volume', fade!).stretches, [{ from: 12 * BAR, points: [{ at: 12 * BAR, value: 0, glides: true }, { at: 16 * BAR, value: -Infinity, glides: false }] }]);
   assert.equal(parseLine('volume', places!).stretches[0]!.points.length, 5);
   assert.deepEqual(parseLine('volume', more!).stretches.map(({ from, until }) => [from / BAR + 1, until! / BAR + 1]), [[9, 17]]);
   assert.equal(parseLine('volume', '9.3.2.21 -6').stretches[0]!.from, 8 * BAR + 2 * 960 + 240 + 20);
@@ -247,7 +278,14 @@ test('mistakes are named with their place', () => {
   assert.match(said('volume', ''), /there is no place in it/);
   assert.match(said('volume', '|'), /is not a bar/);
   assert.match(said('volume', 'fade out over 8 bars'), /^"fade out over 8 bars" is not a place with a value\. Write 13\.2 -6 for bar 13, beat 2; or write whole bars/);
-  assert.match(said('volume', '5.5 0'), /^there is no place 5\.5: beats in a bar go from 1 to 4\. Another time/);
+  assert.match(said('volume', '5.5 0'), /^there is no place 5\.5: beats in a bar go from 1 to 4 in 4\/4\. If the song is in another time, begin with a line like: time 3\/4$/);
+  assert.match(said('volume', '13 | 0 ~ 17 | -inf'), /has 3 cells, .*places, like 13 0 ~ 17 -inf, are written without any \|$/);
+  for (const [text, pan] of [['30L', -30], ['left 30', -30], ['20 right', 20], ['R20', 20], ['center', 0], ['centre', 0], ['C', 0]] as const) {
+    assert.equal(parseLine('pan', `5 ${text}`).stretches[0]!.points[0]!.value, pan, text);
+  }
+  assert.deepEqual(parseLine('volume', '1-8 | -6 _ | -6 |').again, []);
+  assert.deepEqual(parseLine('volume', '1-8 | -6 ~ | -12 |').again, ['The pattern of 2 bars comes 4 times in bars 1-8; one slope over all of them is written as places']);
+  assert.deepEqual(parseLine('pan', '1-2 | L30 R30 |').again, ['The pattern of one bar comes 2 times in bars 1-2']);
   assert.match(said('volume', '5 0, 4 -6, 7 20%'), /^"4 -6" is not after the place before it\n"20%" is not a volume/);
   assert.match(said('volume', '5 0 ~'), /^the last ~ leads nowhere/);
   assert.match(said('volume', '~ 5 0'), /^a ~ needs a place before it/);
