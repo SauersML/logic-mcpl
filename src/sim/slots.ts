@@ -136,10 +136,11 @@ export class SimSlots implements StripUi {
     this.check(seen);
     const now = this.selected(), there = effect === undefined ? now.instrument : now.effects[effect];
     if (now.name !== track || there !== holds) throw new Error(`The slot shows ${there}, not ${holds}`);
-    const { missing } = this.knobsOf[holds] ?? { missing: 0 }, rows = this.rowsOf(now, holds);
+    const known = this.knobsOf[holds], { missing } = known ?? { missing: 0 }, rows = this.rowsOf(now, holds);
+    const why = !known && { why: `This pretended Logic knows only the knobs of ${Object.keys(this.knobsOf).join(', ')}` };
     if (keep) this.window = { track, holds };
     const one = rows.filter(({ name, row }) => name === only?.name && row === only.row);
-    return { missing, knobs: !only ? rows : one.length ? one : rows.filter(({ name }) => name === only.name), ...keep && { drawn: true } };
+    return { missing, knobs: !only ? rows : one.length ? one : rows.filter(({ name }) => name === only.name), ...why, ...keep && { drawn: true } };
   }
 
   async turn(seen: Front, track: string, { name, row }: { name: string; row: number }, to: number | string | boolean): Promise<{ knob?: PlugInKnob }> {

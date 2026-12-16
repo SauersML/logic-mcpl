@@ -73,7 +73,8 @@ function theSlot(number: number, strip: Strip, plugin: string | undefined, slot:
   }
 }
 
-function knobsOf(whose: string, { knobs, missing }: PlugInKnobs): string {
+function knobsOf(whose: string, { knobs, missing, why }: PlugInKnobs): string {
+  if (!knobs.length && why) throw new Error(`Which knobs ${whose} has, nobody can say here. ${why}. That says nothing about the real Logic. Nothing was read.`);
   const lost = missing ? ` ${missing} more ${missing === 1 ? 'is' : 'are'} in Logic's list, but can't be read or ${missing === 1 ? 'has' : 'have'} no name.` : '';
   if (!knobs.length) throw new Error(`Logic lists no knob that can be read for ${whose}.${lost}`);
   const lines = knobs.flatMap((knob, i) => {
