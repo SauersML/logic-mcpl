@@ -72,7 +72,8 @@ test('a window that is not as it should be is left to a person, and then we hear
     ['a setting does not change', ({ bounce }) => { bounce.stubborn = 'Normalize:'; }, /"Normalize:" should be "Off", but it shows "Overload Protection Only"/],
     ['another folder', ({ bounce }) => { bounce.where = 'Desktop'; }, /the file would go to "Desktop", and not to "\/Music\/Logic\/Bounces"/],
     ['the name is not taken', ({ bounce }) => { bounce.stubborn = 'saveAsNameTextField'; }, /the name should be "Porch Light", but it shows "Porch"/],
-    ['a setting is gone', ({ bounce }) => { delete bounce.settings['Add to Project']; }, /there is no single "Add to Project" in the Bounce window/],
+    ['a setting is gone', ({ bounce }) => { delete bounce.settings['Normalize:']; }, /there is no single "Normalize:" in the Bounce window/],
+    ['it is another window', ({ bounce }) => { delete bounce.settings['Add to Project']; }, /the Bounce window can't be seen: another one is in front/],
   ];
   for (const [what, spoil, why] of cases) {
     const all = await studio();
