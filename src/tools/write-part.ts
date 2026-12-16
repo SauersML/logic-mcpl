@@ -1,3 +1,4 @@
+import { backToRest } from '../curves.js';
 import type { Desk } from '../desk.js';
 import type { Part, Session, Track, Transport } from '../logic.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
@@ -74,7 +75,11 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   } catch (error) {
     trouble = reasonOf(error);
   }
-  const still = await endTake(desk); // also when we were cancelled
+  let still = await endTake(desk); // also when we were cancelled
+  const shaped = begun ? (part.curves ?? []).map(({ shape }) => shape).filter((shape) => shape !== 'pedal') : []; // the pedal is up by now
+  // Only once nothing records any more, or it would end up in the take.
+  if (begun && !still) for (const bytes of backToRest(part)) wires.keys.send(Uint8Array.from(bytes));
+  else if (shaped.length) still += ` The instrument's ${shaped.join(' and ')} may still be where the part left off.`;
   if (!played && !begun) throw new Error(`${empty(trouble).message}${still}`);
   if (!played) throw new Error(`${trouble}. The part is not complete: ${called} holds what was played until then.${still}`);
 
@@ -88,8 +93,10 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const moved = list.tracks.at(-1)!.number > track.number ? ' Every track below it has moved down by one.' : '';
   const { position } = desk.transport;
   const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now.`;
-  const answer = `Played ${count}, ${range}, into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${playhead} `
-    + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us.";
+  const moves = part.curves ? ` with ${part.curves.map(({ shape }) => shape).join(' and ')},` : '';
+  const deaf = part.curves?.some(({ shape }) => shape === 'expression' || shape === 'mod') ? ' Not every instrument answers to expression or mod.' : '';
+  const answer = `Played ${count}, ${range},${moves} into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${playhead} `
+    + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us." + deaf;
   if (still) throw new Error(`${still.trim()} ${answer}`); // the notes are there, but it isn't plainly done
   return answer;
 }
@@ -141,15 +148,16 @@ function bars({ from, bars: count }: Part): string {
 export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw): Tool {
   return {
     name: 'logic_write_part',
-    description: 'Write notes into the song: they are recorded, played live, onto a new software instrument track below the selected one. '
-      + 'What is already there stays as it is; to change a part, write the whole part again and it gets a track of its own. '
-      + 'Recording runs in real time and always from bar 1, so a part that ends in bar 40 takes as long as 40 bars.\n\n'
+    description: 'Write notes into the song. Each part gets a new software instrument track of its own, below the selected one; you need no logic_add_track first. '
+      + "Its sound is the one Logic gives new tracks. Choosing another isn't possible yet, and drums come out as notes of that sound too, so tell the person. "
+      + 'Nothing that is there already changes. To correct a part, write all of it again: that makes another track, and the old one goes on playing beside it, so mute it or ask the person to. '
+      + 'The notes are played live while Logic records, always from bar 1, so a part that ends in bar 40 takes as long as 40 bars.\n\n'
       + NOTATION,
     effect: 'edits',
     busy: 'Logic is recording a part',
     args: {
       part: { type: 'string', description: 'The notes, in the notation above' },
-      canWait: { type: 'boolean', description: `Needed for a part that ends after bar ${SOON}: yes, take the time from bar 1 on` },
+      canWait: { type: 'boolean', description: `true goes ahead with a part that ends after bar ${SOON}, although Logic is busy recording for as long as the song takes up to there` },
     },
     required: ['part'],
     run: ({ part: text, canWait }: { part: string; canWait?: boolean }, cancelled) => {
