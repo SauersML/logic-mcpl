@@ -27,7 +27,7 @@ export class Placed {
 
 const key = ({ project, title }: Front, number: number, name = '') => [project ?? title, number, name].join('\n');
 
-type Asked = { number: number; name: string; sound: string; replaces?: string };
+type Asked = { track: number; name: string; sound: string; replaces?: string };
 
 /** `settings`: which ones an instrument has. */
 export function soundTool(
@@ -65,18 +65,18 @@ export function soundTool(
       + 'The answer says what the slot says afterwards. Nobody has listened: whether it fits, the person hears.',
     effect: 'edits',
     args: {
-      number: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
+      track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
       sound: { type: 'string', minLength: 1, maxLength: 200, description: '"Sculpture > 08 Plucked Instruments > Nylon Fingered Guitar". "Nylon Fingered Guitar" is enough if there is only one. "Sculpture" alone chooses just the instrument' },
       replaces: { type: 'string', minLength: 1, description: 'What the slot says now. Needed only if something is in there that you did not put there' },
     },
-    required: ['number', 'name', 'sound'],
+    required: ['track', 'name', 'sound'],
     run: async (asked: Asked, cancelled) => {
       const meant = soundCalled(asked.sound, settings);
       if (typeof meant === 'string') throw new Error(`${meant} Nothing was done.`);
       const { instrument: wanted, path, nearest } = meant;
       if (session().transport.state !== 'stopped') throw new Error('A new instrument could interrupt what is playing. Stop first. Nothing was done.');
-      const which = { number: asked.number, name: asked.name, cancelled };
+      const which = { number: asked.track, name: asked.name, cancelled };
       const { after, confirmed } = await mixer.select(which).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} Nothing was done.`); });
       if (!confirmed) throw new Error(`The track couldn't be selected${after ? `: track ${after.number} is` : ''}. No instrument was chosen.`);
 
@@ -84,7 +84,7 @@ export function soundTool(
       const why = notNow(seen);
       if (why) throw new Error(`${why}. No instrument was chosen.`);
       const before = await ui.strip.look(seen).catch((error: unknown) => { throw new Error(`${whyOf(error)}. No instrument was chosen.`); });
-      const track = `Track ${asked.number} ${quoted(asked.name, 60)}`;
+      const track = `Track ${asked.track} ${quoted(asked.name, 60)}`;
       if (before.name !== asked.name) throw new Error(`The inspector shows ${quoted(before.name, 60)}, not ${quoted(asked.name, 60)}. No instrument was chosen.`);
       const { instrument: held } = before;
       if (held === undefined) throw new Error(`${track} has no instrument slot, so it is no software instrument track. Nothing was changed.`);
@@ -93,7 +93,7 @@ export function soundTool(
       let now = seen, strip = before;
       const there = saysSo(held, wanted);
       if (!there) {
-        if (held !== null && !placed.isOurs(seen, asked, held) && !saysSo(held, instrumentCalled(asked.replaces ?? ''))) {
+        if (held !== null && !placed.isOurs(seen, which, held) && !saysSo(held, instrumentCalled(asked.replaces ?? ''))) {
           throw new Error(`${track} has ${quoted(held, 40)} in its instrument slot, and it didn't get that from you. Nothing was changed. If it may go, ask again with replaces: ${quoted(held, 40)}.`);
         }
         await ui.strip.insert(seen, { track: before.name, holds: held }, pathOf(wanted)).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} ${track} is as it was.${nearest ? ` ${nearest}` : ''}`); });
@@ -101,7 +101,7 @@ export function soundTool(
         const came = await whenIt(({ instrument }) => saysSo(instrument, wanted) || !wanted.menu && !!instrument && instrument !== held, seen, cancelled);
         if (typeof came === 'string') throw new Error(`Unknown: ${quoted(wanted.name, 60)} was chosen once for ${track}, but ${came}. It may still come. Look before you try again.`);
         ({ now, strip } = came);
-        placed.note(now, { number: asked.number, name: strip.name }, strip.instrument!);
+        placed.note(now, { number: asked.track, name: strip.name }, strip.instrument!);
       }
       const renamed = strip.name === asked.name ? '' : ` The track is called ${quoted(strip.name, 60)} now.`;
       const short = letters(strip.instrument) === letters(wanted.name) ? '' : ` (its slot says ${quoted(strip.instrument!, 40)})`;

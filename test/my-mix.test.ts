@@ -37,6 +37,21 @@ test('out of the desk\'s view a level stays as it was last seen, with its age', 
   await hangUp();
 });
 
+test('while Logic plays, automation may move the faders, so the last level from before stays', async () => {
+  const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', 'Bass'] });
+  await ask('logic_session');
+  await ask('logic_transport', { action: 'play' });
+  await logic.clock.pass(10_000);
+  logic.tracks[1]!.volumeDb = -20;
+  logic.show();
+  await logic.clock.pass(1000);
+  assert.match(rows(await ask('logic_session'))[1]!, /^2 {2}"Bass" {2}0\.0 {2}C {2}\(level seen 1\d s ago\)$/);
+  await ask('logic_transport', { action: 'stop' });
+  await logic.clock.pass(1000);
+  assert.equal(rows(await ask('logic_session'))[1], '2  "Bass"  ≈-20.0  C');
+  await hangUp();
+});
+
 test('no level is shown for a track that the desk can\'t tell from another', async () => {
   // A row of twins, and one of them out of sight in Logic's window: the count disagrees.
   const { ask, hangUp } = await together('mcp', { tracks: ['Kick', 'Same', { name: 'Same', volumeDb: -20, noHeader: true }, 'Same', 'Bass'] });

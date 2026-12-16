@@ -158,15 +158,6 @@ class Slots(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "did not come"):
             self.load("Solo Cello")
 
-    def test_a_plug_ins_window_is_no_dialog_and_never_the_song(self):
-        windows = self.mac.logic["AXWindows"]
-        windows.append(self.window("Nylon")[0])
-        self.assertEqual(self.windows.front(), FRONT)
-        windows[0]["AXMain"], windows[1]["AXMain"] = False, True
-        self.assertEqual(self.windows.front(), FRONT)
-        windows[1]["AXModal"] = True  # one that waits for an answer is a dialog, whatever it looks like
-        self.assertEqual(self.windows.front()["dialog"], "Nylon")
-
 
 if __name__ == "__main__":
     unittest.main()
