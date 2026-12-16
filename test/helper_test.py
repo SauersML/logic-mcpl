@@ -159,7 +159,7 @@ class Orders(unittest.TestCase):
                 "drawn": True, "which": 0, "name": "Mixer", "shown": True, "parameter": "Volume", "place": [5, 1, 1, 1]}
         for do, lost in self.sent().items():
             with self.subTest(do), contextlib.redirect_stderr(io.StringIO()) as printed:
-                said = helper.answer(Broken(), {"do": do, **more, **({"path": "/Users/x/1 Drums.wav"} if do in ("pick", "open") else {})}, None)
+                said = helper.answer(Broken(), {"do": do, **more, **({"path": "/Users/x/1 Drums.wav"} if do in ("pick", "open", "path") else {})}, None)
                 self.assertEqual(said, {"result": self.LOST[lost]} if lost else {"error": "the helper program made a mistake"})
                 # "offer" doesn't ask the windows. It stumbles over its missing words, so that no test gets near the real folder.
                 self.assertIn("KeyError: 'sound'" if do == "offer" else "ValueError: a mistake of ours", printed.getvalue())
@@ -1013,14 +1013,14 @@ class ByPath(unittest.TestCase):
     def test_if_something_else_opens_it_is_closed_and_the_list_is_left(self):
         self.mac.keyed = lambda key, flags: None
         self.assertEqual((self.pick(), self.mac.pressed), ("no", [self.ASKS]))
-        for why, change in (
-            ("not in a sheet", lambda: self.field.update(AXParent=self.window)),
-            ("a search", lambda: self.field.update(AXSubrole="AXSearchField")),
+        for why, change, then in (
+            ("not in a sheet", lambda: self.field.update(AXParent=self.window), ["key 53"]),
+            ("a search, where Esc could close the whole window", lambda: self.field.update(AXSubrole="AXSearchField"), []),
         ):
             with self.subTest(why):
                 self.setUp()
                 change()
-                self.assertEqual((self.pick(), self.mac.pressed), ("no", [self.ASKS, "key 53"]))
+                self.assertEqual((self.pick(), self.mac.pressed), ("no", [self.ASKS, *then]))
         self.setUp()
         self.mac.put = lambda element, attribute, text: 0  # the field keeps what it had
         self.assertEqual((self.pick(), self.mac.pressed), ("no", [self.ASKS, "key 53"]))
@@ -1045,6 +1045,15 @@ class ByPath(unittest.TestCase):
                 self.arrive = lambda there=there, change=change, why=why: (there(), why.startswith("another one") and self.list["AXChildren"][2].update(AXSelected=False), change())
                 self.assertEqual(self.pick(), "no")
                 self.assertNotIn("Open", self.mac.pressed)
+
+    def test_afterwards_the_keyboard_may_be_in_another_field_of_the_window(self):
+        for search in ({"AXSubrole": "AXSearchField"}, {}):
+            with self.subTest(search):
+                self.setUp()
+                there = self.arrive
+                self.arrive = lambda there=there, search=search: (there(), self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField", "AXWindow": self.window, **search}))
+                self.assertEqual(self.pick(), "pressed")
+                self.assertEqual(self.mac.pressed, [self.ASKS, f"AXValue = {self.PATH}", "key 36", "Open"])  # and no Esc
 
     def test_a_list_that_never_renews_itself(self):
         """As Logic's own does. Whether the path leads to a file that isn't in it, nobody knows yet."""
