@@ -3,10 +3,10 @@
  * left of the old and what is new go into one MIDI file, and that takes the old
  * region's place. So nothing has to be cut in Logic.
  */
-import { messagesOf, RESTS } from './curves.js';
+import { BEND, messagesOf, RESTS } from './curves.js';
 import type { Listed, Lying } from './event-list.js';
 import type { Note, Part } from './logic.js';
-import { isSetting } from './midi-in.js';
+import { isSetting, wheelIn } from './midi-in.js';
 import { eventsOf, fileOf } from './midifile.js';
 import { laneOf } from './midiread.js';
 import type { Message } from './midiread.js';
@@ -48,7 +48,7 @@ export function eventsIn(part: Part): Events {
  * the new part has a line for is as it says there, and after the last of these
  * bars as it was before. All others stay. Throws if anything would be lost.
  */
-export function weave({ region, track, left, hidden }: Listed & { region: Lying }, fresh: Events, { from, bars, time, name }: { from: number; bars: number; time: string; name: string }): Woven {
+export function weave({ region, track, left, hidden, lost: mute }: Listed & { region: Lying }, fresh: Events, { from, bars, time, name }: { from: number; bars: number; time: string; name: string }): Woven {
   const { bar } = meter(time);
   const [start, end] = [(from - 1) * bar, (from - 1 + bars) * bar];
   const inside = (note: Note) => home(note.start) >= start && home(note.start) < end;
@@ -56,7 +56,8 @@ export function weave({ region, track, left, hidden }: Listed & { region: Lying 
 
   const lost = left.length ? `there ${/^1 /.test(left[0]!) ? 'is' : 'are'} ${left.join(' and ')} in it, and those can't be read yet`
     : hidden.length ? `somebody has hidden ${hidden.map((kind) => quoted(kind, 40)).join(', ')} in Logic's Event List, so nobody can tell whether there are any in it`
-      : track.channels.length > 1 ? `its notes are on ${track.channels.length} MIDI channels, and Logic would make several tracks of it` : undefined;
+      : mute.length ? `there ${/^1 /.test(mute[0]!) ? 'is' : 'are'} ${mute.join(' and ')} in it, and a MIDI file can't mute anything`
+        : track.channels.length > 1 ? `its notes are on ${track.channels.length} MIDI channels, and Logic would make several tracks of it` : undefined;
   if (lost) throw new Error(`The region ${quoted(region.name, 60)} can't be written anew without losing something: ${lost}`);
   const stray = fresh.notes.find((note) => !inside(note));
   if (stray) throw new Error(`Only ${only} should change, and the new part has a note in bar ${Math.floor(home(stray.start) / bar) + 1}`);
@@ -69,10 +70,17 @@ export function weave({ region, track, left, hidden }: Listed & { region: Lying 
   const [begins, over] = [Math.floor(first / bar) * bar, Math.ceil(last / bar) * bar];
 
   const was = track.messages.filter((message) => !isPlaceholder(message));
-  const messages = [...new Set([...was, ...fresh.messages].map(laneOf))].flatMap((lane) => {
+  const wheel = wheelIn(was);
+  if (wheel === undefined && was.some(isSetting)) throw new Error(`The region ${quoted(region.name, 60)} sets how its instrument works, and Logic's list doesn't show in a clear order how. Written anew, that might be lost`);
+  if (wheel !== undefined && wheel !== BEND && fresh.messages.some(({ bytes: [status] }) => status === 0xe0)) {
+    throw new Error(`The region sets its pitch wheel to go ${wheel} semitones each way, and a bend in the text is for one that goes ${BEND}. It would go ${Number((wheel / BEND).toFixed(2))} times as far as it says there`);
+  }
+  const lanes = [...new Set(fresh.messages.map(laneOf))];
+  // What isn't exchanged keeps its order, also at the same tick: how far the wheel goes is set by several messages, one after the other.
+  const messages = [...was.filter((message) => !lanes.includes(laneOf(message))), ...lanes.flatMap((lane) => {
     const [old, now] = [was, fresh.messages].map((all) => all.filter((message) => laneOf(message) === lane)) as [Message[], Message[]];
-    return now.length ? exchanged(old, now, { start, end, over, rest: rests.get(lane) }) : old;
-  }).map((message) => ({ ...message, at: Math.min(message.at, over - 1) })).sort((a, b) => a.at - b.at);
+    return exchanged(old, now, { start, end, over, rest: rests.get(lane) });
+  })].map((message) => ({ ...message, at: Math.min(message.at, over - 1) })).sort((a, b) => a.at - b.at);
 
   const events = eventsOf(notes.map((note) => ({ ...note, start: note.start - begins })), messages.map((message) => ({ ...message, at: message.at - begins })), over - begins);
   return {
@@ -119,6 +127,8 @@ function exchanged(old: Message[], now: Message[], { start, end, over, rest }: {
 export function unlike({ notes, messages }: Events, { track, left, hidden }: Listed, time: string): string | undefined {
   const { bar } = meter(time);
   if (left.length || hidden.length) return `it can't be compared, because ${left.length ? `${left.join(' and ')} can't be read yet` : 'somebody has hidden something in the Event List'}`;
+  const [asked, goes] = [wheelIn(messages), wheelIn(track.messages)];
+  if (asked !== goes) return `its pitch wheel should go ${asked ?? 'as far as it did'} and Logic's list says ${goes ?? 'nothing clear about that'}`;
   const compare = (what: string, wanted: Array<[at: number, key: string]>, seen: Array<[at: number, key: string]>) => {
     const [missing, extra] = [minus(wanted, seen), minus(seen, wanted)];
     const all = [...missing, ...extra].map(([at]) => at);

@@ -27,7 +27,7 @@ const pedal = moves(64), swell = moves(11), mod = moves(1);
 function region(from: number, to: number, notes: Note[], messages: Message[] = [], more: Partial<Listed> = {}): Listed & { region: Lying } {
   return {
     region: { name: 'Piano', start: `${from} bars`, end: `${to + 1} bars`, track: 1, from: at(from), to: at(to + 1) },
-    track: { notes, messages, channels: [1] }, left: [], hidden: [], says: [], ...more,
+    track: { notes, messages, channels: [1] }, left: [], hidden: [], lost: [], untold: [], says: [], ...more,
   };
 }
 const put = (old: Listed & { region: Lying }, fresh: Events | string, from: number, bars: number) => weave(old, typeof fresh === 'string' ? eventsIn(parsePart(fresh)) : fresh, { from, bars, time: TIME, name: 'Piano 2' });
@@ -111,6 +111,26 @@ test('a value that is said twice stays there twice', () => {
   assert.deepEqual(put(old, { notes: [], messages: twice.slice(1, 2) }, 2, 1).messages, twice);
 });
 
+test('bends stay where they are, and a new one goes only where the wheel goes as far as the text thinks', () => {
+  const bend = (tick: number, value: number): Message => ({ at: tick, bytes: [0xe0, 0, value] });
+  const [tones, bends] = [[note(at(1)), note(at(2))], [bend(at(1, 960), 96), bend(at(2), 64)]];
+  const setsWheel = (semitones: number): Message[] => [[101, 0], [100, 0], [6, semitones], [38, 0], [101, 127], [100, 127]].map(([number, value]) => ({ at: 0, bytes: [0xb0, number!, value!] }));
+  // How far the wheel goes is set by several messages at one tick, and only counts in this order.
+  const old = region(1, 2, tones, [...setsWheel(12), ...bends]), woven = put(old, '2 | C4 D4 E4 F4 |', 2, 1);
+  assert.deepEqual(woven.messages, [...setsWheel(12), ...bends]);
+  assert.deepEqual(readMidi(woven.bytes).tracks[0]!.messages.slice(0, 6), setsWheel(12));
+  assert.equal(unlike(old.track, old, TIME), undefined);
+  const [first, second, ...others] = old.track.messages as [Message, Message, ...Message[]];
+  const jumbled = { ...old, track: { ...old.track, messages: [second, ...others.slice(0, 4), first, ...others.slice(4)] } };
+  assert.match(unlike(old.track, jumbled, TIME)!, /^its pitch wheel should go 12 and Logic's list says nothing clear about that$/);
+  assert.throws(() => put(jumbled, '2 | C4 D4 E4 F4 |', 2, 1), /sets how its instrument works, and Logic's list doesn't show in a clear order how/);
+  const slide = '2 | C4 D4 E4 F4 |\n2 bend | 0 ~ 2 0 |';
+  assert.throws(() => put(region(1, 2, tones, [...setsWheel(12), ...bends]), slide, 2, 1), /^Error: The region sets its pitch wheel to go 12 semitones each way, and a bend in the text is for one that goes 2\. It would go 6 times as far as it says there$/);
+  const { messages } = put(region(1, 2, tones, [...setsWheel(2), ...bends]), slide, 2, 1);
+  assert.deepEqual(messages.filter(({ bytes, at: tick }) => bytes[0] === 0xe0 && tick < at(2)), bends.slice(0, 1));
+  assert.ok(messages.some(({ bytes }) => bytes[0] === 0xe0 && bytes[2] === 127), 'and it gets to the top');
+});
+
 test('until a new line begins, the controller stays as it was', () => {
   const old = region(1, 4, [note(at(1))], [swell(at(1), 80)]);
   const woven = put(old, '2-3 | C4 D4 E4 F4 | C4 D4 E4 F4 |\n3 expression | 20 _ _ _ |', 2, 2);
@@ -149,6 +169,7 @@ test('if anything would be lost, nothing is woven, and it says what', () => {
   const cases: [Partial<Listed>, string, RegExp][] = [
     [{ left: ['12 events of the kind "Pitch Bend"'] }, '2 | C4 |', /^Error: The region "Piano" can't be written anew without losing something: there are 12 events of the kind "Pitch Bend" in it, and those can't be read yet$/],
     [{ hidden: ['Controller'] }, '2 | C4 |', /somebody has hidden "Controller" in Logic's Event List/],
+    [{ lost: ['1 muted event (bar 1)'] }, '2 | C4 |', /there is 1 muted event \(bar 1\) in it, and a MIDI file can't mute anything$/],
     [{ track: { notes: tones, messages: [], channels: [1, 2] } }, '2 | C4 |', /its notes are on 2 MIDI channels/],
     [{}, '2-3 | C4 | D4 |', /^Error: Only bar 2 should change, and the new part has a note in bar 3$/],
   ];
@@ -185,6 +206,7 @@ test('in Logic: read, woven, laid down, read back, compared, and only then the o
     const [old, ...others] = await lyingOn(ui, front, 2, TIME);
     assert.equal(others.length, 0);
     const listed = await notesOn({ ui, clock }, front, [old!], TIME, busy, never);
+    assert.deepEqual([listed.lost, listed.untold], [[], ['whether notes in it are muted', 'whether notes in it have articulations']]); // for a person's region somebody has to say so
     assert.equal(unlike(all, listed, TIME), undefined);
 
     const woven = weave({ ...listed, region: old! }, eventsIn(parsePart('3 | D4:110 B3 G3 D3 |')), { from: 3, bars: 1, time: TIME, name: 'Piano 2' });

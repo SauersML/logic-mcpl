@@ -36,9 +36,16 @@ export interface Listed {
   others: Record<string, number>;
   /** The kinds that somebody has hidden there: nobody can tell whether there are any. */
   hidden: string[];
+  /** What is in there and no MIDI file can carry, as far as it can be seen: "1 muted event (bar 3)". */
+  lost: string[];
+  /** The same, as far as nobody can see it, for a sentence with "It can't be seen": "whether notes in it are muted". */
+  untold: string[];
   /** Whatever else nobody should overlook, in sentences. */
   says: string[];
 }
+
+/** The list has a column for muted events, but what that says of one hasn't been seen. The one for articulations is only there after View > Articulation. */
+const UNTOLD = ['whether notes in it are muted', 'whether notes in it have articulations'];
 
 /** What lies on a track, from the first to the last. */
 export async function lyingOn(ui: Listing, seen: Front, track: number, time: string): Promise<Lying[]> {
@@ -143,26 +150,33 @@ function gathered(read: { region: Lying; list: EventList }[], time: string): Lis
   const others = new Map<string, number>();
   const hidden = new Set<string>();
   let beyond = 0;
+  const muted: number[] = []; // the bar of each
   for (const { region: { from, to }, list } of read) {
     for (const kind of list.hidden) hidden.add(kind);
-    for (const { kind, at, channel = 1, number = 0, value = 0, length } of list.rows) {
+    for (const row of list.rows) {
+      const { kind, at, channel = 1, number = 0, value = 0, length, muted: silent } = row;
       const start = tickOf(at, time);
+      if (silent && within(start, from, to)) muted.push(at[0]!);
       if (!within(start, from, to)) beyond++; // a border was drawn in over it: it is still there, and silent [manual]
       else if (kind === 'Note') track.notes.push({ start, length: ticksIn(length!, time), pitch: number, velocity: value });
       else if (kind === 'Control') track.messages.push({ at: start, bytes: [0xb0, number, value] });
+      else if (kind === 'Pitch Bend' && row.value !== undefined) track.messages.push({ at: start, bytes: [0xe0, number, value] });
       else others.set(kind, (others.get(kind) ?? 0) + 1);
       if (kind === 'Note' && !track.channels.includes(channel)) track.channels.push(channel);
     }
   }
   track.notes.sort((a, b) => a.start - b.start);
   track.messages.sort((a, b) => a.at - b.at);
+  const lost = muted.length ? [muted.length === 1 ? `1 muted event (bar ${muted[0]})` : `${muted.length} muted events (the first in bar ${Math.min(...muted)})`] : [];
   return {
-    track,
+    track, lost,
+    untold: muted.length ? UNTOLD.slice(1) : UNTOLD, // where one can be seen, the others can, too
     left: [...others].map(([kind, count]) => `${count} ${count === 1 ? 'event' : 'events'} of the kind ${quoted(kind, 40)}`),
     others: Object.fromEntries(others),
     hidden: [...hidden],
     says: [
       hidden.size ? `Somebody has hidden ${[...hidden].map((kind) => quoted(kind)).join(', ')} in Logic's Event List, so it can't be told whether there are any.` : '',
+      ...lost.map((some) => `${some} ${muted.length === 1 ? 'is' : 'are'} in the text like all others, and Logic doesn't play ${muted.length === 1 ? 'it' : 'them'}. Written back, ${muted.length === 1 ? 'it' : 'they'} would sound.`),
       beyond ? `${beyond === 1 ? '1 event lies' : `${beyond} events lie`} beyond the borders of the region, where Logic doesn't play ${beyond === 1 ? 'it' : 'them'}. Not in the text.` : '',
     ].filter(Boolean),
   };

@@ -27,6 +27,10 @@ export class SimList {
   front = 'Event';
   /** The kinds that somebody has hidden with the buttons above the list. */
   hidden: string[] = [];
+  /** Whether the list tells a bend's two numbers in a way that we know. [guess] */
+  bends = true;
+  /** Whatever begins at these ticks of the song is muted. How the real list says that is a [guess]. */
+  muted: number[] = [];
   /** Logic tells of no more rows than this. Nobody has seen yet what it does with a long part. */
   most = Infinity;
   /** How long the list still shows what was selected before. [guess] */
@@ -113,12 +117,12 @@ export class SimList {
     const { name } = shown, mine = this.within(shown);
     const rows: (EventRow & { tick: number })[] = [
       ...mine.controls.map(({ at, bytes: [status = 0, number = 0, value = 0] }) => ({
-        tick: at, kind: KINDS[status & 0xf0] ?? '?', at: this.place(at), ...((status & 0xf0) === 0xb0 && { channel: 1, number, value }),
+        tick: at, kind: KINDS[status & 0xf0] ?? '?', at: this.place(at), ...((status & 0xf0) === 0xb0 && { channel: 1, number, value }), ...((status & 0xf0) === 0xe0 && this.bends && { number, value }),
       })),
       ...mine.notes.map(({ at, length, pitch, velocity }) => ({ tick: at, kind: 'Note', at: this.place(at), channel: 1, number: pitch, value: velocity, length: this.parts(length) })),
     ];
     const seen = rows.filter(({ kind }) => !this.hidden.includes(`${kind}s`) && !(kind === 'Control' && this.hidden.includes('Controller')))
-      .sort((a, b) => a.tick - b.tick).map(({ tick: _, ...row }) => row);
+      .sort((a, b) => a.tick - b.tick).map(({ tick, ...row }): EventRow => (this.muted.includes(tick) ? { ...row, muted: true } : row));
     return { list: 'Event', region: name, count: seen.length, rows: seen.slice(0, this.most), hidden: [...this.hidden] };
   }
 
