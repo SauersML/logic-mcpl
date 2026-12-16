@@ -507,7 +507,7 @@ class Headers(unittest.TestCase):
     def test_what_stands_behind_the_name_is_no_part_of_it(self):
         one, two = header(1, "Drums", mute=1, solo=1), header(2, "Bass, mute", solo=1)
         self.assertEqual([one["AXDescription"], two["AXDescription"]], ["Track 1 “Drums”, mute, solo", "Track 2 “Bass, mute”, solo"])
-        self.assertEqual([(track["name"], track["mute"], track["solo"]) for track in self.show(one, two)["tracks"]], [("Drums", True, True), ("Bass, mute", False, True)])
+        self.assertEqual([(track["name"], track.get("mute"), track["solo"]) for track in self.show(one, two)["tracks"]], [("Drums", True, True), ("Bass, mute", None, True)])  # a solo hides that it isn't muted
         self.assertEqual(self.windows.track(HOME, {"number": 1, "name": "Drums"}), "pressed")
 
     def test_one_header_that_cannot_be_read_does_not_hide_the_others(self):

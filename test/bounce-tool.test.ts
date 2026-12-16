@@ -162,6 +162,7 @@ test('behind other programs only the button on the output opens the window, and 
   assert.deepEqual([logic.panes.Mixer, logic.panes.Editors, bounce.made.length], [false, true, 2]);
 
   // Also if the bounce comes to nothing.
+  bounce.settings['Normalize:'] = 'On'; // the first bounce has turned it off, and Logic keeps that
   bounce.stubborn = 'Normalize:';
   assert.match(await ask('logic_bounce', { name: 'Three', lastBar: 34 }), /^"Normalize:" should be "Off"[^]* and the window is closed again\. [^]*\.$/);
   assert.deepEqual([logic.panes.Mixer, logic.panes.Editors, bounce.made.length], [false, true, 2]);

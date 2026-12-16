@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { McplConnection } from '@animalabs/mcpl-core';
@@ -13,10 +13,18 @@ import { readSettings } from '../src/mac/settings.js';
 import { macWires, realClock } from '../src/mac/wires.js';
 import { SimLogic } from '../src/sim/logic.js';
 import { canLay } from '../src/tools/open-patina.js';
+import type { Wires } from '../src/wires.js';
 
 const here = (name: string) => fileURLToPath(new URL(name, import.meta.url));
+const open: Wires[] = [];
 /** The real helper, but its ports are of cardboard and say back whatever is sent. */
-const cardboard = () => macWires([here('./cardboard.py')]);
+const cardboard = async (): Promise<Wires> => {
+  const wires = await macWires([here('./cardboard.py')]);
+  open.push(wires);
+  return wires;
+};
+// Also if a test fails halfway. A helper that is left behind would keep this file from ever ending, and with it the whole run.
+afterEach(async () => { await Promise.all(open.splice(0).map((wires) => wires.close())); });
 process.env.LOGIC_MCPL_UNTRIED = 'do'; // logic_do's wire is read below
 const hex = (message: Uint8Array) => Buffer.from(message).toString('hex');
 
@@ -107,7 +115,7 @@ test('the helper reads the knobs of a plug-in', () => {
   assert.equal(status, 0, stderr);
 });
 
-test('the playhead goes to its place through a window of its own, and that is closed again', () => {
+test('the playhead goes to its place by the numbers in the control bar', () => {
   const { status, stderr } = spawnSync('python3', [here('./playhead_test.py')], { encoding: 'utf8' });
   assert.equal(status, 0, stderr);
 });
@@ -118,9 +126,9 @@ test('where the playhead should go reaches the helper', async () => {
   const { ui, close } = await cardboard();
   process.env.LOGIC_MCPL_UNTRIED = before;
   const front = await ui!.front();
-  for (const go of [() => ui!.playhead!(front, 5), () => ui!.locator!(front, 'left')]) {
-    await assert.rejects(go, /no menu item Navigate\. Nothing was pressed\.$/); // its Logic has only a File menu
-  }
+  // Its Logic shows no place in the control bar, and has only a File menu.
+  await assert.rejects(() => ui!.playhead!(front, 5), /control bar doesn't show the playhead in bars and beats\. .*Nothing was pressed\.$/);
+  await assert.rejects(() => ui!.locator!(front, 'left'), /no menu item Navigate\. Nothing was pressed\.$/);
   await assert.rejects(() => ui!.section!(front, 'cut'), /no menu item Edit\. Nothing was pressed\.$/);
   await close();
 });
