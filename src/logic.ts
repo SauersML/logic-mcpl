@@ -13,7 +13,10 @@ export type TrackKind = 'instrument' | 'audio' | 'drummer' | 'external' | 'aux' 
 export interface Track {
   /** Number in Logic's track list, from 1. It changes when tracks are moved: pass the name as well where it matters. */
   number: number;
+  /** The full name, only when Logic has shown it in full. */
   name?: string;
+  /** The six letters a control surface shows ("DelCls" for "Deluxe Classic"). Many tracks can share one: never pick a track by it. */
+  label?: string;
   kind?: TrackKind;
   instrument?: string;
   /** Fader in dB; -Infinity is all the way down. */
