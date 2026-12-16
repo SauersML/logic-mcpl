@@ -19,10 +19,9 @@ const PERSON_MS = 30 * 60_000;
 
 /**
  * All that only the real Logic can tell about its two bounce windows, in one
- * place. The names are from Logic 13.0.1's own files; which kind of control
- * they are, the three identifiers, and that "Add to Project" is on by itself
- * were measured by MongLong0214/logic-pro-mcp in Logic 13.0. We haven't seen
- * the windows yet.
+ * place. The first is as we saw it in Logic 13.0.1. Of the second we know the
+ * three identifiers, measured by MongLong0214/logic-pro-mcp in Logic 13.0; the
+ * rest is from Logic's own files.
  */
 const LOGIC = {
   menu: ['File', 'Bounce', 'Project or Section…'],
@@ -33,6 +32,8 @@ const LOGIC = {
    */
   wishes: [
     { kind: 'CheckBox', name: 'Uncompressed', to: true },
+    { kind: 'CheckBox', name: 'MP3', to: false },
+    { kind: 'CheckBox', name: 'M4A', to: false },
     { kind: 'CheckBox', name: 'Burn to CD / DVD', to: false },
     { kind: 'PopUpButton', name: 'File Type:', to: 'WAVE' },
     { kind: 'PopUpButton', name: 'Bit Depth:', to: '24-bit' },
@@ -40,13 +41,16 @@ const LOGIC = {
     { kind: 'PopUpButton', name: 'Normalize:', to: 'Off' },
     { kind: 'CheckBox', name: 'Include Audio Tail', to: true },
     { kind: 'CheckBox', name: 'Add to Project', to: false },
+    { kind: 'CheckBox', name: 'Add to Apple Music Library', to: false },
+    // Not "Mode:". "Automatic" takes real time where a song needs it, for instruments outside the Mac.
   ],
   /** Only the first window has this. */
   first: { kind: 'CheckBox', name: 'Add to Project' },
+  /** Two texts. The place itself has no name and comes right after each. */
   start: 'Start:',
   end: 'End:',
-  /** "35 1 1 1" is the beginning of bar 35, and "35 3 1 1" is later in it [guess]. */
-  place: /^\s*(-?\d+)((?:[ .]+\d+)*)\s*$/,
+  /** "\t71\t1\t1\t1" is the beginning of bar 71. */
+  place: /^\s*(-?\d+)((?:[\s.]+\d+)*)\s*$/,
   ok: { kind: 'Button', name: 'OK' },
   cancel: { kind: 'Button', name: 'Cancel' },
   nameField: { id: 'saveAsNameTextField' },
@@ -96,8 +100,14 @@ async function press(goal: Target, { firstBar = 1, lastBar }: Bars, on: Pressing
   await confirm(on, seen, one(seen, LOGIC.ok), '"OK" in the Bounce window');
   seen = await opened(on, (list) => one(list, LOGIC.nameField) !== undefined, 'the window for the name');
 
+  // It may open in another folder [measured].
+  const folder = basename(goal.folder);
+  const popUp = one(seen, LOGIC.where);
+  const was = seen[popUp ?? -1]?.value;
+  if (popUp !== undefined && was !== folder) seen = await change(on, seen, popUp, folder, 'the folder');
   const where = seen[one(seen, LOGIC.where) ?? -1]?.value;
-  if (where !== basename(goal.folder)) throw new YourTurn(`the file would go to ${said(where)}, and not to ${quoted(goal.folder, 300)}`);
+  if (where !== folder) throw new YourTurn(`the file would go to ${said(where)}, and not to ${quoted(goal.folder, 300)}`);
+  if (was !== where) notes.push(`The window for the name was at the folder ${said(was)}, and we chose ${said(where)}. Logic may keep that for the next bounce.`);
   seen = await change(on, seen, one(seen, LOGIC.nameField)!, goal.name);
   const name = seen[one(seen, LOGIC.nameField) ?? -1]?.value;
   if (name !== goal.name && name !== `${goal.name}.wav`) throw new YourTurn(`the name should be ${said(goal.name)}, but it shows ${said(name)}`);
@@ -126,9 +136,10 @@ async function opened({ dialog, clock, cancelled }: Pressing, isIt: (list: Contr
 }
 
 /** Changes one thing once, and reads the window again. */
-async function change({ dialog, clock, cancelled }: Pressing, seen: Control[], which: number, to: string | boolean): Promise<Control[]> {
+async function change(
+  { dialog, clock, cancelled }: Pressing, seen: Control[], which: number, to: string | boolean, called = said(seen[which]!.name ?? 'the name'),
+): Promise<Control[]> {
   if (cancelled.aborted) throw new YourTurn('the call was cancelled');
-  const called = said(seen[which]!.name ?? 'the name');
   const failed = (error: unknown): never => { throw new YourTurn(`${called} can't be set to ${said(to)}: ${reasonOf(error)}`); };
   await dialog.set(seen, which, to).catch(failed);
   await pause(clock, SETTLE_MS);
@@ -157,10 +168,10 @@ function one(list: Control[], like: Partial<Control>): number | undefined {
   return fits.length === 1 ? fits[0] : undefined;
 }
 
-/** A place in the song, to the bar. `later`: not at its beginning. */
+/** The place in the song that comes right after this text, to the bar. `later`: not at its beginning. */
 function placeOf(list: Control[], name: string): { bar: number; later: boolean } | undefined {
-  const all = list.filter((control) => control.name === name && control.kind !== 'StaticText');
-  const [, bar, rest = ''] = (all.length === 1 && LOGIC.place.exec(String(all[0]!.value ?? ''))) || [];
+  const text = one(list, { kind: 'StaticText', value: name });
+  const [, bar, rest = ''] = (text !== undefined && LOGIC.place.exec(String(list[text + 1]?.value ?? ''))) || [];
   return bar === undefined ? undefined : { bar: Number(bar), later: (rest.match(/\d+/g) ?? []).some((part) => Number(part) !== 1) };
 }
 
