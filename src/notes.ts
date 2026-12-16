@@ -1,5 +1,5 @@
-import { curveOf, SHAPES, type ShapeCell } from './curves.js';
-import type { Curve, Note, Part, Shape } from './logic.js';
+import { BEND, LINES, pointsOf, swaying, type Line, type ShapeCell } from './curves.js';
+import type { Curve, Note, Part, Point } from './logic.js';
 
 const DRUMS: Record<string, number> = {
   kick: 36, rim: 37, snare: 38, clap: 39, 'low-tom': 45, hat: 42, 'pedal-hat': 44, 'open-hat': 46, 'mid-tom': 47,
@@ -45,9 +45,10 @@ Shape the sound while it plays, with a line for each thing that moves. It stays 
 
   expression   loudness inside the part, 0 to 127: each bar above swells and fades
   bend         semitones, -2 to 2. It bends every note that sounds
-  mod          the modulation wheel, 0 to 127: vibrato in many sounds
+  vibrato      how far the pitch sways, in cents: 30 is a singer's, 100 the most. It counts as bend, and both together can't go past 2 semitones. So for a D3 that is bent up to E3 and then sways, write the upper note: 9 | E3 _ _ _ |, 9 bend | -2 ~ 0 _ |, 9 vibrato | 0 _ ~ 30 |
+  mod          the modulation wheel, 0 to 127: what it does is up to the sound
   pedal        down or up. A down while it is down already lifts it on the beat and presses it again just after: here, a new pedal in each bar
-A ~ at the end of a line glides to the number that the next bar's line begins with, or if none follows, back to its own line's first number. Where its lines end, each goes back to rest: expression 127, bend and mod 0, pedal up. Only at the end of the whole part that waits until the take is over, so that the last note can fade as it is.
+A ~ at the end of a line glides to the number that the next bar's line begins with, or if none follows, back to its own line's first number. Where its lines end, each goes back to rest: expression 127, bend, vibrato and mod 0, pedal up. Only at the end of the whole part that waits until the take is over, so that the last note can fade as it is.
 
 Two lines for the same bar sound together. Before the bars you may put:
 
@@ -55,13 +56,16 @@ Two lines for the same bar sound together. Before the bars you may put:
   vel 80
   late 40
   swing 58 1/16
+  vibrato 4
 
-time is for counting the cells, 4/4 if not given. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given. late plays the whole part 40 ticks behind the beat, curves too; late -15 pushes ahead of it. For one line only it goes before the first |, as in 1-8 snare late 15 | . . x . . . x . |. All of it adds up, a note's own +10 too. swing moves every second sixteenth (with 1/8: every second eighth) to 58% of its pair. The note before lasts until then, and finer ones make room: 50 is straight, 67 a triplet feel, 75 the most. Triplets and other groups in [ ] that aren't on that grid stay even.`;
+time is for counting the cells, 4/4 if not given. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given. late plays the whole part 40 ticks behind the beat, curves too; late -15 pushes ahead of it. For one line only it goes before the first |, as in 1-8 snare late 15 | . . x . . . x . |. All of it adds up, a note's own +10 too. swing moves every second sixteenth (with 1/8: every second eighth) to 58% of its pair. The note before lasts until then, and finer ones make room: 50 is straight, 67 a triplet feel, 75 the most. Triplets and other groups in [ ] that aren't on that grid stay even. vibrato is how many waves a quarter note has, 3 if not given. Five to six a second sound natural: 4 at 80 bpm, 3 at 110, 2 at 160.`;
 
 const QUARTER = 960;
 const VELOCITY = 90;
 /** Nobody means to be later than this, in ticks. More is a slip of the finger. */
 const LATEST = QUARTER;
+/** Waves of a vibrato in a quarter note. */
+const WAVES = 3;
 const LAST_BAR = 9999;
 
 const CHORDS: Record<string, number[]> = {
@@ -188,6 +192,12 @@ function onGrid(length: number, cells: number, { step }: Swing): boolean {
   return Number.isInteger(length / (step * cells)) || Number.isInteger(Math.log2((step * cells) / length));
 }
 
+function wavesOf(text: string): number {
+  const waves = /^\d+(\.\d+)?$/.test(text) ? Number(text) : NaN;
+  if (!(waves >= 1 && waves <= 8)) throw new Error(`"vibrato ${text}" doesn't say how fast. Write how many waves a quarter note has, 1 to 8, like vibrato 4`);
+  return waves;
+}
+
 /** A note or chord as written; `end` moves when it is held. `on` and `off` are where that comes with swing. */
 interface Event {
   text: string;
@@ -240,11 +250,12 @@ export function parsePart(text: string): Part {
   /** The last event of each voice, so `_` can hold it. A voice is a line's name, and its place among the lines with that name in a bar. */
   const held = new Map<string, Event | undefined>();
   const linesIn = new Map<string, number>();
-  const shapes = new Map<Shape, ShapeCell[]>();
+  const shapes = new Map<Line, ShapeCell[]>();
   let time = '4/4';
   let velocity = VELOCITY;
   let late = 0;
   let swing: Swing | undefined;
+  let waves: number | undefined;
   let first = Infinity;
   let last = 0;
 
@@ -253,13 +264,15 @@ export function parsePart(text: string): Part {
     if (!line || line.startsWith('#')) continue;
     let at = `line ${i + 1}`;
     try {
-      const setting = /^(time|vel|late|swing)\s+([^|]+)$/.exec(line);
+      const setting = /^(time|vel|late|swing|vibrato)\s+([^|]+)$/.exec(line);
       if (setting) {
         if (last) throw new Error(`"${line}" must come before the first bar${setting[1] === 'late' ? `. For one line only, write it there: 9 ${line} | A1 . A1 . |` : ''}`);
         if (setting[1] === 'late') {
           late = latenessOf(setting[2]!);
         } else if (setting[1] === 'swing') {
           swing = swingOf(setting[2]!);
+        } else if (setting[1] === 'vibrato') {
+          waves = wavesOf(setting[2]!);
         } else if (setting[1] === 'time') {
           meter(setting[2]!);
           time = setting[2]!;
@@ -274,7 +287,8 @@ export function parsePart(text: string): Part {
       const lazy = /^(.*?)\s*\blate\s+([+-]?\d+)$/i.exec(m[3]!);
       const called = lazy ? lazy[1]! : m[3]!;
       const name = called.toLowerCase();
-      const shape = SHAPES.find((one) => one === name);
+      const shape = LINES.find((one) => one === name);
+      if (/^vibrato\s/.test(name)) throw new Error('how fast a vibrato is goes before the first bar, for the whole part: vibrato 4. Its line only says how far: 9 vibrato | 0 _ ~ 30 |');
       const lineLate = lazy ? latenessOf(lazy[2]!) : 0;
       const lane = name === '' || shape ? undefined : Object.hasOwn(DRUMS, name) ? DRUMS[name] : laneOf(called);
       if (shape && lazy) throw new Error(`${shape} can't be late by itself, it goes with the whole part. Write late ${lazy[2]} before the first bar`);
@@ -335,15 +349,30 @@ export function parsePart(text: string): Part {
   if (swing && swing.step >= beat) wrong.push(`swing ${swing.text} doesn't fit ${time}: what swings has to be shorter than a beat there${beat > QUARTER / 4 ? ', like 1/16' : ''}`);
 
   const origin = first * meter(time).bar;
-  const curves: Curve[] = [];
+  const over = (last + 1) * meter(time).bar;
+  const moves = new Map<Line, Point[]>();
   for (const [shape, cells] of shapes) {
     try {
-      curves.push(curveOf(shape, cells, origin - late, (last + 1) * meter(time).bar));
+      moves.set(shape, pointsOf(shape, cells, origin - late, over));
     } catch (e) {
       wrong.push((e as Error).message);
     }
   }
+  if (waves !== undefined && !shapes.has('vibrato')) wrong.push(`vibrato ${waves} says how fast, but nothing says how far. Add a line for it, in cents: ${Number.isFinite(first) ? first : 9} vibrato | 30 |`);
   if (wrong.length) throw new NotationError(wrong.join('\n'));
+
+  const [bend, depth] = [moves.get('bend'), moves.get('vibrato')];
+  if (depth) {
+    const both = swaying(bend ?? [{ at: 0, value: 0, glides: false }], depth, waves ?? WAVES, over - origin + late);
+    const far = both.find(({ value }) => Math.abs(value) > BEND + 1e-9);
+    if (far) {
+      throw new NotationError(`bend and vibrato together go past ${BEND} semitones at ${place(far.at, first, time)}, and a bend can't. `
+        + 'Make one of them smaller, or write the note the bend goes to and come from the other side: for D3 up to E3, write E3 with bend | -2 ~ 0 _ |');
+    }
+    moves.set('bend', both);
+  }
+  const called = bend ? 'bend and vibrato' : 'vibrato';
+  const curves = [...moves].flatMap(([shape, points]): Curve[] => (shape === 'vibrato' ? [] : [{ shape, ...(shape === 'bend' && depth && { called }), points }]));
 
   // Cells that don't overlap as written must not do so because one was moved early or late: the note before gives way.
   const next = new Map<number, Event>();
@@ -380,7 +409,7 @@ function laneOf(name: string): number {
   try {
     return pitchOf(name);
   } catch {
-    throw new Error(`I don't know the line name "${name}". Use a note like F#1, or one of: ${[...Object.keys(DRUMS), ...SHAPES].join(' ')}`);
+    throw new Error(`I don't know the line name "${name}". Use a note like F#1, or one of: ${[...Object.keys(DRUMS), ...LINES].join(' ')}`);
   }
 }
 

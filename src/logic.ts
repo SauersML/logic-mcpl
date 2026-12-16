@@ -94,6 +94,8 @@ export interface Point {
 
 export interface Curve {
   shape: Shape;
+  /** What it was written as, if that isn't its shape: "vibrato". */
+  called?: string;
   points: Point[];
 }
 

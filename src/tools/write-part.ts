@@ -92,7 +92,7 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const moved = list.tracks.at(-1)!.number > track.number ? ' Every track below it has moved down by one.' : '';
   const { position } = desk.transport;
   const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now.`;
-  const moves = part.curves ? ` with ${part.curves.map(({ shape }) => shape).join(' and ')},` : '';
+  const moves = part.curves ? ` with ${part.curves.map(({ shape, called = shape }) => called).join(' and ')},` : '';
   const deaf = part.curves?.some(({ shape }) => shape === 'expression' || shape === 'mod') ? ' Not every instrument answers to expression or mod.' : '';
   const answer = `Played ${count}, ${range},${moves} into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${playhead} `
     + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us." + deaf;
