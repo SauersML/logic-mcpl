@@ -76,7 +76,7 @@ export class SimLogic {
   drawsFirst: Part = 'display';
   front: Front = { typing: false, project: null, title: 'Untitled - Tracks', dialog: null };
   /**
-   * The gremlin: asked about every message, both ways. Nobody has seen macOS
+   * The gremlin: asked about every message between the surface and Logic. Nobody has seen macOS
    * lose, double or hold up a message between two programs, so this shows what
    * we survive, not what to expect.
    */
