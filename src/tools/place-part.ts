@@ -188,7 +188,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   const target = findTrack({ transport: {}, tracks: first.tracks, allTracksSeen: true }, { number, name });
   const home = first.front;
   const there = first.regions.filter((region) => region.track === number && overlaps(region, from, until));
-  const covered = there.filter((region) => overlaps(region, from, from + silent));
+  const covered = silent ? there.filter((region) => overlaps(region, from, from + silent)) : [];
   if (covered.length) {
     throw new Error(`Track ${number} ${quoted(name, 60)} has something before ${bars}: ${told(covered)}. Nothing here can move Logic's playhead yet, so the new region would begin at bar ${from} and cover that. Nothing was done. `
       + 'Put the notes onto another track, or write everything for this track as one part onto a new one.');
