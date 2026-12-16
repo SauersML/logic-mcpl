@@ -16,13 +16,13 @@ import { NewsStand } from './news.js';
 import { Server } from './server.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
-import { addAudioTool, canAddAudio } from './tools/add-audio.js';
-import type { Listen } from './tools/add-audio.js';
 import { addTrackTool } from './tools/add-track.js';
 import type { Saw } from './tools/add-track.js';
 import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { findTool } from './tools/find.js';
+import { canImportAudio, importAudioTool } from './tools/import-audio.js';
+import type { Listen } from './tools/import-audio.js';
 import { listenTool } from './tools/listen.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
@@ -100,7 +100,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk }));
   }
-  if (canAddAudio(wires.ui)) server.add(addAudioTool(wires.ui, desk, clock, saw, listen));
+  if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(new Mixer(surface, desk, wires.ui, clock)));

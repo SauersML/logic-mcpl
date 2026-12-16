@@ -22,11 +22,11 @@ async function studio(change: { sounds?: Record<string, Partial<Sound>>; peakDb?
   const all = await together('mcpl', { tracks: ['Keys', 'Bass'], tempo: 140 }, undefined, listen);
   const { logic } = all;
   const { imports } = logic;
-  Object.assign(imports, { folder: FOLDER, there: [...NAMES.map((name) => `${name}.wav`), 'my diary.wav'] });
+  Object.assign(imports, { folder: FOLDER, disk: { [FOLDER]: [...NAMES.map((name) => `${name}.wav`), 'my diary.wav'] } });
   logic.select(logic.tracks[1]!); logic.show(); await logic.clock.pass(5000);
   const names = () => logic.tracks.map(({ name }) => name);
   const audio = () => logic.audio.map(({ name, bar, on }) => `${name}, bar ${bar}, track ${logic.tracks.indexOf(on) + 1}`);
-  return { ...all, imports, names, audio, add: (args: object = {}) => all.ask('logic_add_audio', { files: paths(), tempo: 140, ...args }) };
+  return { ...all, imports, names, audio, add: (args: object = {}) => all.ask('logic_import_audio', { files: paths(), tempo: 140, ...args }) };
 }
 
 test('eight stems become eight tracks below the selected one, in their order', async () => {
@@ -109,20 +109,47 @@ test('nothing is pressed if the files, the tempo or the moment is wrong', async 
   await hangUp();
 });
 
-test('a window that is not as we know it is left to the person, and other files in it are never named', async () => {
-  const other = await studio();
-  other.imports.folder = '/Users/someone/Desktop';
-  const said = await other.add();
-  assert.match(said, /^Stopped at "1 Drums": the file can't be chosen in Logic's import window: The window shows another folder\. The window is still open.*choose "\/Music\/Stems\/1 Drums\.wav" there, or press Cancel\. Track 3 is new and empty\. No other file is in\. Still to come: "1 Drums", /);
-  assert.doesNotMatch(said, /diary/);
-  assert.equal(other.imports.open, 'files');
-  await other.hangUp();
+test('the window goes to the folder of the files if it offers it, and is closed again if it does not', async () => {
+  const near = await studio();
+  Object.assign(near.imports, { folder: '/Users/someone/Desktop', offers: ['/Users/someone', FOLDER] });
+  assert.match(await near.add(), /^Added all 8 files/);
+  await near.hangUp();
 
+  const far = await studio();
+  far.imports.folder = '/Users/someone/Desktop';
+  const said = await far.add();
+  assert.match(said, /^Stopped at "1 Drums": the file can't be chosen in Logic's import window: it stands in another folder than "Stems", and doesn't offer that one\. The window is closed again\. Track 3 is new and empty\. .*"\/Music\/Stems\/1 Drums\.wav".*No other file is in\. Still to come: "1 Drums", /);
+  assert.doesNotMatch(said, /Desktop|diary/, 'where the person has been is nobody\'s business');
+  assert.equal(far.imports.open, undefined);
+  await far.hangUp();
+
+  const gone = await studio();
+  gone.imports.disk[FOLDER]!.splice(2, 1);
+  assert.match(await gone.add(), /^Stopped at "3 Growl": .*The window shows no file "3 Growl\.wav"\. The window is closed again\. Track 5 is new and empty\..* 2 of 8 files are in: /);
+  assert.deepEqual([gone.imports.open, gone.audio().length], [undefined, 2]);
+  await gone.hangUp();
+});
+
+test('a question of Logic\'s is left to the person, and a region of the wrong length is told', async () => {
   const rate = await studio();
   rate.imports.asksAbout = ['3 Growl.wav'];
   assert.match(await rate.add(), /^Stopped at "3 Growl": it was chosen once for track 5, and after 15 s A dialog is open in Logic: "Change Project Sample Rate\?"\. It still may come\. 2 of 8 files are in: "1 Drums" on track 3, "2 Sub" on track 4, from bar 1\. Still to come: "3 Growl", /);
   assert.equal(rate.imports.open, 'question', 'nobody answered it');
   await rate.hangUp();
+
+  const other = await studio();
+  other.imports.start = () => { other.imports.open = 'question'; other.logic.front.dialog = 'Change Project Sample Rate?'; };
+  assert.match(await other.add(), /^Stopped at "1 Drums": the import window was asked for once, and it can't be seen\. Track 3 is new and empty\. /);
+  assert.equal(other.imports.open, 'question', 'a window that we don\'t know is not touched');
+  await other.hangUp();
+
+  const waltz = await studio();
+  waltz.imports.bars = 93;
+  assert.match(await waltz.add({ files: paths(['2 Sub']) }), /^Added the file: .*\n- "2 Sub" ends at "94 bars" instead of 71\. If the song isn't in 4\/4, that may be right; otherwise Logic has stretched it\./);
+  await waltz.hangUp();
+  const tail = await studio({ sounds: { '2 Sub': { seconds: 121 } } });
+  assert.match(await tail.add({ files: paths(['2 Sub']) }), /\n- Whether Logic has stretched "2 Sub" can't be told: it ends at "71 bars"\./);
+  await tail.hangUp();
 });
 
 test('it stops at once when someone plays, opens another song, or the tempo moves', async () => {

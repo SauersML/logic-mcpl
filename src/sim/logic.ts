@@ -172,7 +172,7 @@ export class SimLogic {
         },
         dialog: {
           controls: () => dialog().controls(), set: (...change) => dialog().set(...change), press: (...press) => dialog().press(...press),
-          file: (path) => this.imports.file(path),
+          file: (seen, path) => this.imports.file(seen, path),
         },
       },
       clock: this.clock,
@@ -590,6 +590,7 @@ export class SimLogic {
       'File > Import > Audio File…': () => this.imports.start(),
     };
     const does = items[path.join(' > ')];
+    if (path.at(-1) === 'Audio File…' && !this.tracks.some(({ kind }) => kind === 'audio')) throw new Error(`The menu item ${path.join(' > ')} is greyed out. Nothing was pressed.`); // [measured]
     if (!does) throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
     this.clock.after(200, does); // Logic takes its time after a press [guess]
     return 'pressed';

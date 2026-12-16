@@ -159,7 +159,7 @@ async function letGo(dialog: DialogUi): Promise<void> {
 }
 
 /** Where the only one like this is. Two would be as bad as none. */
-function one(list: Control[], like: Partial<Control>): number | undefined {
+export function one(list: Control[], like: Partial<Control>): number | undefined {
   const fits = [...list.keys()].filter((i) => (Object.keys(like) as (keyof Control)[]).every((key) => list[i]![key] === like[key]));
   return fits.length === 1 ? fits[0] : undefined;
 }

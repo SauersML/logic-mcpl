@@ -1,14 +1,16 @@
 /**
  * Logic's import window for audio files, as it was in Logic 13.0.1: one file,
- * onto the selected audio track, at the playhead, and nothing is asked. What
- * happens with another sample rate, and all times, are a [guess].
+ * onto the selected audio track, at the playhead, and nothing is asked. It
+ * never lists the files, as the helper on the Mac doesn't either. What it does
+ * with another sample rate, and all times, are a [guess].
  */
 import type { Clock, Control, DialogUi } from '../wires.js';
 
 export class SimImport implements DialogUi {
-  /** The folder it shows, and what is in there. A test may change it. */
-  folder = '';
-  there: string[] = [];
+  /** Where it stands, which other folders it offers, and what is in each. A test may change it. */
+  folder = '/Users/someone/Music/Logic';
+  offers: string[] = [];
+  disk: Record<string, string[]> = {};
   takesMs = 1500;
   /** How long each file is. */
   bars = 70;
@@ -25,25 +27,30 @@ export class SimImport implements DialogUi {
 
   async controls(): Promise<Control[] | undefined> {
     const button = (name: string): Control => ({ kind: 'Button', name, enabled: true });
-    if (this.open === 'files') return [button('Cancel'), button('Open')];
+    if (this.open === 'files') return [{ kind: 'PopUpButton', id: 'where popup', value: last(this.folder), enabled: true }, { ...button('Cancel'), id: 'CancelButton' }, { ...button('Open'), id: 'OKButton' }];
     if (this.open === 'question') return [{ kind: 'StaticText', value: 'Change Project Sample Rate?' }, button("Don't Change"), button('Change')];
     return this.open && [{ kind: 'StaticText', value: 'Importing…' }];
   }
 
-  async set(): Promise<never> {
-    throw new Error('There is nothing to set. Nothing was changed.');
+  async set(seen: Control[], which: number, to: string | boolean): Promise<'pressed'> {
+    await this.asSeen(seen);
+    const there = this.offers.find((folder) => last(folder) === to);
+    if (seen[which]!.id !== 'where popup' || !there) throw new Error(`"where popup" has no "${to}". Nothing was changed.`);
+    this.clock.after(100, () => { this.folder = there; });
+    return 'pressed';
   }
 
   async press(seen: Control[], which: number): Promise<'pressed'> {
-    if (JSON.stringify(await this.controls()) !== JSON.stringify(seen)) throw new Error('The window is not what was seen before. Nothing was changed.');
+    await this.asSeen(seen);
     if (seen[which]!.name === 'Cancel') this.clock.after(200, () => this.to(undefined));
     return 'pressed';
   }
 
-  async file(path: string): Promise<'pressed'> {
-    const name = path.slice(this.folder.length + 1);
-    if (this.open !== 'files') throw new Error('No window for choosing files is open. Nothing was pressed.');
-    if (path !== `${this.folder}/${name}` || !this.there.includes(name)) throw new Error('The window shows another folder. Nothing was pressed.');
+  async file(seen: Control[], path: string): Promise<'pressed'> {
+    await this.asSeen(seen);
+    const [folder, name] = [path.slice(0, path.lastIndexOf('/')), last(path)];
+    if (last(folder) !== last(this.folder)) throw new Error(`The window doesn't show the folder "${last(folder)}". Nothing was pressed.`);
+    if (!this.disk[this.folder]?.includes(name)) throw new Error(`The window shows no file "${name}". Nothing was pressed.`);
     this.clock.after(200, () => {
       if (this.asksAbout.includes(name)) return this.to('question');
       this.to('working');
@@ -55,8 +62,14 @@ export class SimImport implements DialogUi {
     return 'pressed';
   }
 
+  private async asSeen(seen: Control[]): Promise<void> {
+    if (JSON.stringify(await this.controls()) !== JSON.stringify(seen)) throw new Error('The window is not what was seen before. Nothing was changed.');
+  }
+
   private to(window: SimImport['open']): void {
     this.open = window;
     this.changed();
   }
 }
+
+const last = (path: string) => path.slice(path.lastIndexOf('/') + 1);
