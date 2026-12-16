@@ -15,6 +15,7 @@ const ITEMS: Record<string, string[]> = {
   'Format:': ['Split', 'Interleaved'],
   'Dithering:': ['None', 'POW-r #1 (Dithering)'],
   'Normalize:': ['On', 'Overload Protection Only', 'Off'],
+  'Mode:': ['Automatic', 'Offline', 'Realtime'],
 };
 
 /** The first window from the top, as listed by macOS: a text ends with "|", and a pop-up needn't stand after its own. */
@@ -78,7 +79,7 @@ export class SimBounce implements DialogUi {
 
   async set(seen: Control[], which: number, to: string | boolean): Promise<'pressed'> {
     const { kind, name, id } = await this.found(seen, which);
-    const called = name ?? id ?? '';
+    const called = name ?? id ?? (seen[which - 1]?.value === 'Mode:' ? 'Mode:' : '');
     const items = called === 'where popup' ? this.folders : ITEMS[called];
     if (kind === 'PopUpButton' && !items!.includes(String(to))) throw new Error(`"${called}" has no "${to}". Nothing was changed.`);
     this.clock.after(100, () => {
