@@ -132,6 +132,15 @@ class Slots(unittest.TestCase):
         self.assertEqual(self.mac.pressed, ["audio plug-in", "Stereo"])
         self.assertEqual(slots.look(self.windows, FRONT), {"name": "Nylon", "instrument": "E-Piano", "effects": ["Comp", "Chroma", "ChromaVerb"]})
 
+    def test_of_several_free_slots_the_one_right_below_the_last_effect_is_taken(self):
+        self.effect_menu()
+        children = self.strip["AXChildren"]
+        below, between = (button("audio plug-in", "Audio Effect slot. Insert an audio effect.", does=lambda: self.fail("a gap would be left")) for _ in range(2))
+        children.insert(children.index(self.free), below)
+        children.insert(children.index(self.free) + 2, between)  # Chroma comes first, then this one, then Comp
+        self.assertEqual(self.add("Reverb", "ChromaVerb"), "pressed")
+        self.assertEqual(slots.look(self.windows, FRONT)["effects"], ["Comp", "Chroma", "ChromaVerb"])
+
     def test_an_audio_track_gets_one_too(self):
         self.effect_menu()
         self.strip["AXChildren"].remove(self.piano)
