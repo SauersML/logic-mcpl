@@ -1,5 +1,5 @@
 import { AREAS, areasOf, BESIDE } from '../areas.js';
-import { Finder, meaning, RIGHT_CLICK, telling } from '../commands.js';
+import { Finder, meaning, ON_A_SOUND, RIGHT_CLICK, telling } from '../commands.js';
 import type { Command, Findable, Found } from '../commands.js';
 import { elsewhere, NOTES, TOOLS } from '../elsewhere.js';
 import type { Texts } from '../mac/texts.js';
@@ -168,7 +168,7 @@ const clicked = (menu: string) => menu.endsWith(`: ${RIGHT_CLICK}`);
 /** "Piano Roll: Functions" is no menu at the top of the screen, but one inside that part of the window. */
 function inWindow(menu: string): string {
   const [, part, path] = /^([^:>]+): (.+)$/.exec(menu) ?? [];
-  const window = part === 'Tracks' ? 'the Tracks area' : `the ${part}`;
+  const window = part === 'Tracks' ? 'the Tracks area' : menu === ON_A_SOUND ? 'the Browser, on a sound' : `the ${part}`;
   return clicked(menu) ? `right-click in ${window}` : path ? `${path} (inside ${window})` : menu;
 }
 
