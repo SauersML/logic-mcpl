@@ -47,7 +47,7 @@ def radio(word, on):
 EMPTY = {"AXRole": "AXRow", "AXChildren": [{"AXRole": "AXCell", "AXChildren": []}]}
 
 
-class Knobs(unittest.TestCase):
+class Window(unittest.TestCase):
     def setUp(self):
         self.mac = Paper()
         self.windows = Windows(self.mac, sleep=lambda _: None)
@@ -79,6 +79,8 @@ class Knobs(unittest.TestCase):
     def read(self, only=None, **slot):
         return plug_in.knobs(self.windows, FRONT, {**SLOT, **slot}, only)
 
+
+class Knobs(Window):
     def test_every_knob_with_its_name_and_what_logic_shows(self):
         self.assertEqual(self.read(), {"missing": 0, "knobs": [
             {"name": "Tune", "row": 1, "under": "Global", "kind": "Slider", "value": 50.0, "shows": "0 c", "low": 0.0, "high": 100.0, "enabled": True},
@@ -213,6 +215,89 @@ class Knobs(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "shows 'RetroSyn', not 'Alchemy'"):
             self.read(holds="Alchemy")
         self.assertEqual(self.mac.pressed, [])
+
+
+class Turning(Window):
+    """What the window does when a knob is moved is measured, except for the menu: nobody has chosen from one yet."""
+    def setUp(self):
+        super().setUp()
+        self.worded, self.plain = self.rows[7]["AXChildren"][0]["AXChildren"][1]["AXChildren"][0], self.rows[7]["AXChildren"][0]["AXChildren"][2]
+        self.plain["takes"] = lambda value: self.cutoff(value)
+
+    def cutoff(self, value):
+        self.plain["AXValue"] = self.worded["AXValue"] = float(value)
+        self.worded["AXValueDescription"] = f"{value / 500:.3f}"
+
+    def turn(self, name, row, to, track="Lead"):
+        return plug_in.turn(self.windows, FRONT, track, {"name": name, "row": row}, to)
+
+    def keep(self):
+        what = plug_in.knobs(self.windows, FRONT, SLOT, keep=True)
+        self.mac.pressed.clear()
+        return what
+
+    def test_a_number(self):
+        self.assertEqual((len((what := self.keep())["knobs"]), what["drawn"]), (7, True))
+        self.assertEqual(self.turn("Cutoff", 7, 100.0)["knob"], {"name": "Cutoff", "row": 7, "kind": "Slider", "value": 100.0, "shows": "0.200", "low": 0.0, "high": 500.0, "enabled": True})
+        self.assertEqual(self.mac.pressed, ["AXValue = 100"])
+        plug_in.shut(self.windows, FRONT, "Lead", what["drawn"])
+        self.assertEqual(self.mac.pressed[1:], ["100%", "Editor", "close"])
+
+    def test_it_waits_for_the_words(self):
+        """Until both sliders say the same, nobody knows how the knob stands."""
+        self.keep()
+        self.plain["takes"] = lambda value: self.plain.update(AXValue=value)
+        naps = []
+        self.windows.sleep = lambda _: (naps.append(1), self.cutoff(100.0) if len(naps) == 5 else None)
+        self.assertEqual((self.turn("Cutoff", 7, 100.0)["knob"]["shows"], len(naps)), ("0.200", 5))
+        self.windows.sleep = lambda _: None
+        self.assertEqual(self.turn("Cutoff", 7, 300.0), {})
+
+    def test_a_knob_that_stops_elsewhere(self):
+        self.keep()
+        self.plain["takes"] = lambda value: self.cutoff(240.0)
+        self.assertEqual(self.turn("Cutoff", 7, 100.0)["knob"]["value"], 240.0)
+
+    def test_a_switch_and_a_choice(self):
+        self.keep()
+        switch, (_, bypass, active) = self.rows[10]["AXChildren"][0]["AXChildren"][1], self.rows[5]["AXChildren"][0]["AXChildren"]
+        switch["does"] = lambda: switch.update(AXValue=1.0)
+        active["does"] = lambda: (active.update(AXValue=1.0), bypass.update(AXValue=0.0))
+        for _ in range(2):  # the second time it is so already
+            self.assertIs(self.turn("LFO Sync", 10, True)["knob"]["value"], True)
+            self.assertEqual(self.turn("Filter State", 5, "Active")["knob"]["shows"], "Active")
+        self.assertEqual(self.mac.pressed, [None, "Active"])
+        with self.assertRaisesRegex(Refused, "one of Bypass, Active, not 'On'"):
+            self.turn("Filter State", 5, "On")
+
+    def test_a_menu(self):
+        self.keep()
+        pop_up = self.rows[6]["AXChildren"][0]["AXChildren"][1]
+        with_menu(pop_up, item("LP 24dB Lush"), item("HP 12dB", does=lambda: pop_up.update(AXValue="HP 12dB")))
+        self.assertEqual(self.turn("Filter Type", 6, "HP 12dB")["knob"]["shows"], "HP 12dB")
+        with self.assertRaisesRegex(Refused, "offers no 'Comb'"):
+            self.turn("Filter Type", 6, "Comb")
+
+    def test_what_is_not_turned(self):
+        self.keep()
+        for name, row, to, why in (("Cutoff", 6, 1, "isn't in its row"), ("Cutoff", 99, 1, "isn't in its row"), ("Mono Mode Bend Range", 2, 12, "greyed out"), ("Cutoff", 7, 501, "only from 0.0 to 500.0"),
+                                   ("Cutoff", 7, "loud", "doesn't go to"), ("LFO Sync", 10, 1, "on or off")):
+            with self.assertRaisesRegex(Refused, why):
+                self.turn(name, row, to)
+        self.rows[7]["AXChildren"][0]["AXChildren"].pop()
+        with self.assertRaisesRegex(Refused, "step by step"):
+            self.turn("Cutoff", 7, 100)
+        with self.assertRaisesRegex(Refused, "isn't open any more"):
+            self.turn("Cutoff", 7, 100, track="Bass")
+        self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField"}
+        with self.assertRaisesRegex(Refused, "typing"):
+            self.turn("Cutoff", 7, 100)
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_nothing_stays_open_if_reading_fails(self):
+        with mock.patch.object(plug_in, "read", side_effect=Unread("no")), self.assertRaises(Unread):
+            plug_in.knobs(self.windows, FRONT, SLOT, keep=True)
+        self.assertEqual(self.mac.pressed, ["open", "100%", "Controls", "100%", "Editor", "close"])
 
 
 if __name__ == "__main__":

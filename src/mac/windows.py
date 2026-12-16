@@ -67,7 +67,7 @@ class Mac:
             (cf, "CFBooleanGetValue", c_bool, c_void_p), (cf, "CFArrayGetCount", c_long, c_void_p),
             (cf, "CFArrayCreate", c_void_p, c_void_p, c_void_p, c_long, c_void_p),
             (cf, "CFArrayGetValueAtIndex", c_void_p, c_void_p, c_long),
-            (cf, "CFNumberGetValue", c_bool, c_void_p, c_long, c_void_p),
+            (cf, "CFNumberGetValue", c_bool, c_void_p, c_long, c_void_p), (cf, "CFNumberCreate", c_void_p, c_void_p, c_long, c_void_p),
             (cf, "CFDictionaryGetValue", c_void_p, c_void_p, c_void_p), (cf, "CFRelease", None, c_void_p),
             (cf, "CFEqual", c_bool, c_void_p, c_void_p),
             (ax, "AXIsProcessTrusted", c_bool), (ax, "AXUIElementCreateApplication", c_void_p, c_int32),
@@ -182,6 +182,10 @@ class Mac:
     def put(self, element, attribute, text):
         """Writes a text into an attribute, without the keyboard. The error, 0 for none."""
         return self.ax.AXUIElementSetAttributeValue(element, self.name(attribute), self.own(self.cf.CFStringCreateWithCString(None, text.encode(), 0x08000100)))
+
+    def put_number(self, element, attribute, number):
+        """The error, 0 for none; whether it is so has to be read."""
+        return self.ax.AXUIElementSetAttributeValue(element, self.name(attribute), self.own(self.cf.CFNumberCreate(None, 13, byref(c_double(number)))))
 
     def select(self, table, rows):
         """Makes these the selected rows of a list. The error, 0 for none; whether it is so has to be read."""
