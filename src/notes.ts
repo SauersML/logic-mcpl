@@ -1,7 +1,7 @@
 import { BEND, LINES, pointsOf, swaying, type Line, type ShapeCell } from './curves.js';
 import type { Curve, Note, Part, Point } from './logic.js';
 
-const DRUMS: Record<string, number> = {
+export const DRUMS: Record<string, number> = {
   kick: 36, rim: 37, snare: 38, clap: 39, 'low-tom': 45, hat: 42, 'pedal-hat': 44, 'open-hat': 46, 'mid-tom': 47,
   crash: 49, 'high-tom': 50, ride: 51, tambourine: 54, cowbell: 56, shaker: 70,
 };
@@ -61,7 +61,8 @@ Two lines for the same bar sound together. Before the bars you may put:
 time is for counting the cells, 4/4 if not given. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given. late plays the whole part 40 ticks behind the beat (25 ms at 100 bpm), curves too; late -15 pushes ahead of it. For one line only it goes before the first |, as in 1-8 snare late 15 | . . x . . . x . |. All of it adds up, a note's own +10 too. swing moves every second sixteenth (with 1/8: every second eighth) to 58% of its pair. The note before lasts until then, and finer notes in between shift along: 50 is straight, 67 a triplet feel, 75 the most. Triplets and other groups in [ ] that aren't on that grid stay even. vibrato is how many waves a quarter note has, 3 if not given. Five to six a second sound natural: 4 at 80 bpm, 3 at 110, 2 at 160.`;
 
 const QUARTER = 960;
-const VELOCITY = 90;
+/** Of notes without one of their own. */
+export const VELOCITY = 90;
 /** Nobody means to be later than this, in ticks. More is a slip of the finger. */
 const LATEST = QUARTER;
 /** Waves of a vibrato in a quarter note. */
@@ -74,7 +75,8 @@ const CHORDS: Record<string, number[]> = {
   add9: [0, 4, 7, 14], 9: [0, 4, 7, 10, 14], maj9: [0, 4, 7, 11, 14], m9: [0, 3, 7, 10, 14],
 };
 const STEPS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 
 const HEAD = /^(?:\([^()]*\)|\{[^{}]*\}|x|[A-G][#b]?-?\d)/;
 const MARKS = /^(?::(\d+))?(?:(')|=(\d+))?([+-]\d+)?$/;
@@ -82,8 +84,8 @@ const MARKS = /^(?::(\d+))?(?:(')|=(\d+))?([+-]\d+)?$/;
 /** The text has mistakes. The message names each one: line, bar, cell, and what to write instead. */
 export class NotationError extends Error {}
 
-export function pitchName(pitch: number): string {
-  return `${NAMES[pitch % 12]}${Math.floor(pitch / 12) - 2}`;
+export function pitchName(pitch: number, flats = false): string {
+  return `${(flats ? FLATS : SHARPS)[pitch % 12]}${Math.floor(pitch / 12) - 2}`;
 }
 
 function step(letter: string, sign = ''): number {
@@ -419,6 +421,6 @@ function laneOf(name: string): number {
   }
 }
 
-function byTime(a: Note, b: Note): number {
+export function byTime(a: Note, b: Note): number {
   return a.start - b.start || a.pitch - b.pitch;
 }

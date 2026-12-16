@@ -82,7 +82,7 @@ function newcomer(before: Track[], after: Track[]): Track | string {
 /** Why Logic must be left alone at this moment. Not being able to see it is a reason too. */
 export function notNow({ typing, dialog }: Front): string | undefined {
   if (typing) return 'Someone is typing in Logic';
-  if (typing === undefined) return "It can't be seen whether someone is typing in Logic";
+  if (typing === undefined) return "It can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for 10 seconds";
   if (dialog === undefined) return "It can't be seen whether a dialog is open in Logic";
   return dialog === null ? undefined : `A dialog is open in Logic: ${quoted(dialog, 200)}`;
 }

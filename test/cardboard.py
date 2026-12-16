@@ -72,9 +72,18 @@ def area(*lanes):
 
 
 def strip(name, peak=None, clips="off"):
-    """A channel strip, with the parts and texts seen in Logic 13.0.1."""
+    """A channel strip, with the parts and texts seen in Logic 13.0.1. It calls itself by an old name."""
     meter = {"AXRole": "AXButton", "AXTitle": "peak level meter" + (f", {peak} dB" if peak else ""), "AXDescription": "peak level meter", "AXValue": f"signal clipping {clips}"}
-    return {"AXRole": "AXLayoutItem", "AXDescription": name, "AXChildren": [{"AXRole": "AXTextField", "AXDescription": "name", "AXValue": name}, meter]}
+    return {"AXRole": "AXLayoutItem", "AXDescription": "Deluxe Classic", "AXChildren": [{"AXRole": "AXTextField", "AXDescription": "name", "AXValue": name}, meter]}
+
+
+def roll(*notes, legend=("Eight notes", "on Track Nylon Fingered Guitar")):
+    """The Editors pane with the piano roll, as printed from Logic 13.0.1, without most of its knobs."""
+    part = lambda role, name, *inside: {"AXRole": role, "AXDescription": name, "AXChildren": list(inside)}
+    handles = [part("AXHandle", "move left border"), part("AXHandle", "move right border")]
+    return part("AXGroup", "Piano Roll", part("AXRadioGroup", "", part("AXRadioButton", "Piano Roll")), part("AXGroup", "Piano Roll", part("AXSplitGroup", "",
+        part("AXGroup", "Piano Roll legend", *[part("AXStaticText", text) for text in legend]), part("AXScrollArea", "Piano Roll keyboard", part("AXButton", "C♯8")),
+        part("AXScrollArea", None, part("AXLayoutArea", "Piano Roll", *[part("AXLayoutItem", note, *handles) for note in notes]), part("AXScrollBar", None)))))
 
 
 def control_bar(mode="Beats & Project", tempo=140.0):
@@ -94,6 +103,7 @@ class CardboardMac:
     """Elements are dicts. Whatever is an exception in them is raised when it is read."""
     def __init__(self):
         self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow, self.sees = [], 0, [1], [77], False, [], [77], True
+        self.quiet = 0.0
         self.logic = {
             "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [
                 *control_bar(), rail(header(1, "Drums"), header(2, "Bass", armed=1)), area(("Drums", [region("1 Drums")]), ("Bass", []))]}],
@@ -149,6 +159,9 @@ class CardboardMac:
     def hand_over(self, pid, path):
         self.pressed.append(f"{pid} gets {path}")
         return self.error == 0
+
+    def quiet_for(self):
+        return self.quiet
 
     def screen_locked(self):
         return self.locked

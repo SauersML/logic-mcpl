@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { photograph } from './camera.js';
-import type { Clock, Condition, Control, Front, MidiWire, Peak, Region, UiWire, Wires } from '../wires.js';
+import type { Clock, Condition, Control, Front, MenuBar, MidiWire, Peak, Region, Roll, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -135,6 +135,9 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     regions: (seen, track) => ask<Region[]>({ do: 'regions', seen, track }),
     open: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'open', path, seen }, 'unknown'),
     peaks: (seen) => ask<Peak[]>({ do: 'peaks', seen }),
+    roll: (seen) => ask<Roll | null>({ do: 'roll', seen }),
+    panes: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['panes']>>>>({ do: 'panes', seen }),
+    pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
     photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
     dialog: {
       controls: async () => (await ask<Control[] | null>({ do: 'controls' })) ?? undefined,
@@ -142,6 +145,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       press: (seen, which) => ask<'pressed' | 'unknown'>({ do: 'push', seen, which }, 'unknown'),
       file: (seen, path) => ask<'pressed' | 'unknown'>({ do: 'pick', seen, path }, 'unknown'),
     },
+    more: { menus: (seen) => ask<MenuBar>({ do: 'menus', seen }) },
   };
   return {
     surface: port('surface'),
