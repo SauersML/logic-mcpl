@@ -14,8 +14,8 @@ import { reasonOf } from './bounce.js';
 const LOOKS = [400, 800, 1600, 3000];
 /** After the first difference: the rest may come a little later. A guess. */
 const REST_MS = 400;
-/** In a dialog with one of these words, only Cancel can be pressed from here. */
-const PRIVATE = /password|purchase|\bbuy\b|subscri|apple account|sign in|credit card/i;
+/** In a dialog with one of these words, only Cancel can be pressed from here. Nobody but the person agrees to terms. */
+const PRIVATE = /password|purchase|\bbuy\b|subscri|apple account|sign in|credit card|licen[cs]e agreement|terms (?:of|and)\b|\bi agree\b/i;
 const BACK_OUT = /^(?:cancel|don.t allow|not now)$/i;
 /** Buttons that lose music or a file for good. */
 const LOSES = /don.t save|discard|replace|overwrite|revert/i;
@@ -90,7 +90,7 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
     const which = controls[fits[0]!]!;
     if (which.enabled === false) throw new Error(`The button ${quoted(which.name!, 60)} is greyed out. Nothing was pressed.`);
     if (controls.some(({ name, value }) => PRIVATE.test(`${name} ${value}`)) && !BACK_OUT.test(straight(which.name!))) {
-      throw new Error(`This dialog is about the person's account, money or password, so only they can agree to it. ${asks(controls)} Nothing was pressed.`);
+      throw new Error(`This dialog is about the person's account, money, password or an agreement, so only they can answer it. ${asks(controls)} Nothing was pressed.`);
     }
     if (LOSES.test(straight(which.name!))) throw new Error(`${quoted(which.name!, 60)} can lose something for good, so only the person can press it. Press "Cancel", or leave the dialog to them. Nothing was pressed.`);
     const said = `${quoted(which.name!, 60)} in the dialog of ${command}`, target = `${said}${inSong(home.front)}`;

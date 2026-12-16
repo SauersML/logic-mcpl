@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import type { TestContext } from 'node:test';
 import { withPacks } from '../src/mac/packs.js';
 import { readSounds } from '../src/mac/patches.js';
 import { findSounds, readTags } from '../src/sounds.js';
@@ -36,9 +35,8 @@ test('a patch says in its own words how it sounds', () => {
 });
 
 /** A Logic with these patches, by path. */
-function logic(t: TestContext, patches: Record<string, string | undefined>, files: string[] = []): { app: string; library: string } {
+function logic(patches: Record<string, string | undefined>, files: string[] = []): { app: string; library: string } {
   const home = mkdtempSync(join(tmpdir(), 'sounds-'));
-  t.after(() => rmSync(home, { recursive: true }));
   const app = join(home, 'Logic Pro.app'), library = join(home, 'library');
   mkdirSync(join(app, 'Contents/Resources/Library.bundle/Patches/Instrument'), { recursive: true });
   mkdirSync(join(app, 'Contents/Resources/UniversalPatches/Instrument'), { recursive: true });
@@ -54,8 +52,8 @@ function logic(t: TestContext, patches: Record<string, string | undefined>, file
   return { app, library };
 }
 
-test('a sound is here only if all it needs is', (t) => {
-  const { app, library } = logic(t, {
+test('a sound is here only if all it needs is', () => {
+  const { app, library } = logic({
     'Synthesizer/Pad/Needs nothing': tags({}),
     'Strings/Has all': tags({}, ['LOGIC_CONTENT/Samples/Bows &amp; Co/a.caf', '/Library/Application Support/com.apple.musicapps.content/Samples/b.caf']),
     'Strings/Lacks one': tags({}, ['LOGIC_CONTENT/Samples/Bows &amp; Co/a.caf', 'LOGIC_CONTENT/Samples/c.caf']),
@@ -107,9 +105,8 @@ test('the answer says what is missing, and what would need a download', () => {
   assert.match(answer('bagpipe'), /Nothing fits among those that are here/);
 });
 
-test('for a missing sound, Logic\'s own list names the packs that bring it, the smallest first', (t) => {
+test('for a missing sound, Logic\'s own list names the packs that bring it, the smallest first', () => {
   const list = join(mkdtempSync(join(tmpdir(), 'logic-mcpl-packs-')), 'index.db');
-  t.after(() => rmSync(dirname(list), { recursive: true }));
   const [organ, piano] = [SOUNDS[0]!, sound('Steinway Grand Piano', 'Legacy > Piano', 'warm', { here: false })];
   const row = (path: string, name: string, bytes: number) => ({ path: `ADDI_CNT/Patches/Instrument/${path}.patch`, name, bytes });
   const answers = JSON.stringify([row('z_Legacy/Piano/Steinway Grand Piano', 'Big', 2e9), row('z_Legacy/Piano/Steinway Grand Piano', 'Small', 5e7), row('Keyboard/Organ/Grand Organ', 'Big', 2e9)]);

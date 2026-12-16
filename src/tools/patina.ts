@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rmdir, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { patchesFor, plainText } from '../patina.js';
@@ -72,7 +72,10 @@ export function patinaTools(patina: Patina, recording: () => boolean = () => fal
           warnings.length && `Patina warns ${warnings.length === 1 ? 'once' : `${warnings.length} times`}:\n${warnings.slice(0, 5).map((line) => `| ${line.slice(0, 300)}`).join('\n')}`,
         ].filter(Boolean).join('\n');
       } finally {
-        if (!kept) await rm(folder, { recursive: true, force: true });
+        if (!kept) { // only the one file that we made, and then its folder if nothing else is in it
+          await unlink(made).catch(() => {});
+          await rmdir(folder).catch(() => {});
+        }
       }
     },
   }, {

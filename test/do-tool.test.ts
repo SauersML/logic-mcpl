@@ -80,16 +80,16 @@ test("a dialog that isn't ours, or has changed, is the person's", async () => {
   assert.equal(logic.tracks.length, 2);
 });
 
-test('about money and passwords only Cancel can be pressed', async () => {
-  const { logic, ask } = setUp();
-  await ask({ command: 'Go To > Position…' });
-  logic.closeDialog();
-  logic.deaf.add('Track > Global Tracks > Show Tempo Track');
-  logic.clock.after(300, () => logic.openDialog('Enter your password to go on', ['Cancel', 'OK']));
-  assert.match(await ask({ command: 'Show Tempo Track' }), /Enter your password/);
-  assert.match(await ask({ press: 'OK' }), /^ERROR This dialog is about the person's account, money or password, so only they can agree to it\./);
-  assert.match(await ask({ press: 'Cancel' }), /the dialog is closed/);
-});
+for (const [what, text] of [['password', 'Enter your password to go on'], ['licence', 'To go on, accept the Software License Agreement.']] as const) {
+  test(`about money, passwords and agreements only Cancel can be pressed: ${what}`, async () => {
+    const { logic, ask } = setUp();
+    logic.deaf.add('Track > Global Tracks > Show Tempo Track');
+    logic.clock.after(300, () => logic.openDialog(text, ['Cancel', 'OK']));
+    assert.ok((await ask({ command: 'Show Tempo Track' })).includes(text));
+    assert.match(await ask({ press: 'OK' }), /^ERROR This dialog is about the person's account, money, password or an agreement, so only they can answer it\./);
+    assert.match(await ask({ press: 'Cancel' }), /the dialog is closed/);
+  });
+}
 
 test('no button that loses something, and no download that nobody asked for', async () => {
   const { logic, ask } = setUp();
