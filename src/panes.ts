@@ -28,7 +28,7 @@ export async function openPane({ ui, clock }: { ui: UiWire; clock: Clock }, home
   if (before[which] !== false) return nothing; // open, or nobody can tell
 
   /** What is open once it is as it should be, or undefined. */
-  const seen = (fits: (now: Awaited<ReturnType<typeof panes>>) => boolean) => until(clock, MOVES_MS, undefined, async () => {
+  const seen = (fits: (now: Partial<Record<Pane, boolean>>) => boolean) => until(clock, MOVES_MS, undefined, async () => {
     const now = await panes(await ui.front());
     return fits(now) ? now : undefined;
   });
