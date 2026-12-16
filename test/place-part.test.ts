@@ -220,6 +220,25 @@ test('a song in another metre is told apart by where the region ends', async () 
   await hangUp();
 });
 
+test('what Logic has left of another region is never called ours', async () => {
+  const cut = (logic: SimLogic) => {
+    const ui = logic.wires.ui!, { menu } = ui;
+    ui.menu = (path, seen) => { if (path.at(-1) === 'Paste') logic.drag = 'No Overlap'; return menu(path, seen); };
+  };
+  const CHANGED = 'Logic has changed what was there before: "Melody", bars 1-4. ';
+  for (const name of ['Piano', 'Melody']) { // the second: both are called the same
+    const { write, hangUp, scores } = await studio(['Strings', name, 'Bass'], cut);
+    assert.equal(await write({ name, bar: 3, onTop: true }), `${CHANGED}The notes are in the song: on track 2, bars 3-4. Edit > Undo in Logic takes them back. New or different, too, but not your notes: "Melody" on track 2, bars 1-2.`);
+    assert.deepEqual(scores(), [`Melody: bars 1-2 on ${name}, no notes`, `${name}: bars 3-4 on ${name}, 6 notes`]);
+    await hangUp();
+  }
+  const { write, hangUp, logic } = await studio(undefined, cut);
+  const ui = logic.wires.ui!, { regions } = ui;
+  ui.regions = async (...asked) => (await regions!(...asked)).map((one) => (one.track === 2 && one.name === 'Piano' ? { ...one, name: 'Take' } : one)); // not the name that we gave it
+  assert.equal(await write({ bar: 3, onTop: true }), `${CHANGED}New or different now: "Melody" on track 2, bars 1-2; "Take" on track 2, bars 3-4. It can't be told which of them has your notes, so look before you delete any. Edit > Undo in Logic takes the notes back.`);
+  await hangUp();
+});
+
 test('bars of rest at the end belong to the part', async () => {
   const { write, hangUp, scores } = await studio();
   assert.match(await write({ part: '9 | . C3 |\n10-12 | . |' }), /^1 note is on track 2 "Piano", bars 9-12: /);
