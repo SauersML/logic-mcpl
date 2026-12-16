@@ -136,6 +136,7 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
       if (care.kind === 'ours' && server.has(care.tool)) throw new Error(`${name} has a tool of its own here: ${care.tool}. Nothing was pressed.`);
       if (care.kind === 'never') throw new Error(`${name} is for the person alone: ${care.because}. Tell them where it is. Nothing was pressed.`);
       if (!item.on) throw new Error(`${name} is greyed out in Logic now. That often means that nothing it could work on is selected, or that another part of the window has the keyboard. Nothing was pressed.`);
+      if (/^Edit > (?:Undo|Redo)$/.test(name)) throw new Error(`Logic's Edit menu doesn't say at the moment what ${item.path[1]} would act on, so nobody could agree to it. Nothing was pressed.`);
       if (care.kind !== 'free') {
         const target = `${name}${hits(item.path, before)}`;
         const because = care.kind === 'yes' ? care.because : 'it needs care';
@@ -200,8 +201,8 @@ function findItem(items: MenuItem[], asked: string, commands: () => Command[]): 
 /** Everything about the song that is different and can be seen from outside, one sentence each. */
 function differences(before: Sight, after: Sight, menu: string[]): string[] {
   const said: string[] = [];
-  const [undo, was] = [after.steps?.find(isUndo), before.steps?.find(isUndo)];
-  if (undo !== undefined && undo !== was) said.push(`Logic's last step is now ${quoted(undo.replace(/^Undo\s*/, '') || 'none', 80)}.`);
+  const [undo, was] = [lastStep(after), lastStep(before)];
+  if (undo !== undefined && was !== undefined && undo !== was) said.push(undo ? `Logic's last step is now ${quoted(undo, 80)}.` : 'There is nothing left to undo.');
   if (after.front.title !== before.front.title) said.push(`In front is now ${quoted(after.front.title || 'no window', 100)}.`);
   const place = (sight: Sight) => sight.items.filter(({ path }) => path[0] === menu[0]);
   const [old, now] = [place(before), place(after)];
@@ -215,7 +216,14 @@ function differences(before: Sight, after: Sight, menu: string[]): string[] {
   return said;
 }
 
-const isUndo = (step: string) => /^Undo\b/.test(step);
+/**
+ * What Undo would take back; "" if there is nothing. undefined if Logic doesn't say: at times its menu just says "Undo", as
+ * it says "Undo Import" and "Can't Undo" at others [measured].
+ */
+function lastStep({ steps }: Sight): string | undefined {
+  const [, none, name] = steps?.map((step) => /^(Can.t )?Undo(?: (.+))?$/.exec(step)).find((step) => step) ?? [];
+  return none ? '' : name;
+}
 
 function trackChanges(before: Track[], after: Track[]): string[] {
   const names = (tracks: Track[]) => tracks.map(({ name = '?' }) => name);

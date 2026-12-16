@@ -212,7 +212,7 @@ test('the menu bar says what can be chosen, and a press agrees', async () => {
   const seen = await ui.front();
   const { items, all } = await ui.more!.menus(seen);
   assert.deepEqual([all, items.map(({ path, on }) => [path.join(' > '), on])], [true, [['Logic Pro > Quit Logic Pro', true], ['File > Close Project', true], ['File > Save', true], ['File > Save As…', true],
-    ['File > Bounce > Project or Section…', true], ['File > Share > Mail…', true], ['Edit > Undo', false], ['Edit > Select > All', true], ['Edit > Transpose > +1 Semitone', true],
+    ['File > Bounce > Project or Section…', true], ['File > Share > Mail…', true], ['Edit > Can’t Undo', false], ['Edit > Select > All', true], ['Edit > Transpose > +1 Semitone', true],
     ['Track > New Software Instrument Track', true], ['Track > Delete Track', true], ['Track > Create Track Stack…', true], ['Track > Global Tracks > Show Tempo Track', true], ['Navigate > Go To > Position…', true], ['Navigate > Go To > Next Marker', false],
     ['Mix > Create Track Automation > Create 1 Automation Point for Visible Parameter', true]]]);
   assert.deepEqual((await ui.more!.menus(seen, ['Edit'])).items.map(({ path }) => path[0]), ['Edit', 'Edit', 'Edit']);

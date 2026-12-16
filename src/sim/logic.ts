@@ -133,6 +133,8 @@ export class SimLogic {
   private answering = new Set<Part>();
   private dialog?: { buttons: string[]; kind: string; then?: (button: string) => void };
   tempoTrack = false;
+  /** The Edit menu says only "Undo", and not what. When Logic does that, nobody knows; it does it often [measured]. */
+  vague = false;
   /** What Undo in the Edit menu would take back. */
   private step?: { name: string; back(): void };
   /** Menu items that do nothing although they were pressed, by their path. */
@@ -710,7 +712,7 @@ export class SimLogic {
 
   /**
    * The real Logic has about a thousand. Undo is called after what it takes
-   * back, and Show turns to Hide [measured]; Undo is grey in a new song [guess].
+   * back, or "Can’t Undo", and Show turns to Hide [measured].
    */
   private items(): MenuItem[] {
     const track = this.isTrack(this.selected);
@@ -721,7 +723,7 @@ export class SimLogic {
       { path: ['File', 'Save As…'], on: true, keys: '⇧⌘S' },
       { path: ['File', 'Bounce', 'Project or Section…'], on: true, keys: '⌘B' },
       { path: ['File', 'Share', 'Mail…'], on: true },
-      { path: ['Edit', this.step ? `Undo ${this.step.name}` : 'Undo'], on: this.step !== undefined, keys: '⌘Z' },
+      { path: ['Edit', this.vague ? 'Undo' : this.step ? `Undo ${this.step.name}` : 'Can’t Undo'], on: this.vague || this.step !== undefined, keys: '⌘Z' },
       { path: ['Edit', 'Select', 'All'], on: true, keys: '⌘A' },
       { path: ['Edit', 'Transpose', '+1 Semitone'], on: track },
       { path: ['Track', 'New Software Instrument Track'], on: true, keys: '⌥⌘S' },

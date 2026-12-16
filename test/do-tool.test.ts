@@ -109,10 +109,13 @@ test('no button that loses something, and no download that nobody asked for', as
 
 test('nothing is said to have happened when nothing is seen', async () => {
   const { ask, logic, song } = setUp();
-  assert.match(await ask({ command: 'Select > All' }), /^ERROR Unknown: Edit > Select > All was pressed once, and nothing that we can see is different: the Edit menu still begins with "Undo", and windows and tracks are as before\. It may have happened/);
+  assert.match(await ask({ command: 'Select > All' }), /^ERROR Unknown: Edit > Select > All was pressed once, and nothing that we can see is different: the Edit menu still begins with "Can’t Undo", and windows and tracks are as before\. It may have happened/);
   logic.selected = logic.tracks[1]!;
   await ask({ command: '+1 Semitone' });
   assert.match(await ask({ command: '+1 Semitone' }), /^ERROR Unknown: .*still begins with "Undo Transpose"/); // twice the same step has the same name
+  logic.vague = true;
+  assert.match(await ask({ command: '+1 Semitone' }), /^ERROR Unknown: .*still begins with "Undo", and/);
+  assert.match(await ask({ command: 'Undo' }), /^ERROR Logic's Edit menu doesn't say at the moment what Undo would act on, so nobody could agree to it\. Nothing was pressed\.$/);
   song.transport.state = 'playing';
   assert.equal(await ask({ command: 'Show Tempo Track' }), 'ERROR Logic is playing; stop it first. Nothing was pressed.');
   assert.match(await ask({}), /^ERROR Give either a command/);
