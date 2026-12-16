@@ -3,7 +3,7 @@ import type { Desk } from '../desk.js';
 import { notAtRest } from '../logic.js';
 import type { Mixer } from '../mixer.js';
 import { near, onTheStrip, theKnob, type Knobs, type Mover, type Seen } from '../movers.js';
-import { automationAside, type Aside } from '../panes.js';
+import { automationAside, type Aside, type Changed } from '../panes.js';
 import type { Known, LookAt } from '../picture.js';
 import type { Tool } from '../server.js';
 import { songName } from '../tracklist.js';
@@ -54,11 +54,28 @@ export interface Drawing {
   /** The song's time signature, if anyone has said it. */
   time(): string | undefined;
   lookAt: LookAt;
+  /** Hears whether automation is shown now and wasn't before. */
+  ours?: Changed;
 }
 interface Asked { track?: number; name: string; what: string; plugin?: string; slot?: number; curve: string; canWait?: boolean }
 
 export function automateTool(drawing: Drawing): Tool {
   const aside = automationAside(drawing, () => notAtRest(drawing.desk.transport));
+  const { ui, ours } = drawing;
+  const look = async () => {
+    const front = await ui.front();
+    return { front, views: await ui.views?.(front) ?? {} };
+  };
+  /** The line stays in sight. That can be put back, however the call ends. */
+  const remembering = async (work: () => Promise<string>): Promise<string> => {
+    const before = await look().catch(() => undefined);
+    try {
+      return await work();
+    } finally {
+      const after = await look().catch(() => undefined);
+      if (before && after && sameProject(before.front, after.front)) ours?.saw(after.front, ['Automation'], before.views, after.views);
+    }
+  };
   return {
     name: 'logic_automate',
     description: `Make a track's volume${drawing.knobs ? ', its pan or a knob of its plug-ins' : ' or pan'} move during the song. It draws Logic's own track automation, which the person sees and can go on editing. `
@@ -80,10 +97,10 @@ export function automateTool(drawing: Drawing): Tool {
       canWait: { type: 'boolean', description: `true draws a line with more than ${MOST_POINTS} corners too, up to ${MOST_WAITED_FOR}. Logic is busy with it all that time` },
     },
     required: ['name', 'what', 'curve'],
-    run: (asked: Asked, cancelled) => aside.during(async () => {
+    run: (asked: Asked, cancelled) => remembering(() => aside.during(async () => {
       const { said, which, ...known } = await drawLine(asked, { ...drawing, aside }, cancelled);
       return `${said}\n\n${await drawing.lookAt(which, known)}`;
-    }),
+    })),
   };
 }
 
