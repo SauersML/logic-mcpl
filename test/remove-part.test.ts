@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Mixer } from '../src/mixer.js';
 import { OurTracks } from '../src/ours.js';
 import { SimLogic } from '../src/sim/logic.js';
-import { canRemove, regionsByTrack, removePartTool } from '../src/tools/remove-part.js';
+import { canRemove, removePartTool } from '../src/tools/remove-part.js';
 import { atTheDesk } from './at-the-desk.js';
 import { together } from './together.js';
 
@@ -194,7 +194,13 @@ test('a track of theirs that looks just like ours is never taken for it', async 
   assert.deepEqual([presses(), names()], [0, ['Drums 0', 'Deluxe Classic 0', 'Voice 0', 'Deluxe Classic 8']]);
 
   swap();
-  theirs.regions[0]!.to = 9; // now they can be told apart
+  theirs.regions[0]!.to = 9; // now they can be told apart, if both can be seen
+  const ui = logic.wires.ui!;
+  const { regions } = ui;
+  ui.regions = async (seen, number) => (number === 4 ? Promise.reject(new Error('no row for track 4')) : regions!(seen, number));
+  assert.match(await remove(2, 'Deluxe Classic'), /track 4, which you haven't made, has the same name, and what is on it can't be seen, and somebody may/);
+  assert.equal(presses(), 0);
+  ui.regions = regions;
   assert.match(await remove(2, 'Deluxe Classic'), /^Took back track 2 "Deluxe Classic", with 8 notes/);
   assert.deepEqual(names(), ['Drums 0', 'Voice 0', 'Deluxe Classic 0']);
   await hangUp();
@@ -241,11 +247,14 @@ test('if Logic asks about another track than ours, it is no', async () => {
   await blind.hangUp();
 });
 
-test('a region that belongs to no track for certain speaks against all', async () => {
+test('a track whose row is out of sight stays', async () => {
   const { logic, remove, names, presses, hangUp } = await setUp();
   const { regions } = logic.wires.ui!;
-  logic.wires.ui!.regions = async (seen) => (await regions!(seen)).map((one) => (one.track === 3 ? { ...one, track: undefined } : one));
-  assert.match(await remove(2, 'Inst 3'), /Logic doesn't say of every region on which track it lies\. Nothing was done\./);
+  logic.wires.ui!.regions = async (seen, number) => {
+    if (number === 2) throw new Error('the tracks area shows no row for track 2');
+    return regions!(seen, number);
+  };
+  assert.match(await remove(2, 'Inst 3'), /the tracks area shows no row for track 2\. Nothing was done\./);
   assert.deepEqual([presses(), names().length], [0, 4]);
   await hangUp();
 });
@@ -274,7 +283,7 @@ test('who cancels before Logic has asked gets no yes', async () => {
   if (!canRemove(ui)) return assert.fail('the simulator has all it takes');
   const front = await ui.front();
   ours.saw(await ui.tracks(front), true, { added: 2 });
-  ours.wrote(2, '8 notes in bars 1-2', (await regionsByTrack(ui, front))!(2));
+  ours.wrote(2, '8 notes in bars 1-2', await ui.regions!(front, 2));
   const cancel = new AbortController();
   const { deleteTrack } = logic;
   logic.deleteTrack = () => {

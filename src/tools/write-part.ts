@@ -10,7 +10,7 @@ import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
-import { canRemove, regionsByTrack } from './remove-part.js';
+import { canRemove } from './remove-part.js';
 
 /** A part that ends after this bar is only recorded if the agent has said that it can wait. */
 const SOON = 24;
@@ -88,7 +88,7 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   let still = await endTake(desk); // also when we were cancelled
   const count = part.notes.length === 1 ? '1 note' : `${part.notes.length} notes`;
   const wrote = played ? `${count} in ${bars(part)}` : begun ? `what was played of ${count}` : undefined;
-  ours?.wrote(track.number, wrote, still ? undefined : await ui.front().then((front) => regionsByTrack(ui, front)).then((on) => on?.(track.number)).catch(() => undefined));
+  ours?.wrote(track.number, wrote, still ? undefined : await ui.front().then((front) => ui.regions?.(front, track.number)).catch(() => undefined));
   const shaped = begun ? (part.curves ?? []).map(({ shape }) => shape).filter((shape) => shape !== 'pedal') : []; // the pedal is up by now
   // Only once nothing records any more, or it would end up in the take.
   if (begun && !still) for (const bytes of backToRest(part)) wires.keys.send(Uint8Array.from(bytes));

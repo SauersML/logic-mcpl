@@ -169,7 +169,7 @@ export class SimLogic {
         front: async () => this.look(),
         menu: (path, seen) => this.menu(path, seen),
         tracks: async (seen) => this.list(seen),
-        regions: async (seen) => this.regions(seen),
+        regions: async (seen, number) => this.regions(seen, number),
         dialog: this.windows(),
         open: async (path, seen) => {
           this.mustBeInFront(seen);
@@ -655,10 +655,11 @@ export class SimLogic {
     this.select(track);
   }
 
-  private regions(seen: Front): Region[] {
+  private regions(seen: Front, number?: number): Region[] {
     this.mustBeInFront(seen);
+    if (number !== undefined && (this.tracks[number - 1]?.noHeader ?? true)) throw new Error(`the tracks area shows no row for track ${number}`);
     const bars = (bar: number) => `${bar} bar${bar === 1 ? '' : 's'}`;
-    return this.tracks.flatMap(({ regions, noHeader }, i) => (noHeader ? [] : regions.map(({ name, from, to }) => ({ name, start: bars(from), end: bars(to), track: i + 1 }))));
+    return this.tracks.flatMap(({ regions, noHeader }, i) => (noHeader || (number ?? i + 1) !== i + 1 ? [] : regions.map(({ name, from, to }) => ({ name, start: bars(from), end: bars(to), track: i + 1 }))));
   }
 
   /**

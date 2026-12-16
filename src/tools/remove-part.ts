@@ -31,13 +31,6 @@ export function canRemove(ui: UiWire | undefined): ui is Ready {
   return ui?.regions !== undefined && ui.dialog !== undefined;
 }
 
-/** What lies on each track, by its number; undefined where nothing reads that yet. Rejects unless it is known of every region on which track it lies. */
-export async function regionsByTrack(ui: UiWire, seen: Front): Promise<((number: number) => Region[]) | undefined> {
-  const all = await ui.regions?.(seen);
-  if (all?.some(({ track }) => track === undefined)) throw new Error("Logic doesn't say of every region on which track it lies");
-  return all && ((number) => all.filter(({ track }) => track === number));
-}
-
 interface Seen { front: Front; tracks: Track[]; mine: Mine; selected: boolean }
 
 export function removePartTool(ui: Ready, clock: Clock, desk: Desk, mixer: Mixer, ours: OurTracks, saw: Saw): Tool {
@@ -55,12 +48,15 @@ export function removePartTool(ui: Ready, clock: Clock, desk: Desk, mixer: Mixer
     const mine = ours.find(track);
     if (!mine.regions) throw new Error("What was on it after your take couldn't be seen, so nobody can tell whether it is still the same");
     const then = mine.regions;
-    const on = await regionsByTrack(ui, front) ?? (() => []);
-    const changed = difference(then, on(which.number));
+    const changed = difference(then, await ui.regions(front, which.number)); // it rejects for a track that isn't in sight, so nothing there means nothing
     if (changed) throw new Error(`Somebody has worked on it: ${changed}`);
     // If two tracks of one name have changed places, the list reads as before.
-    const twin = list.tracks.find((one) => one.number !== which.number && one.name === track.name && !ours.made(one.number) && !difference(then, on(one.number)));
-    if (twin) throw new Error(`You may have made it, but track ${twin.number}, which you haven't made, looks just the same, and somebody may have swapped the two`);
+    for (const { number, name } of list.tracks) {
+      if (number === which.number || name !== track.name || ours.made(number)) continue;
+      const on = await ui.regions(front, number).catch(() => undefined);
+      if (on && difference(then, on)) continue;
+      throw new Error(`You may have made it, but track ${number}, which you haven't made, ${on ? 'looks just the same' : "has the same name, and what is on it can't be seen"}, and somebody may have swapped the two`);
+    }
     const selected = list.tracks.filter((one) => one.selected);
     return { front, tracks: list.tracks, mine, selected: selected.length === 1 && selected[0] === track };
   };
