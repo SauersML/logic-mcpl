@@ -32,8 +32,8 @@ export class SimAutomation<T extends Moved & { knobs?: SimKnob[] }> {
     return lines.get(lane)!;
   }
 
-  /** A knob gets its slot's number once the track has two plug-ins of that name. Its line stays what it was [guess]. */
-  number(track: T, knob: SimKnob, slot: number): void {
+  /** A knob gets its slot's number once the track has two plug-ins of that name, and loses it when only one is left. Its line stays what it was [guess]. */
+  number(track: T, knob: SimKnob, slot: number | undefined): void {
     const before = laneOf(knob), lines = this.drawn.get(track), line = lines?.get(before);
     knob.slot = slot;
     if (lines && line) {
@@ -41,6 +41,13 @@ export class SimAutomation<T extends Moved & { knobs?: SimKnob[] }> {
       lines.set(laneOf(knob), line);
     }
     if (this.lanes.get(track) === before) this.lanes.set(track, laneOf(knob));
+  }
+
+  /** The knob has gone with its plug-in. That its line goes, too, and that the lane shows the volume then, is a [guess]: nobody has measured it. */
+  drop(track: T, knob: SimKnob): void {
+    const lane = laneOf(knob);
+    this.drawn.get(track)?.delete(lane);
+    if (this.lanes.get(track) === lane) this.lanes.delete(track);
   }
 
   /** Create 1 Automation Point for Visible Parameter. */
