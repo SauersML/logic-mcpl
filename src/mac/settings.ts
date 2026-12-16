@@ -41,5 +41,5 @@ export function readSettings(instrument: Instrument, app = '/Applications/Logic 
 /** The same as sounds that can be found by name and folder. Those of instruments that compute what they play need no download. */
 export function settingsAsSounds(app?: string, own?: string): Sound[] {
   return INSTRUMENTS.flatMap((instrument) => readSettings(instrument, app, own).filter(({ own }) => !own).map(({ name, place }) => (
-    { name, place: [instrument.name, ...place], words: [], plugIns: [], stack: false, here: !instrument.samples, instrument: instrument.name })));
+    { name, place: [instrument.name, ...place], words: [], plugIns: [], stack: false, here: !instrument.samples, instrument: instrument.name, ...place[0] === OURS && { ours: true as const } })));
 }

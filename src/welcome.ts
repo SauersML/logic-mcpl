@@ -8,7 +8,8 @@ const WISHES: { what: string; by?: string }[] = [
   { what: 'choosing the sound of a track', by: 'logic_sound' },
   { what: 'reading the knobs of instruments and effects', by: 'logic_plugin' },
   { what: 'setting the tempo of a song that is there' },
-  { what: 'effects and sends' },
+  { what: 'adding an effect', by: 'logic_effect' },
+  { what: 'sends, and changing or removing an effect' },
   { what: 'a track volume that changes during the song', by: 'logic_automate' },
   { what: 'bringing in audio files', by: 'logic_import_audio' },
   { what: 'bouncing the song to a file', by: 'logic_bounce' },
@@ -17,7 +18,7 @@ const WISHES: { what: string; by?: string }[] = [
   { what: 'hearing the music' },
   { what: 'seeing regions', by: 'logic_look' },
   { what: 'seeing notes', by: 'logic_show' },
-  { what: 'taking back a part or removing a track' },
+  { what: 'taking back a part or removing a track', by: 'logic_do' }, // Delete Track is in a menu, and logic_do asks before it
   { what: "and whatever else is only in Logic's menus, such as cutting, copying, stacks, colors and undo", by: 'logic_do' },
 ];
 
@@ -43,6 +44,7 @@ export const CHECKED = [
   'logic_import_audio',
   'logic_do',
   'logic_plugin',
+  'logic_effect',
   'logic_open_patina_song',
   // For Patina's own songs, so nothing about Logic changes.
   'patina_sounds',

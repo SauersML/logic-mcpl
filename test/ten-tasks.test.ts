@@ -73,7 +73,7 @@ const WISHES: Wish[] = [
   },
   { wish: 'Make the chorus louder, but not louder than the drop', missing: ['a volume that changes over time', 'how loud each of them is (a bounce draws the level, but not where the parts begin)'] },
   { wish: 'Change the tempo to 92 and slow down over the last two bars', missing: ['setting the tempo'] },
-  { wish: 'Put an echo on the voice, only on the last word of each line', missing: ['effects and sends', 'a send that changes over time', 'where the words are'], waitsFor: ['logic_plugin'] },
+  { wish: 'Put an echo on the voice, only on the last word of each line', missing: ['a send, and one that changes over time', 'where the words are'], waitsFor: ['logic_plugin'] },
   { wish: 'Find out why the mix sounds muddy', missing: ['how loud the lows, mids and highs are, and on which track (a bounce tells only the level)'] },
   {
     wish: 'Take back the last thing you did',
