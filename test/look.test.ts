@@ -120,7 +120,7 @@ test('a long song gets fewer signs, and a place that we cannot read is said', ()
 
 test('in the simulated Logic, what was written and what was brought in is on the map', async () => {
   const listen = async (files: string[]) => ({ each: files.map(() => ({ seconds: 24, rate: 48000, channels: 2 })), peakDb: -1 }) as never;
-  const { ask, hangUp, logic } = await together('mcpl', { tracks: ['Keys'], tempo: 120 }, undefined, undefined, listen);
+  const { ask, hangUp, logic } = await together('mcpl', { tracks: ['Keys'], tempo: 120 }, undefined, undefined, { listen });
   assert.match(await ask('logic_write_part', { part: '3-4 | A1 . A1 A1 . G1 . E1 |' }), /^10 notes are on track 2/);
   Object.assign(logic.imports, { folder: '/Stems', bars: 12, disk: { '/Stems': ['1 Drums.wav'] } });
   assert.match(await ask('logic_import_audio', { files: ['/Stems/1 Drums.wav'], tempo: 120 }), /^Added the file: "1 Drums" on track 3, from bar 1\./);

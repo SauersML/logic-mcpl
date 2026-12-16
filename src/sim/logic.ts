@@ -11,6 +11,7 @@
  * catch us contradicting what we already know.
  */
 
+import { GIVEN } from '../instruments.js';
 import type { Track } from '../logic.js';
 import type { Front, MenuBar, MenuItem, Pane, Peak, Wires } from '../wires.js';
 import { SimAutomation, type Lane } from './automation.js';
@@ -19,6 +20,7 @@ import { SimImport, TEMPO } from './import.js';
 import { readMidi, type HeldMidi } from './midi.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
+import { SimSlots } from './slots.js';
 import { SimSongs } from './songs.js';
 import { plain, squeeze } from './squeeze.js';
 
@@ -43,6 +45,12 @@ export interface Strip {
   /** In a closed stack, or hidden: no header in the window, and the numbers go on as if there were one. [guess] */
   noHeader: boolean;
   notes: SimNote[];
+  /** What its instrument slot says; null if it is empty, undefined if it has none. */
+  instrument?: string | null;
+  setting?: string;
+  /** Its name is still the one that Logic gave it. A setting then brings another [measured]. */
+  unnamed?: boolean;
+  effects: string[];
   /** Controllers and bends that were recorded, in the order they came. That they are kept as notes are is a [guess]. */
   controls: { at: number; bytes: number[] }[];
   /** How loud it gets in which bar, with its fader at 0, besides its notes. The output has its own. */
@@ -74,7 +82,8 @@ export interface SimOptions {
 export type Fate = 'arrives' | 'lost' | 'twice' | { late: number };
 
 const strip = (from: Partial<Strip> & { name: string }): Strip => ({
-  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], controls: [], sounds: [], ...from,
+  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], controls: [], effects: [], sounds: [],
+  ...(from.kind ?? 'instrument') === 'instrument' && { instrument: GIVEN }, ...from,
 });
 
 export class SimLogic {
@@ -120,6 +129,8 @@ export class SimLogic {
   /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
   readonly songs: SimSongs;
 
+  /** The slot of its instrument. */
+  readonly slots: SimSlots;
   /** Its automation lines. */
   readonly automation = new SimAutomation<Strip>((db) => toFader(db), (height) => toDb(height));
 
@@ -188,6 +199,7 @@ export class SimLogic {
       this.place = 0;
       this.show();
     });
+    this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show());
     this.imports = new SimImport(this.clock, () => {
       const { open } = this.imports;
       this.front.dialog = open ? { files: this.imports.title, question: 'Change Project Sample Rate?', tempo: TEMPO.join(' '), working: 'Importing…' }[open] : null;
@@ -256,6 +268,7 @@ export class SimLogic {
           });
           return 'pressed';
         },
+        strip: this.slots,
         open: async (path, seen) => {
           this.mustBeInFront(seen);
           this.clock.after(200, () => this.songs.take(path));
@@ -761,7 +774,7 @@ export class SimLogic {
 
   /** Below the selected track [manual], and then selected. "Audio 3" is the third audio track [measured], "Inst 3" a [guess]. */
   addTrack(kind: 'instrument' | 'audio' = 'instrument'): void {
-    const track = strip({ name: `${kind === 'audio' ? 'Audio' : 'Inst'} ${this.tracks.filter((one) => one.kind === kind).length + 1}`, kind });
+    const track = strip({ name: `${kind === 'audio' ? 'Audio' : 'Inst'} ${this.tracks.filter((one) => one.kind === kind).length + 1}`, kind, unnamed: true });
     const above = this.tracks.indexOf(this.selected);
     this.tracks.splice(above < 0 ? this.tracks.length : above + 1, 0, track);
     this.select(track);

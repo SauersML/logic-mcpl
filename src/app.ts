@@ -6,9 +6,12 @@ import type { Disk } from './bounce.js';
 import { Desk } from './desk.js';
 import { gather } from './events.js';
 import type { Listening } from './events.js';
+import { Lines } from './lines.js';
 import { whyNoEdits } from './logic.js';
 import type { Session } from './logic.js';
+import type { Instrument, Setting } from './instruments.js';
 import { readSounds } from './mac/patches.js';
+import { readSettings, settingsAsSounds } from './mac/settings.js';
 import { readTexts } from './mac/texts.js';
 import type { Texts } from './mac/texts.js';
 import { MackieSurface } from './mackie.js';
@@ -36,6 +39,7 @@ import { saveTool } from './tools/save.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { canShow, showTool } from './tools/show.js';
+import { Placed, soundTool } from './tools/sound.js';
 import { transportTool } from './tools/transport.js';
 import { canPlace, keepIn } from './tools/place-part.js';
 import type { Keep } from './tools/place-part.js';
@@ -56,7 +60,7 @@ const NEW_MS = 5000;
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, parts = {}, listen, texts = readTexts, sounds = readSounds, before = '' }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, parts = {}, listen, texts = readTexts, sounds = () => [...readSounds(), ...settingsAsSounds()], settings = readSettings, before = '' }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
@@ -72,6 +76,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   texts?(): Texts;
   /** Which sounds there are. */
   sounds?(): Sound[];
+  /** Which settings an instrument has. */
+  settings?(instrument: Instrument): Setting[];
   /** What the agent reads before the welcome. */
   before?: string;
 } = {}): Promise<void> {
@@ -91,6 +97,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const state = new State(clock);
   const list = new TrackList(wires.ui, state, desk, clock);
   const mixer = new Mixer(surface, desk, wires.ui, clock);
+  const lines = new Lines();
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
   const session = (): Session => (gone ? nothing : {
     ...state.session,
@@ -98,7 +105,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     tempoAge: state.source('song', 'tempo')?.age,
     tracks: state.session.tracks.map((track) => {
       const age = Math.max(...(['volumeDb', 'pan'] as const).map((field) => (track[field] === undefined ? 0 : state.source(track.number, field)?.age ?? 0)));
-      return age > NEW_MS ? { ...track, levelAge: age } : track;
+      const moves = lines.of(track, state.session);
+      return { ...track, ...(age > NEW_MS && { levelAge: age }), ...(moves.length && { moves }) };
     }),
   });
 
@@ -118,20 +126,27 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     for (const track of list.latest ? await levels(list.latest) : []) state.heard('surface', { track }, { ours: true });
     return problem;
   };
-  const look = () => server.between(async () => {
+  /** For a tool that is an edit itself. Everybody else waits for a moment between two edits. */
+  const lookNow = async () => {
     const problem = await lookOnce();
     // Worth two seconds only if there is a track that we know nothing of.
     const blank = state.session.tracks.some(({ volumeDb, pan }) => volumeDb === undefined && pan === undefined);
     return blank && await mixer.unclear() ? lookOnce() : problem;
-  }, () => list.old('An edit is under way'));
+  };
+  const look = () => server.between(lookNow, () => list.old('An edit is under way'));
   const refresh = async () => {
     if (gone) return [gone, news.collect(flush)];
     const problem = await look();
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
+  const placed = new Placed();
+  const saw: Saw = (front, tracks, ours) => {
+    list.saw(front, tracks, ours);
+    const fresh = ours && tracks.tracks.find((track) => track.selected);
+    if (fresh) placed.note(front, fresh);
+  };
   /** For every tool that changes a track: the last lines of its answer. */
   const lookAt = eyesOn(wires.ui, session);
-  const saw: Saw = (front, tracks, ours) => list.saw(front, tracks, ours);
   // Logic never tells us the tempo, but its clock shows it while we play.
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
@@ -146,7 +161,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk }));
   }
-  if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock }, saw, lookAt));
+  if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock }, session, lookNow, lookAt));
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
     const ours = new OurSongs();
@@ -156,10 +171,13 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     }));
   }
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen));
-  if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock, time: () => session().timeSignature }));
+  if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock, time: () => session().timeSignature,
+    drew: (line) => lines.drew(line), lookAt }));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
-  server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true })));
+  server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
+    (number) => session().tracks.find((track) => track.number === number)?.moves));
+  if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
   try {
     surface.hello();
     await server.serve(conn);

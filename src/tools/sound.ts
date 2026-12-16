@@ -1,0 +1,155 @@
+import { GIVEN, instrumentCalled, pathOf, saysSo, soundCalled } from '../instruments.js';
+import type { Instrument, Setting } from '../instruments.js';
+import type { Session } from '../logic.js';
+import { whyOf } from '../mixer.js';
+import type { Mixer } from '../mixer.js';
+import type { LookAt } from '../picture.js';
+import type { Tool } from '../server.js';
+import { quoted } from '../view.js';
+import type { Clock, Front, Strip, StripUi, UiWire } from '../wires.js';
+import { notNow, sameProject } from './add-track.js';
+import type { Saw } from './add-track.js';
+
+/** When to look what came of it, in ms, one after the other. A guess: a large instrument may take longer. */
+const LOOKS = [1000, 2000, 4000, 8000];
+
+/** What we have put into instrument slots ourselves, or had put there with a new track. That we may replace without a question. Forgotten when the server ends. */
+export class Placed {
+  private readonly known = new Map<string, string>();
+
+  note(front: Front, { number, name }: { number: number; name?: string }, holds: string = GIVEN): void {
+    this.known.set(key(front, number, name), holds);
+  }
+
+  isOurs(front: Front, { number, name }: { number: number; name?: string }, holds: string): boolean {
+    return this.known.get(key(front, number, name)) === holds;
+  }
+}
+
+const key = ({ project, title }: Front, number: number, name = '') => [project ?? title, number, name].join('\n');
+
+type Asked = { track: number; name: string; sound: string; replaces?: string };
+
+/** `settings`: which ones an instrument has. */
+export function soundTool(
+  { ui, clock }: { ui: UiWire & { strip: StripUi }; clock: Clock }, settings: (instrument: Instrument) => Setting[],
+  mixer: Pick<Mixer, 'select'>, session: () => Session, placed: Placed, lookAt: LookAt, saw: Saw = () => {},
+): Tool {
+  const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
+
+  /** The strip, as soon as it is as it should be, or why nobody can tell. */
+  async function whenIt(is: (strip: Strip) => boolean, home: Front, cancelled: AbortSignal): Promise<{ now: Front; strip: Strip } | string> {
+    let missing = '';
+    for (const wait of LOOKS) {
+      await pause(wait);
+      if (cancelled.aborted) return 'the call was cut off before anyone looked';
+      try {
+        const now = await ui.front();
+        const why = notNow(now);
+        if (why) return `${lowered(why)}. Leave that to the person`;
+        if (!sameProject(now, home)) return 'another project is in front now';
+        const strip = await ui.strip.look(now);
+        if (is(strip)) return { now, strip };
+        missing = `the slot of ${quoted(strip.name, 60)} says ${holding(strip.instrument)}`;
+      } catch (error) {
+        missing = `the channel strip can't be read (${whyOf(error)})`;
+      }
+    }
+    return missing;
+  }
+
+  /**
+   * After a setting: what the track is called now, for Logic gives a track that still has its name from Logic the name of the
+   * setting [measured]. And what stands in the way, such as a question whether to download recordings.
+   */
+  async function afterwards(number: number, holds: string): Promise<{ now?: Strip; asks?: string }> {
+    try {
+      const front = await ui.front(), asks = notNow(front);
+      if (asks) return { asks };
+      const now = await ui.strip.look(front);
+      const list = await ui.tracks(front).catch(() => undefined);
+      if (list) saw(front, list, true);
+      placed.note(front, { number, name: now.name }, holds);
+      return { now };
+    } catch {
+      return {};
+    }
+  }
+
+  return {
+    name: 'logic_sound',
+    description: 'Choose the sound of a software instrument track. logic_find with among: "sounds" tells which there are: copy its line as it stands. '
+      + 'A sound is an instrument of Logic with one of its own settings. It selects the track. The notes and the effects stay as they are. '
+      + 'A track that still has its name from Logic gets the name of the sound. '
+      + 'An Audio Unit works too, by its name in Logic\'s menu, but without its presets. Only while Logic is stopped. '
+      + 'The answer says what the slot says afterwards. Nobody has listened: whether it fits, the person hears.',
+    effect: 'edits',
+    args: {
+      track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
+      name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
+      sound: { type: 'string', minLength: 1, maxLength: 200, description: '"Sculpture > 08 Plucked Instruments > Nylon Fingered Guitar". "Nylon Fingered Guitar" is enough if there is only one. "Sculpture" alone chooses just the instrument' },
+      replaces: { type: 'string', minLength: 1, description: 'What the slot says now. Needed only if you did not put that there yourself: it goes, and so does what is set in it' },
+    },
+    required: ['track', 'name', 'sound'],
+    run: async (asked: Asked, cancelled) => {
+      const meant = soundCalled(asked.sound, settings);
+      if (typeof meant === 'string') throw new Error(`${meant} Nothing was done.`);
+      const { instrument: wanted, path, nearest } = meant;
+      if (session().transport.state !== 'stopped') throw new Error('A new instrument could interrupt what is playing. Stop first. Nothing was done.');
+      const which = { number: asked.track, name: asked.name, cancelled };
+      const { after: chosen, confirmed } = await mixer.select(which).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} Nothing was done.`); });
+      if (!confirmed) throw new Error(`The track couldn't be selected${chosen ? `: track ${chosen.number} is` : ''}. No instrument was chosen.`);
+
+      const seen = await ui.front();
+      const why = notNow(seen);
+      if (why) throw new Error(`${why}. No instrument was chosen.`);
+      const before = await ui.strip.look(seen).catch((error: unknown) => { throw new Error(`${whyOf(error)}. No instrument was chosen.`); });
+      const track = `Track ${asked.track} ${quoted(asked.name, 60)}`;
+      if (before.name !== asked.name) throw new Error(`The inspector shows ${quoted(before.name, 60)}, not ${quoted(asked.name, 60)}. No instrument was chosen.`);
+      const { instrument: held } = before;
+      if (held === undefined) throw new Error(`${track} has no instrument slot, so it is no software instrument track. Nothing was changed.`);
+      if (cancelled.aborted) throw new Error('Cancelled. No instrument was chosen.');
+
+      let now = seen, strip = before;
+      const there = saysSo(held, wanted);
+      if (held !== null && (!there || path) && !placed.isOurs(seen, which, held) && !saysSo(held, instrumentCalled(asked.replaces ?? ''))) {
+        throw new Error(`${track} has ${quoted(held, 40)} in its instrument slot, and it didn't get that from you. ${there ? 'Whatever is set in it would be lost. ' : ''}`
+          + `Nothing was changed. If it may go, ask again with replaces: ${quoted(held, 40)}.`);
+      }
+      if (!there) {
+        await ui.strip.insert(seen, { track: before.name, holds: held }, pathOf(wanted)).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} ${track} is as it was.${nearest ? ` ${nearest}` : ''}`); });
+        // Whatever the press said: what counts is what the slot says. A name we can't match is all right if it is a new one.
+        const came = await whenIt(({ instrument }) => saysSo(instrument, wanted) || !wanted.menu && !!instrument && instrument !== held, seen, cancelled);
+        if (typeof came === 'string') throw new Error(`Unknown: ${quoted(wanted.name, 60)} was chosen once for ${track}, but ${came}. It may still come. Look before you try again.`);
+        ({ now, strip } = came);
+        placed.note(now, { number: asked.track, name: strip.name }, strip.instrument!);
+      }
+      const renamed = (name: string | undefined) => (name === undefined || name === asked.name ? '' : ` The track is called ${quoted(name, 60)} now.`);
+      const short = letters(strip.instrument) === letters(wanted.name) ? '' : ` (its slot says ${quoted(strip.instrument!, 40)})`;
+      const instrument = `${track} has ${quoted(wanted.name, 60)}${short} ${there ? 'already' : 'now'}${there || held === null ? '' : `, in place of ${quoted(held, 40)}`}.`;
+      const silent = wanted.samples ? ' It plays recordings from a download of its own. If this Mac doesn\'t have them, it is silent.' : '';
+      const picture = async (shown: Strip | undefined, setting?: string) => `\n\n${await lookAt(
+        { number: asked.track, ...shown && { name: shown.name } },
+        { sound: { instrument: wanted.name, ...setting !== undefined && { setting } }, ...shown && { effects: shown.effects } },
+      )}`;
+      if (!path) return `${instrument}${renamed(strip.name)}${silent} Nobody has listened.${await picture(strip)}`;
+
+      if (cancelled.aborted) throw new Error(`${instrument} Then the call was cut off, before the setting was chosen.`);
+      const name = path.at(-1)!;
+      const { took, shows } = await ui.strip.load(now, { track: strip.name, holds: strip.instrument! }, path)
+        .catch((error: unknown) => { throw new Error(`${instrument}${renamed(strip.name)} The setting was not loaded: ${whyOf(error).replace(/ ?Nothing was chosen\.$/, '').replace(/\.?$/, '.')}`); });
+      const { now: after, asks } = await afterwards(asked.track, strip.instrument!), called = renamed(after?.name);
+      if (letters(shows) !== letters(name)) {
+        throw new Error(`${instrument}${called} Unknown: the setting ${quoted(name, 60)} was chosen once, but ${shows ? `the instrument's window says ${quoted(shows, 60)}` : `nobody could read what came of it${took === 'unknown' ? ', and Logic didn\'t answer' : ''}`}. ${asks ? `And ${lowered(asks)}. Leave that to the person.` : 'Look before you try again.'}`);
+      }
+      const done = `${instrument} Its setting is ${quoted(name, 60)}${path.length > 1 ? ` (${path.slice(0, -1).join(' > ')})` : ''}.`;
+      if (asks) throw new Error(`Only in part: ${done} But now ${lowered(asks)}. Leave that to the person.`);
+      return `${done}${called}${silent} Nobody has listened.${await picture(after, name)}`;
+    },
+  };
+}
+
+/** To go on in a sentence with what notNow() says. */
+const lowered = (why: string) => why.replace(/^[AS]/, (letter) => letter.toLowerCase());
+const holding = (label: string | null | undefined) => (label ? quoted(label, 40) : 'nothing');
+const letters = (text: string | null | undefined) => (text ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');

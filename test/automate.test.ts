@@ -17,7 +17,10 @@ async function studio(change: (logic: SimLogic) => void = () => {}, options: Sim
   change(logic);
   await logic.clock.pass(5000);
   const drawn = (track: number, lane: 'Volume' | 'Pan' = 'Volume') => logic.automation.line(logic.tracks[track - 1]!, lane).map(({ at, value }) => [at, value]);
-  return { ...all, drawn, line: (args: object = {}) => all.ask('logic_automate', { track: 2, name: 'Bass', what: 'volume', curve: '5-6 | -12 ~ | ~ 0 |', ...args }) };
+  const whole = (args: object = {}) => all.ask('logic_automate', { track: 2, name: 'Bass', what: 'volume', curve: '5-6 | -12 ~ | ~ 0 |', ...args });
+  /** What is said about the line, without the picture of the track. */
+  const line = async (args?: object) => (await whole(args)).split('\n\n')[0]!;
+  return { ...all, drawn, whole, line };
 }
 
 test('a climb, and the line meets the old one at both ends', async () => {
@@ -29,6 +32,16 @@ test('a climb, and the line meets the old one at both ends', async () => {
   assert.deepEqual(drawn(2, 'Pan'), [], 'only what was asked for gets points');
   assert.equal(logic.position, 2 * BAR, 'the playhead is back where the person had it');
   assert.equal(logic.automation.shown, true, 'and the person sees the line');
+  await hangUp();
+});
+
+test('the answer ends with the picture of the track', async () => {
+  const { whole, hangUp } = await studio();
+  assert.match(await whole({ curve: '13 0 ~ 17 -inf' }), /there\.\n\nTrack 2 "Bass"[^\n]*\n(?:  .*\n)*  lines: volume in bars 13-17, -∞ dB to 0\.0 dB\n/);
+  assert.match(await whole({ what: 'pan', curve: '1-2 | L30 _ R20 _ |\n5 | C |' }), /\n  lines: pan in bars 1-2, L30 to R20; pan in bar 5, C\n/);
+  const refused = await whole({ curve: '14 -6' });
+  assert.match(refused, /Nothing (?:was|has been) /);
+  assert.doesNotMatch(refused, /lines:/, 'a refusal has no picture');
   await hangUp();
 });
 
@@ -72,11 +85,12 @@ test('a track beyond the desk\'s eight strips', async () => {
 });
 
 test('what moves already is left as it is', async () => {
-  const { line, drawn, hangUp } = await studio((logic) => {
+  const { line, drawn, hangUp, logic } = await studio((logic) => {
     logic.automation.line(logic.tracks[1]!, 'Volume').push({ at: 4 * BAR, value: -4 }, { at: 5 * BAR, value: -20 });
   });
-  assert.match(await line(), /^The volume of track 2 "Bass" moves already where you want to draw: -4\.0 dB at 5\.1, -1\d\.\d dB at 5\.3\. Its old points .* Nothing was drawn\. The playhead may have moved/);
+  assert.match(await line(), /^The volume of track 2 "Bass" moves already where you want to draw: -4\.0 dB at 5\.1, -1\d\.\d dB at 5\.3\. Its old points .* Nothing was drawn\. This track may be selected now\.$/);
   assert.equal(drawn(2).length, 2);
+  assert.equal(logic.position, 2 * BAR, 'the playhead is back');
   await hangUp();
 });
 
@@ -103,6 +117,7 @@ test('a line that is not complete says how far it came', async () => {
   assert.match(said, /2 of 6 points were asked for, up to 5\.1, so the line is not complete\. Edit > Undo in Logic takes them back one by one\.$/);
   assert.equal(drawn(2).length, 2);
   assert.deepEqual(drawn(3), []);
+  assert.equal(logic.position, 4.5 * BAR, 'where the next point would have been');
   await hangUp();
 });
 
@@ -149,6 +164,40 @@ test('whatever gets in between ends it, and nothing lands anywhere else', async 
   }
 });
 
+test('as long as nothing is drawn, fader and playhead go back', async () => {
+  const { line, drawn, hangUp, logic } = await studio();
+  const bass = logic.tracks[1]!;
+  const faders: number[] = [];
+  const looks = (then: () => void = () => {}) => async () => { faders.push(bass.volumeDb); then(); await new Promise<void>((resolve) => logic.clock.after(200, resolve)); return undefined; };
+  const curve = '1-2 | -12 |'; // from bar 1 on nothing stands before it, so the fader goes there at once
+  logic.wires.ui!.lane = looks();
+  assert.match(await line({ curve }), /we can't read what it shows\. Nothing was drawn\. This track may be selected now\.$/);
+  assert.deepEqual([faders[0]!.toFixed(1), bass.volumeDb.toFixed(1), logic.position], ['-12.0', '-4.0', 2 * BAR]);
+
+  logic.wires.ui!.lane = looks(() => logic.locate(20 * BAR));
+  assert.match(await line({ curve }), /Nothing was drawn\. This track may be selected now\. The playhead is somewhere else than before\.$/);
+  assert.deepEqual([bass.volumeDb.toFixed(1), logic.position], ['-4.0', 20 * BAR], 'where the person has put it, it stays');
+
+  logic.wires.ui!.lane = looks(() => { logic.front.title = 'Other - Tracks'; });
+  assert.match(await line({ curve }), /This track may be selected now\. The volume may not be back at -4\.0 dB\. The playhead is somewhere else than before\.$/);
+  assert.equal(bass.volumeDb.toFixed(1), '-12.0', 'in another project nothing is touched');
+  assert.deepEqual(drawn(2), []);
+  await hangUp();
+});
+
+test('nobody waits any more, and nothing is drawn yet: fader and playhead go back all the same', async () => {
+  const { line, drawn, hangUp, logic } = await studio();
+  let gone: Promise<void> | undefined;
+  const { lane } = logic.wires.ui!;
+  logic.wires.ui!.lane = async (...asked) => { gone ??= hangUp(); await new Promise<void>((resolve) => logic.clock.after(200, resolve)); return lane!(...asked); };
+  void line({ curve: '1-2 | -12 |' }).catch(() => {});
+  for (let i = 0; i < 100 && !gone; i++) await logic.clock.pass(500);
+  assert.equal(logic.tracks[1]!.volumeDb.toFixed(1), '-12.0');
+  await logic.clock.finish(gone!);
+  await logic.clock.pass(30_000);
+  assert.deepEqual([logic.tracks[1]!.volumeDb.toFixed(1), logic.position, drawn(2)], ['-4.0', 2 * BAR, []]);
+});
+
 test('when nobody waits any more, no further point is made', async () => {
   const { line, drawn, hangUp, logic } = await studio();
   void line().catch(() => {});
@@ -193,7 +242,7 @@ test('a fade-in before a fade-out, when nobody can tell where the song ends', as
   // A Logic that lets the playhead go only as far as bar 30.
   const { playhead } = logic.wires.ui!;
   logic.wires.ui!.playhead = async (seen, bar, ...rest) => playhead!(seen, Math.min(bar, 30), ...rest);
-  assert.match(await line({ track: 3, name: 'Strings', curve: '13 0 ~ 17 -6' }), /only up to 25\.1: any that come later are still there\. /);
+  assert.match(await line({ track: 3, name: 'Strings', curve: '13 0 ~ 17 -6' }), /only up to 25\.1: any that come later are still there\.$/);
   assert.match(await line({ track: 1, name: 'Drums', curve: '30 -6' }), /only up to 30\.1: any that come later are still there\./);
   await hangUp();
 });

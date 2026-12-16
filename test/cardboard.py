@@ -142,6 +142,7 @@ class CardboardMac:
 
     def perform(self, element, action):
         self.pressed.append(action)
+        element.get("shuts", lambda: None)()  # what a menu does with AXCancel
         return self.error
 
     def put(self, element, attribute, text):
