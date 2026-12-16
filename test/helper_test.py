@@ -420,6 +420,25 @@ class Dialogs(unittest.TestCase):
         self.mac.logic["AXFrontmost"] = False
         self.assertEqual(len(dialog.controls(self.windows)), 1)
 
+    def test_the_name_in_a_save_window_counts_though_it_names_no_window(self):
+        self.mac.logic.update(AXWindows=[self.save, song()], AXFocusedUIElement=self.name)
+        seen = dialog.controls(self.windows)
+        self.assertEqual([what["id"] for what in seen], ["saveAsNameTextField"])
+        self.assertEqual(dialog.change(self.windows, seen, 0, "Porch Light"), "pressed")
+        self.assertEqual(self.mac.pressed, ["AXValue = Porch Light"])
+        self.mac.logic["AXFocusedUIElement"] = {**self.name}  # another one just like it, but not in this window
+        self.refused("Someone is typing", dialog.controls)
+        self.mac.logic["AXWindows"] = [song()]
+        self.refused("Someone is typing", dialog.controls)
+        self.mac.logic.update(AXWindows=[self.save, song()], AXFocusedUIElement=self.name)
+        self.name["AXWindow"] = self.mac.logic["AXWindows"][1]  # it says itself that it belongs elsewhere
+        self.refused("Someone is typing", dialog.controls)
+
+    def test_another_field_that_names_no_window_is_someone_typing(self):
+        self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField", "AXIdentifier": "search"}
+        self.refused("Someone is typing", dialog.controls)
+        self.assertNotIn("AXWindows", self.mac.asked)
+
     def test_while_someone_types_outside_a_dialog_no_window_is_asked(self):
         window = song()
         rename = {"AXRole": "AXTextField", "AXWindow": window}

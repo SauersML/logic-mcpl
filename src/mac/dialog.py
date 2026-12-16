@@ -9,6 +9,7 @@ KINDS = ("AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXTextFiel
 # A save window can show the person's files. Those are nobody's business here.
 PRIVATE = ("AXOutline", "AXBrowser", "AXList", "AXGrid", "AXMenu")
 MOST = 600  # elements in one dialog
+NAME_FIELD = "saveAsNameTextField"  # macOS calls it that in every save window, and nothing else
 
 
 def controls(windows):
@@ -92,11 +93,11 @@ def read(windows):
     if mac.screen_locked():
         raise Unread("The screen is locked")
     app = mac.app(pid)
-    homes = typing_in(mac, app)  # the keyboard first, as in windows.py
+    homes, field = typing_in(mac, app)  # the keyboard first, as in windows.py
     if windows.wait_until_steady(pid):  # that took a while
-        homes = typing_in(mac, app)
+        homes, field = typing_in(mac, app)
     dialogs = [dialog for window in get(app, "AXWindows") or [] for dialog in windows.dialogs_in(window)]
-    if homes and not any(mac.same(home, dialog) for home in homes for dialog in dialogs):
+    if homes and not any(mac.same(home, dialog) for home in homes for dialog in dialogs) or field and not dialogs:
         raise Unread("Someone is typing in Logic")
     if not dialogs:
         return None
@@ -112,27 +113,34 @@ def read(windows):
             found.append((described(get, element, role), element))
         elif role not in PRIVATE:
             waiting[:0] = get(element, "AXChildren") or []
+    if field and not any(mac.same(field, element) for _, element in found):
+        raise Unread("Someone is typing in Logic")
     return found
 
 
 def typing_in(mac, app):
-    """The dialog around the text field that has the keyboard, as the field names it; empty if no text field has it. A save
-    window opens with the cursor in the name. Anywhere else someone is typing, and then Logic's windows must not be asked."""
+    """Where the keyboard is, if a text field has it: the dialogs that the field names as its own, or the field itself, to be
+    looked for in the dialog. ([], None) if no text field has it.
+
+    A save window opens with the cursor in the name, and in Logic 13.0.1 that field names no window at all [measured]. Only
+    that one is looked for. Anywhere else someone is typing, and then Logic's windows must not be asked."""
     focused = mac.get(app, "AXFocusedUIElement")
     if not focused:
         if mac.get(app, "AXFrontmost") is False:
-            return []
+            return [], None
         raise Unread("It can't be seen whether someone is typing in Logic")
     role = mac.get(focused, "AXRole")
     if role is None:
         raise Unread("It can't be seen whether someone is typing in Logic")
     if role not in TEXT_FIELDS:
-        return []
-    homes = [home for home in (mac.get(focused, "AXTopLevelUIElement"), mac.get(focused, "AXWindow")) if home]
-    homes = [home for home in homes if mac.get(home, "AXRole") == "AXSheet" or mac.get(home, "AXModal") or mac.get(home, "AXSubrole") in DIALOGS]
+        return [], None
+    named = [home for home in (mac.get(focused, "AXTopLevelUIElement"), mac.get(focused, "AXWindow")) if home]
+    if not named and mac.get(focused, "AXIdentifier") == NAME_FIELD:
+        return [], focused
+    homes = [home for home in named if mac.get(home, "AXRole") == "AXSheet" or mac.get(home, "AXModal") or mac.get(home, "AXSubrole") in DIALOGS]
     if not homes:
         raise Unread("Someone is typing in Logic")
-    return homes
+    return homes, None
 
 
 def described(get, element, role):
