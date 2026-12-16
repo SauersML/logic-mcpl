@@ -47,6 +47,7 @@ import type { Saved, Shelf } from './tools/new-song.js';
 import { canLay, openPatinaTool } from './tools/open-patina.js';
 import { openSongTool } from './tools/open-song.js';
 import { canPlayThrough, playThroughTool } from './tools/play-through.js';
+import { canGo, playheadTool } from './tools/playhead.js';
 import { patinaTools } from './tools/patina.js';
 import { Changed } from './panes.js';
 import { canReadKnobs, canTurnKnobs, knobsInWindows } from './plug-in.js';
@@ -55,6 +56,7 @@ import { canRead, readPartTool } from './tools/read-part.js';
 import { renamer } from './tools/rename.js';
 import { canRemove, removePartTool } from './tools/remove-part.js';
 import { saveTool } from './tools/save.js';
+import { canSelect, selectTool } from './tools/select.js';
 import { canSend, sendTool } from './tools/send.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
@@ -198,6 +200,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const changed = new Changed();
   if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock, ours: changed }, session, lookNow, lookAt));
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
+  if (canGo(wires.ui)) server.add(playheadTool(wires.ui, desk));
+  if (canSelect(wires.ui)) server.add(selectTool(wires.ui, clock));
   const turning = canTurnKnobs(wires.ui) ? wires.ui : undefined;
   const knobs = turning && knobsInWindows(turning, async () => {
     const front = await turning.front(), why = notNow(front);

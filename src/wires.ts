@@ -52,9 +52,9 @@ export interface UiWire {
    * "pressed" only means that Logic took it: look for what it should do.
    * Logic comes to the front only if the item is greyed out behind another
    * program, and only if nobody has touched this Mac for a while. back()
-   * undoes that.
+   * undoes that. With `stay` it never does: then a grey item is rejected.
    */
-  menu(path: string[], seen: Front): Promise<'pressed' | 'unknown'>;
+  menu(path: string[], seen: Front, how?: { stay?: boolean }): Promise<'pressed' | 'unknown'>;
   /**
    * Once an edit is over: if Logic was brought to the front for it, the program
    * that was there before comes back. If it doesn't, or if someone has used the

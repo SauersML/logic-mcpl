@@ -93,6 +93,8 @@ export const TOOLS: Record<string, string[]> = {
   logic_sound: ['choose instrument', 'change instrument', 'choose sound', 'load preset', 'load plug-in setting', 'software instrument slot', 'instrument slot'],
   logic_import_audio: ['import stems', 'add stems', 'stems', 'import audio', 'import wav', 'add audio file', 'bring in audio', 'drag in audio', 'load samples into song'],
   logic_play_through: ['play song through', 'play whole song', 'how loud is each track', 'how loud is bar', 'hear bars', 'peak of each track', 'track levels', 'what clips', 'is anything clipping', 'which track is silent', 'does every track sound'],
+  logic_playhead: ['move playhead', 'set playhead', 'put playhead at bar', 'playhead to bar', 'go to bar', 'go to beat', 'go to position'],
+  logic_select: ['select region', 'select one region', 'select only this region', 'choose region', 'pick region'],
   logic_new_song: ['new song', 'make song', 'make new song', 'start new song', 'new project', 'make new project', 'empty song', 'empty project', 'new song at another tempo'],
   logic_open_song: ['open song', 'open project', 'open my song', 'open song again', 'reopen song', 'close and open song', 'go on with song'],
   logic_open_patina_song: ['open patina song', 'patina song in logic', 'import patina song', 'patina'],

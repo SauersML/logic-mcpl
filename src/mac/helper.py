@@ -298,7 +298,7 @@ def answer(windows, order, greeters):
             return {"result": presets.offer(order["sound"], order["plug_in"], order["inside"], presets.PLACE, presets.OLDER)}
         if order["do"] == "menus":
             return {"result": menus(windows, order["seen"], order.get("only"))}
-        return {"result": windows.menu(order["path"], order["seen"])}
+        return {"result": windows.menu(order["path"], order["seen"], order.get("stay", False))}
     except Halfway as why:
         return {"error": str(why)}
     except (Unread, Refused) as why:

@@ -369,6 +369,10 @@ class Looking(unittest.TestCase):
         behind()
         self.assertEqual(self.windows.menu(["File", "New"], HOME), "pressed")
         self.assertEqual(self.mac.pressed, ["to the front", "New"])
+        behind()
+        with self.assertRaisesRegex(Refused, "New is greyed out while another program is in front$"):
+            self.windows.menu(["File", "New"], HOME, stay=True)
+        self.assertEqual((self.mac.pressed, logic["AXFrontmost"]), ([], False))
 
         self.mac.quiet = 9.9
         behind()

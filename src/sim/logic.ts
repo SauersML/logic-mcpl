@@ -292,7 +292,7 @@ export class SimLogic {
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
       ui: {
-        front: async () => this.look(), menu: (path, seen) => this.menu(path, seen),
+        front: async () => this.look(), menu: (path, seen, how) => this.menu(path, seen, how?.stay),
         back: async () => {
           if (!this.brought) return undefined;
           this.brought = false;
@@ -895,7 +895,7 @@ export class SimLogic {
     }
   }
 
-  private async menu(path: string[], seen: Front): Promise<'pressed'> {
+  private async menu(path: string[], seen: Front, stay = false): Promise<'pressed'> {
     this.mustBeInFront(seen);
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic, so its menus are greyed out. Nothing was pressed.'); // [guess]
     if (this.front.title === '') throw new Error('No song is open, so the menu item is greyed out. Nothing was pressed.');
@@ -903,6 +903,7 @@ export class SimLogic {
     const item = this.items().find((one) => one.path.join(' > ') === name);
     if (!item) throw new Error(`Logic has no menu item ${name}. Nothing was pressed.`);
     if (this.behind && this.isGrey(name)) {
+      if (stay) throw new Error(`The menu item ${name} is greyed out while another program is in front. Nothing was pressed.`);
       this.comeForward(`The menu item ${name} is greyed out`, 'Nothing was pressed.');
     }
     if (!item.on || this.isGrey(name)) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);

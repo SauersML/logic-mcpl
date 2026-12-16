@@ -385,12 +385,13 @@ class Windows:
         with self.mac.asking():
             return self.look(self.logic())
 
-    def menu(self, path, seen):
-        """Returns "pressed", or "unknown" if Logic didn't answer. Raises Refused or Unread if nothing was pressed."""
+    def menu(self, path, seen, stay=False):
+        """Returns "pressed", or "unknown" if Logic didn't answer. Raises Refused or Unread if nothing was pressed. `stay`: Logic
+        isn't brought to the front for it."""
         with self.mac.asking():
-            return self.press_item(self.logic(), path, seen)
+            return self.press_item(self.logic(), path, seen, stay)
 
-    def press_item(self, pid, path, seen):
+    def press_item(self, pid, path, seen, stay=False):
         """The same for whoever is asking() already."""
         self.must_be_in_front(pid, seen)
         item, name = self.menu_item(self.mac.app(pid), path), " > ".join(path)
@@ -398,6 +399,8 @@ class Windows:
             app, grey = self.mac.app(pid), f"The menu item {name} is greyed out"
             if self.mac.get(app, "AXFrontmost") is not False:
                 raise Refused(grey)
+            if stay:
+                raise Refused(f"{grey} while another program is in front")
             self.forward(app, grey, lambda: self.mac.get(item, "AXEnabled"))
         self.must_be_in_front(pid, seen)  # finding the item took a while
         if self.leaving():

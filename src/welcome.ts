@@ -19,6 +19,7 @@ const WISHES: { what: string; by?: string | string[]; but?: [tool: string, arg: 
   { what: 'hearing the music' },
   { what: 'seeing regions', by: 'logic_look' },
   { what: 'seeing notes', by: 'logic_read_part' },
+  { what: 'selecting a region', by: 'logic_select' },
   { what: 'taking back a part', by: ['logic_remove_part', 'logic_do'] },
   { what: "removing a track of the person's", by: 'logic_do' }, // Delete Track is in a menu, and logic_do asks before it
   { what: "and whatever else is only in Logic's menus, such as cutting, copying, stacks, colors and undo", by: 'logic_do' },
@@ -51,6 +52,8 @@ export const CHECKED = [
   'logic_open_song',
   'logic_look',
   'logic_play_through',
+  'logic_playhead',
+  'logic_select',
   'logic_save',
   'logic_automate',
   'logic_show',
