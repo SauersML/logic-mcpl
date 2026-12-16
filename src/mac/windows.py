@@ -61,6 +61,10 @@ class Refused(Exception):
     """Why nothing was pressed, without a full stop."""
 
 
+class Halfway(Refused):
+    """Something was pressed, but not what it was all for. Whole sentences: they say what became of it."""
+
+
 class Mac:
     """What we ask macOS for. Objects live until the end of `asking()`, so that a helper that runs all day doesn't grow."""
     def __init__(self):
@@ -308,18 +312,21 @@ class Windows:
     def menu(self, path, seen):
         """Returns "pressed", or "unknown" if Logic didn't answer. Raises Refused or Unread if nothing was pressed."""
         with self.mac.asking():
-            pid = self.logic()
-            self.must_be_in_front(pid, seen)
-            item, name = self.menu_item(self.mac.app(pid), path), " > ".join(path)
-            if not self.mac.get(item, "AXEnabled"):
-                raise Refused(f"The menu item {name} is greyed out")
-            self.must_be_in_front(pid, seen)  # finding the item took a while
-            if self.leaving():
-                raise Refused("The client has left")
-            error = self.mac.press(item)
-            if error in NOT_PRESSED:
-                raise Refused(f"macOS would not press the menu item {name} (error {error})")
-            return "unknown" if error else "pressed"
+            return self.press_item(self.logic(), path, seen)
+
+    def press_item(self, pid, path, seen):
+        """The same for whoever is asking() already."""
+        self.must_be_in_front(pid, seen)
+        item, name = self.menu_item(self.mac.app(pid), path), " > ".join(path)
+        if not self.mac.get(item, "AXEnabled"):
+            raise Refused(f"The menu item {name} is greyed out")
+        self.must_be_in_front(pid, seen)  # finding the item took a while
+        if self.leaving():
+            raise Refused("The client has left")
+        error = self.mac.press(item)
+        if error in NOT_PRESSED:
+            raise Refused(f"macOS would not press the menu item {name} (error {error})")
+        return "unknown" if error else "pressed"
 
     def open(self, path, seen):
         """Hands Logic a song or a MIDI file. The same answers as menu(), on the same terms."""

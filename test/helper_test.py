@@ -156,7 +156,7 @@ class Orders(unittest.TestCase):
             def __getattr__(self, name):
                 raise ValueError("a mistake of ours")
         more = {"seen": {}, "path": ["File", "New"], "slot": {"track": "Bass", "holds": None, "effects": []}, "item": ["ES2"], "track": "Bass", "knob": {"name": "Cutoff", "row": 1}, "to": 1,
-                "drawn": True, "which": 0, "name": "Mixer", "shown": True}
+                "drawn": True, "which": 0, "name": "Mixer", "shown": True, "place": [5, 1, 1, 1]}
         for do, lost in self.sent().items():
             with self.subTest(do), contextlib.redirect_stderr(io.StringIO()) as printed:
                 said = helper.answer(Broken(), {"do": do, **more, **({"path": "/Users/x/1 Drums.wav"} if do in ("pick", "open") else {})}, None)

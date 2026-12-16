@@ -27,7 +27,7 @@ test('what nobody has tried in the real Logic is there only for whoever tries it
     const { ui, close } = await cardboard();
     process.env.LOGIC_MCPL_UNTRIED = before;
     close();
-    return [canLay(ui) && 'a whole song', ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.strip?.add && 'effects', ui!.strip?.remove && 'out', ui!.rename && 'rename', ui!.dialog?.file && 'import', ui!.dialog?.midiFile && 'notes', ui!.offer && 'patina', ui!.events && 'read', ui!.tracksBehind && 'remove', ui!.drag && 'drag'].filter(Boolean).join();
+    return [canLay(ui) && 'a whole song', ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.strip?.add && 'effects', ui!.strip?.remove && 'out', ui!.rename && 'rename', ui!.dialog?.file && 'import', ui!.dialog?.midiFile && 'notes', ui!.offer && 'patina', ui!.events && 'read', ui!.tracksBehind && 'remove', ui!.drag && 'drag', ui!.playhead && 'playhead'].filter(Boolean).join();
   };
   assert.equal(await there(''), '');
   assert.equal(await there('sound,import'), 'sound,import');
@@ -42,6 +42,7 @@ test('what nobody has tried in the real Logic is there only for whoever tries it
   assert.equal(await there('effects'), 'sound,effects');
   assert.equal(await there('effects,out'), 'sound,effects,out');
   assert.equal(await there('drag'), 'drag');
+  assert.equal(await there('playhead'), 'playhead');
 });
 
 test('a Drag mode that nobody can tell is undefined, as src/wires.ts has it', async () => {
@@ -99,6 +100,20 @@ test('sounds for Patina Test are put into one folder, and can all be taken back'
 test('the helper reads the knobs of a plug-in', () => {
   const { status, stderr } = spawnSync('python3', [here('./plug_in_test.py')], { encoding: 'utf8' });
   assert.equal(status, 0, stderr);
+});
+
+test('the playhead goes to its place through a window of its own, and that is closed again', () => {
+  const { status, stderr } = spawnSync('python3', [here('./playhead_test.py')], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+});
+
+test('where the playhead should go reaches the helper', async () => {
+  const before = process.env.LOGIC_MCPL_UNTRIED;
+  process.env.LOGIC_MCPL_UNTRIED = 'playhead';
+  const { ui, close } = await cardboard();
+  process.env.LOGIC_MCPL_UNTRIED = before;
+  await assert.rejects(ui!.playhead!(await ui!.front(), 5), /no menu item Navigate\. Nothing was pressed\.$/); // its Logic has only a File menu
+  await close();
 });
 
 test('messages go through in order, each on its own port and with its time', async () => {

@@ -46,8 +46,8 @@ test('with nothing but what the Mac has, a Patina song gets its sounds, faders a
   await hangUp();
 });
 
-// What somebody has who just installs it, what the first trials open, and what a Patina song needs.
-for (const untried of ['', 'sound,notes', 'sound,notes,patina']) {
+// What somebody has who just installs it, what the first trials open, what a Patina song needs, and where the playhead can be moved.
+for (const untried of ['', 'sound,notes', 'sound,notes,patina', 'notes,playhead']) {
   test(`${untried ? `with ${untried} open` : 'with every lock closed'}, a part that is written for bar 5 sounds in bar 5`, async () => {
     const asThere = await onTheMac(untried);
     let logic!: SimLogic;
@@ -60,6 +60,7 @@ for (const untried of ['', 'sound,notes', 'sound,notes,patina']) {
     const [track, ...more] = logic.tracks.filter(({ notes }) => notes.length);
     assert.ok(track && !more.length, said);
     assert.deepEqual(track.notes.map(({ at, pitch }) => [Math.round(at / 960), pitch]), [[16, 60], [17, 64], [18, 67], [19, 72]], said);
+    if (untried.includes('notes')) assert.deepEqual(logic.scores.map(({ bar }) => bar), [untried.includes('playhead') ? 5 : 1], said);
     await hangUp();
   });
 }
@@ -74,6 +75,7 @@ test('what logic_write_part says of itself is so where it is said', async () => 
   assert.deepEqual(await says(), [true, true, false]);
   assert.deepEqual(await says(await onTheMac('notes')), [false, false, true]);
   assert.deepEqual(await says(await onTheMac('sound,notes')), [true, false, true]);
+  assert.deepEqual(await says(await onTheMac('notes,playhead')), [false, false, false]);
 });
 
 test('on the Mac, bars are only written anew where the Drag mode can be read', async () => {
