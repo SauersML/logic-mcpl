@@ -14,6 +14,8 @@ PRIVATE = ("AXOutline", "AXBrowser", "AXList", "AXGrid", "AXMenu")
 FILES = ("save-panel", "open-panel")  # what macOS calls the windows in which a table, too, would show files
 MOST = 600  # elements in one dialog, files in one list
 OPENS = ("Open", "Import")  # what Logic 13.0.1 calls that button, for audio and for MIDI files [measured]
+# Measured in 13.0.1, with files written while Logic ran.
+OLD = "It never shows a file that is newer than its first look at a folder, until Logic is started again"
 NAME_FIELD = "saveAsNameTextField"  # macOS calls it that in every save window, and nothing else
 
 
@@ -80,7 +82,7 @@ def take(windows, folder, name):
     _, rows, table, _ = shelf(windows, folder)
     ours = called(get, rows, name)
     if len(ours) != 1:
-        raise Refused(f"The window shows {'more than one' if ours else 'no'} {name!r}")
+        raise Refused(f"The window shows more than one {name!r}" if ours else f"The window shows no {name!r}. {OLD}")
     error = mac.select(table, ours)
     if error in NOT_PRESSED:
         raise Refused(f"macOS would not select {name!r} (error {error})")

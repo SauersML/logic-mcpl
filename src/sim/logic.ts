@@ -349,7 +349,7 @@ export class SimLogic {
         },
         dialog: {
           controls: () => dialog().controls(), set: (...change) => dialog().set(...change), press: (...press) => dialog().press(...press),
-          ...(options.files !== false && { file: (seen, path) => this.imports.file(seen, path), midiFile: (seen, path) => this.imports.file(seen, path) }),
+          ...(options.files !== false && { file: (seen, path) => this.imports.file(seen, path), midiFile: (seen, path) => this.imports.file(seen, path), byPath: (seen, path) => this.imports.byPath(seen, path) }),
         },
         more: { menus: async (seen, only) => this.menus(seen, only) },
       },

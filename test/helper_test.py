@@ -1046,6 +1046,17 @@ class ByPath(unittest.TestCase):
                 self.assertEqual(self.pick(), "no")
                 self.assertNotIn("Open", self.mac.pressed)
 
+    def test_a_list_that_never_renews_itself(self):
+        """As Logic's own does. Whether the path leads to a file that isn't in it, nobody knows yet."""
+        path = "/Users/x/Stems/3 New.wav"
+        with self.assertRaisesRegex(Refused, "no '3 New.wav'. It never shows a file that is newer"):
+            dialog.pick(self.windows, dialog.controls(self.windows), path)
+        self.there["/Users/x/Stems"] = self.list["AXChildren"]
+        self.assertEqual(self.pick(path), "no")
+        self.assertNotIn("Open", self.mac.pressed)
+        self.there["/Users/x/Stems"] = [*self.list["AXChildren"], self.row("3 New.wav")]
+        self.assertEqual(self.pick(path), "pressed")
+
     def test_if_a_person_types_we_stop_and_leave_the_field_to_them(self):
         for source in (0, 1):  # on the keyboard itself, or from another Mac
             with self.subTest(source):

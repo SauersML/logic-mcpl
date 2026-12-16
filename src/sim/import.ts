@@ -3,8 +3,11 @@
  * playhead. Of a MIDI file it asks whether to take its tempo too, even if it
  * has none. An audio file goes onto the selected audio track, without a
  * question. The window never lists the files, as the helper on the Mac doesn't
- * either. What it does with another sample rate, and all times, are a [guess].
+ * either. It knows only those that were there when it first looked into their
+ * folder [measured]. What it does with another sample rate, and all times, are a [guess].
  */
+import { HAND } from '../tools/place-part.js';
+import type { Kept } from '../tools/place-part.js';
 import type { Clock, Control, DialogUi } from '../wires.js';
 
 /** Where the MIDI files go that we write ourselves. */
@@ -15,6 +18,9 @@ export class SimImport implements DialogUi {
   folder = '/Users/someone/Music/Logic';
   offers: string[] = [];
   disk: Record<string, string[]> = {};
+  /** Whether Cmd+Shift+G leads to a file by its whole path, also to one that the window doesn't know [guess]. If not, it is as if Logic weren't in front. */
+  takesPaths = false;
+  private readonly known = new Map<string, string[]>();
   takesMs = 1500;
   /** How long each file is. */
   bars = 70;
@@ -33,7 +39,15 @@ export class SimImport implements DialogUi {
 
   start(kind: 'audio' | 'midi'): void {
     this.kind = kind;
+    this.look();
     this.to('files');
+  }
+
+  /** What the window shows of the folder where it stands. Only the first look counts. */
+  look(): string[] {
+    const files = this.known.get(this.folder) ?? [...this.disk[this.folder] ?? []];
+    this.known.set(this.folder, files);
+    return files;
   }
 
   /** Its title and its button have other names for each kind [measured]. */
@@ -43,16 +57,18 @@ export class SimImport implements DialogUi {
 
   /** A MIDI file on the disk. */
   put(path: string, bytes: Uint8Array): void {
+    const files = this.disk[path.slice(0, path.lastIndexOf('/'))] ??= [];
+    if (!files.includes(last(path))) files.push(last(path));
     this.contents.set(path, bytes);
-    (this.disk[path.slice(0, path.lastIndexOf('/'))] ??= []).push(last(path));
   }
 
   /** As keepIn() in tools/place-part.ts does it on a Mac: into our own folder, below the one for songs. */
-  readonly keep = async (title: string, bytes: Uint8Array): Promise<string> => {
-    let path = `${PARTS}/${title}.mid`;
-    for (let i = 2; this.contents.has(path); i++) path = `${PARTS}/${title} (${i}).mid`;
-    this.put(path, bytes);
-    return path;
+  readonly keep = async (title: string, bytes: Uint8Array): Promise<Kept> => {
+    let file = `${PARTS}/${title}.mid`;
+    for (let i = 2; this.contents.has(file); i++) file = `${PARTS}/${title} (${i}).mid`;
+    const hand = `${PARTS}/${HAND}`;
+    for (const path of [file, hand]) this.put(path, bytes);
+    return { file, hand };
   };
 
   /** As nearIn() in nearby.ts does it on a Mac. */
@@ -75,7 +91,7 @@ export class SimImport implements DialogUi {
     const above = this.folder.split('/').slice(0, -1).map((_, i, names) => names.slice(0, i + 1).join('/')).slice(1);
     const [there, ...more] = [...above, ...this.offers].filter((folder) => last(folder) === to);
     if (seen[which]!.id !== 'where popup' || !there || more.length) throw new Error(`"where popup" has ${there ? 'more than one' : 'no'} "${to}". Nothing was changed.`);
-    this.clock.after(100, () => { this.folder = there; });
+    this.clock.after(100, () => { this.folder = there; this.look(); });
     return 'pressed';
   }
 
@@ -94,7 +110,23 @@ export class SimImport implements DialogUi {
     const below = folder.startsWith(`${this.folder}/`) && this.disk[folder];
     if (!below && last(folder) !== last(this.folder)) throw new Error(`The window doesn't show the folder "${last(folder)}". Nothing was pressed.`);
     if (below) this.folder = folder; // it goes down by itself, folder by folder [measured]
-    if (!this.disk[this.folder]?.includes(name)) throw new Error(`The window shows no file "${name}". Nothing was pressed.`);
+    if (!this.look().includes(name)) throw new Error(`The window shows no file "${name}". Nothing was pressed.`);
+    this.take(path);
+    return 'pressed';
+  }
+
+  async byPath(seen: Control[], path: string): Promise<'pressed' | 'no'> {
+    await this.asSeen(seen);
+    const folder = path.slice(0, path.lastIndexOf('/'));
+    if (!this.takesPaths || !this.disk[folder]?.includes(last(path))) return 'no';
+    this.folder = folder;
+    this.take(path);
+    return 'pressed';
+  }
+
+  /** The button is pressed with this file selected. */
+  private take(path: string): void {
+    const name = last(path);
     this.clock.after(200, () => {
       if (this.asksAbout.includes(name)) return this.to('question');
       this.waiting = () => {
@@ -107,7 +139,6 @@ export class SimImport implements DialogUi {
       if (this.kind === 'midi' && !this.empty()) this.to('tempo');
       else this.waiting();
     });
-    return 'pressed';
   }
 
   private async asSeen(seen: Control[]): Promise<void> {

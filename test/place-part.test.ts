@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { takeTrack } from '../src/midi-in.js';
 import { readMidi } from '../src/midiread.js';
 import type { SimLogic } from '../src/sim/logic.js';
+import { keepIn } from '../src/tools/place-part.js';
 import { together } from './together.js';
 
 const PART = `time 4/4
@@ -470,6 +474,45 @@ test('a window that stands elsewhere is closed again, and the song is as it was'
   assert.equal(logic.front.dialog, null);
   assert.deepEqual([names().length, scores().length], [3, 1]);
   await hangUp();
+});
+
+test('a second part goes in too, though the window never shows a file that came after its first look', async () => {
+  const { write, hangUp, logic, scores } = await studio();
+  assert.match(await write(), /^6 notes, with pedal, are on track 2 "Piano"/);
+  assert.match(await write({ part: 'time 4/4\n7 | C3:90 . . . |', track: 3, name: 'Bass' }), /^1 note is on track 3 "Bass"/);
+  assert.deepEqual(scores().slice(1), ['Piano: bars 5-6 on Piano, 6 notes', 'Bass: bars 7-7 on Bass, 1 notes']);
+  assert.deepEqual(logic.imports.look(), ['Piano bars 5-6.mid', 'logic-mcpl part.mid'], 'the second file was never in sight');
+  assert.ok(logic.imports.contents.has('/Music/Logic/logic-mcpl parts/Bass bar 7.mid'), 'but it is kept');
+  await hangUp();
+});
+
+test('where even the first comes too late, only the whole path leads there', async () => {
+  const late = (takesPaths: boolean) => studio(undefined, ({ imports }) => {
+    Object.assign(imports, { takesPaths, folder: '/Music/Logic/logic-mcpl parts', disk: { '/Music/Logic/logic-mcpl parts': ['old.mid'] } });
+    imports.look();
+  });
+  const without = await late(false);
+  assert.equal(await without.write(), 'The file can\'t be chosen in Logic\'s import window: The window shows no file "logic-mcpl part.mid". The window is closed again. Nothing has changed in the song.');
+  await without.hangUp();
+  const by = await late(true);
+  assert.match(await by.write(), /^6 notes, with pedal, are on track 2 "Piano"/);
+  await by.hangUp();
+});
+
+test('each part has a file of its own that stays, and one that is written over for Logic', async () => {
+  const folder = join(await mkdtemp(join(tmpdir(), 'logic-mcpl-parts-')), 'ours'), keep = keepIn(folder);
+  const read = async (path: string) => (await readFile(path)).toString();
+  const [one, two] = [await keep('Kick bars 1-8', Buffer.from('a long one')), await keep('Kick bars 1-8', Buffer.from('short'))];
+  assert.deepEqual([one.file, two.file].map((path) => basename(path)), ['Kick bars 1-8.mid', 'Kick bars 1-8 (2).mid']);
+  assert.deepEqual([one.hand, two.hand], [join(folder, 'logic-mcpl part.mid'), join(folder, 'logic-mcpl part.mid')]);
+  assert.deepEqual([await read(one.file), await read(two.file), await read(two.hand)], ['a long one', 'short', 'short']);
+  // A link of that name leads to a file that isn't ours.
+  const linked = join(folder, 'linked'), theirs = join(folder, 'theirs.mid');
+  await mkdir(linked);
+  await writeFile(theirs, 'a waltz');
+  await symlink(theirs, join(linked, 'logic-mcpl part.mid'));
+  await assert.rejects(keepIn(linked)('Kick', Buffer.from('short')), { code: 'ELOOP' });
+  assert.equal(await read(theirs), 'a waltz');
 });
 
 test('notes from a file come as they are, and its tempo and markers stay behind', async () => {
