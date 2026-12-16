@@ -85,9 +85,9 @@ function called(knobs: PlugInKnob[], i: number): string {
 
 const printed = (text: string, width: number) => quoted(text, width).slice(1, -1);
 
-function says({ kind, value, shows, low, high, enabled }: PlugInKnob): string {
+function says({ kind, value, shows, choices, low, high, enabled }: PlugInKnob): string {
   const grey = enabled === false ? ' (greyed out)' : '';
-  if (shows !== undefined) return `${printed(shows, 40)}${grey}`;
+  if (shows !== undefined) return `${printed(shows, 40)}${choices ? ` (of ${choices.map((one) => printed(one, 40)).join(', ')})` : ''}${grey}`;
   if (typeof value === 'boolean') return `${value ? 'on' : 'off'}${grey}`;
   if (typeof value === 'number' && low !== undefined && high !== undefined && high > low) return `at ${Math.round(((value - low) / (high - low)) * 100)} % of its range${grey}`;
   return `${value === undefined ? `Logic doesn't say (${kind})` : printed(String(value), 40)}${grey}`;

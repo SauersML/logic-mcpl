@@ -147,11 +147,13 @@ export interface PlugInKnob {
   name: string;
   /** The title above it in the list. */
   under?: string;
-  /** macOS's word for it, without the "AX": Slider, PopUpButton, CheckBox. */
+  /** macOS's word for it, without the "AX": Slider, PopUpButton, CheckBox, RadioButton. */
   kind: string;
   value?: string | number | boolean;
   /** The value in Logic's own words: "640 Hz". */
   shows?: string;
+  /** What a RadioButton can be, all of it: Bypass, Active. */
+  choices?: string[];
   low?: number;
   high?: number;
   enabled?: boolean;
