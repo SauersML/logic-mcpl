@@ -45,7 +45,7 @@ test('from the menu to the file: every setting is checked, and what was changed 
   await hangUp();
 });
 
-test('nothing is opened while Logic runs, with cycle or click on, over an old file, or beside a dialog', async () => {
+test('nothing is opened while Logic runs, with cycle, click or a solo on, over an old file, or beside a dialog', async () => {
   const { ask, hangUp, logic, bounce, old } = await studio(['Porch Light.aif']);
   const refused = async (name: string, why: RegExp) => {
     assert.match(await ask('logic_bounce', { name }), why);
@@ -57,7 +57,9 @@ test('nothing is opened while Logic runs, with cycle or click on, over an old fi
   await refused('Porch Light', /^Cycle is on, .*Nothing was done\.$/);
   logic.cycle.on = false; logic.click = true; logic.show(); await logic.clock.pass(1000);
   await refused('Porch Light', /^The click is on, .*Nothing was done\.$/);
-  logic.click = false; logic.show(); await logic.clock.pass(1000);
+  logic.click = false; logic.tracks[1]!.solo = true; logic.show(); await logic.clock.pass(1000);
+  await refused('Porch Light', /^A track is soloed, .*Nothing was done\.$/);
+  logic.tracks[1]!.solo = false; logic.show(); await logic.clock.pass(1000);
   logic.front.dialog = 'Save the changes?';
   await refused('Porch Light', /^A dialog is open in Logic: "Save the changes\?"\. Nothing was done\.$/);
   logic.front.dialog = null;
@@ -106,6 +108,21 @@ test('a long bounce comes as news, and nobody is told of it twice', async () => 
   assert.deepEqual([tags, more], [['logic:bounce'], []]);
   assert.match(text, /^Bounced to "\/Music\/Logic\/Bounces\/Porch Light\.wav"/);
   assert.equal(bounce.made.length, 1);
+  await hangUp();
+});
+
+test('the time in the windows counts too, so that a call ends before the client gives up', async () => {
+  const { ask, hangUp, logic, bounce } = await studio();
+  bounce.takesMs = 90_000;
+  const controls = bounce.controls.bind(bounce);
+  bounce.controls = async () => {
+    await new Promise<void>((resolve) => logic.clock.after(2000, resolve)); // a busy Mac
+    return controls();
+  };
+  const began = logic.clock.now();
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Logic is still bouncing "Porch Light"/);
+  const took = logic.clock.now() - began;
+  assert.ok(took > 39_000 && took < 41_000, `${took}`);
   await hangUp();
 });
 

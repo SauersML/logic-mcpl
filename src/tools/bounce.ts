@@ -12,7 +12,7 @@ import { notNow } from './add-track.js';
 const LOOKS = [500, 1000, 2000];
 /** Guess. How long Logic needs to show a changed setting. */
 const SETTLE_MS = 300;
-/** So long the agent waits for the file. If it takes longer, the end comes as news: clients give up on calls after a minute or so. */
+/** This long after the call began, nobody waits for the file any more, and it comes as news: clients give up on calls after a minute or so. Only the windows can take longer. */
 const WAIT_MS = 40_000;
 /** So long we watch the folder if a person has to finish it. */
 const PERSON_MS = 30 * 60_000;
@@ -174,14 +174,16 @@ function pause(clock: Clock, ms: number): Promise<void> {
   return new Promise((resolve) => clock.after(ms, resolve));
 }
 
-function notReady({ transport: { state, cycle, click } }: Session): string | undefined {
+function notReady({ transport: { state, cycle, click } }: Session, soloed: boolean | undefined): string | undefined {
   if (state !== 'stopped') return state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
   if (cycle !== false) return cycle ? 'Cycle is on, and then only that part is bounced; turn it off first' : "Logic hasn't said whether cycle is on";
   if (click !== false) return click ? 'The click is on, and it could be in the file; turn it off first' : "Logic hasn't said whether the click is on";
+  if (soloed !== false) return soloed ? 'A track is soloed, and then only that is in the file; end the solo first' : "Logic hasn't said whether a track is soloed";
   return undefined;
 }
 
-export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: () => Session, news: NewsStand, { folder, left, disk = realDisk }: {
+/** `soloed`: whether any track is, in sight or not. */
+export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: () => Session, soloed: () => boolean | undefined, news: NewsStand, { folder, left, disk = realDisk }: {
   folder: string;
   /** Aborted when the client has left. */
   left: AbortSignal;
@@ -191,7 +193,8 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
   let forget = new AbortController();
 
   const run = async ({ name, lastBar }: { name: string; lastBar?: number }, cancelled: AbortSignal): Promise<string> => {
-    const why = notReady(session());
+    const began = clock.now();
+    const why = notReady(session(), soloed());
     if (why) throw new Error(`${why}. Nothing was done.`);
     const goal = await target(folder, name, disk);
     const seen = await ui.front();
@@ -221,7 +224,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
       throw new Error(`${call} We watch that folder, and you will hear when the file is there.`);
     }
     const file = watch();
-    const done = await Promise.race([file, pause(clock, WAIT_MS)]);
+    const done = await Promise.race([file, pause(clock, Math.max(0, began + WAIT_MS - clock.now()))]);
     if (done) return [described(done), ...notes].join('\n');
     tellLater(file, goal, notes);
     return [`Logic is still bouncing ${quoted(name, 100)}, or we can't see yet that it is done. You will hear when it is. Don't bounce it again.`, ...notes].join('\n');
@@ -241,7 +244,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     name: 'logic_bounce',
     description: `Bounce the song to a new WAVE file, 24 bit, at the level of the mix, in ${folder}. Never over an old file. `
       + 'Give the last bar that has music, so that nothing is cut off. You get its path, length, peak, loudness and a picture of the level. '
-      + 'Logic must be stopped, with cycle and click off. If a window in Logic is not as we expect it, a person has to finish it, and the answer says how.',
+      + 'Logic must be stopped, with cycle and click off and no track soloed. If a window in Logic is not as we expect it, a person has to finish it, and the answer says how.',
     effect: 'edits',
     busy: 'Logic is bouncing',
     args: {
