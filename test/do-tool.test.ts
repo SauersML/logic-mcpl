@@ -238,7 +238,7 @@ test('how careful to be with a command', () => {
     'Logic Pro > Sound Library > Relocate Sound Library…', 'Logic Pro > Settings > Reset All Settings Except Key Commands…', 'Edit > AutoFill > Passwords…', 'Edit > Start Dictation…'];
   for (const [all, one] of [[free, 'free'], [yes, 'yes'], [never, 'never']] as const) for (const path of all) assert.equal(kind(path), one, path);
   const because = (path: string) => { const care = careFor(path.split(' > ')); return 'because' in care ? care.because : care.kind; };
-  assert.match(because('Edit > Delete Undo History'), /nobody can take back/, 'not the mild reason of an Undo');
+  assert.match(because('Edit > Delete Undo History'), /nobody, not even the person, can take back/, 'not the mild reason of an Undo');
   assert.match(because('Edit > Cut/Insert Time > Copy Section Between Locators'), /on all tracks/, 'the "Cut" is in the name of its menu');
   for (const [path, tool] of [['Record > Record', 'logic_transport'], ['File > Bounce > Project or Section…', 'logic_bounce'], ['File > New', 'logic_new_song'], ['File > Import > Audio File…', 'logic_import_audio'], ['Mix > Show Automation', 'logic_show'], ['View > Hide Mixer', 'logic_show'], ['File > New from Template…', 'logic_new_song']] as const) assert.equal(kind(path), tool, path);
 });
