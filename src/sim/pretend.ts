@@ -19,6 +19,7 @@ import type { Wires } from '../wires.js';
 import { SimLogic } from './logic.js';
 import type { SimNote } from './logic.js';
 import { understudyIn } from './understudy.js';
+import { secondsAt } from './tempos.js';
 
 /** So many ms pass there at once, and then so many here. Not by the real clock: on a busy Mac time there would run ahead of the disk. */
 const [THERE_MS, HERE_MS] = [200, 20];
@@ -113,10 +114,7 @@ function timesOf({ songs, front, tempo }: SimLogic): { bar: number; placeOf(tick
   const tempos = song?.tempos?.length ? song.tempos : [{ at: 0, bpm: tempo }];
   return {
     bar: song ? meter(`${song.beats}/${song.unit}`).bar : 4 * 960,
-    placeOf: (tick) => tempos.reduce((sum, { at, bpm }, i) => {
-      const until = Math.min(tick, tempos[i + 1]?.at ?? Infinity);
-      return sum + Math.max(0, until - at) * (60 / bpm / 960) * RATE;
-    }, 0),
+    placeOf: (tick) => secondsAt(tempos, tick) * RATE,
   };
 }
 

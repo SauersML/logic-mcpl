@@ -20,6 +20,8 @@ import { SimImport } from './import.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
 import { SimSlots } from './slots.js';
+import { onwards, secondsAt, tempoAt } from './tempos.js';
+import type { Tempo } from './tempos.js';
 import { SimSongs } from './songs.js';
 import { plain, squeeze } from './squeeze.js';
 
@@ -92,7 +94,8 @@ export class SimLogic {
   readonly stereoOut = strip({ name: 'Stereo Out', kind: 'stereo-out' });
   readonly master = strip({ name: 'Master', kind: 'master' });
   selected: Strip;
-  tempo: number;
+  /** All tempos of the song. */
+  private tempos: Tempo[] = [];
   private readonly division: number;
   click = false;
   /** In ticks. Bars 1 to 4 are a [guess] at a new song's own setting. */
@@ -191,7 +194,7 @@ export class SimLogic {
       this.tracks.splice(0, Infinity, ...Array.from({ length: song?.tracks ?? 0 }, (_, i) => strip({ name: `GM Device ${i + 1}`, kind: 'external' })));
       // No track is selected in a song that Logic has just made of a MIDI file [measured]. That it is the output then is a [guess].
       this.selected = (fresh ? undefined : this.tracks[0]) ?? this.stereoOut;
-      if (song) [this.tempo, this.bar] = [song.tempo, song.beats * 4 * QUARTER / song.unit];
+      if (song) [this.tempos, this.bar] = [song.tempos?.length ? song.tempos : [{ at: 0, bpm: song.tempo }], song.beats * 4 * QUARTER / song.unit];
       this.audio.length = 0;
       this.place = 0;
       this.show();
@@ -288,6 +291,15 @@ export class SimLogic {
 
   // --- What a person does in Logic's window -------------------------------
 
+  /** The tempo at the playhead. A new one is for the whole song. */
+  get tempo(): number {
+    return tempoAt(this.tempos, this.position);
+  }
+
+  set tempo(bpm: number) {
+    this.tempos = [{ at: 0, bpm }];
+  }
+
   /** The song goes on at another tempo from here, as its tempo track may have it. */
   changeTempo(tempo: number): void {
     this.locate(this.position);
@@ -305,9 +317,12 @@ export class SimLogic {
   /** Where the playhead is, in ticks from bar 1. */
   get position(): number {
     if (this.running === 'stopped') return this.place;
-    const there = this.place + ((this.clock.now() - this.since) * this.tempo * QUARTER) / 60_000;
+    const { tempos, place } = this, ran = this.clock.now() - this.since;
+    const there = onwards(tempos, place, ran);
     const { on, from, to } = this.cycle;
-    return on && this.place < to && there >= to ? from + ((there - to) % (to - from)) : there;
+    if (!on || place >= to || there < to) return there;
+    const [begin, end] = [secondsAt(tempos, from), secondsAt(tempos, to)];
+    return onwards(tempos, from, ((secondsAt(tempos, place) + ran / 1000 - end) % (end - begin)) * 1000);
   }
 
   get state(): 'stopped' | 'playing' | 'recording' {
@@ -569,7 +584,7 @@ export class SimLogic {
       text = bar + two(Math.floor(inBar / QUARTER) + 1) + two(Math.floor((inBar % QUARTER) / step) + 1) + String((inBar % step) + 1).padStart(3, '0');
     } else {
       // Bar 1 at one hour, 25 frames: [guess].
-      const seconds = 3600 + (ticks * 60) / (this.tempo * QUARTER);
+      const seconds = 3600 + secondsAt(this.tempos, ticks);
       const whole = Math.floor(seconds);
       text = String(Math.floor(whole / 3600)).padStart(3) + two(Math.floor(whole / 60) % 60) + two(whole % 60) + String(Math.floor((seconds - whole) * 25)).padStart(3, '0');
     }
