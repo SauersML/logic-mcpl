@@ -197,7 +197,8 @@ def close(windows, pid, window):
 
 def settings_button(mac, window):
     """It is directly in the window, without a name and without a help text. The one for the side chain has no name either, but
-    a help text, and so have five of Retro Synth's own [measured]. In the Controls view there may be many more, further inside."""
+    a help text, and so have five of Retro Synth's own [measured]. In the Controls view there may be many more, further inside.
+    That an Audio Unit's window has it there too is a [guess]."""
     fits = [one for one in mac.get(window, "AXChildren") or [] if mac.get(one, "AXRole") == "AXPopUpButton"
             and not called(mac.get, one) and not mac.get(one, "AXHelp")]
     if len(fits) != 1:

@@ -6,6 +6,7 @@ import { serve } from './app.js';
 import { shelf } from './mac/shelf.js';
 import { reachLogic } from './mac/wires.js';
 import { LEVELS } from './news.js';
+import { findPatina, Patina } from './patina.js';
 import { onSignal } from './signals.js';
 import { PRETENDED, pretendLogic } from './sim/pretend.js';
 
@@ -32,14 +33,18 @@ const wish = process.env.LOGIC_MCPL_LISTEN;
 const listening = LEVELS.find((level) => level === wish);
 if (wish && !listening) log(`LOGIC_MCPL_LISTEN can be ${LEVELS.join(', ')}, not "${wish}". Going on with companion.`);
 
+const program = findPatina(process.env);
+if (process.env.LOGIC_MCPL_PATINA && !program) log(`LOGIC_MCPL_PATINA is "${process.env.LOGIC_MCPL_PATINA}", and that isn't the whole path of a program. Going on without Patina.`);
+const patina = program ? new Patina(program) : undefined;
+
 const conn = McplConnection.fromStreams(process.stdin, process.stdout);
 onSignal(() => conn.close());
 
 if (word === '--pretend') {
   const { wires, bounces, songs } = pretendLogic(join(tmpdir(), 'logic-mcpl-pretend'));
   log(`This Logic is only pretended. Its bounces go to ${bounces.folder}`);
-  await serve(conn, wires, { log, listening, bounces, songs, before: PRETENDED });
+  await serve(conn, wires, { log, listening, bounces, songs, patina, before: PRETENDED });
 } else {
-  await serve(conn, await reachLogic(), { log, listening, bounces: { folder: process.env.LOGIC_MCPL_BOUNCES }, songs: { shelf } });
+  await serve(conn, await reachLogic(), { log, listening, bounces: { folder: process.env.LOGIC_MCPL_BOUNCES }, songs: { shelf }, patina });
 }
 process.stdin.destroy(); // after a signal it is still open, and would keep us here
