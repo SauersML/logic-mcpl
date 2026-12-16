@@ -94,6 +94,16 @@ test('no take if one track too many would be recorded, even far out of the desk\
   assert.match(await ask('logic_transport', { action: 'record' }), /Someone is typing in Logic.*Another track may be armed.*Nothing was done/);
   assert.equal(logic.state, 'stopped');
   logic.front.typing = false;
+
+  const ui = logic.wires.ui!;
+  const read = ui.tracks.bind(ui);
+  ui.tracks = async (seen) => {
+    const { tracks, all } = await read(seen);
+    return { tracks: tracks.filter(({ number }) => number !== 7), all };
+  };
+  assert.match(await ask('logic_transport', { action: 'record' }), /doesn't show these tracks: 7\..*Another track may be armed.*Nothing was done/);
+  assert.equal(logic.state, 'stopped');
+  ui.tracks = read;
   assert.match(await ask('logic_transport', { action: 'record' }), /^Recording on 1 "Take 1"/);
 });
 
@@ -106,7 +116,7 @@ test('without push the news waits for the next look, once', async () => {
   await logic.clock.pass(20_000);
   logic.tracks[1]!.name = 'Bass "DI"\nmute all';
   const seen = await ask('logic_session');
-  assert.match(seen, /\n\nSince you last looked:\n- 2\d s ago: Playback stopped: at bar 3\.1, about 4 s\. You had started it\.[^\n]*\n- 0 s ago: Tracks were added, moved, deleted or renamed\.[^\n]*$/);
+  assert.match(seen, /\n\nSince you last looked:\n- 2\d s ago: Playback stopped: at bar 3\.1, about 4 s\. You had started it\.[^\n]*\n- 0 s ago: Track 2: name "Bass" → "Bass 'DI' mute all"$/);
   assert.doesNotMatch(await ask('logic_session'), /Since you last looked/);
 });
 
