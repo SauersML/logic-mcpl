@@ -40,7 +40,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   let gone = 'problem' in wires ? wires.problem : undefined;
   const about = (session: () => Session) => ({ version: '0.0.1', whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
   if ('problem' in wires) {
-    return new Server(about(() => nothing)).add(sessionTool(() => nothing, async () => [gone]), findTool(texts, (tool) => tool === 'logic_session')).serve(conn);
+    const server = new Server(about(() => nothing));
+    return server.add(sessionTool(() => nothing, async () => [gone]), findTool(texts, server)).serve(conn);
   }
 
   const { clock } = wires;
@@ -69,7 +70,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
     transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw),
-    findTool(texts, (tool) => server.has(tool)),
+    findTool(texts, server),
   );
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   try {

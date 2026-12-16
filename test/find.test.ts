@@ -63,7 +63,7 @@ const some: Command[] = readFileSync(new URL('commands.txt', import.meta.url), '
 
 /** The phrases for which nothing right is among the first three answers, with what came instead. */
 function lost(commands: Command[]): string[] {
-  const tool = findTool(() => ({ commands }), (name) => name in TOOLS);
+  const tool = findTool(() => ({ commands }), { has: (name) => name in TOOLS });
   return PHRASES.flatMap(([said, ...right]) => {
     const answer = tool.run({ for: said, count: 3 }, new AbortController().signal) as string;
     const names = [...answer.matchAll(/^(?:\d+\.|   or:) (.*?)(?: - (?:menu|key command) .*)?$/gm)].map(([, name]) => name!);
@@ -89,7 +89,7 @@ test('what deletes is found by whoever asks for it, and never more than that', (
 });
 
 test('says where a command is, puts the same ones together, and sends nobody to a tool that is missing', () => {
-  const ask = (said: string, ...tools: string[]) => findTool(() => ({ version: '13.0.1', commands: some }), (name) => tools.includes(name))
+  const ask = (said: string, ...tools: string[]) => findTool(() => ({ version: '13.0.1', commands: some }), { has: (name) => tools.includes(name) })
     .run({ for: said, count: 1 }, new AbortController().signal) as string;
   const lines = ask('export stems').split('\n');
   assert.equal(lines[0], `From the ${some.length} commands of Logic Pro 13.0.1:`);
@@ -104,7 +104,7 @@ test('says where a command is, puts the same ones together, and sends nobody to 
 });
 
 test('our own tools come first when they are meant, and only then', () => {
-  const tool = findTool(() => ({ commands: some }), (name) => name in TOOLS);
+  const tool = findTool(() => ({ commands: some }), { has: (name) => name in TOOLS });
   const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
   for (const said of ['play', 'pause the song', 'stop', 'record', 'start recording']) assert.match(answer(said), /\n1\. logic_transport\n/, said);
   for (const said of ['copy this to another track', 'add a marker here']) assert.doesNotMatch(answer(said), /logic_/, said);
@@ -116,7 +116,7 @@ test('it says what does not fit, and which menus are inside a window', () => {
     { name: 'Region to New Track', keys: [], menus: ['Tracks: Edit > Move'] },
     { name: 'Quantize Notes', keys: [], menus: ['Piano Roll: Functions'] },
     { name: 'Print', keys: [], menus: ['File'] },
-  ] }), () => true);
+  ] }), { has: () => true });
   const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
   assert.match(answer('flatten the take folder'), /:\n1\. Flatten Take Folder - key command/);
   assert.match(answer('flatten the take folder of my yodelling uncle'), /\nOnly part of it fits: the first one says nothing about "yodelling", "uncle"\.\n1\. Flatten Take Folder/);
@@ -126,8 +126,22 @@ test('it says what does not fit, and which menus are inside a window', () => {
   assert.match(answer('print'), / - menu File$/m);
 });
 
+test('a search never holds up the rest', () => {
+  const server = { has: () => true, busy: true };
+  const tool = findTool(() => ({ commands: some }), server);
+  const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
+  assert.throws(() => answer('loop this region'), /edit is under way.*Nothing was looked up/);
+  server.busy = false;
+  assert.match(answer('make it swell'), /1\. a curve\n   In a part you write, logic_write_part does it/);
+
+  const before = process.cpuUsage(); // not the clock: a busy computer may be ten times slower
+  answer('add new song takes to loop later and copy the drums notes louder before the verse section, change key time and tempo faster, chop glue merge the parts, move color everything after the chorus twice'.slice(0, 200));
+  const { user, system } = process.cpuUsage(before);
+  assert.ok(user + system < 2_000_000, `${(user + system) / 1000} ms`);
+});
+
 test('it says when the menus show other names', () => {
-  const answer = (language?: string) => findTool(() => ({ commands: some, language }), () => true).run({ for: 'loop this region' }, new AbortController().signal) as string;
+  const answer = (language?: string) => findTool(() => ({ commands: some, language }), { has: () => true }).run({ for: 'loop this region' }, new AbortController().signal) as string;
   assert.doesNotMatch(answer('en'), /English/);
   assert.match(answer('de'), /English names\. By this Mac's settings Logic runs in German/);
   assert.match(answer(), /English names\. If Logic runs in another language/);
