@@ -1,4 +1,7 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { McplConnection } from '@animalabs/mcpl-core';
+import type { Disk } from './bounce.js';
 import { Desk } from './desk.js';
 import { gather } from './events.js';
 import type { Listening } from './events.js';
@@ -11,6 +14,7 @@ import { Server } from './server.js';
 import { State } from './state.js';
 import { addTrackTool } from './tools/add-track.js';
 import type { Saw } from './tools/add-track.js';
+import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { listenTool } from './tools/listen.js';
 import { sessionTool } from './tools/session.js';
@@ -28,10 +32,12 @@ const SILENT = 'Logic has not said anything on the MIDI ports "logic-mcpl" yet. 
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {} }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
+  /** Where bounces go; Logic's own folder for them if nothing is said. */
+  bounces?: { folder?: string; disk?: Disk };
 } = {}): Promise<void> {
   const nothing: Session = { transport: {}, tracks: [] };
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
@@ -70,6 +76,11 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
     transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw),
   );
+  const left = new AbortController();
+  if (wires.ui?.dialog) {
+    const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
+    server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, news, { folder, left: left.signal, disk: bounces.disk }));
+  }
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(new Mixer(surface, desk, wires.ui, clock)));
@@ -77,6 +88,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     surface.hello();
     await server.serve(conn);
   } finally {
+    left.abort();
     try {
       if (!gone) surface.letGo();
     } finally {

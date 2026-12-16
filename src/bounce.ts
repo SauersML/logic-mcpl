@@ -70,9 +70,10 @@ export async function target(folder: string, name: string, { list }: Pick<Disk, 
 
 /**
  * Waits until the file is there, has stopped growing and is complete. Rejects
- * with "Unknown" if that can't be told: then the file may still come.
+ * with "Unknown" if that can't be told: then the file may still come. That is
+ * so after `patience` ms in which nothing has happened.
  */
-export async function finished({ folder, name }: Target, clock: Clock, cancelled: AbortSignal, from: Disk = disk): Promise<Bounced> {
+export async function finished({ folder, name }: Target, clock: Clock, cancelled: AbortSignal, from: Disk = disk, patience = PATIENCE_MS): Promise<Bounced> {
   let last = '';
   let since = clock.now();
   let why = `no file called ${quoted(name, 100)} has come into ${quoted(folder, 300)}`;
@@ -93,7 +94,7 @@ export async function finished({ folder, name }: Target, clock: Clock, cancelled
       // Reading takes a while, and meanwhile it may have gone on.
       else if (await state(folder, files, from) === now) return { path, sound, also: also.map((one) => join(folder, one)) };
     }
-    if (still >= PATIENCE_MS) throw new Error(`Unknown: ${why}, and nothing has happened there for ${PATIENCE_MS / 1000} s. It may still come. Look in Logic before you try again.`);
+    if (still >= patience) throw new Error(`Unknown: ${why}, and nothing has happened there for ${patience < 120_000 ? `${patience / 1000} s` : `${patience / 60_000} minutes`}. It may still come. Look in Logic before you try again.`);
     await new Promise<void>((resolve) => clock.after(LOOK_EVERY_MS, resolve));
   }
 }

@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Disk } from '../src/bounce.js';
+import type { SimLogic } from '../src/sim/logic.js';
+import type { Sound } from '../src/sound.js';
+import { together } from './together.js';
+
+const FOLDER = '/Music/Logic/Bounces';
+const SOUND: Sound = { seconds: 70, channels: 2, sampleRate: 44100, peakDb: -6.24, lufs: -19.4, picture: '▁▃▅▇▅▃▁' };
+
+/** An agent, a simulated Logic, and a disk that gets what Logic bounces. */
+async function studio(old: string[] = []) {
+  let logic: SimLogic | undefined;
+  const disk: Disk = {
+    list: async () => [...old, ...(logic?.bounce.made ?? []).filter(({ where }) => where === 'Bounces').map(({ name, settings }) => `${name}.${settings['File Type:'] === 'WAVE' ? 'wav' : 'aif'}`)],
+    look: async () => {
+      const { at } = logic!.bounce.made.at(-1)!;
+      const written = Math.min(logic!.clock.now() - at, logic!.bounce.takesMs);
+      return { size: written, changed: at + written };
+    },
+    measure: async () => SOUND,
+  };
+  const all = await together('mcpl', { tracks: ['Keys', 'Bass'], tempo: 120 }, { folder: FOLDER, disk });
+  logic = all.logic;
+  logic.front.title = 'Porch - Tracks';
+  return { ...all, bounce: logic.bounce, old };
+}
+
+test('from the menu to the file: every setting is checked, and what was changed is said', async () => {
+  const { ask, heard, hangUp, logic, bounce } = await studio();
+  assert.equal(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), [
+    'Bounced to "/Music/Logic/Bounces/Porch Light.wav": 1 min 10 s, stereo, 44.1 kHz. Peak -6.2 dB, loudness -19.4 LUFS.',
+    'The level from beginning to end: ▁▃▅▇▅▃▁',
+    'Changed in the Bounce window: File Type "WAVE" (it was "AIFF"), Normalize "Off" (it was "Overload Protection Only"), Add to Project off (it was on). Logic may keep that for the next bounce.',
+    'It goes from bar 1 to the beginning of bar 35.',
+  ].join('\n'));
+  const [{ name, where, settings }, ...more] = bounce.made as [typeof bounce.made[0]];
+  assert.deepEqual([name, where, more.length], ['Porch Light', 'Bounces', 0]);
+  assert.deepEqual([settings['Normalize:'], settings['Add to Project'], settings['File Type:'], settings['Sample Rate:']], ['Off', false, 'WAVE', '44.1 kHz']);
+  assert.equal(logic.front.dialog, null);
+
+  // Logic kept the settings, so the second time there is nothing to change.
+  assert.doesNotMatch(await ask('logic_bounce', { name: 'Porch Light 2', lastBar: 34 }), /Changed/);
+  assert.deepEqual(heard(), []);
+  await hangUp();
+});
+
+test('nothing is opened while Logic runs, with cycle or click on, over an old file, or beside a dialog', async () => {
+  const { ask, hangUp, logic, bounce, old } = await studio(['Porch Light.aif']);
+  const refused = async (name: string, why: RegExp) => {
+    assert.match(await ask('logic_bounce', { name }), why);
+    assert.equal(bounce.open, undefined);
+  };
+  await refused('Porch Light', /^There is a "Porch Light\.aif" already in .*Nothing was done\.$/);
+  old.length = 0;
+  logic.cycle.on = true; logic.show(); await logic.clock.pass(1000);
+  await refused('Porch Light', /^Cycle is on, .*Nothing was done\.$/);
+  logic.cycle.on = false; logic.click = true; logic.show(); await logic.clock.pass(1000);
+  await refused('Porch Light', /^The click is on, .*Nothing was done\.$/);
+  logic.click = false; logic.show(); await logic.clock.pass(1000);
+  logic.front.dialog = 'Save the changes?';
+  await refused('Porch Light', /^A dialog is open in Logic: "Save the changes\?"\. Nothing was done\.$/);
+  logic.front.dialog = null;
+  assert.equal(await ask('logic_transport', { action: 'play' }), 'Playing.');
+  await refused('Porch Light', /^Logic is running; stop it first\. Nothing was done\.$/);
+  await hangUp();
+});
+
+test('a window that is not as it should be is left to a person, and then we hear of the file', async () => {
+  const cases: [string, (all: Awaited<ReturnType<typeof studio>>) => void, RegExp][] = [
+    ['the end is too early', ({ bounce }) => { bounce.settings['End:'] = '34 1 1 1'; }, /"End" is at bar 34, so bar 34 would be missing or cut off/],
+    ['a setting does not change', ({ bounce }) => { bounce.stubborn = 'Normalize:'; }, /"Normalize:" should be "Off", but it shows "Overload Protection Only"/],
+    ['another folder', ({ bounce }) => { bounce.where = 'Desktop'; }, /the file would go to "Desktop", and not to "\/Music\/Logic\/Bounces"/],
+    ['the name is not taken', ({ bounce }) => { bounce.stubborn = 'saveAsNameTextField'; }, /the name should be "Porch Light", but it shows "Porch"/],
+    ['a setting is gone', ({ bounce }) => { delete bounce.settings['Add to Project']; }, /there is no single "Add to Project" in the Bounce window/],
+  ];
+  for (const [what, spoil, why] of cases) {
+    const all = await studio();
+    const { ask, heard, hangUp, logic, bounce } = all;
+    spoil(all);
+    const answer = await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 });
+    assert.match(answer, /^Not bounced yet: .*We leave the window as it is.*Or press Cancel\. We watch that folder, and you will hear when the file is there\.$/s, what);
+    assert.match(answer, why, what);
+    assert.deepEqual([bounce.made.length, bounce.open !== undefined], [0, true], what);
+
+    // Another edit is refused meanwhile, and a second bounce too.
+    assert.match(await ask('logic_bounce', { name: 'Other' }), /Nothing was done\.$/, what);
+    await logic.clock.pass(5 * 60_000);
+    assert.deepEqual(heard(), [], what);
+    bounce.made.push({ name: 'Porch Light', where: 'Bounces', settings: { 'File Type:': 'WAVE' }, at: logic.clock.now() }); // the person has done it
+    await logic.clock.pass(20_000);
+    const [[tags, text], ...more] = heard() as [[string[], string]];
+    assert.deepEqual([tags, more], [['logic:bounce'], []], what);
+    assert.match(text, /^Bounced to "\/Music\/Logic\/Bounces\/Porch Light\.wav": 1 min 10 s/, what);
+    await hangUp();
+  }
+});
+
+test('a long bounce comes as news, and nobody is told of it twice', async () => {
+  const { ask, heard, hangUp, logic, bounce } = await studio();
+  bounce.takesMs = 90_000;
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Logic is still bouncing "Porch Light".*Don't bounce it again\./s);
+  await logic.clock.pass(120_000);
+  const [[tags, text], ...more] = heard() as [[string[], string]];
+  assert.deepEqual([tags, more], [['logic:bounce'], []]);
+  assert.match(text, /^Bounced to "\/Music\/Logic\/Bounces\/Porch Light\.wav"/);
+  assert.equal(bounce.made.length, 1);
+  await hangUp();
+});
+
+test('a window that changes under our hands is not confirmed', async () => {
+  const { ask, hangUp, bounce } = await studio();
+  const press = bounce.press.bind(bounce);
+  bounce.press = async (seen, which) => {
+    bounce.settings['Normalize:'] = 'On'; // a person, in the last moment
+    return press(seen, which);
+  };
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Not bounced yet: "OK" in the Bounce window can't be pressed: The window is not what was seen before\./);
+  assert.deepEqual([bounce.open, bounce.made.length], ['settings', 0]);
+  await hangUp();
+});
+
+test('without an answer to a press nothing is pressed twice', async () => {
+  const { ask, hangUp, bounce } = await studio();
+  const press = bounce.press.bind(bounce);
+  const pressed: (string | undefined)[] = [];
+  bounce.press = async (seen, which) => {
+    pressed.push(seen[which]!.name);
+    await press(seen, which);
+    return 'unknown' as 'pressed';
+  };
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Bounced to /);
+  assert.deepEqual(pressed, ['OK', 'Bounce']);
+  await hangUp();
+});
+
+test('if the agent leaves in the middle, nothing is bounced and our window goes away again', async () => {
+  const { ask, hangUp, logic, bounce } = await studio();
+  const set = bounce.set.bind(bounce);
+  let gone: Promise<void> | undefined;
+  bounce.set = async (...change) => {
+    gone ??= hangUp();
+    return set(...change);
+  };
+  void ask('logic_bounce', { name: 'Porch Light' }).catch(() => {});
+  await logic.clock.pass(60_000).catch(() => {});
+  await gone;
+  assert.deepEqual([bounce.open, bounce.made.length], [undefined, 0]);
+});

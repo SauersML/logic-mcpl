@@ -13,6 +13,7 @@
 
 import type { Track } from '../logic.js';
 import type { Front, Wires } from '../wires.js';
+import { SimBounce } from './bounce.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
 import { plain, squeeze } from './squeeze.js';
@@ -90,6 +91,9 @@ export class SimLogic {
    */
   gremlin?: (message: Uint8Array, to: 'surface' | 'logic') => Fate;
 
+  /** Its bounce windows. */
+  readonly bounce: SimBounce;
+
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
 
@@ -131,6 +135,11 @@ export class SimLogic {
     this.answerMs = options.answerMs ?? 30;
     this.apartMs = options.apartMs ?? 20;
     this.first = options.firstStrip ?? 0;
+    this.bounce = new SimBounce(this.clock, () => this.front.title?.replace(/ - Tracks$/, '') ?? '', () => {
+      const { open } = this.bounce;
+      this.front.dialog = open ? { settings: 'Destination Start: End:', save: 'Save As:', working: 'Bouncing…' }[open] : null;
+      this.front.typing = open === 'save'; // the cursor stands in the name [guess]
+    });
     this.wires = {
       surface: {
         send: (message) => this.carry(message, 'logic', () => this.fromSurface(message)),
@@ -140,7 +149,7 @@ export class SimLogic {
         },
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
-      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen) },
+      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen), dialog: this.bounce },
       clock: this.clock,
       close: async () => {
         this.closed = true;
@@ -549,8 +558,9 @@ export class SimLogic {
   private async menu(path: string[], seen: Front): Promise<'pressed'> {
     this.mustBeInFront(seen);
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic, so its menus are greyed out. Nothing was pressed.'); // [guess]
-    if (path.join(' > ') !== 'Track > New Software Instrument Track') throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
-    this.clock.after(200, () => this.addTrack()); // Logic takes its time after a press [guess]
+    const does = { 'Track > New Software Instrument Track': () => this.addTrack(), 'File > Bounce > Project or Section…': () => this.bounce.start() }[path.join(' > ')];
+    if (!does) throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
+    this.clock.after(200, does); // Logic takes its time after a press [guess]
     return 'pressed';
   }
 

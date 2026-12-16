@@ -1,0 +1,230 @@
+import { basename } from 'node:path';
+import { described, disk as realDisk, finished, target } from '../bounce.js';
+import type { Disk, Target } from '../bounce.js';
+import type { Session } from '../logic.js';
+import type { NewsStand } from '../news.js';
+import type { Tool } from '../server.js';
+import { quoted } from '../view.js';
+import type { Clock, Control, DialogUi, UiWire } from '../wires.js';
+import { notNow } from './add-track.js';
+
+const BOUNCE = ['File', 'Bounce', 'Project or Section…'];
+/** When to look for a window after the press that opens it, in ms. Guess. */
+const LOOKS = [500, 1000, 2000];
+/** Guess. How long Logic needs to show a changed setting. */
+const SETTLE_MS = 300;
+/** So long the agent waits for the file. If it takes longer, the end comes as news: clients give up on calls after a minute or so. */
+const WAIT_MS = 40_000;
+/** So long we watch the folder if a person has to finish it. */
+const PERSON_MS = 30 * 60_000;
+
+/**
+ * How the file should be: complete, as loud as the mix is, and nothing else
+ * happens to the song or the person's discs. The names are from Logic 13.0.1's
+ * own files; that "Add to Project" is on by itself was measured by
+ * MongLong0214/logic-pro-mcp. What isn't here stays as the person has it.
+ */
+const WISHES: { kind: string; name: string; to: string | boolean }[] = [
+  { kind: 'CheckBox', name: 'Uncompressed', to: true },
+  { kind: 'CheckBox', name: 'Burn to CD / DVD', to: false },
+  { kind: 'PopUpButton', name: 'File Type:', to: 'WAVE' },
+  { kind: 'PopUpButton', name: 'Bit Depth:', to: '24-bit' },
+  { kind: 'PopUpButton', name: 'Format:', to: 'Interleaved' },
+  { kind: 'PopUpButton', name: 'Normalize:', to: 'Off' },
+  { kind: 'CheckBox', name: 'Include Audio Tail', to: true },
+  { kind: 'CheckBox', name: 'Add to Project', to: false },
+];
+
+/** In every save window of macOS [measured by MongLong0214/logic-pro-mcp in Logic 13.0]. */
+const NAME_FIELD = 'saveAsNameTextField';
+const WHERE = 'where popup';
+const SAVE = 'OKButton';
+
+/** A window of ours is open, and we don't touch it any more. A person can finish it. */
+class YourTurn extends Error {}
+
+type Pressing = { dialog: DialogUi; clock: Clock; cancelled: AbortSignal };
+
+/**
+ * Goes through Logic's two bounce windows, up to and with the last press.
+ * Every setting is read back, and each window is confirmed only as it was
+ * read. Returns what there is to say about it.
+ */
+async function press(goal: Target, lastBar: number | undefined, on: Pressing, disk: Disk): Promise<string[]> {
+  const notes: string[] = [];
+  let seen = await opened(on, (list) => one(list, { kind: 'PopUpButton', name: 'File Type:' }) !== undefined || one(list, { kind: 'CheckBox', name: 'Uncompressed' }) !== undefined, 'the Bounce window');
+
+  const changed: string[] = [];
+  for (const { kind, name, to } of WISHES) {
+    const which = one(seen, { kind, name });
+    if (which === undefined) throw new YourTurn(`there is no single ${quoted(name, 40)} in the Bounce window`);
+    const was = seen[which]!.value;
+    if (was === to) continue;
+    seen = await change(on, seen, which, to);
+    const now = seen[one(seen, { kind, name }) ?? -1]?.value;
+    if (now !== to) throw new YourTurn(`${quoted(name, 40)} should be ${said(to)}, but it shows ${said(now)}`);
+    changed.push(`${name.replace(/:$/, '')} ${said(to)} (it was ${said(was)})`);
+  }
+  if (changed.length) notes.push(`Changed in the Bounce window: ${changed.join(', ')}. Logic may keep that for the next bounce.`);
+
+  const [from, to] = ['Start:', 'End:'].map((name) => barOf(seen, name));
+  if (lastBar !== undefined && to !== undefined && to <= lastBar) throw new YourTurn(`"End" is at bar ${to}, so bar ${lastBar} would be missing or cut off`);
+  if (from !== undefined && to !== undefined) notes.push(`It goes from bar ${from} to the beginning of bar ${to}.`);
+  else notes.push("From where to where it goes couldn't be read in the window, so check the length.");
+
+  await confirm(on, seen, one(seen, { kind: 'Button', name: 'OK' }), '"OK" in the Bounce window');
+  seen = await opened(on, (list) => one(list, { id: NAME_FIELD }) !== undefined, 'the window for the name');
+
+  const where = seen[one(seen, { id: WHERE }) ?? -1]?.value;
+  if (where !== basename(goal.folder)) throw new YourTurn(`the file would go to ${said(where)}, and not to ${quoted(goal.folder, 300)}`);
+  seen = await change(on, seen, one(seen, { id: NAME_FIELD })!, goal.name);
+  const name = seen[one(seen, { id: NAME_FIELD }) ?? -1]?.value;
+  if (name !== goal.name && name !== `${goal.name}.wav`) throw new YourTurn(`the name should be ${said(goal.name)}, but it shows ${said(name)}`);
+  if (seen[one(seen, { id: WHERE }) ?? -1]?.value !== where) throw new YourTurn('the folder changed while the name was set');
+  // All this took a while, and Logic would ask whether to replace a file.
+  await target(goal.folder, goal.name, disk).catch(() => { throw new YourTurn(`by now there is a file called ${said(goal.name)}, so take another name`); });
+  await confirm(on, seen, one(seen, { id: SAVE }), 'the last button, "Bounce",');
+  return notes;
+}
+
+/** Waits for a window that our press has opened, and reads it. */
+async function opened({ dialog, clock, cancelled }: Pressing, isIt: (list: Control[]) => boolean, called: string): Promise<Control[]> {
+  let why = "it didn't come";
+  for (const wait of LOOKS) {
+    await pause(clock, wait);
+    if (cancelled.aborted) break;
+    try {
+      const list = await dialog.controls();
+      if (list && isIt(list)) return list;
+      why = list ? 'another one is in front' : "it didn't come";
+    } catch (error) {
+      why = reasonOf(error);
+    }
+  }
+  throw new YourTurn(cancelled.aborted ? 'the call was cancelled' : `${called} can't be seen: ${why}`);
+}
+
+/** Changes one thing once, and reads the window again. */
+async function change({ dialog, clock, cancelled }: Pressing, seen: Control[], which: number, to: string | boolean): Promise<Control[]> {
+  if (cancelled.aborted) throw new YourTurn('the call was cancelled');
+  const called = said(seen[which]!.name ?? 'the name');
+  const failed = (error: unknown): never => { throw new YourTurn(`${called} can't be set to ${said(to)}: ${reasonOf(error)}`); };
+  await dialog.set(seen, which, to).catch(failed);
+  await pause(clock, SETTLE_MS);
+  const now = await dialog.controls().catch(failed);
+  if (!now) throw new YourTurn('the window closed while we worked in it');
+  return now;
+}
+
+async function confirm({ dialog, cancelled }: Pressing, seen: Control[], which: number | undefined, called: string): Promise<void> {
+  if (cancelled.aborted) throw new YourTurn('the call was cancelled');
+  if (which === undefined || seen[which]!.enabled === false) throw new YourTurn(`${called} ${which === undefined ? "can't be found" : 'is greyed out'}`);
+  await dialog.press(seen, which).catch((error) => { throw new YourTurn(`${called} can't be pressed: ${reasonOf(error)}`); });
+}
+
+/** Nobody waits for the bounce any more, so our window goes away again. Only ours, and only once. */
+async function letGo(dialog: DialogUi): Promise<void> {
+  const seen = await dialog.controls().catch(() => undefined);
+  if (!seen || one(seen, { kind: 'PopUpButton', name: 'File Type:' }) === undefined && one(seen, { id: NAME_FIELD }) === undefined) return;
+  const cancel = one(seen, { kind: 'Button', name: 'Cancel' });
+  if (cancel !== undefined) await dialog.press(seen, cancel).catch(() => {});
+}
+
+/** Where the only one like this is. Two would be as bad as none. */
+function one(list: Control[], like: Partial<Control>): number | undefined {
+  const fits = [...list.keys()].filter((i) => (Object.keys(like) as (keyof Control)[]).every((key) => list[i]![key] === like[key]));
+  return fits.length === 1 ? fits[0] : undefined;
+}
+
+/** "35 1 1 1" is bar 35 [guess: nobody has seen yet how Logic says it]. */
+function barOf(list: Control[], name: string): number | undefined {
+  const all = list.filter((control) => control.name === name && control.kind !== 'StaticText');
+  const bar = all.length === 1 ? /^\s*(\d+)\b/.exec(String(all[0]!.value ?? ''))?.[1] : undefined;
+  return bar === undefined ? undefined : Number(bar);
+}
+
+const said = (value: Control['value']) => (value === undefined ? 'nothing we can read' : typeof value === 'boolean' ? (value ? 'on' : 'off') : quoted(String(value), 100));
+
+function reasonOf(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).replace(/\.?( Nothing was (done|pressed|changed))?\.?$/, '');
+}
+
+function pause(clock: Clock, ms: number): Promise<void> {
+  return new Promise((resolve) => clock.after(ms, resolve));
+}
+
+function notReady({ transport: { state, cycle, click } }: Session): string | undefined {
+  if (state !== 'stopped') return state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
+  if (cycle !== false) return cycle ? 'Cycle is on, and then only that part is bounced; turn it off first' : "Logic hasn't said whether cycle is on";
+  if (click !== false) return click ? 'The click is on, and it could be in the file; turn it off first' : "Logic hasn't said whether the click is on";
+  return undefined;
+}
+
+export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: () => Session, news: NewsStand, { folder, left, disk = realDisk }: {
+  folder: string;
+  /** Aborted when the client has left. */
+  left: AbortSignal;
+  disk?: Disk;
+}): Tool {
+  /** Ends the watch over the last bounce, if that is still to come. */
+  let forget = new AbortController();
+
+  const run = async ({ name, lastBar }: { name: string; lastBar?: number }, cancelled: AbortSignal): Promise<string> => {
+    const why = notReady(session());
+    if (why) throw new Error(`${why}. Nothing was done.`);
+    const goal = await target(folder, name, disk);
+    const seen = await ui.front();
+    const later = notNow(seen);
+    if (later) throw new Error(`${later}. Nothing was done.`);
+    if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
+    await ui.menu(BOUNCE, seen); // it rejects if nothing was pressed; the window tells the rest
+
+    forget.abort();
+    forget = new AbortController();
+    const watch = (patience?: number) => finished(goal, clock, AbortSignal.any([cancelled, left, forget.signal]), disk, patience);
+    let notes: string[];
+    try {
+      notes = await press(goal, lastBar, { dialog, clock, cancelled }, disk);
+    } catch (error) {
+      if (!(error instanceof YourTurn)) throw error;
+      if (cancelled.aborted) {
+        await letGo(dialog);
+        throw new Error('Cancelled. Nothing was bounced.');
+      }
+      const call = `Not bounced yet: ${error.message}. We leave the window as it is, and until it is closed nothing else works in Logic. `
+        + `Someone has to finish it there: Uncompressed, WAVE, Normalize off, Add to Project off, then OK, the name ${quoted(name, 100)}, the folder ${quoted(folder, 300)}, and Bounce. Or press Cancel.`;
+      tellLater(watch(PERSON_MS), goal, []);
+      throw new Error(`${call} We watch that folder, and you will hear when the file is there.`);
+    }
+    const file = watch();
+    const done = await Promise.race([file, pause(clock, WAIT_MS)]);
+    if (done) return [described(done), ...notes].join('\n');
+    tellLater(file, goal, notes);
+    return [`Logic is still bouncing ${quoted(name, 100)}, or we can't see yet that it is done. You will hear when it is. Don't bounce it again.`, ...notes].join('\n');
+  };
+
+  const tellLater = (file: Promise<{ path: string } & Parameters<typeof described>[0]>, goal: Target, notes: string[]) => {
+    const mine = forget.signal;
+    file.then(
+      (done) => news.tell({ text: [described(done), ...notes].join('\n'), tags: ['logic:bounce'], level: 'quiet' }),
+      (error) => {
+        if (!mine.aborted && !left.aborted) news.tell({ text: `The bounce ${quoted(goal.name, 100)}: ${reasonOf(error)}. Nobody watches any more.`, tags: ['logic:bounce'], level: 'quiet' });
+      },
+    );
+  };
+
+  return {
+    name: 'logic_bounce',
+    description: `Bounce the song to a new WAVE file, 24 bit, at the level of the mix, in ${folder}. Never over an old file. `
+      + 'Give the last bar that has music, so that nothing is cut off. You get its path, length, peak, loudness and a picture of the level. '
+      + 'Logic must be stopped, with cycle and click off. If a window in Logic is not as we expect it, a person has to finish it, and the answer says how.',
+    effect: 'edits',
+    busy: 'Logic is bouncing',
+    args: {
+      name: { type: 'string', description: 'The name of the file, without folder or ending' },
+      lastBar: { type: 'integer', minimum: 1, description: 'The last bar with music in it' },
+    },
+    required: ['name'],
+    run,
+  };
+}
