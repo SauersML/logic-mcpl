@@ -33,6 +33,8 @@ export interface Track {
   levelAge?: number;
   /** What follows a line that we have drawn. A person's own lines aren't in it. */
   moves?: string[];
+  /** What we have drawn a line for that may be gone by now. */
+  mayMove?: string[];
 }
 
 export interface Transport {

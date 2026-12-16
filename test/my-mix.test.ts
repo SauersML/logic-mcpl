@@ -32,7 +32,7 @@ test('a track that follows our line says so, and turning it up doesn\'t pretend 
   await logic.clock.pass(3000);
   const look = await ask('logic_session');
   assert.deepEqual(rows(look), ['1  "Drums"  0.0  C', '2  "Bass"  -∞  C  selected (volume follows a line)']);
-  assert.match(look, /\nWhat follows a line \(logic_automate\) stands where the line is at the playhead, and moves when the song plays\./);
+  assert.match(look, /\nWhat follows a line \(logic_automate\) stands where the line is at the playhead, and moves when the song plays\. A line that the person has taken back can't be told from here\./);
 
   assert.match(await ask('logic_set_track', { track: 2, name: 'Bass', volumeDb: -3 }), /^Track 2 "Bass": volume -3\.0 dB .*\. But logic_automate has drawn a line for its volume: when the song plays, that counts, and not what was set now\./);
   for (const [track, name, set] of [[2, 'Bass', { pan: 10 }], [2, 'Bass', { mute: true }], [1, 'Drums', { volumeDb: -3 }]] as const) {
@@ -43,6 +43,27 @@ test('a track that follows our line says so, and turning it up doesn\'t pretend 
   await ask('logic_set_track', { track: 1, name: 'Drums', select: true });
   await ask('logic_add_track');
   assert.deepEqual(rows(await ask('logic_session')).map((row) => /^\d+ {2}"[^"]+"/.exec(row)![0] + (row.includes('follows a line') ? ' *' : '')), ['1  "Drums"', '2  "Inst 3"', '3  "Bass" *']);
+  await hangUp();
+});
+
+test('a line that may have been taken back only may be followed, until it is drawn again', async () => {
+  const { ask, hangUp } = await together('mcpl', { tracks: ['Drums', 'Bass'] });
+  const line = { track: 2, name: 'Bass', what: 'volume', curve: '3 0 ~ 5 -12' };
+  const bass = async () => rows(await ask('logic_session'))[1]!;
+  await ask('logic_automate', line);
+  assert.match(await bass(), /\(volume follows a line\)/);
+
+  // Which step an Undo takes back has another name each time, so any of them makes us unsure.
+  assert.match(await ask('logic_do', { command: '+1 Semitone' }), /pressed/);
+  assert.match(await bass(), /\(volume follows a line\)/);
+  const asked = await ask('logic_do', { command: 'Undo Transpose' });
+  await ask('logic_do', { command: 'Undo Transpose', yes: JSON.parse(/yes: (".*")\. Nothing/.exec(asked)?.[1] ?? assert.fail(asked)) });
+  assert.match(await bass(), /\(volume may follow a line\)/);
+  assert.match(await ask('logic_session'), /Where it says "may", something was undone since/);
+  assert.match(await ask('logic_set_track', { track: 2, name: 'Bass', volumeDb: -3 }), / logic_automate has drawn a line for its volume\. It may be gone by now, but if it is still there, it counts/);
+
+  await ask('logic_automate', { ...line, curve: '7 -3 ~ 9 -9' });
+  assert.match(await bass(), /\(volume follows a line\)/);
   await hangUp();
 });
 

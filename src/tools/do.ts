@@ -34,10 +34,10 @@ interface Sight { front: Front; steps?: string[]; items: MenuItem[]; list?: List
 /** Our press has opened this, and nobody has answered it yet. */
 interface Open { command: string; home: Sight; controls: Control[] }
 
-export interface Hands { ui: UiWire; clock: Clock; session(): Session; saw: Saw; server: Pick<Server, 'has'>; texts(): Texts }
+export interface Hands { ui: UiWire; clock: Clock; session(): Session; saw: Saw; server: Pick<Server, 'has'>; texts(): Texts; /** An Undo or a Redo was pressed. */ undone?(): void }
 
 /** One command from Logic's menu bar, by its name, once. */
-export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool {
+export function doTool({ ui, clock, session, saw, server, texts, undone }: Hands): Tool {
   let open: Open | undefined;
   let commands: Command[] | undefined;
 
@@ -174,6 +174,7 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
       }
       if (cancelled.aborted) throw new Error('Cancelled. Nothing was pressed.');
       const pressed = await ui.menu(item.path, front).catch((error) => { throw new Error(`${reasonOf(error)}.`); });
+      if (item.path[0] === 'Edit' && BACK.test(item.path[1]!)) undone?.();
       const result = await outcome(name, before, item.path, cancelled);
       return answer(name, before, result) + (pressed === 'unknown' && !result.said.length ? ' Logic didn\'t confirm the press.' : '');
     },
