@@ -6,9 +6,10 @@
  */
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
-import { copyFile, mkdir, stat } from 'node:fs/promises';
+import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { HAND } from './tools/place-part.js';
 import { quoted } from './view.js';
 
 /**
@@ -21,6 +22,7 @@ export function nearIn(folder: string): Near {
   return async (file, name) => {
     if (basename(name) !== name) throw new Error(`A file can't be called ${quoted(name, 100)}`); // it comes from song.json, and must not lead out of our folder
     await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, HAND), '', { flag: 'wx' }).catch(() => {}); // the notes go over this file, and Logic has to see it at its first look, which may be for a sound
     const path = join(folder, name);
     try {
       await copyFile(file, path, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE); // on one disk a clone, which takes no room

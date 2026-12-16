@@ -128,6 +128,9 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     };
   };
 
+  /** Its sound file in our folder. Where the same is there already, that will do. */
+  const copied = (track: { title: string; audio: string }) => near(track.audio, `${track.title}${extname(track.audio)}`);
+
   /** Compares the song in front with Patina's, once all of its tracks are there. It lays nothing and saves nothing. */
   const held = async (by: SongComparer, song: PatinaSong, front: Front, home: string, cancelled: AbortSignal, canWait?: boolean): Promise<string> => {
     const called = quoted(song.name, 100);
@@ -180,7 +183,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
         await use('logic_transport', { action: 'to start' }, cancelled); // the files go there, and Logic shows the tempo of that place
         const tempo = await ui.tempo(await calm(home, cancelled)), first = song.frame.tempos[0]!.bpm;
         if (Math.abs(tempo - first) >= 0.01) throw new Error(`Logic shows ${tempo} bpm at bar 1, and Patina's song begins at ${Math.round(first * 100) / 100}. No tool here changes that: the person can set it back`);
-        const file = await near(track.audio, `${track.title}${extname(track.audio)}`);
+        const file = await copied(track);
         await use('logic_import_audio', { files: [file], tempo }, cancelled);
         const after = await now(), [number] = after.holding(titles);
         seat = after.tracks.find((one) => one.number === number);
@@ -343,6 +346,10 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
         if (!one || !there?.tracks.some(({ number, name }) => number === one.number && name === one.name) || !there.holding(titlesOf(track)).includes(one.number)) return undefined;
         return { ...one, fresh: false, said: `${one.said}\n  as it was ${duration(clock.now() - one.at)} ago, when it was finished; not looked at since` };
       };
+
+      // Logic's window never shows a file that is newer than its first look at a folder, and the first notes make it look. So all sound files are
+      // copied before that. If one can't be, its own track says why, and the others are laid all the same.
+      for (const track of wanted) if (!isPlayed(track) && !before.has(track.name) && !cancelled.aborted) await copied(track).catch(() => {});
 
       const done: Laid[] = [];
       for (const track of wanted) {
