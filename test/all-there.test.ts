@@ -162,7 +162,13 @@ test("a sound is the same if every knob says what it should, in the plug-in's ow
   const knobs = [{ name: 'Cutoff', shows: '640 Hz' }, { name: 'Wave', shows: 'Saw' }, { name: 'Drive', shows: '12 %' }, { name: 'Volume', shows: '0.0 dB' }];
   assert.deepEqual(soundFound({ knobs, missing: 0 }, meant), { what: 'sound', is: 'the same', says: '3 knobs' });
   assert.deepEqual(soundFound({ knobs, missing: 0 }, { ...meant, Wave: 'Square' }), { what: 'sound', is: 'different', says: '1 of 3 knobs: "Wave" shows "Saw", not "Square"' });
-  assert.deepEqual(soundFound({ knobs: knobs.slice(0, 2), missing: 2 }, meant), { what: 'sound', is: 'unknown', says: '2 knobs are right, but 1 of 3 knobs can\'t be read, first "Drive"' });
+  assert.deepEqual(soundFound({ knobs: knobs.slice(0, 2), missing: 2 }, meant), { what: 'sound', is: 'unknown', says: '2 knobs are right; 1 of 3 knobs can\'t be read, first "Drive"' });
+  const fewer = { what: 'sound', is: 'the same as far as this plug-in goes', says: '3 knobs; it doesn\'t have 2 that Patina names: "Tom Level", "Tom Decay"' };
+  const more = { ...meant, 'Tom Level': '0 %', 'Tom Decay': '0.2 s' };
+  assert.deepEqual(soundFound({ knobs, missing: 0 }, more), fewer);
+  assert.match(soundFound({ knobs, missing: 0 }, { ...more, Wave: 'Square' }).says, /^1 of 5 knobs: "Wave" shows "Saw", not "Square"; it doesn't have 2 /);
+  assert.equal(soundFound({ knobs, missing: 2 }, more).is, 'unknown', 'two knobs are in the list that nobody can read');
+  for (const none of [[], [{ name: 'Gain', shows: '0 dB' }]]) assert.equal(soundFound({ knobs: none, missing: 0 }, meant).is, 'unknown', 'that is no comparison');
   assert.equal(soundFound({ knobs, missing: 0 }, undefined).is, 'unknown');
   assert.equal(soundFound('Its window stayed closed.', meant).says, 'Its window stayed closed');
 });
