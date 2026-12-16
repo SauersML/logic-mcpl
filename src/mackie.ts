@@ -187,20 +187,21 @@ export class MackieSurface {
   private readonly sent = new Map<number, { value: number; until: number }>();
   /** The faders we are touching. */
   private readonly fingers = new Set<number>();
-  private readonly listeners: ((heard: Heard, ours: boolean) => void)[] = [];
+  private readonly listeners: ((heard: Heard, ours: boolean, at: number) => void)[] = [];
   private written = 0;
   private shiftedAt = -Infinity;
 
   constructor(private readonly wire: MidiWire, private readonly now: () => number = Date.now) {
-    wire.onMessage((message) => this.hear(decode(message)));
+    wire.onMessage((message, at) => this.hear(decode(message), at ?? this.now()));
   }
 
   /**
    * Called after each message has been taken in. `ours` is true for a fader
    * that only reports back our own move. False does not mean a person: Logic
    * also moves faders for automation, and when the strips show other tracks.
+   * `at` is when Logic sent it, which can be some time ago.
    */
-  onHeard(listener: (heard: Heard, ours: boolean) => void): void {
+  onHeard(listener: (heard: Heard, ours: boolean, at: number) => void): void {
     this.listeners.push(listener);
   }
 
@@ -342,7 +343,7 @@ export class MackieSurface {
     }
   }
 
-  private hear(heard: Heard): void {
+  private hear(heard: Heard, at: number): void {
     let ours = false;
     switch (heard.kind) {
       case 'fader': {
@@ -388,6 +389,6 @@ export class MackieSurface {
         this.wire.send(say.welcome(heard.serial === SERIAL && answerTo(RIDDLE).join() === heard.answer.join()));
         break;
     }
-    for (const listener of this.listeners) listener(heard, ours);
+    for (const listener of this.listeners) listener(heard, ours, at);
   }
 }

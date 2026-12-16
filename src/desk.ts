@@ -58,8 +58,8 @@ export class Desk {
   private readonly asked = new Map<Field, { value: unknown; until: number }>();
 
   constructor(private readonly surface: MackieSurface, private readonly clock: Clock) {
-    surface.onHeard((heard) => {
-      if (heard.kind === 'digits') this.tellTime();
+    surface.onHeard((heard, _ours, at) => {
+      if (heard.kind === 'digits') this.tellTime(at);
       if (this.state === 'stopped') this.ourTake = false;
       for (const look of [...this.waiting]) look();
       this.follow();
@@ -262,9 +262,8 @@ export class Desk {
     while (!changed) changed = await this.shown(() => this.surface.isLit(button) === !lit, Infinity);
   }
 
-  private tellTime(): void {
+  private tellTime(at: number): void {
     this.whole();
-    const at = this.clock.now();
     this.whole = this.clock.after(DIGITS_MS, () => {
       const shown = this.surface.position;
       const [bar, beat, sixteenth, tick] = shown?.split(' ').map(Number) ?? [];
