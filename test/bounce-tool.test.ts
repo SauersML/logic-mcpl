@@ -106,7 +106,7 @@ test('if the song ends sooner, the answer says which lastBar goes through, and i
     const { ask, hangUp, bounce } = await studio();
     bounce.settings['End:'] = end;
     const answer = await ask('logic_bounce', { name: 'Two Knocks', lastBar: 20 });
-    assert.match(answer, / With lastBar: 17 the call would go through, if no note comes after that bar\. Otherwise the person can choose Edit > Select All in Logic, or you select a track that has notes from bar 1 to bar 20 with logic_set_track\. Then send the call again\.$/);
+    assert.match(answer, / With lastBar: 17 the call would go through, if no note comes after that bar\. Otherwise the person can choose Edit > Select > All in Logic, or you select a track that has notes from bar 1 to bar 20 with logic_set_track\. Then send the call again\.$/);
     assert.match(await ask('logic_bounce', { name: 'Two Knocks', lastBar: 17 }), /^Bounced to /, end);
     await hangUp();
   }
