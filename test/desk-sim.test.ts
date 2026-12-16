@@ -55,6 +55,7 @@ test('whenever a dialog opens, in whatever order Logic draws it, "confirmed" is 
   const wishes: [string, (desk: Desk) => Promise<Change<unknown>>, (logic: SimLogic) => boolean][] = [
     ['play', (desk) => desk.play(), (logic) => logic.state === 'playing'],
     ['stop', (desk) => desk.stop(), (logic) => logic.state === 'stopped'],
+    ['record', (desk) => desk.record(), (logic) => logic.state === 'recording'],
     ['cycle on', (desk) => desk.setCycle(true), (logic) => logic.cycle.on],
     ['cycle off', (desk) => desk.setCycle(false), (logic) => !logic.cycle.on],
     ['click off', (desk) => desk.setClick(false), (logic) => !logic.click],
@@ -110,4 +111,72 @@ test('a fader arrives, and nobody else moves; the message over the names keeps u
   assert.deepEqual([change.after, change.confirmed], [undefined, false]);
   assert.ok(logic.tracks[1]!.volumeDb < -1);
   assert.deepEqual([logic.tracks[0]!.volumeDb, logic.tracks[2]!.volumeDb], [before[0], before[2]]);
+});
+
+test('a take: from stopped, with its count-in, and ended only when asked by that word', async () => {
+  const { logic, clock, desk, told } = await studio();
+  await assert.rejects(clock.finish(desk.record()), /can't tell yet/); // a light just drawn dark may be a blink
+  await clock.pass(1000);
+  assert.deepEqual(await clock.finish(desk.record()), { before: 'stopped', after: 'recording', confirmed: true });
+  assert.equal(logic.state, 'recording');
+  await assert.rejects(clock.finish(desk.record()), /A take is running/);
+  await assert.rejects(clock.finish(desk.stop()), /endTake: true. Nothing was done/);
+  await assert.rejects(clock.finish(desk.play()), /A take is running/);
+  assert.equal(logic.state, 'recording');
+  assert.deepEqual(await clock.finish(desk.stop({ endTake: true })), { before: 'recording', after: 'stopped', confirmed: true });
+  assert.equal(logic.state, 'stopped');
+  await clock.pass(1000);
+  assert.deepEqual(told.filter(([seen]) => 'state' in seen).slice(1), [[{ state: 'recording' }, true], [{ state: 'stopped' }, true]]);
+});
+
+test('no take while another track in view is armed, and none out of playback', async () => {
+  const { logic, clock, desk } = await studio();
+  logic.arm(logic.tracks[2]!, true);
+  for (let at = 0; at < 3000; at += 100) { // lit or dark, at any point of the blink
+    await clock.pass(100);
+    await assert.rejects(clock.finish(desk.record()), /Another track is armed|can't tell yet/);
+  }
+  logic.arm(logic.tracks[2]!, false);
+  logic.arm(logic.tracks[0]!, true); // the selected one may be
+  await clock.pass(4000);
+  assert.equal((await clock.finish(desk.record())).confirmed, true);
+  await clock.finish(desk.stop({ endTake: true }));
+  await clock.finish(desk.play());
+  await assert.rejects(clock.finish(desk.record()), /only from stopped/);
+  assert.equal(logic.state, 'playing');
+});
+
+test('to the start, from anywhere, with cycle on or off', async () => {
+  for (const [cycle, from] of [[false, 0], [false, 20], [true, 0], [true, 20], [true, 8]] as const) {
+    const { logic, clock, desk } = await studio();
+    Object.assign(logic.cycle, { on: cycle, from: 8 * 960, to: 16 * 960 });
+    logic.show();
+    if (from) {
+      logic.play();
+      await clock.pass(from * 500);
+      logic.stop();
+    }
+    await clock.pass(1000);
+    const said = `cycle ${cycle}, from beat ${from}`;
+    const change = await clock.finish(desk.toStart());
+    assert.deepEqual([change.after, change.confirmed, logic.position], ['1 1 1 1', true, 0], said);
+  }
+});
+
+test('the time as it runs gives the tempo, count-in included', async () => {
+  const { clock, desk } = await studio({ tracks: ['Kick'], tempo: 93 });
+  const heard: [number, number][] = [];
+  const end = desk.onTime(({ bar, beat, sixteenth, tick }, at) => {
+    heard.push([(bar - 1) * 4 + (beat - 1) + (sixteenth - 1) / 4 + (tick - 1) / 960, at]);
+  });
+  await clock.pass(1000);
+  await clock.finish(desk.record());
+  await clock.pass(8000);
+  end();
+  const count = heard.length;
+  await clock.pass(1000);
+  assert.equal(heard.length, count);
+  assert.ok(heard[0]![0] < 0, 'the count-in comes before bar 1');
+  const [[beat0, at0], [beat1, at1]] = [heard[0]!, heard.at(-1)!];
+  assert.ok(Math.abs(((beat1 - beat0) * 60_000) / (at1 - at0) - 93) < 0.5);
 });

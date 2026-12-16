@@ -5,7 +5,7 @@
  */
 
 import type { Change, Transport } from './logic.js';
-import { ECHO_STEP, type MackieSurface } from './mackie.js';
+import { ECHO_STEP, STRIPS, type MackieSurface } from './mackie.js';
 import type { Clock } from './wires.js';
 
 /** Guess. In recordings of Logic 12.3 the first answer took about 0.3 s. */
@@ -18,9 +18,14 @@ const RESTING_MS = 500;
 /** Guess. After this long, what we pressed for may as well be somebody else's doing. */
 const OURS_MS = 5000;
 
-type Button = 'play' | 'stop' | 'cycle' | 'click';
+type Button = 'play' | 'stop' | 'record' | 'cycle' | 'click';
 /** These undo each other, so while one is unanswered the other can't be trusted either. */
-const MOVES: Button[] = ['play', 'stop'];
+const MOVES: Button[] = ['play', 'stop', 'record'];
+
+const START = '1 1 1 1';
+
+/** A place as the clock shows it, all counting from 1. During a count-in the bar can be 0 or less. */
+export interface Time { bar: number; beat: number; sixteenth: number; tick: number }
 
 type Field = keyof Transport;
 const FIELDS: Field[] = ['state', 'position', 'cycle', 'click'];
@@ -34,6 +39,7 @@ export class Desk {
   private readonly moved = new Map<number, number>();
 
   private readonly listeners: ((seen: Partial<Transport>, ours: boolean) => void)[] = [];
+  private readonly timers = new Set<(shown: Time, at: number) => void>();
   private seen: Transport = {};
   private told: Transport = {};
   /** Stops the timer that waits for a field to be still. */
@@ -44,6 +50,7 @@ export class Desk {
   constructor(private readonly surface: MackieSurface, private readonly clock: Clock) {
     surface.onHeard((heard, ours) => {
       if (heard.kind === 'fader' && !ours) this.moved.set(heard.strip, clock.now());
+      if (heard.kind === 'digits') this.tellTime();
       for (const look of [...this.waiting]) look();
       this.follow();
     });
@@ -69,14 +76,69 @@ export class Desk {
     this.listeners.push(listener);
   }
 
+  /**
+   * Called for every message that moves the clock while it shows beats, with
+   * the moment the message came. Unsmoothed: if Logic changes the digits one
+   * by one, a place in between may never have been. Returns how to end it.
+   */
+  onTime(listener: (shown: Time, at: number) => void): () => void {
+    this.timers.add(listener);
+    return () => void this.timers.delete(listener);
+  }
+
   /** Does nothing if it is playing: a second press would jump back to where playback started (seen in Logic 13). */
   play(): Promise<Change<Transport['state']>> {
     return this.change('play', () => this.state, 'playing');
   }
 
-  /** Does nothing if it is stopped: a second press would jump to the beginning (seen in Logic 13). */
-  stop(): Promise<Change<Transport['state']>> {
-    return this.change('stop', () => this.state, 'stopped');
+  /**
+   * Does nothing if it is stopped: a second press would jump to the beginning
+   * (seen in Logic 13). A take goes on unless `endTake` is given.
+   */
+  stop({ endTake = false } = {}): Promise<Change<Transport['state']>> {
+    return this.change('stop', () => this.state, 'stopped', () => {
+      if (this.state === 'recording' && !endTake) throw refused('A take is running. To end it, stop with endTake: true');
+      this.ready(true);
+    });
+  }
+
+  /**
+   * From stopped into a take, onto the selected track. Refuses if another strip
+   * is armed or may be, but the desk shows only eight: whoever calls this must
+   * know that no other track is armed.
+   */
+  record(): Promise<Change<Transport['state']>> {
+    return this.change('record', () => this.state, 'recording', () => {
+      this.ready();
+      if (this.state !== 'stopped') throw refused('A take starts only from stopped, and Logic is playing');
+      if (this.surface.isLit('replace') !== false) throw refused('REPLACE may be on: then a take wipes what was there');
+      const strips = Array.from({ length: STRIPS }, (_, strip) => this.surface.strip(strip));
+      if (strips.filter((strip) => strip.selected).length !== 1) throw refused("The desk doesn't show the selected track");
+      const others = strips.filter((strip) => !strip.selected).map((strip) => strip.armed);
+      if (others.includes(true)) throw refused('Another track is armed');
+      if (others.includes(undefined)) throw refused("The desk can't tell yet whether another track is armed. Ask again in a few seconds");
+    });
+  }
+
+  /**
+   * To bar 1, if stopped. A press of stop does that; with cycle on it goes to
+   * and fro between bar 1 and the cycle (manual, "Stop"), hence at most two.
+   */
+  toStart(): Promise<Change<Transport['position']>> {
+    return this.alone(async () => {
+      this.ready();
+      if (this.state !== 'stopped') throw refused('Logic is playing');
+      this.refuseIfLate('stop');
+      const before = this.surface.position;
+      for (let presses = 0; presses < 2 && this.surface.position !== START; presses++) {
+        const from = this.surface.position;
+        this.asked.set('position', { value: START, until: this.clock.now() + OURS_MS });
+        this.surface.press('stop');
+        if (!(await this.shown(() => this.surface.position !== undefined && this.surface.position !== from))) break;
+      }
+      const after = this.surface.position;
+      return { before, after, confirmed: after === START };
+    });
   }
 
   setCycle(on: boolean): Promise<Change<boolean>> {
@@ -131,22 +193,21 @@ export class Desk {
     return this.surface.isLit('stop') ? 'stopped' : undefined;
   }
 
-  /** Throws unless Logic has told us enough, no dialog is open and no take is running. */
-  private ready(): void {
+  /** Throws unless Logic has told us enough, no dialog is open and, normally, no take is running. */
+  private ready(evenInTake = false): void {
     if (this.surface.alert !== undefined) throw refused('Logic is showing a dialog');
     if (this.state === undefined) throw refused("Logic hasn't said what the transport is doing");
-    if (this.state === 'recording') throw refused('A take is running');
+    if (this.state === 'recording' && !evenInTake) throw refused('A take is running');
   }
 
   /** Rejects if nothing was pressed. `confirmed: false` means pressed, but Logic never showed the result. */
-  private change<T>(button: Button, read: () => T | undefined, wanted: T): Promise<Change<T>> {
+  private change<T>(button: Button, read: () => T | undefined, wanted: T, ready = () => this.ready()): Promise<Change<T>> {
     return this.alone(async () => {
-      this.ready();
+      ready();
       const before = read();
       if (before === undefined) throw refused(`Logic hasn't said whether ${button} is on`);
       // Asked first: "already stopped" is no comfort if a late Play then starts the music.
-      const late = [...this.unanswered].find((other) => other === button || (MOVES.includes(other) && MOVES.includes(button)));
-      if (late) throw refused(`Logic hasn't answered the last press of ${late} yet, and it may still act on it`);
+      this.refuseIfLate(button);
       if (before === wanted) return { before, after: before, confirmed: true };
 
       const lit = this.surface.isLit(button);
@@ -159,12 +220,23 @@ export class Desk {
     });
   }
 
+  private refuseIfLate(button: Button): void {
+    const late = [...this.unanswered].find((other) => other === button || (MOVES.includes(other) && MOVES.includes(button)));
+    if (late) throw refused(`Logic hasn't answered the last press of ${late} yet, and it may still act on it`);
+  }
+
   /** Bars the button until its light is no longer as it was at the press. The same light sent again is no answer. */
   private async awaitAnswer(button: Button, lit: boolean | undefined): Promise<void> {
     this.unanswered.add(button);
     let answered = false;
     while (!answered) answered = await this.shown(() => this.surface.isLit(button) === !lit, Infinity);
     this.unanswered.delete(button);
+  }
+
+  private tellTime(): void {
+    const [bar, beat, sixteenth, tick] = this.surface.position?.split(' ').map(Number) ?? [];
+    if (bar === undefined || beat === undefined || sixteenth === undefined || tick === undefined) return;
+    for (const listener of [...this.timers]) listener({ bar, beat, sixteenth, tick }, this.clock.now());
   }
 
   private follow(): void {
