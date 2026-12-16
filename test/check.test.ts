@@ -36,6 +36,11 @@ test('it names what stands behind all others, and only as a fact', async () => {
     /Slow: something on this Mac has put Logic Pro, logic-mcpl and logic-mcpl's helper behind all other programs\. The sound can drop out/);
 });
 
+test('it says when the Mac has far more to do than it can', async () => {
+  assert.match((await check({ crowd: 7.9 })).text, /\nSlow: this Mac has far more to do than it can, about 8 programs for each processor\. One look at Logic can take over a minute then/);
+  assert.doesNotMatch((await check({ crowd: 1.3 })).text, /Slow/);
+});
+
 test('what nobody has seen in the real Logic yet comes with what the person can do, and goes once it is open', async () => {
   const told = async (untried?: string) => {
     const asThere = untried === undefined ? undefined : await onTheMac(untried);

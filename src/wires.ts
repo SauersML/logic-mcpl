@@ -467,6 +467,8 @@ export interface Condition {
   allowed: boolean;
   /** The programs, of Logic and ours, that something on this Mac has put behind all others. */
   lowered: string[];
+  /** How many programs wanted each of its processors at the same time, over the last minute. */
+  crowd?: number;
 }
 
 /** Time, so that tests can step it by hand and never really wait. */
