@@ -58,6 +58,7 @@ export class Server {
   private grant = emptyGrantState();
   /** Settles when every edit so far has ended. */
   private edits: Promise<unknown> = Promise.resolve();
+  private editing = 0;
   /** What Logic is doing for minutes, from when it is asked for until it ends. */
   private busy?: string;
   /** The requests not yet answered, so that they can be cancelled. */
@@ -80,6 +81,18 @@ export class Server {
       this.tools.set(tool.name, tool);
     }
     return this;
+  }
+
+  /**
+   * For a look at Logic's windows, which may not come in the middle of an
+   * edit: `ifEditing` instead while one is running or waiting, and none starts
+   * until the look is over.
+   */
+  async between<T>(look: () => Promise<T>, ifEditing: () => T): Promise<T> {
+    if (this.editing > 0) return ifEditing();
+    const done = look();
+    this.edits = Promise.allSettled([this.edits, done]);
+    return done;
   }
 
   /** Serve one connection until it closes and the edit under way, if any, has ended. */
@@ -222,7 +235,8 @@ export class Server {
         return run();
       }).finally(() => { if (tool.busy) this.busy = undefined; });
     }
-    this.edits = Promise.allSettled([edits, done]);
+    this.editing++;
+    this.edits = Promise.allSettled([edits, done]).finally(() => { this.editing--; });
     return done;
   }
 

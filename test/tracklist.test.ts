@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Transport } from '../src/logic.js';
+import { SimLogic } from '../src/sim/logic.js';
+import { State } from '../src/state.js';
+import type { Change } from '../src/state.js';
+import { TrackList } from '../src/tracklist.js';
+
+/** Logic's window, with the tracks a person works on, and what we know of them. */
+function window(...tracks: string[]) {
+  const logic = new SimLogic({ tracks });
+  const state = new State(logic.clock);
+  const desk: { transport: Transport } = { transport: { state: 'stopped' } };
+  const list = new TrackList(logic.wires.ui, state, desk, logic.clock);
+  const changes: Change[] = [];
+  state.onChange((change) => changes.push(change));
+  /** The levels come from the desk. Here each track is given its own. */
+  const levels = (...db: number[]) => db.forEach((volumeDb, i) => state.heard('surface', { track: { number: i + 1, volumeDb } }));
+  const known = () => state.session.tracks.map(({ number, name, volumeDb }) => `${number} ${name} ${volumeDb ?? '?'}`);
+  return { logic, state, desk, list, changes, levels, known };
+}
+
+test('names, switches and the project come from the window, and learning them is no news', async () => {
+  const { logic, state, list, changes } = window('Drums', 'Bass');
+  logic.tracks[1]!.mute = true;
+  assert.equal(await list.read(), undefined);
+  assert.deepEqual(state.session, {
+    project: 'Untitled',
+    allTracksSeen: true,
+    transport: {},
+    tracks: [
+      { number: 1, name: 'Drums', selected: true, armed: false, mute: false, solo: false },
+      { number: 2, name: 'Bass', selected: false, armed: false, mute: true, solo: false },
+    ],
+  });
+  assert.equal(changes.length, 0);
+  logic.tracks[1]!.mute = false;
+  await list.read();
+  assert.deepEqual(changes.map(({ place, field, after }) => [place, field, after]), [[2, 'mute', false]]);
+});
+
+test('a level stays with its track only if it is surely the same one', async () => {
+  const { logic, list, levels, known } = window('Drums', 'Keys', 'Keys', 'Vocals');
+  await list.read();
+  levels(-1, -2, -3, -4);
+  await list.read();
+  assert.deepEqual(known(), ['1 Drums -1', '2 Keys -2', '3 Keys -3', '4 Vocals -4']);
+
+  logic.tracks.splice(1, 1); // the first Keys goes, and the second takes its number
+  await list.read();
+  assert.deepEqual(known(), ['1 Drums -1', '2 Keys ?', '3 Vocals ?']);
+
+  levels(-1, -2, -3);
+  logic.tracks[2]!.name = 'Lead';
+  await list.read();
+  assert.deepEqual(known(), ['1 Drums -1', '2 Keys -2', '3 Lead ?']);
+});
+
+test('while someone types, or a dialog is open, or a take runs, the old list stays and says how old it is', async () => {
+  const { logic, desk, list, known } = window('Drums', 'Bass');
+  logic.front.typing = true;
+  assert.equal(await list.read(), "Someone is typing in Logic, so the list of tracks hasn't been read yet.");
+  logic.front.typing = false;
+  await list.read();
+  await logic.clock.pass(40_000);
+
+  logic.tracks.pop();
+  logic.openDialog('Save the changes?');
+  assert.equal(await list.read(), 'Logic shows a dialog, "Save the changes?", so the list of tracks is from 40 s ago.');
+  logic.closeDialog();
+  desk.transport.state = 'recording';
+  assert.equal(await list.read(), 'A take is running, so the list of tracks is from 40 s ago.');
+  assert.deepEqual(known(), ['1 Drums ?', '2 Bass ?']);
+
+  const { state } = window();
+  const blind = new TrackList(undefined, state, desk, logic.clock);
+  assert.match((await blind.read())!, /Accessibility isn't allowed.*hasn't been read yet/);
+});
+
+test('half a list is kept as half a list', async () => {
+  const { logic, state, list, known } = window('Drums', 'Bass', 'Keys');
+  await list.read();
+  logic.typingAfter = 2;
+  assert.match((await list.read())!, /not be read to its end/);
+  assert.equal(state.session.allTracksSeen, false);
+  assert.deepEqual(known(), ['1 Drums ?', '2 Bass ?', '3 Keys ?']);
+
+  logic.front.typing = false;
+  logic.tracks.shift(); // everything has moved, so the part we can't see has too
+  logic.typingAfter = 1;
+  await list.read();
+  assert.deepEqual(known(), ['1 Bass ?']);
+});
+
+test('another project starts from nothing, but the transport is still known', async () => {
+  const { logic, state, desk, list, changes, levels, known } = window('Drums', 'Bass');
+  logic.front.project = '/Songs/Night Bus.logicx';
+  await list.read();
+  levels(-1, -2);
+  logic.front.title = 'Night Bus - Mixer';
+  await list.read();
+  assert.deepEqual(known(), ['1 Drums -1', '2 Bass -2'], 'another window of the same project');
+
+  logic.front.project = '/Songs/Day Tram.logicx';
+  await list.read();
+  assert.equal(state.session.project, 'Day Tram');
+  assert.deepEqual(known(), ['1 Drums ?', '2 Bass ?']);
+  assert.deepEqual(state.session.transport, desk.transport);
+  assert.equal(changes.length, 0);
+});

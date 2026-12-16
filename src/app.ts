@@ -8,6 +8,7 @@ import { Server } from './server.js';
 import { State } from './state.js';
 import { sessionTool } from './tools/session.js';
 import { transportTool } from './tools/transport.js';
+import { TrackList } from './tracklist.js';
 import type { Wires } from './wires.js';
 
 /**
@@ -16,22 +17,27 @@ import type { Wires } from './wires.js';
  * nothing is known, and there is only the look.
  */
 export async function serve(conn: McplConnection, wires?: Wires, log?: (line: string) => void): Promise<void> {
-  let session = (): Session => ({ transport: {}, tracks: [] });
-  const server = new Server({ version: '0.0.1', whyNoEdits: () => whyNoEdits(session()), log });
-  server.add(sessionTool(() => session()));
-  if (!wires) return server.serve(conn);
+  const about = (session: () => Session) => ({ version: '0.0.1', whyNoEdits: () => whyNoEdits(session()), log });
+  if (!wires) {
+    const nothing = (): Session => ({ transport: {}, tracks: [] });
+    return new Server(about(nothing)).add(sessionTool(nothing)).serve(conn);
+  }
 
   const { clock } = wires;
   const surface = new MackieSurface(wires.surface, () => clock.now());
   const desk = new Desk(surface, clock);
   const state = new State(clock);
+  const list = new TrackList(wires.ui, state, desk, clock);
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
-  session = () => ({ ...state.session, transport: desk.transport });
+  const session = (): Session => ({ ...state.session, transport: desk.transport });
+
+  const server = new Server(about(session));
+  const refresh = () => server.between(() => list.read(), () => list.old('An edit is under way'));
+  server.add(sessionTool(session, refresh), transportTool(desk));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   gather(state, clock, (news) => {
     if (news.level !== 'busy') void server.push(news);
   });
-  server.add(transportTool(desk));
   try {
     surface.hello();
     await server.serve(conn);

@@ -6,7 +6,7 @@
 import type { Track, Transport } from './logic.js';
 import type { LogicEvent } from './server.js';
 import type { Change, State } from './state.js';
-import { decibels, nameOf, panned, quoted } from './view.js';
+import { decibels, duration, nameOf, panned, quoted } from './view.js';
 import type { Clock } from './wires.js';
 
 /** How much an agent wants to hear. Each includes the one before. */
@@ -223,9 +223,4 @@ function wording({ field, before, after }: Edit): string {
   if (words) return before === after ? '' : words[after ? 0 : 1];
   const [name, show] = VALUES[field]!;
   return show(before) === show(after) ? '' : `${name} ${show(before)} → ${show(after)}`;
-}
-
-function duration(ms: number): string {
-  const seconds = Math.round(ms / 1000);
-  return seconds < 120 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 }
