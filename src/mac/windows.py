@@ -258,6 +258,10 @@ class Mac:
         except subprocess.TimeoutExpired:
             return False
 
+    def bring(self, app):
+        """Brings the program to the front. The error, 0 for none; whether it is so has to be read."""
+        return self.ax.AXUIElementSetAttributeValue(app, self.name("AXFrontmost"), c_void_p.in_dll(self.cf, "kCFBooleanTrue"))
+
     def lowered(self, pid):
         """Whether this program stands behind all others: its task has priority 4, where others have 16 even when idle
         [measured with taskpolicy -b and -c background, from inside and outside]. None if that can't be read."""
@@ -344,7 +348,7 @@ class Windows:
         self.must_be_in_front(pid, seen)
         item, name = self.menu_item(self.mac.app(pid), path), " > ".join(path)
         if not self.mac.get(item, "AXEnabled"):
-            raise Refused(f"The menu item {name} is greyed out")
+            self.forward(self.mac.app(pid), item, f"The menu item {name} is greyed out")
         self.must_be_in_front(pid, seen)  # finding the item took a while
         if self.leaving():
             raise Refused("The client has left")
@@ -352,6 +356,25 @@ class Windows:
         if error in NOT_PRESSED:
             raise Refused(f"macOS would not press the menu item {name} (error {error})")
         return "unknown" if error else "pressed"
+
+    def forward(self, app, item, grey):
+        """Behind another program, Logic 13.0.1 greys out Save, Save As… and more, whatever there is to save [measured]. So Logic is
+        brought to the front, and the item gets a moment to come on. Only while nobody is here: whoever types elsewhere would type
+        key commands into Logic from then on. Refused if it stays grey."""
+        get = self.mac.get
+        if get(app, "AXFrontmost") is not False:
+            raise Refused(grey)
+        if self.mac.quiet_for() < QUIET:
+            raise Refused(f"{grey} while another program is in front, and Logic only comes to the front when nobody has touched this Mac for {QUIET} seconds")
+        if self.leaving():
+            raise Refused("The client has left")
+        self.mac.bring(app)  # an error says nothing: what counts is what is in front then
+        for _ in range(15):
+            self.sleep(0.2)
+            if get(app, "AXFrontmost") is True and get(item, "AXEnabled"):
+                return
+        raise Refused(f"{grey}, with Logic in front as well" if get(app, "AXFrontmost") is True
+                      else f"{grey} while another program is in front, and Logic doesn't come to the front. A window of macOS itself may be in the way")
 
     def open(self, path, seen):
         """Hands Logic a song or a MIDI file. The same answers as menu(), on the same terms."""

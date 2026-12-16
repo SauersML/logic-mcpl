@@ -170,6 +170,9 @@ export class SimLogic {
   /** Menu items that are greyed out, such as "File > Save". */
   readonly grey = new Set<string>();
 
+  /** Another program is in front, and somebody is at the Mac or not. Then Logic greys out what saves [measured]. */
+  behind?: 'quiet' | 'busy';
+
   /** Which parts of the window are open. Only one of them at a time [guess]. */
   readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'List Editors': false, 'Smart Controls': false };
   /** What the editor shows if a track with notes is selected. */
@@ -851,6 +854,10 @@ export class SimLogic {
     const name = path.join(' > ');
     const item = this.items().find((one) => one.path.join(' > ') === name);
     if (!item) throw new Error(`Logic has no menu item ${name}. Nothing was pressed.`);
+    if (this.behind && this.isGrey(name)) {
+      if (this.behind === 'busy') throw new Error(`The menu item ${name} is greyed out while another program is in front, and Logic only comes to the front when nobody has touched this Mac for 10 seconds. Nothing was pressed.`);
+      this.behind = undefined;
+    }
     if (!item.on || this.isGrey(name)) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
     const does: Record<string, () => void> = {
       'Track > New Software Instrument Track': () => this.addTrack(),
@@ -967,7 +974,7 @@ export class SimLogic {
 
   /** Without a selected track everything under Track is grey, and without an audio track the import of audio [both measured]. */
   private isGrey(name: string): boolean {
-    return this.grey.has(name) || (name === 'File > Import > Audio File…' && !this.tracks.some(({ kind }) => kind === 'audio'))
+    return this.grey.has(name) || (this.behind !== undefined && name.startsWith('File > Save')) || (name === 'File > Import > Audio File…' && !this.tracks.some(({ kind }) => kind === 'audio'))
       || (name.startsWith('Track > ') && this.tracks.length > 0 && !this.tracks.includes(this.selected));
   }
 

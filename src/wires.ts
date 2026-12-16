@@ -50,7 +50,8 @@ export interface UiWire {
    * not what the caller saw or can't be read. "unknown" means pressed, but
    * Logic did not answer: it may have happened, so never press again. And
    * "pressed" only means that Logic took it: look for what it should do.
-   * This never brings Logic to the front.
+   * Logic comes to the front only if the item is greyed out behind another
+   * program, and only if nobody has touched this Mac for a while.
    */
   menu(path: string[], seen: Front): Promise<'pressed' | 'unknown'>;
   /**

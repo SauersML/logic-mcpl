@@ -214,6 +214,11 @@ class CardboardMac:
     def logics(self):
         return self.pids
 
+    def bring(self, app):
+        self.pressed.append("to the front")
+        app.get("comes", lambda: app.update(AXFrontmost=True))()
+        return self.error
+
     def lowered(self, pid):
         return pid in self.slow
 

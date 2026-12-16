@@ -358,6 +358,33 @@ class Looking(unittest.TestCase):
         self.mac.pids = [1, 2]
         self.refused("More than one Logic")
 
+    def test_an_item_that_is_grey_behind_another_program_brings_logic_to_the_front(self):
+        logic, new = self.mac.logic, self.mac.logic["AXMenuBar"]["AXChildren"][0]["AXChildren"][0]["AXChildren"][0]
+        behind = lambda **more: (self.mac.pressed.clear(), logic.update(AXFrontmost=False, **more))
+        self.mac.quiet = 10
+        behind()
+        self.assertEqual(self.windows.menu(["File", "New"], HOME), "pressed")
+        self.assertEqual(self.mac.pressed, ["New"])  # it isn't grey, so Logic stays where it is
+        new["AXEnabled"] = lambda: logic["AXFrontmost"] is True
+        behind()
+        self.assertEqual(self.windows.menu(["File", "New"], HOME), "pressed")
+        self.assertEqual(self.mac.pressed, ["to the front", "New"])
+
+        self.mac.quiet = 9.9
+        behind()
+        self.refused("New is greyed out while another program is in front, and Logic only comes to the front when nobody has touched this Mac for 10 seconds$")
+        self.mac.quiet, self.gone = 10, True
+        self.refused("client has left")
+        self.gone = False
+        for how, why in (({"comes": lambda: None}, "doesn't come to the front. A window of macOS"), ({"comes": lambda: logic.update(AXFrontmost=True, AXFocusedUIElement={"AXRole": "AXTextField"})}, "Someone is typing")):
+            behind(**how)
+            with self.assertRaisesRegex(Refused, why):
+                self.windows.menu(["File", "New"], HOME)
+            self.assertEqual(self.mac.pressed, ["to the front"])
+        behind(comes=lambda: logic.update(AXFrontmost=True), AXFocusedUIElement={"AXRole": "AXLayoutArea"})
+        with self.assertRaisesRegex(Refused, "Save is greyed out, with Logic in front as well$"):
+            self.windows.menu(["File", "Save"], HOME)
+
     def test_another_song_that_comes_up_while_the_item_is_looked_for(self):
         other = lambda: self.mac.logic.update(AXWindows=[song("Mine - Tracks")]) or True
         self.mac.logic["AXMenuBar"]["AXChildren"][0]["AXChildren"][0]["AXChildren"][0]["AXEnabled"] = other
