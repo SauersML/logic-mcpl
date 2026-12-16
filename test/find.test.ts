@@ -40,6 +40,22 @@ Key Command (Legacy Kazoo) */
 
 /* Key Command (Global) */
 "Sing %@" = "Sing %@";
+
+/* Edit Menu
+Plug-in Window menu */
+"Unsing" = "Unsing";
+
+/* Context menu item (Kazoo Window) */
+"Polish" = "Polish";
+
+/* Key Command for Stem Splitter Preset */
+"Preset 9 (Kazoo)" = "Preset 9 (Kazoo)";
+
+/* Menu item (Kazoo: Edit > Trim */
+"Shorten" = "Shorten";
+
+/* Edit Menu Bar Colors */
+"Mauve" = "Mauve";
 `;
 const HELP = `<plist><dict>
   <key>KCE_001_Sing</key><dict><key>Anchor</key><string>a</string>
@@ -57,6 +73,10 @@ test("reads commands from Logic's notes, and only the explanation that is surely
     { name: 'Sing', keys: ['Global'], menus: ['Song > Send Off'], help: 'High & low.' },
     { name: 'Buzz "Loudly"…', keys: ['Kazoo Window'], menus: [], help: undefined },
     { name: 'Tune', keys: [], menus: ['Kazoo: View'], help: undefined },
+    { name: 'Unsing', keys: [], menus: ['Edit'], help: undefined },
+    { name: 'Polish', keys: [], menus: ['Kazoo Window: …'], help: undefined },
+    { name: 'Preset 9 (Kazoo)', keys: ['Stem Splitter Preset'], menus: [], help: undefined },
+    { name: 'Shorten', keys: [], menus: ['Kazoo: Edit > Trim'], help: undefined },
   ]);
 });
 
@@ -197,11 +217,30 @@ test('it says what does not fit, and which menus are inside a window', () => {
   ] }), offers());
   const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
   assert.match(answer('flatten the take folder'), /:\n1\. Flatten Take Folder - key command/);
-  assert.match(answer('flatten the take folder of my yodelling uncle'), /\nOnly part of it fits: the first one says nothing about "yodelling", "uncle"\.\n1\. Flatten Take Folder/);
+  assert.match(answer('flatten the take folder of my yodelling uncle'), /\nOnly part of it fits: the first one says nothing about "yodelling", "uncle"\. Logic may have nothing for that\.\n1\. Flatten Take Folder/);
   assert.match(answer('yodel'), /^Nothing fits among .*choose the area/);
   assert.match(answer('move region to new track'), / - menu Edit > Move \(inside the Tracks area\)$/m);
   assert.match(answer('quantize notes'), / - menu Functions \(inside the Piano Roll\)$/m);
   assert.match(answer('print'), / - menu File$/m);
+});
+
+test('who says a name exactly gets that one first, and twins say how they differ', () => {
+  const cut = (name: string, menus: string[] = []) => ({ name: `Cut Section Between Locators${name}`, keys: menus.length ? [] : ['Tracks'], menus });
+  const tool = findTool(() => ({ commands: [cut(' (Selection)'), cut(' (Global)'), cut('', ['Tracks: Edit > Snip and Splice Time']), { name: 'Polish Take', keys: [], menus: ['Tracks: …'] }, { name: 'Create Take', keys: ['Tracks'], menus: [] }] }), offers());
+  const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
+  assert.match(answer('cut section between locators'), /:\n1\. Cut Section Between Locators - menu Edit > Snip and Splice Time [^]* \(Global\) - .*\n {3}For everything, selected or not\./);
+  assert.match(answer('polish take'), /:\n1\. Polish Take - right-click in the Tracks area\n/);
+  assert.doesNotMatch(answer('click right'), /Polish/);
+  assert.match(answer('put a cowbell in'), /^Nothing fits among /, 'only "put" fits, and that says nothing');
+});
+
+test('one old step can be taken back alone, and a bounce has no notes in it', () => {
+  const tool = findTool(() => ({ commands: some }), offers());
+  const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
+  for (const said of ['undo history', 'undo one old step']) assert.match(answer(said), /\n1\. undo\n(?: {3}or: .*\n)?.*Command-click takes back only that one/, said);
+  assert.match(answer('export the song as midi'), /\n1\. the song as MIDI\n/);
+  assert.match(answer('remove the vocals from this song'), /\n1\. Stem Splitter\n/);
+  for (const said of ['export stems', 'tune the vocals', 'import a midi file']) assert.doesNotMatch(answer(said), /\n1\. (?:Stem Splitter|the song as MIDI)\n/, said);
 });
 
 test('what changes the recording itself says so, and what only looks at it does not', () => {
