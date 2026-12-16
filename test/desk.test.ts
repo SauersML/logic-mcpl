@@ -166,7 +166,7 @@ test('a refusal does not hold up the next call', async () => {
   await assert.rejects(silent.play(), /hasn't said.*Nothing was done/);
   logic.show({ record: true, play: true, stop: false });
   const [stop, click] = await Promise.allSettled([desk.stop(), desk.setClick(false)]);
-  assert.match(String(stop.status === 'rejected' && stop.reason), /A take is running. Nothing was done/);
+  assert.match(String(stop.status === 'rejected' && stop.reason), /A take is running. To end it, .*Nothing was done/);
   assert.match(String(click.status === 'rejected' && click.reason), /A take is running/);
   assert.equal(desk.transport.state, 'recording');
   logic.show({ record: false, play: false, stop: true });
@@ -366,4 +366,109 @@ test('the position is told when it stands still, and unknown while it runs', asy
   assert.deepEqual(told.map(([seen]) => seen), [{ position: '9 1 1 1' }, { position: undefined }]);
   await pass(100);
   assert.deepEqual(told.at(-1), [{ position: '9 4 1 1' }, 'not ours']);
+});
+
+test('digits that come one by one make one place, with the moment of the last', async () => {
+  const { desk, surface, logic, pass } = studio();
+  const heard: [string, number][] = [];
+  desk.onTime(({ bar, beat, sixteenth, tick }, at) => heard.push([[bar, beat, sixteenth, tick].join(' '), at]));
+  logic.say(0x90, LIGHT.beats, 0x7f);
+  logic.clock('  9 4 4240');
+  await pass(100);
+  assert.equal(surface.position, '9 4 4 240');
+  assert.deepEqual(heard, [['9 4 4 240', 0]]);
+
+  // On to 10 1 1 1, from the right, a digit each 2 ms.
+  const digits: [number, string][] = [[0, '1'], [1, ' '], [2, ' '], [3, '1'], [5, '1'], [7, '0'], [8, '1']];
+  for (const [place, digit] of digits) {
+    await pass(2);
+    logic.say(0xb0, 0x40 + place, digit.charCodeAt(0) & 0x3f);
+  }
+  await pass(5);
+  logic.clock(' 10 1 1  1'); // the same place again
+  await pass(100);
+  assert.deepEqual(heard.slice(1), [['10 1 1 1', 114]]);
+});
+
+test('a take of ours that ends by way of "playing" is still ended by us', async () => {
+  const { desk, logic, pass, finish } = studio({ ...STOPPED, stop: false, play: true, record: true });
+  await pass(200);
+  const told: [Partial<Transport>, boolean][] = [];
+  desk.onTransport((seen, ours) => told.push([seen, ours]));
+  logic.press = () => logic.show({ record: false });
+  const stopping = desk.stop({ endTake: true });
+  await pass(0);
+  await pass(300);
+  logic.show({ play: false, stop: true });
+  assert.deepEqual(await finish(stopping), { before: 'recording', after: 'stopped', confirmed: true });
+  assert.deepEqual(told, [[{ state: 'playing' }, true], [{ state: 'stopped' }, true]]);
+});
+
+test('a take punched out and in again by a person is not ours', async () => {
+  const { desk, logic, pressed, pass, finish } = studio();
+  logic.say(0x90, LIGHT.replace, 0);
+  for (let strip = 0; strip < 8; strip++) logic.say(0x90, 0x18 + strip, strip ? 0 : 0x7f);
+  for (let strip = 0; strip < 8; strip++) logic.say(0x90, strip, 0);
+  await pass(2000);
+  logic.press = () => logic.show({ record: true, play: true, stop: false });
+  assert.equal((await finish(desk.record())).confirmed, true);
+  assert.equal(desk.takeIsOurs, true);
+  await pass(200);
+  logic.show({ record: false });
+  await pass(200);
+  logic.show({ record: true });
+  await pass(200);
+  assert.equal(desk.takeIsOurs, false);
+  await assert.rejects(finish(desk.endOurTake()), /No take of ours/);
+  assert.deepEqual(pressed, ['record']);
+});
+
+test('if what is armed stays unclear, readyToRecord gives up after a while', async () => {
+  const { desk, logic, pressed, pass, finish } = studio();
+  logic.say(0x90, LIGHT.replace, 0);
+  for (let strip = 0; strip < 8; strip++) logic.say(0x90, 0x18 + strip, strip ? 0 : 0x7f);
+  await pass(2000); // no word about the arm lights
+  await assert.rejects(finish(desk.readyToRecord()), /can't tell.*Nothing was done/);
+  await assert.rejects(finish(desk.record()), /can't tell.*Nothing was done/);
+  assert.deepEqual(pressed, []);
+});
+
+test('a stop on the way to bar 1 that Logic answers late bars play until the clock is there', async () => {
+  const { desk, logic, pressed, pass, finish } = studio();
+  logic.say(0x90, LIGHT.beats, 0x7f);
+  logic.clock('  9 1 1  1');
+  assert.equal((await finish(desk.toStart())).confirmed, false);
+  logic.clock(' 12 1 1  1'); // the person has moved the playhead: no answer
+  await pass(200);
+  for (const press of [() => desk.play(), () => desk.toStart(), () => desk.readyToRecord()]) {
+    await assert.rejects(finish<unknown>(press()), /last press of stop yet/);
+  }
+  logic.clock('  1 1 1  1');
+  await pass(200);
+  logic.press = () => logic.show({ play: true, stop: false });
+  assert.equal((await finish(desk.play())).confirmed, true);
+  assert.deepEqual(pressed, ['stop', 'play']);
+});
+
+test('a person who plays as soon as we are at bar 1 can still be stopped', async () => {
+  const { desk, logic, pass, finish } = studio();
+  logic.say(0x90, LIGHT.beats, 0x7f);
+  logic.clock('  9 1 1  1');
+  const going = desk.toStart();
+  await pass(0);
+  logic.clock('  1 1 1  1');
+  await pass(50);
+  logic.show({ play: true, stop: false });
+  logic.clock('  1 1 1 40');
+  assert.equal((await finish(going)).confirmed, false);
+  logic.press = () => logic.show({ play: false, stop: true });
+  assert.equal((await finish(desk.stop())).confirmed, true);
+});
+
+test('it does not set off for bar 1 when the clock shows time', async () => {
+  const { desk, logic, pressed, finish } = studio();
+  logic.say(0x90, LIGHT.beats, 0);
+  logic.say(0x90, LIGHT.smpte, 0x7f);
+  await assert.rejects(finish(desk.toStart()), /shows time, not bars.*Nothing was done/);
+  assert.deepEqual(pressed, []);
 });
