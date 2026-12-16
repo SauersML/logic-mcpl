@@ -14,7 +14,8 @@ STRIP = "Left inspector channel strip."
 EMPTY_AUDIO, EMPTY_MIDI, EMPTY_INSTRUMENT = "Audio Effect slot.", "MIDI Effect slot.", "Instrument slot."  # the last: a guess, nobody has seen an empty one
 SIDE_CHAIN = "Side Chain pop-up menu."  # in a plug-in's own window [measured]
 # These stand in the same menus, above what can be chosen there [measured]. No name of a sound may ever lead to one of them.
-COMMANDS = {"No Plug-in", "Setting", "Undo", "Redo", "Include Plug-in Undo Steps in Project Undo History", "Next", "Previous", "Copy", "Paste", "Load…", "Save",
+# "Drum Machine Designer" stands with the instruments, but brings tracks of its own.
+COMMANDS = {"No Plug-in", "Recent", "Drum Machine Designer", "Setting", "Undo", "Redo", "Include Plug-in Undo Steps in Project Undo History", "Next", "Previous", "Copy", "Paste", "Load…", "Save",
             "Save As…", "Save A Copy As…", "Save As Default", "Recall Default", "Initialize Setting", "Delete"}
 MOST = 5000  # elements in one search
 
@@ -78,7 +79,7 @@ def load(windows, seen, slot, item):
         try:
             button = settings_button(mac, found[0])
             windows.must_be_in_front(pid, seen)  # nobody has begun to type meanwhile, and Logic asks nothing
-            took = choose(windows, button, "The settings menu", item, lambda menu: the_one(mac, menu, item))
+            took = choose(windows, button, "The settings menu", item, lambda menu: the_one(mac, menu, item, whole=True))
             try:
                 windows.sleep(1)
                 windows.wait_until_steady(pid)
@@ -217,17 +218,19 @@ def everything(mac, menu, trail=()):
             yield from everything(mac, one, (*trail, title))
 
 
-def the_one(mac, menu, wanted):
-    """The item to press, or None and why not. `wanted` is the end of its path."""
+def the_one(mac, menu, wanted, whole=False):
+    """The item to press, or None and why not. `wanted` is the end of its path, or with `whole` most likely all of it."""
     name = " > ".join(wanted)
     found = [one for one in everything(mac, menu) if len(one[0]) >= len(wanted) and all(map(fits, one[0][-len(wanted):], wanted))]
-    if len(found) > 1:  # the whole path counts first: "Wide Soft Clav" is at the top and in a folder too
-        found = [one for one in found if len(one[0]) == len(wanted)] or found
+    if len(found) > 1:
+        # A setting can be at the top and in a folder too, such as "Wide Soft Clav". An instrument's place is further down: at the
+        # top are the one in the slot and the recent ones once more [measured].
+        found = [one for one in found if (len(one[0]) == len(wanted) if whole else len(one[0]) > 1)] or found
     if len(found) != 1:
         return None, f"offers {'more than one' if found else 'no'} {name!r}" + (": " + "; ".join(" > ".join(trail) for trail, *_ in found[:8]) if found else "")
     trail, item, inside = found[0]
     if len(trail) == 1 and trail[0] in COMMANDS:
-        return None, f"has {name!r}, but that is a command and no sound"
+        return None, f"has {name!r}, but that is no sound"
     if inside:  # an instrument has its formats in there, "Stereo" and perhaps others
         formats = [(mac.get(one, "AXTitle"), one) for menu in inside for one in mac.get(menu, "AXChildren") or [] if mac.get(one, "AXTitle")]
         plain = [one for title, one in formats if title == "Stereo"] or [one for _, one in formats if len(formats) == 1]
