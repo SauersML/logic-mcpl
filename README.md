@@ -28,6 +28,8 @@ You need a Mac with Logic Pro 13.0.1 (no other version has been tried), set to E
 
 **Hands off Logic while a tool is at work,** a few seconds for most, about 20 for a part. If you play the song in between, a part waits until you have stopped it. If you click somewhere, the tool may stop, and then it says how far it got.
 
+**You can work in another program meanwhile.** No tool brings Logic to the front. A few of Logic's own commands do, and then you get your program back at once, and the answer says so. If you have hidden Logic with Command-H, it stays hidden, whatever window it opens. A song that is opened while none was open is hidden too: a click on Logic's icon in the Dock shows it. Once you click on Logic or choose it with Command-Tab, it is yours, and nothing takes it away or hides it.
+
 **If the Logic is your agent's alone,** start the server with `LOGIC_MCPL_STOP_STRAY=1`. Then playback that nobody asked for here is stopped once, unless Logic is in front and somebody is at the keyboard or mouse. It's off otherwise, because it may be you who plays.
 
 **Plug-in windows stay shut.** One would come up in front of whatever you are doing. So your agent can put in an instrument or an effect, but it can't choose one of its settings, or read and turn its knobs: that is yours, or you allow it by starting the server with `LOGIC_MCPL_PLUGIN_WINDOWS=1`. Whether a setting can be chosen without the window isn't known yet. Logic itself opens the window of a plug-in that was just put in. The server closes that one at once, and says so. If you turn off "Open plug-in window on insertion" in Logic Pro > Settings > View, it shouldn't come at all. Logic's Sound Library is never opened. With `--pretend` the same rules hold.

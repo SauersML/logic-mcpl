@@ -57,7 +57,7 @@ QUIET = 10
 # Logic stays behind the program that a person works in, so nothing here ever brings it to the front. Behind another program, Logic 13.0.1
 # greys out Save, Save As…, Close and much of Edit, whatever there is to save [measured].
 BEHIND = "while Logic is in the background, and it isn't brought to the front for that"
-# So many seconds after a click or a key it can have been the person who chose the program in front [guess].
+# So many seconds after a click on it, or Command-Tab, it was the person who chose the program in front [guess].
 CHOSE = 1.0
 STILL = "Logic doesn't answer: it is busy, or it waits for a window of macOS"
 UNSEEN = f"It can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for {QUIET} seconds"
@@ -84,7 +84,8 @@ class Mac:
         frameworks = "/System/Library/Frameworks/"
         self.cf = cf = ctypes.CDLL(frameworks + "CoreFoundation.framework/CoreFoundation")
         self.ax = ax = ctypes.CDLL(frameworks + "ApplicationServices.framework/ApplicationServices")
-        self.system = ctypes.CDLL(None)
+        self.hi = hi = ctypes.CDLL(frameworks + "ApplicationServices.framework/Frameworks/HIServices.framework/HIServices")
+        self.system, self.dock = ctypes.CDLL(None), None
         for lib, name, result, *arguments in (
             (cf, "CFStringCreateWithCString", c_void_p, c_void_p, c_char_p, c_uint32),
             (cf, "CFStringGetCString", c_bool, c_void_p, c_void_p, c_long, c_uint32),
@@ -108,6 +109,8 @@ class Mac:
             (ax, "CGEventSourceSecondsSinceLastEventType", c_double, c_int32, c_uint32),
             (ax, "CGEventCreate", c_void_p, c_void_p), (ax, "CGEventGetLocation", Point, c_void_p),
             (ax, "CGEventSourceCounterForEventType", c_uint32, c_int32, c_uint32), (ax, "CGPreflightPostEventAccess", c_bool),
+            (ax, "CGEventSourceFlagsState", c_uint64, c_int32), (ax, "CGEventSourceKeyState", c_bool, c_int32, c_uint16),
+            (hi, "GetFrontProcess", c_int32, c_void_p), (hi, "GetProcessPID", c_int32, c_void_p, POINTER(c_int32)),
             (ax, "CGEventSourceCreate", c_void_p, c_int32), (ax, "CGEventCreateKeyboardEvent", c_void_p, c_void_p, c_uint16, c_bool),
             (ax, "CGEventSetFlags", None, c_void_p, c_uint64), (ax, "CGEventPostToPid", None, c_int32, c_void_p),
             (ax, "AXUIElementCopyActionNames", c_int32, c_void_p, POINTER(c_void_p)),
@@ -235,6 +238,14 @@ class Mac:
         """Seconds since a key or a button of the mouse went down. Moving the mouse doesn't count."""
         return min(self.ax.CGEventSourceSecondsSinceLastEventType(source, kind) for source in (0, 1) for kind in (1, 3, 10, 25))
 
+    def clicks(self):
+        """How often the left button of the mouse has gone down since the Mac started, on the devices themselves."""
+        return self.ax.CGEventSourceCounterForEventType(1, 1)  # kCGEventLeftMouseDown
+
+    def switcher_keys(self):
+        """Whether Command is down, and whether Tab is."""
+        return bool(self.ax.CGEventSourceFlagsState(1) & 0x100000), self.ax.CGEventSourceKeyState(1, 48)
+
     def since_a_key(self):
         """Seconds since a key went down."""
         return min(self.ax.CGEventSourceSecondsSinceLastEventType(source, 10) for source in (0, 1))
@@ -285,9 +296,12 @@ class Mac:
 
     def logics(self):
         """The process numbers of every running Logic Pro."""
+        return [pid for pid in self.everybody() if self.is_logic(pid)]
+
+    def everybody(self):
         numbers = (c_int32 * 16384)()
         count = self.system.proc_listallpids(numbers, ctypes.sizeof(numbers))
-        return [pid for pid in numbers[:max(count, 0)] if self.is_logic(pid)]
+        return numbers[:max(count, 0)]
 
     def is_logic(self, pid):
         return self.program(pid).endswith(("/Contents/MacOS/Logic Pro", "/Contents/MacOS/Logic Pro X"))
@@ -317,40 +331,51 @@ class Mac:
         """Brings the program to the front. The error, 0 for none; whether it is so has to be read."""
         return self.ax.AXUIElementSetAttributeValue(app, self.name("AXFrontmost"), c_void_p.in_dll(self.cf, "kCFBooleanTrue"))
 
-    def on_top(self):
-        """The process numbers of all programs with an ordinary window on the screen, the one on top first. The window server says so:
-        no program is asked, and so front.py may ask this again and again."""
-        found, pids = self.own(self.ax.CGWindowListCopyWindowInfo(1, 0)), []  # 1: on the screen, the one in front first
+    def screen(self):
+        """The ordinary windows on the screen, each with its program and its number, the one on top first; and the program whose window lies
+        under the pointer. The window server says so: no program is asked, and so front.py may ask this again and again."""
+        at, place, windows, under = self.pointer(), (c_double * 4)(), [], None
+        found = self.own(self.ax.CGWindowListCopyWindowInfo(1, 0))  # 1: on the screen, the one in front first
         for window in self.value(found) if found else []:
-            layer, pid = (self.value(self.cf.CFDictionaryGetValue(window, self.name(key))) for key in ("kCGWindowLayer", "kCGWindowOwnerPID"))
-            if layer == 0 and int(pid) not in pids:
-                pids.append(int(pid))
-        return pids
+            layer, pid, number = (self.value(self.cf.CFDictionaryGetValue(window, self.name(key))) for key in ("kCGWindowLayer", "kCGWindowOwnerPID", "kCGWindowNumber"))
+            if layer != 0:
+                continue
+            windows.append((int(pid), int(number)))
+            if under is None:
+                self.ax.CGRectMakeWithDictionaryRepresentation(self.cf.CFDictionaryGetValue(window, self.name("kCGWindowBounds")), byref(place))
+                if 0 <= at.x - place[0] < place[2] and 0 <= at.y - place[1] < place[3]:
+                    under = int(pid)
+        return windows, under
 
-    def chosen(self, home):
-        """Whether it may have been the person who has just left the program `home`: by a click outside its windows, such as in the Dock,
-        or by Cmd+Tab. There the last thing that happens is that Command goes up; who only types goes on with a letter [guess]."""
-        click, key, shift = (min(self.ax.CGEventSourceSecondsSinceLastEventType(source, kind) for source in (0, 1)) for kind in (1, 10, 12))
-        return click < CHOSE and not self.points_at(home) or shift < CHOSE and shift < key < 5 * CHOSE
+    def on_top(self):
+        """The programs with an ordinary window on the screen, the one on top first."""
+        return list(dict.fromkeys(pid for pid, _ in self.screen()[0]))
 
-    def points_at(self, pid):
-        """Whether the pointer is where this program has a window, even if another one covers it by now."""
-        at, place = self.ax.CGEventGetLocation(self.own(self.ax.CGEventCreate(None))), (c_double * 4)()
-        for window in self.listed(pid, 1):
-            self.ax.CGRectMakeWithDictionaryRepresentation(self.cf.CFDictionaryGetValue(window, self.name("kCGWindowBounds")), byref(place))
-            if 0 <= at.x - place[0] < place[2] and 0 <= at.y - place[1] < place[3]:
-                return True
-        return False
+    def active(self):
+        """The process number of the program that has the keyboard, with or without a window, or None. macOS says so in 0.05 ms [measured], and no program is asked."""
+        serial, pid = (c_uint32 * 2)(), c_int32()
+        return None if self.hi.GetFrontProcess(serial) or self.hi.GetProcessPID(serial, byref(pid)) else pid.value
 
-    def front_program(self):
-        """The process number of the program in front, or None if none that has a window on the screen says that it is."""
-        for pid in self.on_top()[:6]:
-            try:
-                if self.get(self.app(pid), "AXFrontmost") is True:
-                    return pid
-            except Unread:  # it doesn't answer, so it says nothing
-                pass
-        return None
+    def pointer(self):
+        return self.ax.CGEventGetLocation(self.own(self.ax.CGEventCreate(None)))
+
+    def on_logics_icon(self):
+        """Whether the pointer is on Logic's icon in the Dock. Only the Dock is asked, whatever else lies there."""
+        dock = "/Dock.app/Contents/MacOS/Dock"
+        if self.dock is None or not self.program(self.dock).endswith(dock):
+            self.dock = next((pid for pid in self.everybody() if self.program(pid).endswith(dock)), None)
+        at, out = self.pointer(), c_void_p()
+        if self.dock is None or self.ax.AXUIElementCopyElementAtPosition(self.app(self.dock), at.x, at.y, byref(out)):
+            return False
+        thing = self.own(out.value)
+        try:
+            return bool(thing) and self.get(thing, "AXRole") == "AXDockItem" and "Logic Pro" in (self.get(thing, "AXTitle") or "")
+        except Unread:
+            return False
+
+    def hide(self, app):
+        """Hides the program, as Command-H does. The error, 0 for none; whether it is so has to be read."""
+        return self.ax.AXUIElementSetAttributeValue(app, self.name("AXHidden"), c_void_p.in_dll(self.cf, "kCFBooleanTrue"))
 
     def lowered(self, pid):
         """Whether this program stands behind all others: its task has priority 4, where others have 16 even when idle

@@ -131,7 +131,8 @@ class CardboardMac:
     def __init__(self):
         self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow, self.sees = [], 0, [1], [77], False, [], [77], True
         self.quiet, self.questions, self.up = 0.0, 0, []  # `up`: the menus that are open on the screen
-        self.other, self.person = {"AXFrontmost": False}, False  # another program, with the number 5, and whether a person has just chosen another
+        self.other = {"AXFrontmost": False}  # another program, with the number 5
+        self.clicked, self.below, self.on_icon, self.switcher = 0, 5, False, (False, False)  # how often somebody has clicked, on whose window, or on Logic's icon; whether Command and Tab are down
         self.touched = 60.0  # seconds since a key or a click
         self.running = 3600.0  # seconds since Logic was started
         self.keys, self.last_key, self.keyed, self.may_type = [100, 200], 60.0, lambda key, flags: None, True  # `keyed`: what Logic does with a key
@@ -251,14 +252,29 @@ class CardboardMac:
         app.get("comes", lambda: (app.update(AXFrontmost=True), self.logic.update(AXFrontmost=False)))()
         return self.error
 
+    def screen(self):
+        logic = [] if self.logic.get("AXHidden") else [(pid, number) for pid in self.pids for number in self.numbers]
+        return [*logic, (5, 500)] if self.logic["AXFrontmost"] is True else [(5, 500), *logic], self.below
+
     def on_top(self):
-        return [self.pids[0], 5] if self.logic["AXFrontmost"] is True else [5, *self.pids]
+        return list(dict.fromkeys(pid for pid, _ in self.screen()[0]))
 
-    def chosen(self, home):
-        return self.person
-
-    def front_program(self):
+    def active(self):
         return self.pids[0] if self.logic["AXFrontmost"] else 5 if self.other["AXFrontmost"] else None
+
+    def clicks(self):
+        return self.clicked
+
+    def switcher_keys(self):
+        return self.switcher
+
+    def on_logics_icon(self):
+        return self.on_icon
+
+    def hide(self, app):
+        self.pressed.append("Logic hidden")
+        app["AXHidden"] = True
+        return self.error
 
     def lowered(self, pid):
         return pid in self.slow

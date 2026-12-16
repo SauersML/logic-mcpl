@@ -381,7 +381,7 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
 
     mac, greeted, greeters, leaving = make_mac(), threading.Event(), [], threading.Event()
-    front, uninvited = Front(make_mac(), leaving.is_set), Uninvited(make_mac(), leaving.is_set)
+    front, uninvited = Front(make_mac(), leaving.is_set, hands=make_mac()), Uninvited(make_mac(), leaving.is_set)
 
     def heard(port, message, at):
         if port == "surface" and message == WHO_ARE_YOU:
@@ -405,7 +405,7 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
             order = orders.get()
             tell(id=order["id"], **answer(windows, order, greeters, front, uninvited))
 
-    for job in (look, front.watch, uninvited.watch):
+    for job in (look, front.watch, front.keep_hidden, uninvited.watch):
         threading.Thread(target=job, daemon=True).start()
     try:
         tell(ready=True, windows=bool(mac.allowed()))

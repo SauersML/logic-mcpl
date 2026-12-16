@@ -77,7 +77,7 @@ class Uninvited:
                 return
             there = set(layers)
             for number in there - self.known - set(self.came):
-                self.came[number] = Came(now, self.mac.since_a_touch() < CHOSE and self.mac.front_program() == self.pid)
+                self.came[number] = Came(now, self.mac.since_a_touch() < CHOSE and self.mac.active() == self.pid)
             for number in set(self.came) - there:
                 one = self.came.pop(number)
                 if one.told is not None:

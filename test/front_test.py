@@ -33,6 +33,11 @@ class Background(unittest.TestCase):
     def ask(self, do, **more):
         return helper.answer(self.windows, {"do": do, "seen": HOME, **more}, None, self.front)
 
+    def pressed(self, name):
+        """Something was pressed, and that is over."""
+        self.front.before(name)
+        self.front.after()
+
     def item(self, **more):
         """A menu item that brings Logic to the front."""
         self.mac.logic["AXMenuBar"]["AXChildren"][0]["AXChildren"][0]["AXChildren"].append(
@@ -45,12 +50,12 @@ class Background(unittest.TestCase):
         for do in {*helper.PRESSES, *Orders.HARMLESS} - {*helper.NOT_LOGIC}:
             with self.subTest(do), mock.patch.object(helper, "done", does):
                 self.ask(do, path=["File", "New"])
-                self.assertEqual(self.mac.front_program(), OTHER)
+                self.assertEqual(self.mac.active(), OTHER)
 
     def test_a_menu_item_that_brings_logic_forward(self):
         path = self.item()
         self.assertEqual(self.ask("menu", path=path), {"result": "pressed"})
-        self.assertEqual((self.mac.pressed, self.mac.front_program()), (["Project or Section…", "the other to the front"], OTHER))
+        self.assertEqual((self.mac.pressed, self.mac.active()), (["Project or Section…", "the other to the front"], OTHER))
         self.assertEqual(self.ask("back"), {"result": "Logic came to the front by itself for 0.0 s. The program that was there before is in front again."})
         self.assertEqual(self.ask("back"), {"result": None})  # it is told once
 
@@ -63,9 +68,9 @@ class Background(unittest.TestCase):
             self.comes()
             for _ in range(200):
                 time.sleep(0.01)
-                if self.mac.front_program() == OTHER:
+                if self.mac.active() == OTHER:
                     break
-            seen.append(self.mac.front_program())
+            seen.append(self.mac.active())
             return {"result": "pressed"}
         with mock.patch.object(helper, "done", slow):
             self.ask("menu", path=["File", "New"])
@@ -101,17 +106,15 @@ class Background(unittest.TestCase):
         self.assertEqual(self.mac.pressed, [])
         waited = self.time
         self.assertEqual(self.ask("menu", path=["File", "New"]), {"result": "pressed"})  # this one isn't known to
-        self.mac.person = True
         self.comes()
         self.assertEqual(self.ask("menu", path=path), {"result": "pressed"})  # they are in Logic themselves
         self.assertLess(self.time - waited, 2)
 
-    def test_the_button_bounce_needs_only_a_short_pause(self):
+    def test_the_button_bounce_waits_as_well(self):
         with mock.patch.object(helper, "done", lambda *_: self.comes() or {"result": "unknown"}):
+            self.assertEqual((self.ask("bounce"), self.mac.active()), ({"result": "unknown"}, OTHER))
             self.mac.touched = 0.6
-            self.assertEqual((self.ask("bounce"), self.mac.front_program()), ({"result": "unknown"}, OTHER))
-            self.mac.touched = 0.1
-            self.assertRegex(self.ask("bounce")["error"], r'^The button "bounce" brings Logic to the front for a moment, and in 20 seconds .* for 0\.5 s\. A key could have gone into Logic\. Nothing was pressed\.$')
+            self.assertRegex(self.ask("bounce")["error"], r'^The button "bounce" brings Logic to the front for a moment, and in 20 seconds .* for 3 s\. A key could have gone into Logic\. Nothing was pressed\.$')
 
     def test_what_did_it_once_is_known_from_then_on(self):
         self.ask("menu", path=["File", "New"])
@@ -130,15 +133,22 @@ class Background(unittest.TestCase):
 
     def test_a_window_that_comes_later_is_seen_as_well(self):
         self.mac.other["AXFocusedWindow"] = {"AXTitle": "a letter"}
-        self.front.before()
-        self.time += 15  # a song takes a while to open
+        self.pressed("New")
+        self.time += 14
         self.comes()
         self.front.look()
-        self.assertEqual((self.mac.pressed, self.mac.front_program()), (["the other to the front", "AXRaise"], OTHER))
+        self.assertEqual((self.mac.pressed, self.mac.active()), (["the other to the front", "AXRaise"], OTHER))
         self.time += 6  # by now it isn't because of us
         self.comes()
         self.front.look()
-        self.assertEqual(self.mac.front_program(), LOGIC)
+        self.assertEqual(self.mac.active(), LOGIC)
+
+    def test_after_only_reading_it_looks_for_a_moment(self):
+        self.ask("front")
+        self.time += 3
+        self.comes()
+        self.front.look()
+        self.assertEqual(self.mac.active(), LOGIC)  # who only reads brings nothing up, so that was somebody else
 
     def test_a_song_that_opens_is_watched_for_longer(self):
         with mock.patch.object(helper, "done", lambda *_: {"result": "pressed"}):
@@ -147,7 +157,7 @@ class Background(unittest.TestCase):
         self.time += 50
         self.comes()
         self.front.look()
-        self.assertEqual(self.mac.front_program(), OTHER)
+        self.assertEqual(self.mac.active(), OTHER)
 
     def test_a_logic_that_is_only_starting_is_watched_as_well(self):
         """It comes about 12 seconds after its start, for up to 5 seconds, although `open -g` was to leave it behind [measured]."""
@@ -164,29 +174,130 @@ class Background(unittest.TestCase):
                 self.time += 40
                 self.comes()
                 self.front.look()
-                self.assertEqual(self.mac.front_program(), ends)
+                self.assertEqual(self.mac.active(), ends)
+
+    def click(self, below=OTHER, on_icon=False):
+        self.mac.below, self.mac.on_icon = below, on_icon
+        self.look_later()
+        self.mac.clicked += 1
+
+    def tab(self):
+        """Command goes down, then Tab. They look at the programs for three seconds, and only then let go of Command."""
+        for keys, seconds in (((True, False), 0.1), ((True, True), 0.1), ((True, False), 3), ((False, False), 0.1)):
+            self.mac.switcher = keys
+            self.look_later(seconds)
+
+    def look_later(self, seconds=0.1):
+        self.time += seconds
+        self.front.look()
 
     def test_who_chooses_logic_has_it(self):
-        self.front.before("New")
-        self.mac.person = True
-        self.comes()
-        self.front.look()
-        self.assertEqual((self.mac.pressed, self.mac.front_program()), ([], LOGIC))
-        self.assertNotIn("New", self.front.comes)  # that was them, not the menu item
-        self.assertRegex(self.ask("back")["result"], r"^Logic is in front now\. Someone clicked or pressed a key just as it came up, so it was left there\.$")
-        self.mac.person = False
-        self.ask("front")  # they are in Logic now, and stay there
-        self.assertEqual((self.mac.pressed, self.mac.front_program(), self.ask("back")), ([], LOGIC, {"result": None}))
+        for how, chooses in (("its window", lambda: self.click(LOGIC)), ("its icon", lambda: self.click(on_icon=True)), ("Command-Tab", self.tab)):
+            with self.subTest(how):
+                self.setUp()
+                self.pressed("New")
+                chooses()
+                self.comes()
+                self.look_later()
+                self.assertEqual((self.mac.pressed, self.mac.active()), ([], LOGIC))
+                self.assertNotIn("New", self.front.comes)  # that was them, not the menu item
+                self.assertRegex(self.ask("back")["result"], r"^Logic is in front now\. Someone clicked on it or chose it with Command-Tab, so it was left there\.$")
+                self.ask("front")  # they are in Logic now, and stay there
+                self.assertEqual((self.mac.pressed, self.mac.active(), self.ask("back")), ([], LOGIC, {"result": None}))
+                self.goes()
+                self.look_later()
+                self.comes()  # they have left it, so this time it is ours again
+                self.look_later(2)
+                self.assertEqual(self.mac.active(), OTHER)
 
-    def test_it_is_put_back_twice_and_never_again_and_again(self):
+    def test_what_else_a_person_does_is_no_choice(self):
+        """At 16:33 on 16 December Logic stayed in front of somebody, because the Shift of a capital letter was taken for Command-Tab."""
+        def held():
+            self.mac.switcher = (True, False)  # Command-S, not Command-Tab
+            self.look_later()
+            self.mac.switcher = (False, False)
+        def typed():
+            self.mac.touched = 0.1
+            self.mac.keys[0] += 1
+        for what, does in (("they type", typed), ("they click elsewhere", self.click), ("Command with another key", held), ("a click on Logic a while ago", lambda: self.click(LOGIC) or self.look_later() or self.look_later(1.1))):
+            with self.subTest(what):
+                self.setUp()
+                self.pressed("New")
+                does()
+                self.comes()
+                self.look_later()
+                self.assertEqual((self.mac.pressed, self.mac.active()), (["the other to the front"], OTHER))
+
+    def test_the_program_that_gets_it_back_is_the_one_they_are_in_by_then(self):
+        letter, others = {"AXFrontmost": False}, self.mac.app
+        self.mac.app = lambda pid: letter if pid == 6 else others(pid)
+        self.pressed("New")
+        self.mac.active = lambda: 6
+        self.look_later()
+        self.mac.active = lambda: LOGIC
+        self.look_later()
+        self.assertTrue(letter["AXFrontmost"])
+
+    def test_logic_with_the_keyboard_and_no_window_on_top_is_in_front_too(self):
+        """So it is for 10 to 30 ms once "bounce" is pressed [measured]."""
+        self.pressed(BOUNCE)
+        self.mac.screen = lambda: ([(OTHER, 500), (LOGIC, 1)], OTHER)
+        self.comes()
+        self.look_later()
+        self.assertEqual(self.mac.active(), OTHER)
+
+    def test_it_is_put_back_twelve_times_and_never_again_and_again(self):
         self.front.before("New")
         self.mac.other["comes"] = lambda: None  # it doesn't come back
         self.comes()
         for _ in range(100):
-            self.front.look()
-            self.time += 0.1
-        self.assertEqual((self.mac.pressed, self.mac.front_program()), (["the other to the front"] * 2, LOGIC))
+            self.look_later()
+        self.assertEqual((self.mac.pressed, self.mac.active()), (["the other to the front"] * 12, LOGIC))
         self.assertRegex(self.front.back(), "^Logic came to the front by itself and is still there: ")
+
+    def shows(self, seconds=0.2):
+        """Logic opens a window, and with that it isn't hidden any more [measured]."""
+        self.mac.logic["AXHidden"] = False
+        self.look_later()
+        self.look_later(seconds)
+        if self.front.shows.is_set():
+            self.front.shows.clear()
+            self.front.hide()
+
+    def test_a_logic_that_was_hidden_is_hidden_again(self):
+        self.mac.logic["AXHidden"] = True
+        self.pressed(BOUNCE)
+        for _ in range(3):  # the Bounce window, the one for the name, and the song itself
+            self.shows()
+            self.assertIs(self.mac.logic["AXHidden"], True)
+        self.assertEqual((self.mac.pressed, self.ask("back")), (["Logic hidden"] * 3, {"result": None}))
+        self.look_later()
+        self.shows(0.01)
+        self.assertIs(self.mac.logic["AXHidden"], False)  # a window that is just opening is left alone for a moment
+        self.click(on_icon=True)
+        self.comes()
+        self.look_later()
+        self.shows()
+        self.assertIs(self.mac.logic["AXHidden"], False)  # a person has brought it up
+        self.goes()
+        self.pressed("New")
+        self.shows()
+        self.assertIs(self.mac.logic["AXHidden"], False)  # and may go on looking at it
+
+    def test_a_logic_that_can_be_seen_is_never_hidden(self):
+        for name in ("New", "open"):
+            self.pressed(name)
+            self.shows()
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_a_song_that_opens_while_there_was_none_is_hidden_and_that_is_said_once(self):
+        numbers, self.mac.numbers = self.mac.numbers, []
+        self.pressed("open")
+        self.mac.numbers = numbers
+        self.shows()
+        self.assertEqual(self.mac.pressed, ["Logic hidden"])
+        self.assertRegex(self.ask("back")["result"], r"^Logic is hidden, as with Command-H, .* icon in the Dock shows it\.$")
+        self.assertEqual(self.ask("back"), {"result": None})
 
     def test_who_was_in_logic_from_the_start_stays_there(self):
         path = self.item()
@@ -197,7 +308,7 @@ class Background(unittest.TestCase):
     def test_whether_a_person_is_at_work_in_logic(self):
         person = lambda: self.ask("person")["result"]
         self.assertIs(person(), False)  # they are elsewhere
-        self.front.before("New")
+        self.pressed("New")
         self.mac.other["comes"] = lambda: None
         self.comes()
         self.front.look()
@@ -209,7 +320,7 @@ class Background(unittest.TestCase):
         self.assertEqual(self.mac.pressed, ["the other to the front"])
 
     def test_a_mistake_of_the_guard_costs_nobody_their_answer(self):
-        self.mac.on_top = lambda: 1 / 0
+        self.mac.screen = lambda: 1 / 0
         with mock.patch("traceback.print_exc") as printed:
             self.assertEqual(self.ask("menu", path=["File", "New"]), {"result": "pressed"})
         self.assertGreater(printed.call_count, 0)

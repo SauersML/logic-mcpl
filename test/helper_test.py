@@ -433,7 +433,7 @@ class Looking(unittest.TestCase):
         self.assertEqual(self.mac.pressed, ["New"])
         self.mac.pressed.clear()
         self.refused("Save is greyed out while Logic is in the background, and it isn't brought to the front for that$", ("File", "Save"))
-        self.assertEqual((self.mac.front_program(), self.windows.front()["background"]), (5, True))
+        self.assertEqual((self.mac.active(), self.windows.front()["background"]), (5, True))
 
     def test_another_song_that_comes_up_while_the_item_is_looked_for(self):
         other = lambda: self.mac.logic.update(AXWindows=[song("Mine - Tracks")]) or True
