@@ -6,7 +6,9 @@
 import type { Note, Track } from './logic.js';
 import { pitchName } from './notes.js';
 import { drums, home } from './print.js';
+import { sameRegion } from './regions.js';
 import { quoted } from './view.js';
+import type { Events } from './weave.js';
 import type { Region } from './wires.js';
 
 /** Shorter than this it is a passing note. In ticks. */
@@ -60,29 +62,38 @@ function barsOf(bars: number[]): string {
 }
 
 /**
- * The parts that were written since this server started, for comparing the
- * next one with them. A part counts for as long as a region with its name and
- * its bars is in the song. The person may have changed the notes in it since.
+ * The parts that were written since this server started: the next one is
+ * compared with them, and they tell whether a region is still as we left it. A
+ * part counts for as long as a region with its name and its bars is in the song.
  */
 export class Written {
-  private parts: { region: Region; notes: Note[] }[] = [];
+  private parts: { region: Region; events: Events; mine: boolean }[] = [];
 
-  /** Remembers this part, and says where it rubs. `song`: as it is now, with this region in it. */
-  add(region: Region, notes: Note[], song: { tracks: Track[]; regions: Region[] }, bar: number): string {
-    const mine = song.regions.findIndex((one) => alike(one, region) && one.track === region.track);
-    const others = song.regions.filter((_, i) => i !== mine);
-    // Two may be called the same and lie in the same bars. Tracks keep their order when others come in between, and if one has gone, nobody can tell which.
-    const inOrder = (one: { track?: number }, other: { track?: number }) => (one.track ?? 0) - (other.track ?? 0);
+  /** Remembers this part, and says where it rubs. `song`: as it is now, with this region in it. `mine`: false if somebody else's notes are in it, too. */
+  add(region: Region, events: Events, song: { tracks: Track[]; regions: Region[] }, bar: number, mine = true): string {
+    const at = song.regions.findIndex((one) => sameRegion(one, region));
+    this.follow(song.regions.filter((_, i) => i !== at));
+    const elsewhere = this.parts.filter((part) => part.region.track !== region.track);
+    this.parts.push({ region, events, mine });
+    const [voice, ...rest] = [{ region, events }, ...elsewhere].map((part): Voice => ({ name: song.tracks.find(({ number }) => number === part.region.track)?.name ?? part.region.name, notes: part.events.notes }));
+    return toldRubs(rubs([voice!, ...rest], voice), bar);
+  }
+
+  /** What we wrote into this region, if nobody else's notes were in it then. `regions`: all that are in the song. */
+  of(region: Region, regions: Region[]): Events | undefined {
+    this.follow(regions);
+    return this.parts.find((one) => one.mine && sameRegion(one.region, region))?.events;
+  }
+
+  /** Two may be called the same and lie in the same bars. Tracks keep their order when others come in between, and if one has gone, nobody can tell which. */
+  private follow(regions: Region[]): void {
+    const inOrder = (one: Region, other: Region) => (one.track ?? 0) - (other.track ?? 0);
     this.parts = this.parts.flatMap((part) => {
       const twins = this.parts.filter((one) => alike(one.region, part.region)).sort((one, other) => inOrder(one.region, other.region));
-      const there = others.filter((one) => alike(one, part.region)).sort(inOrder);
+      const there = regions.filter((one) => alike(one, part.region)).sort(inOrder);
       const now = twins.length === there.length ? there[twins.indexOf(part)] : undefined;
-      return now ? [{ region: now, notes: part.notes }] : [];
+      return now ? [{ ...part, region: now }] : [];
     });
-    const elsewhere = this.parts.filter((part) => part.region.track !== region.track);
-    this.parts.push({ region, notes });
-    const [voice, ...rest] = [{ region, notes }, ...elsewhere].map((part): Voice => ({ name: song.tracks.find(({ number }) => number === part.region.track)?.name ?? part.region.name, notes: part.notes }));
-    return toldRubs(rubs([voice!, ...rest], voice), bar);
   }
 }
 

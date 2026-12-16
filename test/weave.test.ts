@@ -171,6 +171,7 @@ test('if anything would be lost, nothing is woven, and it says what', () => {
     [{ hidden: ['Controller'] }, '2 | C4 |', /somebody has hidden "Controller" in Logic's Event List/],
     [{ lost: ['1 muted event (bar 1)'] }, '2 | C4 |', /there is 1 muted event \(bar 1\) in it, and a MIDI file can't mute anything$/],
     [{ track: { notes: tones, messages: [], channels: [1, 2] } }, '2 | C4 |', /its notes are on 2 MIDI channels/],
+    [{ beyond: 2 }, '2 | C4 |', /: 2 events lie beyond its borders, silent, and those would be gone$/],
     [{}, '2-3 | C4 | D4 |', /^Error: Only bar 2 should change, and the new part has a note in bar 3$/],
   ];
   for (const [more, text, why] of cases) assert.throws(() => put(region(1, 4, tones, [], more), text, 2, 1), why);

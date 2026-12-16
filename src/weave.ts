@@ -28,7 +28,7 @@ export interface Woven extends Load, Events {
 }
 
 /** What we put at both ends of a region so that Logic doesn't shorten it. It means nothing, and gets put there anew. */
-const isPlaceholder = ({ bytes: [status, number, value] }: Message) => status === 0xb0 && number === 110 && value === 0;
+export const isPlaceholder = ({ bytes: [status, number, value] }: Message) => status === 0xb0 && number === 110 && value === 0;
 const rests = new Map(RESTS.map((bytes) => [laneOf({ bytes }), bytes]));
 
 /** A part as it is written, where it stands in the song. A line that begins later than the part says nothing about the time before. */
@@ -48,7 +48,7 @@ export function eventsIn(part: Part): Events {
  * the new part has a line for is as it says there, and after the last of these
  * bars as it was before. All others stay. Throws if anything would be lost.
  */
-export function weave({ region, track, left, hidden, lost: mute }: Listed & { region: Lying }, fresh: Events, { from, bars, time, name }: { from: number; bars: number; time: string; name: string }): Woven {
+export function weave({ region, track, left, hidden, beyond, lost: mute }: Listed & { region: Lying }, fresh: Events, { from, bars, time, name }: { from: number; bars: number; time: string; name: string }): Woven {
   const { bar } = meter(time);
   const [start, end] = [(from - 1) * bar, (from - 1 + bars) * bar];
   const inside = (note: Note) => home(note.start) >= start && home(note.start) < end;
@@ -57,7 +57,8 @@ export function weave({ region, track, left, hidden, lost: mute }: Listed & { re
   const lost = left.length ? `there ${/^1 /.test(left[0]!) ? 'is' : 'are'} ${left.join(' and ')} in it, and those can't be read yet`
     : hidden.length ? `somebody has hidden ${hidden.map((kind) => quoted(kind, 40)).join(', ')} in Logic's Event List, so nobody can tell whether there are any in it`
       : mute.length ? `there ${/^1 /.test(mute[0]!) ? 'is' : 'are'} ${mute.join(' and ')} in it, and a MIDI file can't mute anything`
-        : track.channels.length > 1 ? `its notes are on ${track.channels.length} MIDI channels, and Logic would make several tracks of it` : undefined;
+        : track.channels.length > 1 ? `its notes are on ${track.channels.length} MIDI channels, and Logic would make several tracks of it`
+          : beyond ? `${beyond === 1 ? '1 event lies' : `${beyond} events lie`} beyond its borders, silent, and ${beyond === 1 ? 'that' : 'those'} would be gone` : undefined;
   if (lost) throw new Error(`The region ${quoted(region.name, 60)} can't be written anew without losing something: ${lost}`);
   const stray = fresh.notes.find((note) => !inside(note));
   if (stray) throw new Error(`Only ${only} should change, and the new part has a note in bar ${Math.floor(home(stray.start) / bar) + 1}`);
@@ -137,8 +138,9 @@ export function unlike({ notes, messages }: Events, { track, left, hidden }: Lis
   const begins = ({ start, pitch, velocity }: Note): [number, string] => [start, [start, pitch, velocity].join()];
   const ends = ({ start, length, pitch }: Note): [number, string] => [start + length, [start + length, pitch].join()];
   const move = ({ at, bytes }: Message): [number, string] => [at, [at, ...bytes].join()];
+  const heard = (all: Message[]) => all.filter((message) => !isPlaceholder(message)).map(move);
   return compare('notes', notes.map(begins), track.notes.map(begins)) ?? compare('ends of notes', notes.map(ends), track.notes.map(ends))
-    ?? compare('moves of a controller', messages.map(move), track.messages.filter((message) => !isPlaceholder(message)).map(move));
+    ?? compare('moves of a controller', heard(messages), heard(track.messages));
 }
 
 function minus(all: Array<[number, string]>, others: Array<[number, string]>): Array<[number, string]> {

@@ -35,6 +35,8 @@ export interface Listed {
   left: string[];
   /** The kinds that somebody has hidden there: nobody can tell whether there are any. */
   hidden: string[];
+  /** How many events lie beyond the borders of their region, where they are silent. */
+  beyond?: number;
   /** What is in there and no MIDI file can carry, as far as it can be seen: "1 muted event (bar 3)". */
   lost: string[];
   /** The same, as far as nobody can see it, for a sentence with "It can't be seen": "whether notes in it are muted". */
@@ -172,6 +174,7 @@ function gathered(read: { region: Lying; list: EventList }[], time: string): Lis
     untold: muted.length ? UNTOLD.slice(1) : UNTOLD, // where one can be seen, the others can, too
     left: [...others].map(([kind, count]) => `${count} ${count === 1 ? 'event' : 'events'} of the kind ${quoted(kind, 40)}`),
     hidden: [...hidden],
+    beyond,
     says: [
       hidden.size ? `Somebody has hidden ${[...hidden].map((kind) => quoted(kind)).join(', ')} in Logic's Event List, so it can't be told whether there are any.` : '',
       ...lost.map((some) => `${some} ${muted.length === 1 ? 'is' : 'are'} in the text like all others, and Logic doesn't play ${muted.length === 1 ? 'it' : 'them'}. Written back, ${muted.length === 1 ? 'it' : 'they'} would sound.`),
