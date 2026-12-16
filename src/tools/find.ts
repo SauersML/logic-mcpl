@@ -18,7 +18,7 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
   let sounds: Sound[] | undefined;
   /** `aside`: what is no command. If it fits about as well, it comes first, so that nobody goes around our own tools. */
   let ready: { finder: Finder<Findable>; aside: Set<Findable>; commands: Command[]; source: string; translated: string[] } | undefined;
-  const end = () => [server.has('logic_do') ? 'Nothing was pressed.' : NOBODY_PRESSES, NOT_SEEN];
+  const end = () => [server.has('logic_do') ? 'Nothing was pressed. What is in a menu of the menu bar, logic_do can press.' : NOBODY_PRESSES, NOT_SEEN];
   const open = () => {
     const { version, language, commands } = read();
     const ours = Object.entries(TOOLS).filter(([name]) => server.has(name)).map(([name, also]) => ({ name, also, help: 'A tool of this server: call it directly.' }));

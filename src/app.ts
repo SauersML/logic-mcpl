@@ -28,6 +28,7 @@ import { automateTool, canDraw } from './tools/automate.js';
 import type { Saw } from './tools/add-track.js';
 import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
+import { doTool } from './tools/do.js';
 import { findTool } from './tools/find.js';
 import { canImportAudio, importAudioTool } from './tools/import-audio.js';
 import type { Listen } from './tools/import-audio.js';
@@ -172,6 +173,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen));
   if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock, time: () => session().timeSignature,
     drew: (line) => lines.drew(line), lookAt }));
+  if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts }));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));

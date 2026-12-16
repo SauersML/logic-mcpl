@@ -163,9 +163,10 @@ export interface MoreUi {
    * out are menus within windows, the Apple menu, what other programs offer,
    * and the names of songs: those under Open Recent and in the Window menu.
    * `empty` has the paths of submenus that show nothing while they are closed:
-   * what is in them, nobody knows from here.
+   * what is in them, nobody knows from here. With `only`, just the menus of
+   * the bar that are called so, such as "Edit": that is much quicker.
    */
-  menus(seen: Front): Promise<MenuBar>;
+  menus(seen: Front, only?: string[]): Promise<MenuBar>;
 }
 
 export interface MenuBar { items: MenuItem[]; empty: string[][]; all: boolean }

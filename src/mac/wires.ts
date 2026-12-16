@@ -153,7 +153,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       // It worked by hand with eight stems. Until logic_import_audio itself has been tried in the real Logic, it is only offered with --pretend.
       ...(process.env.LOGIC_MCPL_UNTRIED === 'import' && { file: (seen: Control[], path: string) => ask<'pressed' | 'unknown'>({ do: 'pick', seen, path }, 'unknown') }),
     },
-    more: { menus: (seen) => ask<MenuBar>({ do: 'menus', seen }) },
+    more: { menus: (seen, only) => ask<MenuBar>({ do: 'menus', seen, only }) },
   };
   return {
     surface: port('surface'),

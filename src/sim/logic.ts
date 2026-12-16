@@ -13,7 +13,7 @@
 
 import { GIVEN } from '../instruments.js';
 import type { Track } from '../logic.js';
-import type { Front, MenuBar, MenuItem, Pane, Peak, Wires } from '../wires.js';
+import type { Control, DialogUi, Front, MenuBar, MenuItem, Pane, Peak, Wires } from '../wires.js';
 import { SimAutomation, type Lane } from './automation.js';
 import { SimBounce } from './bounce.js';
 import { SimImport } from './import.js';
@@ -147,7 +147,14 @@ export class SimLogic {
   private listeners: ((message: Uint8Array) => void)[] = [];
   private sent?: Face;
   private answering = new Set<Part>();
-  private dialog?: { buttons: string[]; kind: string };
+  private dialog?: { buttons: string[]; kind: string; then?: (button: string) => void };
+  tempoTrack = false;
+  /** The Edit menu says only "Undo", and not what. When Logic does that, nobody knows; it does it often [measured]. */
+  vague = false;
+  /** What Undo in the Edit menu would take back. */
+  private step?: { name: string; back(): void };
+  /** Menu items that do nothing although they were pressed, by their path. */
+  readonly deaf = new Set<string>();
   private closed = false;
   private gone = false;
   private onTheWay = { surface: { count: 0, last: 0 }, logic: { count: 0, last: 0 } }; // messages held up, and when the last of them arrives
@@ -188,7 +195,12 @@ export class SimLogic {
       const { open } = this.imports;
       this.front.dialog = open ? { files: 'Open File', question: 'Change Project Sample Rate?', working: 'Importing…' }[open] : null;
     }, (name) => this.addAudio(name));
-    const dialog = () => [this.imports, this.songs].find(({ open }) => open) ?? this.bounce;
+    const simple: DialogUi = {
+      controls: () => this.controls(),
+      set: async () => { throw new Error('There is nothing in it that can be set. Nothing was changed.'); },
+      press: (seen, which) => this.answer(seen, which),
+    };
+    const dialog = () => (this.dialog ? simple : [this.imports, this.songs].find(({ open }) => open) ?? this.bounce);
     this.wires = {
       surface: {
         send: (message) => this.carry(message, 'logic', () => this.fromSurface(message)),
@@ -258,7 +270,7 @@ export class SimLogic {
           controls: () => dialog().controls(), set: (...change) => dialog().set(...change), press: (...press) => dialog().press(...press),
           file: (seen, path) => this.imports.file(seen, path),
         },
-        more: { menus: async (seen) => this.menus(seen) },
+        more: { menus: async (seen, only) => this.menus(seen, only) },
       },
       clock: this.clock,
       close: async () => {
@@ -352,8 +364,8 @@ export class SimLogic {
    * display says what kind it is [manual]. What was playing plays on [guess].
    * A file panel says "There is a file select dialog on the screen" [manual].
    */
-  openDialog(text: string, buttons = ['OK'], kind: 'Message' | 'Alert' | 'Attention' | 'Caution' = 'Alert'): void {
-    this.dialog = { buttons, kind };
+  openDialog(text: string, buttons = ['OK'], kind: 'Message' | 'Alert' | 'Attention' | 'Caution' = 'Alert', then?: (button: string) => void): void {
+    this.dialog = { buttons, kind, then };
     this.front.dialog = text;
     this.show();
   }
@@ -363,6 +375,20 @@ export class SimLogic {
     this.dialog = undefined;
     this.front.dialog = null;
     this.show();
+  }
+
+  private async controls(): Promise<Control[] | undefined> {
+    return this.dialog && [{ kind: 'StaticText', value: this.front.dialog! }, ...this.dialog.buttons.map((name) => ({ kind: 'Button', name, enabled: true }))];
+  }
+
+  private async answer(seen: Control[], which: number): Promise<'pressed'> {
+    if (JSON.stringify(await this.controls()) !== JSON.stringify(seen)) throw new Error('The dialog is not what was seen before. Nothing was pressed.');
+    const { then } = this.dialog!, { name } = seen[which]!;
+    this.clock.after(200, () => {
+      this.closeDialog();
+      then?.(name!);
+    });
+    return 'pressed';
   }
 
   /** Logic is gone, in the middle of whatever it was doing. It says nothing to the surface [guess], and nothing reaches it any more. */
@@ -694,7 +720,7 @@ export class SimLogic {
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic, so its menus are greyed out. Nothing was pressed.'); // [guess]
     if (this.front.title === '') throw new Error('No song is open, so the menu item is greyed out. Nothing was pressed.');
     const name = path.join(' > ');
-    const item = MENUS.find((one) => one.path.join(' > ') === name);
+    const item = this.items().find((one) => one.path.join(' > ') === name);
     if (!item) throw new Error(`Logic has no menu item ${name}. Nothing was pressed.`);
     if (!item.on || this.isGrey(name)) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
     const does: Record<string, () => void> = {
@@ -704,10 +730,24 @@ export class SimLogic {
       'File > Close Project': () => this.songs.close(),
       'File > Save': () => this.songs.save(),
       'File > Save As…': () => this.songs.saveAs(),
+      'Track > Delete Track': () => this.deleteTrack(),
+      'Track > Create Track Stack…': () => this.openDialog('Create a Track Stack:', ['Cancel', 'Create'], 'Alert', (button) => button === 'Create' && this.stack()),
+      'Edit > Transpose > +1 Semitone': () => this.transpose(),
+      'Edit > Delete': () => {}, // it acts on regions, and which ones are selected here nobody has said
+      'Edit > Select > All': () => {}, // which regions are selected, nobody sees from outside
+      'Navigate > Go To > Position…': () => this.openDialog('Go to Position', ['Cancel', 'OK']),
+      'Track > Global Tracks > Show Tempo Track': () => { this.tempoTrack = true; },
+      'Track > Global Tracks > Hide Tempo Track': () => { this.tempoTrack = false; },
+      ...this.step && { [`Edit > Undo ${this.step.name}`]: () => {
+        this.step!.back();
+        this.step = undefined;
+        this.show();
+      } },
       'File > Import > Audio File…': () => this.imports.start(),
       'Mix > Create Track Automation > Create 1 Automation Point for Visible Parameter': () => this.automation.point(this.selected, this.place),
     };
-    this.clock.after(200, does[name]!); // Logic takes its time after a press [guess]
+    if (!does[name] && !this.deaf.has(name)) throw new Error(`Nobody has said what ${name} does here.`);
+    this.clock.after(200, () => this.deaf.has(name) || does[name]!()); // Logic takes its time after a press [guess]
     return 'pressed';
   }
 
@@ -717,16 +757,76 @@ export class SimLogic {
     this.panes[which] = shown;
   }
 
+  /**
+   * The real Logic has about a thousand. Undo is called after what it takes
+   * back, or "Can’t Undo", and Show turns to Hide [measured].
+   */
+  private items(): MenuItem[] {
+    const track = this.isTrack(this.selected);
+    return [
+      { path: ['Logic Pro', 'Quit Logic Pro'], on: true, keys: '⌘Q' },
+      { path: ['File', 'Close Project'], on: true },
+      { path: ['File', 'Save'], on: true, keys: '⌘S' },
+      { path: ['File', 'Save As…'], on: true, keys: '⇧⌘S' },
+      { path: ['File', 'Import', 'Audio File…'], on: true },
+      { path: ['File', 'Bounce', 'Project or Section…'], on: true, keys: '⌘B' },
+      { path: ['File', 'Share', 'Mail…'], on: true },
+      { path: ['Edit', this.vague ? 'Undo' : this.step ? `Undo ${this.step.name}` : 'Can’t Undo'], on: this.vague || this.step !== undefined, keys: '⌘Z' },
+      { path: ['Edit', 'Delete'], on: true, keys: '⌫' },
+      { path: ['Edit', 'Select', 'All'], on: true, keys: '⌘A' },
+      { path: ['Edit', 'Transpose', '+1 Semitone'], on: track },
+      { path: ['Track', 'New Software Instrument Track'], on: true, keys: '⌥⌘S' },
+      { path: ['Track', 'New Audio Track'], on: true },
+      { path: ['Track', 'Delete Track'], on: track, keys: '⌘⌫' },
+      { path: ['Track', 'Create Track Stack…'], on: track, keys: '⇧⌘D' },
+      { path: ['Track', 'Global Tracks', `${this.tempoTrack ? 'Hide' : 'Show'} Tempo Track`], on: true, keys: '⇧⌘T' },
+      { path: ['Navigate', 'Go To', 'Position…'], on: true },
+      { path: ['Navigate', 'Go To', 'Next Marker'], on: false },
+      { path: ['Mix', 'Create Track Automation', 'Create 1 Automation Point for Visible Parameter'], on: true },
+    ];
+  }
+
+  private did(name: string, back: () => void): void {
+    this.step = { name, back };
+    this.songs.edited = true;
+    this.show();
+  }
+
+  /** A track with notes on it makes Logic ask first [guess]. The one below is selected then, or the last [guess]. */
+  private deleteTrack(): void {
+    const track = this.selected, at = this.tracks.indexOf(track);
+    const go = () => {
+      this.tracks.splice(at, 1);
+      this.selected = this.tracks[at] ?? this.tracks.at(-1) ?? this.stereoOut;
+      this.did('Delete Track', () => { this.tracks.splice(at, 0, track); this.selected = track; });
+    };
+    if (track.notes.length) this.openDialog('There are regions on the track. Do you want to delete it?', ['Cancel', 'Delete'], 'Alert', (button) => button === 'Delete' && go());
+    else go();
+  }
+
+  private stack(): void {
+    const track = this.selected, at = this.tracks.indexOf(track), stack = strip({ name: 'Sum 1' });
+    this.tracks.splice(at, 0, stack);
+    this.selected = stack;
+    this.did('Create Track Stack', () => { this.tracks.splice(at, 1); this.selected = track; });
+  }
+
+  private transpose(): void {
+    const { notes } = this.selected, by = (steps: number) => { for (const note of notes) note.pitch += steps; };
+    by(1);
+    this.did('Transpose', () => by(-1));
+  }
+
   /** Without a selected track everything under Track is grey, and without an audio track the import of audio [both measured]. */
   private isGrey(name: string): boolean {
     return this.grey.has(name) || (name === 'File > Import > Audio File…' && !this.tracks.some(({ kind }) => kind === 'audio'))
       || (name.startsWith('Track > ') && this.tracks.length > 0 && !this.tracks.includes(this.selected));
   }
 
-  private menus(seen: Front): MenuBar {
+  private menus(seen: Front, only?: string[]): MenuBar {
     this.mustBeInFront(seen);
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic.');
-    return { items: MENUS.map((item) => ({ ...item, on: item.on && !this.isGrey(item.path.join(' > ')) })), empty: [], all: true };
+    return { items: this.items().filter(({ path }) => !only || only.includes(path[0]!)).map((item) => ({ ...item, on: item.on && !this.isGrey(item.path.join(' > ')) })), empty: [], all: true };
   }
 
   /** Volume and pan may be in the headers too, but nobody of us has seen them there yet. */
@@ -764,18 +864,6 @@ export class SimLogic {
   }
 }
 
-/** The real Logic has about a thousand. Those that are on do something here; Undo is grey in a new song [guess]. */
-const MENUS: MenuItem[] = [
-  { path: ['Track', 'New Software Instrument Track'], on: true, keys: '⌥⌘S' },
-  { path: ['Track', 'New Audio Track'], on: true },
-  { path: ['File', 'Import', 'Audio File…'], on: true },
-  { path: ['File', 'Bounce', 'Project or Section…'], on: true, keys: '⌘B' },
-  { path: ['File', 'Close Project'], on: true },
-  { path: ['File', 'Save'], on: true, keys: '⌘S' },
-  { path: ['File', 'Save As…'], on: true, keys: '⇧⌘S' },
-  { path: ['Edit', 'Undo'], on: false, keys: '⌘Z' },
-  { path: ['Mix', 'Create Track Automation', 'Create 1 Automation Point for Visible Parameter'], on: true },
-];
 const label = (one: Strip) => (one.kind === 'stereo-out' ? 'St Out' : squeeze(one.name)); // "St Out" [measured]
 const over = (row: string, from: number, text: string) => row.slice(0, from) + text + row.slice(from + text.length);
 const hex = (message: Uint8Array) => Array.from(message, (byte) => byte.toString(16).padStart(2, '0')).join(' ');
