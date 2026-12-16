@@ -8,6 +8,7 @@ from windows import DIALOGS, NOT_PRESSED, TEXT_FIELDS, Refused, Unread
 KINDS = ("AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXTextField", "AXComboBox", "AXSlider", "AXStaticText")
 # A save window can show the person's files. Those are nobody's business here.
 PRIVATE = ("AXOutline", "AXBrowser", "AXList", "AXGrid", "AXMenu")
+FILES = ("save-panel", "open-panel")  # what macOS calls the windows in which a table, too, would show files
 MOST = 600  # elements in one dialog
 NAME_FIELD = "saveAsNameTextField"  # macOS calls it that in every save window, and nothing else
 
@@ -104,14 +105,15 @@ def read(windows):
     if len(dialogs) > 1:
         raise Unread("More than one dialog is open in Logic")
     found, waiting, left = [], [dialogs[0]], MOST
+    private = PRIVATE + ("AXTable",) if known_as(get, dialogs[0]) in FILES else PRIVATE
     while waiting:
         element, left = waiting.pop(0), left - 1
         if left < 0:
             raise Unread("The dialog has more in it than expected")
         role = get(element, "AXRole")
-        if role in KINDS:
+        if role in KINDS or role == "AXGroup" and isinstance(get(element, "AXValue"), str):  # such a group shows a place in the song [measured]
             found.append((described(get, element, role), element))
-        elif role not in PRIVATE:
+        elif role not in private:
             waiting[:0] = get(element, "AXChildren") or []
     if field and not any(mac.same(field, element) for _, element in found):
         raise Unread("Someone is typing in Logic")
@@ -143,11 +145,21 @@ def typing_in(mac, app):
     return homes, None
 
 
+def known_as(get, element):
+    """Its identifier. Logic answers that with an error for some of its own controls [measured], and we can do without it."""
+    try:
+        return get(element, "AXIdentifier")
+    except Unread:
+        return None
+
+
 def described(get, element, role):
     """As Control in src/wires.ts. What Logic doesn't say is left out."""
     label = get(element, "AXTitleUIElement")
     name = get(element, "AXTitle") or get(element, "AXDescription") or label and (get(label, "AXValue") or get(label, "AXTitle"))
-    number, value = get(element, "AXIdentifier"), get(element, "AXValue")
+    number, value = known_as(get, element), get(element, "AXValue")
+    if role == "AXGroup" and name == value:  # it is called what it shows
+        name = None
     if role == "AXCheckBox" and value in (0, 1):
         value = bool(value)
     what = {

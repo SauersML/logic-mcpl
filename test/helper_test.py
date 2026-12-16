@@ -342,6 +342,31 @@ class Dialogs(unittest.TestCase):
         self.mac.locked = True
         self.refused("screen is locked", dialog.controls)
 
+    def test_the_real_bounce_window(self):
+        """As printed from Logic 13.0.1, shortened."""
+        box = lambda name, text, on: {"AXRole": "AXRow", "AXChildren": [
+            {"AXRole": "AXCell", "AXChildren": [{"AXRole": "AXCheckBox", "AXDescription": name, "AXIdentifier": "enable", "AXValue": on, "AXEnabled": True}]},
+            {"AXRole": "AXCell", "AXChildren": [{"AXRole": "AXStaticText", "AXIdentifier": "_NS:9", "AXValue": text}]}]}
+        place = "\t71\t1\t1\t1"
+        label = {"AXRole": "AXStaticText", "AXIdentifier": "_NS:951", "AXValue": "Format:"}
+        self.bounce["AXChildren"] = [
+            {"AXRole": "AXScrollArea", "AXChildren": [{"AXRole": "AXTable", "AXChildren": [box("MP3", "MP3", 0.0), box("M4A", "M4A: AAC", 1.0), {"AXRole": "AXColumn"}]}]},
+            {"AXRole": "AXGroup", "AXChildren": [label, {"AXRole": "AXPopUpButton", "AXTitleUIElement": label, "AXValue": "Interleaved", "AXEnabled": True}]},
+            {"AXRole": "AXStaticText", "AXValue": "End:"},
+            {"AXRole": "AXGroup", "AXDescription": place, "AXValue": place, "AXIdentifier": Unread("error -25200"),
+             "AXChildren": [{"AXRole": "AXSlider", "AXDescription": "Segment 0", "AXValue": 1319413953331200.0}]}]
+        self.assertEqual(dialog.controls(self.windows), [
+            {"kind": "CheckBox", "name": "MP3", "id": "enable", "value": False, "enabled": True}, {"kind": "StaticText", "value": "MP3"},
+            {"kind": "CheckBox", "name": "M4A", "id": "enable", "value": True, "enabled": True}, {"kind": "StaticText", "value": "M4A: AAC"},
+            {"kind": "StaticText", "value": "Format:"}, {"kind": "PopUpButton", "name": "Format:", "value": "Interleaved", "enabled": True},
+            {"kind": "StaticText", "value": "End:"}, {"kind": "Group", "value": place}])
+
+    def test_a_table_in_a_window_for_files_is_not_read(self):
+        self.save.update(AXIdentifier="save-panel", AXChildren=[self.name, {"AXRole": "AXTable", "AXChildren": [{"AXRole": "AXRow", "AXChildren": [
+            {"AXRole": "AXStaticText", "AXValue": "letter to my lawyer.pdf"}]}]}])
+        self.mac.logic["AXWindows"] = [self.save, song()]
+        self.assertEqual([what["id"] for what in dialog.controls(self.windows)], ["saveAsNameTextField"])
+
     def test_a_name_is_used_that_stands_beside_it(self):
         self.kind.update(AXTitle="", AXTitleUIElement={"AXRole": "AXStaticText", "AXValue": "File Type:"})
         self.assertEqual(dialog.controls(self.windows)[1]["name"], "File Type:")
