@@ -1,11 +1,14 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Desk } from '../desk.js';
-import type { Part, Track } from '../logic.js';
+import type { Note, Part, Track } from '../logic.js';
 import { writeMidi } from '../midifile.js';
 import type { Mixer } from '../mixer.js';
 import type { Did, OurTracks } from '../ours.js';
+import { meter } from '../notes.js';
 import type { LookAt } from '../picture.js';
+import { editorInTheWay, newcomers, sameRegions, theOnlyOne } from '../regions.js';
+import type { Written } from '../rubs.js';
 import { MAY_GO_ON } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
@@ -69,6 +72,8 @@ export interface Placing {
   saw?: Saw;
   /** Hears of each region that we lay onto a track, so that it can be taken back. */
   ours?: OurTracks;
+  /** Hears of each part, and says where it rubs against another. */
+  written?: Written;
 }
 
 interface Song { front: Front; list: Awaited<ReturnType<UiWire['tracks']>>; tracks: Track[]; regions: Region[] }
@@ -95,6 +100,8 @@ export interface Placed {
   track: Track;
   /** What lay in those bars before. */
   under: Region[];
+  /** The song as it is now. */
+  song: { tracks: Track[]; regions: Region[] };
 }
 
 /** Why Logic must be left alone, for us: with a plug-in's window in front, its Edit menu has nothing for regions. */
@@ -104,11 +111,9 @@ export function notNowFor(front: Front): string | undefined {
 
 const BELOW = `${MAY_GO_ON}. The notes first come in on a new track at the very end, and we couldn't see it there. Someone has to scroll the tracks down to their end first`;
 
-/** With an editor open, Edit > Cut may mean the notes that are selected in it [guess], and those may be a person's. What can't be seen counts as open. */
 async function inTheWay(ui: PlaceUi, front: Front): Promise<string | undefined> {
-  const { Editors } = await ui.panes(front);
-  if (Editors === false) return undefined;
-  return `${Editors ? 'An editor is open below the tracks, such as the Piano Roll' : "It can't be seen whether an editor is open below the tracks"}. Edit > Cut could take notes that are selected in it, so no part is moved then. Close it first; logic_show can do that, with shown: false`;
+  const why = await editorInTheWay(ui, front, 'Cut');
+  return why && `${why}; logic_show can do that, with shown: false`;
 }
 
 /** The same before anything is begun, with a look at the list of tracks. */
@@ -224,10 +229,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
       tracks?.laid(own.number, newcomers(shifted(first, own.number), last.regions)[0]!, `a part for ${bars}`);
 
       // Out again. Only if nothing but our region would go.
-      const ours = (now: Song) => {
-        const picked = now.regions.filter(({ selected }) => selected !== false);
-        return picked.length === 1 && picked[0]!.track === own.number && theSelected(now)?.number === own.number;
-      };
+      const ours = (now: Song) => theOnlyOne(now.regions)?.track === own.number && theSelected(now)?.number === own.number;
       const noEditor = async (front: Front) => {
         const open = await inTheWay(ui, front);
         if (open) throw new Error(open);
@@ -282,29 +284,30 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     if (!end.exact || end.bar !== until) throw new Error(`They should end where bar ${until} begins. Perhaps the song is in another time signature than the notes`);
 
     tracks?.laid(number, region, `a part in ${bars}`);
-    return { region, track: target, under: there };
+    return { region, track: target, under: there, song: last };
   } catch (error) {
     throw new Error(`${reasonOf(error)}. ${left}.`);
   }
 }
 
 /** A part before it is known what Logic will call it, with what there is to say about it. */
-export interface Score extends Omit<Load, 'bytes' | 'name'> { file(name: string): Uint8Array; notes: number; moves: string[]; remarks?: string[] }
+export interface Score extends Omit<Load, 'bytes' | 'name'> { file(name: string): Uint8Array; notes: number; moves: string[]; remarks?: string[]; /** The notes in ticks from its first bar, and how long a bar is. */ sounds: Note[]; bar: number }
 
 export function scoreOf(part: Part): Score {
   if (part.notes.length === 0 && !part.curves?.length) throw new Error('The part has no notes');
-  return { file: (name) => writeMidi(part, { name, pad: true }), from: part.from, bars: part.bars, notes: part.notes.length, moves: part.curves?.map(({ shape, called = shape }) => called) ?? [] };
+  return { file: (name) => writeMidi(part, { name, pad: true }), from: part.from, bars: part.bars, notes: part.notes.length, moves: part.curves?.map(({ shape, called = shape }) => called) ?? [], sounds: part.notes, bar: meter(part.time).bar };
 }
 
 /** Notes onto a track that is there, as a region with this name, and the answer for the agent. */
 export async function placeScore(score: Score, name: string, goal: Goal, placing: Placing, cancelled: AbortSignal): Promise<string> {
-  const { from, bars, notes, moves, remarks = [] } = score;
-  const { track, under } = await placeRegion({ bytes: score.file(name), name, from, bars }, goal, placing, cancelled);
+  const { from, bars, notes, moves, remarks = [], sounds, bar } = score;
+  const { region, track, under, song } = await placeRegion({ bytes: score.file(name), name, from, bars }, goal, placing, cancelled);
   const count = notes === 1 ? '1 note' : `${notes} notes`;
   return [
     `${count}${moves.length ? `, with ${listed(moves)},` : ''} ${notes === 1 ? 'is' : 'are'} on track ${track.number} ${quoted(track.name ?? goal.name, 60)}, ${barsOf(score)}: one region, ${name === goal.name ? '' : `${quoted(name, 60)}, `}which opens in the Piano Roll. They were not played.`,
     under.length ? `They lie on top of ${told(under)}, and both sound.` : '',
     ...remarks,
+    placing.written?.add(region, sounds.map((note) => ({ ...note, start: note.start + (from - 1) * bar })), song, bar),
   ].filter(Boolean).join(' ') + `\n\n${await placing.lookAt({ number: track.number, name: track.name })}`;
 }
 
@@ -331,19 +334,6 @@ function arrival(before: Song, now: Song): { now: Song; track?: Track } | string
 /** The regions as they read once a track has come in at `number`. */
 const shifted = ({ regions }: Song, number: number): Region[] => regions.map((one) => ({ ...one, track: theirNumber(one.track!, number) }));
 const theirNumber = (track: number, made: number): number => (track >= made ? track + 1 : track);
-
-const keyOf = ({ name, start, end, track }: Region) => JSON.stringify([name, start.trim(), end.trim(), track]);
-
-/** What `now` has more than `before`. */
-function newcomers(before: Region[], now: Region[]): Region[] {
-  const known = before.map(keyOf);
-  return now.filter((one) => {
-    const i = known.indexOf(keyOf(one));
-    if (i >= 0) known.splice(i, 1);
-    return i < 0;
-  });
-}
-const sameRegions = (one: Region[], other: Region[]) => one.length === other.length && newcomers(one, other).length === 0;
 
 const sameNames = (one: Track[], other: Track[], numbers = true) => one.length === other.length
   && one.every(({ name, number }, i) => name === other[i]!.name && (!numbers || number === other[i]!.number));

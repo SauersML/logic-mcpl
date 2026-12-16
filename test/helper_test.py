@@ -1019,6 +1019,12 @@ class Song(unittest.TestCase):
             {"name": "Stereo Out", "clipped": False, "db": -1.0},
         ])
 
+    def test_an_output_that_went_over_on_one_side_says_mixed(self):
+        output = strip("Stereo Out", "3.9")
+        output["AXChildren"][-1]["AXValue"] = "mixed"  # as in Logic 13.0.1 on 16 December 2026, while the track itself said "on"
+        self.mixer(strip("Talker", "3.9", "on"), output)
+        self.assertEqual(self.windows.peaks(HOME), [{"name": "Talker", "clipped": True, "db": 3.9}, {"name": "Stereo Out", "clipped": True, "db": 3.9}])
+
     def test_silence_is_only_said_of_a_meter_that_says_it(self):
         self.mixer()
         self.assertEqual(self.windows.peaks(HOME), [])

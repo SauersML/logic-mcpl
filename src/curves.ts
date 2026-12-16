@@ -34,6 +34,8 @@ const CONTROLS: Record<Shape, Control> = {
 };
 
 export const PEDAL_UP = CONTROLS.pedal.bytes(0);
+/** What puts each of them back to rest. */
+export const RESTS = Object.values(CONTROLS).map(({ rest, bytes }) => bytes(rest));
 
 /** What a line can be called. A vibrato is sent as a bend that sways, and is written in cents. */
 export type Line = Shape | 'vibrato';
@@ -127,7 +129,7 @@ export function pointsOf(line: Line | Scale, cells: ShapeCell[], origin: number,
   }
   if (wrong.size) throw new Error([...wrong.values()].join('\n'));
   // Whoever starts the song here again must not find what the end of the part has left behind.
-  if (rest !== undefined && points[0] && points[0].at > 0) points.unshift({ at: 0, value: rest, glides: false });
+  if (rest !== undefined && points[0] && points[0].at > 0) points.unshift({ at: 0, value: rest, glides: false, implied: true });
   return points;
 }
 

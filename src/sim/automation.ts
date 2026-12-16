@@ -11,8 +11,8 @@ export interface SimPoint { at: number; value: number }
 export type Lane = string;
 export const laneOf = ({ plugin, slot, name }: Pick<SimKnob, 'plugin' | 'slot' | 'name'>): Lane => `${plugin}${slot === undefined ? '' : ` ${slot}`} > ${name}`;
 
-/** A knob of a plug-in; with `slot` if the track has two of that name. `place` runs from 0 to 1, and `shows` is what the plug-in writes for a place. */
-export interface SimKnob { plugin: string; slot?: number; name: string; place: number; shows(place: number): string }
+/** A knob of a plug-in; with `slot` if the track has two of that name. `effect` is its place among the effects, from 0. `place` runs from 0 to 1, and `shows` is what the plug-in writes for a place. */
+export interface SimKnob { plugin: string; slot?: number; effect?: number; name: string; place: number; shows(place: number): string }
 interface Moved { volumeDb: number; pan: number }
 
 export class SimAutomation<T extends Moved & { knobs?: SimKnob[] }> {
@@ -30,6 +30,24 @@ export class SimAutomation<T extends Moved & { knobs?: SimKnob[] }> {
     const lines = this.drawn.get(track)!;
     if (!lines.has(lane)) lines.set(lane, []);
     return lines.get(lane)!;
+  }
+
+  /** A knob gets its slot's number once the track has two plug-ins of that name, and loses it when only one is left. Its line stays what it was [guess]. */
+  number(track: T, knob: SimKnob, slot: number | undefined): void {
+    const before = laneOf(knob), lines = this.drawn.get(track), line = lines?.get(before);
+    knob.slot = slot;
+    if (lines && line) {
+      lines.delete(before);
+      lines.set(laneOf(knob), line);
+    }
+    if (this.lanes.get(track) === before) this.lanes.set(track, laneOf(knob));
+  }
+
+  /** The knob has gone with its plug-in. That its line goes, too, and that the lane shows the volume then, is a [guess]: nobody has measured it. */
+  drop(track: T, knob: SimKnob): void {
+    const lane = laneOf(knob);
+    this.drawn.get(track)?.delete(lane);
+    if (this.lanes.get(track) === lane) this.lanes.delete(track);
   }
 
   /** Create 1 Automation Point for Visible Parameter. */
