@@ -1,4 +1,4 @@
-import { bare, careFor } from '../care.js';
+import { bare, careFor, songOf } from '../care.js';
 import { Finder } from '../commands.js';
 import type { Command, Findable } from '../commands.js';
 import type { Session, Track } from '../logic.js';
@@ -19,7 +19,11 @@ const PRIVATE = /password|purchase|\bbuy\b|subscri|apple account|sign in|credit 
 const BACK_OUT = /^(?:cancel|don.t allow|not now)$/i;
 /** Buttons that lose music or a file for good. */
 const LOSES = /don.t save|discard|replace|overwrite|revert/i;
-const DOWNLOADS = /download|install/i;
+/** Buttons that do more than the command's own yes has spoken of. */
+const ASKS: [RegExp, string][] = [
+  [/download|install/i, 'That starts a download. Only if the person has asked for it'],
+  [/\bsave\b/i, 'That writes over the song as it was last saved. If the person wants that, or if it is your own song'],
+];
 
 type List = Awaited<ReturnType<UiWire['tracks']>>;
 /** What can be seen of a song from outside. What couldn't be read is left out. */
@@ -89,8 +93,9 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
       throw new Error(`This dialog is about the person's account, money or password, so only they can agree to it. ${asks(controls)} Nothing was pressed.`);
     }
     if (LOSES.test(straight(which.name!))) throw new Error(`${quoted(which.name!, 60)} can lose something for good, so only the person can press it. Press "Cancel", or leave the dialog to them. Nothing was pressed.`);
-    const said = `${quoted(which.name!, 60)} in the dialog of ${command}`;
-    if (DOWNLOADS.test(which.name!) && plain(yes ?? '') !== plain(said)) throw new Error(`That starts a download. Only if the person has asked for it, call again with yes: ${JSON.stringify(said)}. Nothing was pressed.`);
+    const said = `${quoted(which.name!, 60)} in the dialog of ${command}`, target = `${said}${inSong(home.front)}`;
+    const more = ASKS.find(([fits]) => fits.test(which.name!) && !fits.test(command)); // the yes to "Save As…" has spoken of saving
+    if (more && plain(yes ?? '') !== plain(target)) throw new Error(`${more[1]}, call again with yes: ${JSON.stringify(target)}. Nothing was pressed.`);
     if (cancelled.aborted) throw new Error('Cancelled. Nothing was pressed.');
     try {
       await ui.dialog!.press(controls, fits[0]!);
@@ -101,9 +106,16 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
     open = undefined;
     if (!BACK_OUT.test(straight(which.name!))) return answer(said, home, await outcome(said, home, command.split(' > '), cancelled));
     await pause(clock, LOOKS[1]!);
-    const still = await opened(ui).catch(() => undefined);
+    const still = await opened(ui).catch((error) => { throw new Error(`Unknown: ${said} was pressed once, but what came of it can't be seen (${reasonOf(error)}). Look with logic_look before you go on.`); });
     if (still) return answer(said, home, { said: [], dialog: still });
-    return `${said}: pressed, and the dialog is closed. ${command} was not carried out.`;
+    const menu = command.split(' > ');
+    try { // a dialog can also come after the work, and then Cancel takes nothing back
+      const front = await ui.front(), now = await sight(front, ['Edit', menu[0]!]), other = differences(home, now, menu);
+      if (now.list?.all && sameProject(front, home.front)) saw(front, now.list, true);
+      return `${said}: pressed, and the dialog is closed. ${other.length ? `But something is different from before ${command}: ${other.join(' ')}` : `Nothing that we can see is different from before ${command}.`}`;
+    } catch (error) {
+      return `${said}: pressed, and the dialog is closed. Whether ${command} has changed anything can't be seen (${reasonOf(error)}).`;
+    }
   };
 
   return {
@@ -132,7 +144,7 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
       const found = findItem(before.items, command!, () => (commands ??= named(texts)));
       if ('already' in found) return `${found.already} Nothing was pressed.`;
       const { item } = found, name = item.path.join(' > ');
-      const care = careFor(item.path);
+      const care = careFor(item.path, front.title);
       if (care.kind === 'ours' && server.has(care.tool)) throw new Error(`${name} has a tool of its own here: ${care.tool}. Nothing was pressed.`);
       if (care.kind === 'never') throw new Error(`${name} is for the person alone: ${care.because}. Tell them where it is. Nothing was pressed.`);
       if (!item.on) throw new Error(`${name} is greyed out in Logic now. That often means that nothing it could work on is selected, or that another part of the window has the keyboard. Nothing was pressed.`);
@@ -167,14 +179,20 @@ async function opened(ui: UiWire): Promise<Control[] | undefined> {
   return (ui.dialog as DialogUi).controls();
 }
 
+const inSong = ({ title }: Front) => (title ? `, in ${quoted(songOf(title), 60)}` : '');
+
 /** What a yes is about: the song, and for what works on a selection the selected tracks. */
 function hits(path: string[], { front, list }: Sight): string {
-  const song = front.title ? `, in ${quoted(front.title.replace(/(?:\.logicx)? - [^-]*$/, ''), 60)}` : '';
-  if (/^(?:File|Logic Pro)$/.test(path[0]!)) return song;
+  const song = inSong(front);
+  if (path[1] === 'Open Recent') return song.replace(', in', ', while this is open:');
+  if (/^(?:File|Logic Pro|Window|View|Record)$/.test(path[0]!) || /\b(?:un|re)do\b/i.test(path[1]!)) return song; // an Undo names what it takes back
   if (!list?.all) throw new Error("It can't be seen which tracks are selected, so nobody could say what this would hit. Nothing was pressed.");
   const chosen = list.tracks.filter(({ selected }) => selected);
+  if (!chosen.length && list.more) throw new Error('No track that is in sight is selected, and the track list goes on below the window, so nobody could say what this would hit. Select the track first. Nothing was pressed.');
   const some = chosen.slice(0, 8).map(({ number, name = '?' }) => `${number} ${quoted(name, 40)}`).join(', ');
-  return `, with ${chosen.length ? `track ${some}${chosen.length > 8 ? ` and ${chosen.length - 8} more` : ''}` : 'no track'} selected${song}`;
+  // Logic says which regions are selected, but not yet to us; and whether the keyboard is in the piano roll, nobody can tell from here.
+  const what = path[0] === 'Edit' ? ", on the selected regions or notes, which can't be named from here" : '';
+  return `${what}, with ${chosen.length ? `track ${some}${chosen.length > 8 ? ` and ${chosen.length - 8} more` : ''}` : 'no track'} selected${list.more ? ', and perhaps others below the window' : ''}${song}`;
 }
 
 /** The one item that is meant. Or what stands in its way. */
@@ -212,7 +230,7 @@ function differences(before: Sight, after: Sight, menu: string[]): string[] {
     const i = old.indexOf(mark), instead = now.length === old.length ? now[i] : undefined;
     said.push(instead ? `The menu now offers ${quoted(instead.path.at(-1)!, 80)} in its place.` : 'The menu no longer offers it.');
   }
-  if (before.list?.all && after.list?.all) said.push(...trackChanges(before.list.tracks, after.list.tracks));
+  if (before.list?.all && after.list?.all) said.push(...trackChanges(before.list.tracks, after.list.tracks, before.list.more || after.list.more));
   return said;
 }
 
@@ -225,7 +243,8 @@ function lastStep({ steps }: Sight): string | undefined {
   return none ? '' : name;
 }
 
-function trackChanges(before: Track[], after: Track[]): string[] {
+/** `cut`: the list goes on below the window, so what is missing may only be out of sight. */
+function trackChanges(before: Track[], after: Track[], cut = false): string[] {
   const names = (tracks: Track[]) => tracks.map(({ name = '?' }) => name);
   const without = (some: string[], others: string[]) => {
     const left = [...others];
@@ -233,12 +252,13 @@ function trackChanges(before: Track[], after: Track[]): string[] {
   };
   const some = (list: string[]) => list.slice(0, 8).map((name) => quoted(name, 40)).join(', ') + (list.length > 8 ? ` and ${list.length - 8} more` : '');
   const [gone, fresh] = [without(names(before), names(after)), without(names(after), names(before))], said: string[] = [];
-  if (gone.length) said.push(`No longer in the track list: ${some(gone)}.`);
-  if (fresh.length) said.push(`New in the track list: ${some(fresh)}.`);
-  if (!gone.length && !fresh.length && names(before).join('\n') !== names(after).join('\n')) said.push('The tracks are in another order.');
-  if (gone.length || fresh.length || said.length) said.push(`The list has ${after.length} track${after.length === 1 ? '' : 's'} now, and the numbers may have moved.`);
+  if (gone.length) said.push(`No longer in ${cut ? 'sight in ' : ''}the track list: ${some(gone)}.`);
+  if (fresh.length) said.push(`New in ${cut ? 'sight in ' : ''}the track list: ${some(fresh)}.`);
+  if (cut && said.length) said.push('The list goes on below the window, so that may only have moved it.');
+  if (!cut && !gone.length && !fresh.length && names(before).join('\n') !== names(after).join('\n')) said.push('The tracks are in another order.');
+  if (!cut && said.length) said.push(`The list has ${after.length} track${after.length === 1 ? '' : 's'} now, and the numbers may have moved.`);
   const chosen = (tracks: Track[]) => tracks.filter(({ selected }) => selected).map(({ number, name = '?' }) => `${number} ${quoted(name, 40)}`);
-  if (chosen(before).join() !== chosen(after).join()) said.push(`Selected now: ${chosen(after).slice(0, 8).join(', ') || 'no track'}.`);
+  if (chosen(before).join() !== chosen(after).join()) said.push(`Selected now${cut ? ', of those in sight' : ''}: ${chosen(after).slice(0, 8).join(', ') || 'no track'}.`);
   return said;
 }
 
