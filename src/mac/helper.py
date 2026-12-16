@@ -27,6 +27,7 @@ PORTS = {
     "surface": ("logic-mcpl", (0x4C4D4350, 0x4C4D4351)),
     "keys": ("logic-mcpl keys", (0x4C4D4352, 0x4C4D4353)),
 }
+WHO_ARE_YOU = bytes.fromhex("f00000661400f7")  # with this Logic begins its greeting
 TAKEN = "Another program has our MIDI ports, perhaps a second logic-mcpl or check_logic.py. Only one at a time can talk to Logic."
 
 
@@ -192,7 +193,17 @@ def answer(windows, order):
         return {"result": "unknown"} if order["do"] == "menu" else {"error": "the helper program made a mistake"}
 
 
-def main(make_ports=Ports, make_mac=Mac):
+def knock(ports, logic_runs, greeted, patience=1.0, sleep=time.sleep):
+    """Open the ports so that Logic notices. If they were gone for only a moment, as when a client restarts us, it doesn't,
+    and then it says nothing about the song. After half a second it does [measured]. It greets within 0.35 s."""
+    ports.open()
+    if logic_runs() and not greeted.wait(patience):
+        ports.close()
+        sleep(patience)
+        ports.open()
+
+
+def main(make_ports=Ports, make_mac=Mac, patience=1.0):
     writing = threading.Lock()  # CoreMIDI calls from a thread of its own
 
     def tell(**what):
@@ -207,14 +218,21 @@ def main(make_ports=Ports, make_mac=Mac):
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
 
-    ports = make_ports(lambda port, message, at: tell(**{"from": port, "bytes": message.hex(), "at": at}))
+    mac, greeted = make_mac(), threading.Event()
+
+    def heard(port, message, at):
+        if port == "surface" and message == WHO_ARE_YOU:
+            greeted.set()
+        tell(**{"from": port, "bytes": message.hex(), "at": at})
+
+    ports = make_ports(heard)
     try:
-        ports.open()
+        knock(ports, mac.logics, greeted, patience)
     except Failed as why:
         tell(failed=str(why))
         return 1
     held = {port: Held() for port in PORTS}
-    mac, orders, leaving = make_mac(), queue.SimpleQueue(), threading.Event()
+    orders, leaving = queue.SimpleQueue(), threading.Event()
 
     def look():  # beside the MIDI, because Logic may take seconds to answer
         windows = Windows(mac, leaving.is_set)

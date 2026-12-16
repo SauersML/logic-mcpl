@@ -1,5 +1,5 @@
 """What helper.py works out by itself. mac.test.ts runs this; it needs no Mac."""
-import ctypes, struct, sys, unittest
+import ctypes, struct, sys, threading, unittest
 
 sys.dont_write_bytecode = True
 from cardboard import CardboardMac, helper, song
@@ -37,6 +37,32 @@ class Pieces(unittest.TestCase):
         one = helper.write_packet(5, b"\x90\x3c\x40")
         room = ctypes.create_string_buffer(one, len(one) + 16)
         self.assertEqual(list(helper.read_packets(ctypes.addressof(room), True)), [(5, b"\x90\x3c\x40")])
+
+
+class Knocking(unittest.TestCase):
+    def knock(self, greets_at, runs=True):
+        """What happens to the ports, if Logic greets the opening with this number."""
+        done, greeted = [], threading.Event()
+
+        class Door:
+            def open(self):
+                done.append("open")
+                if done.count("open") == greets_at:
+                    greeted.set()
+
+            def close(self):
+                done.append("close")
+
+        helper.knock(Door(), lambda: runs, greeted, patience=0.01, sleep=lambda seconds: done.append("wait"))
+        return done
+
+    def test_once_if_logic_greets_or_is_not_there(self):
+        self.assertEqual(self.knock(greets_at=1), ["open"])
+        self.assertEqual(self.knock(greets_at=None, runs=False), ["open"])
+
+    def test_twice_if_it_stays_silent_and_never_more(self):
+        self.assertEqual(self.knock(greets_at=2), ["open", "close", "wait", "open"])
+        self.assertEqual(self.knock(greets_at=None), ["open", "close", "wait", "open"])
 
 
 HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog": None}

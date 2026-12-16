@@ -88,4 +88,4 @@ class CardboardMac:
 
 
 if __name__ == "__main__":
-    sys.exit(helper.main(Cardboard, CardboardMac))
+    sys.exit(helper.main(Cardboard, CardboardMac, patience=0.05))
