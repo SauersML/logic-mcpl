@@ -59,6 +59,40 @@ test('late moves a whole part, a line or a note, and it adds up', () => {
   assert.deepEqual(short(parsePart('1 snare late 30 | x _ . . |\n1 snare | . . x . |')), [[30, 1890, 38, 90], [1920, 960, 38, 90]]);
 });
 
+test('swing moves every second note of its kind, and the note before lasts until then', () => {
+  const times = (text: string) => parsePart(text).notes.map((n) => [n.start, n.start + n.length]);
+  assert.deepEqual(times('swing 58 1/16\n1 | [C3 D3 E3 F3] . . . |'), [[0, 278], [278, 480], [480, 758], [758, 960]]);
+  assert.deepEqual(times('swing 67% 1/8\n1 | C3 D3 E3 _ _ F3 . . |'), [[0, 643], [643, 960], [960, 2563], [2563, 2880]]);
+  assert.deepEqual(times('swing 67 1/8\nlate 10\n1 | . D3\' . D3+5 . . . . |'), [[653, 811], [1618, 1935]]);
+  assert.deepEqual(times('time 6/8\nswing 60 1/16\n1 | [C3 D3] E3 . . . . |'), [[0, 288], [288, 480], [480, 960]]);
+});
+
+/** One more bar, so that the swing has something to move. */
+const withSwing = (text: string, beats = 4) => parsePart(`${text}\n9 | [. C-1 . .] [. C-1]${' .'.repeat(beats - 2)} |`).notes.filter(({ pitch }) => pitch > 12);
+
+test('with swing, triplets and other groups off its grid stay even', () => {
+  const starts = (text: string) => withSwing(text).map((n) => n.start);
+  assert.deepEqual(starts('swing 60 1/16\n1 | [C3 D3 E3] . [C3 D3 E3 F3 G3 A3] . |'), [0, 320, 640, 1920, 2080, 2240, 2400, 2560, 2720]);
+  assert.deepEqual(starts('swing 60 1/8\n1 | [C3 D3 E3 F3 G3 A3] . . . |'), [0, 160, 320, 480, 640, 800]);
+  assert.deepEqual(starts('swing 60 1/8\n1 | . [C3 D3 E3] . . . . . . |'), [576, 704, 832]); // a triplet that begins on the late eighth has less room
+  assert.deepEqual(starts('swing 60 1/8\n1 | [C3 D3 E3 F3] . . . |'), [0, 288, 576, 768]); // finer notes share the room
+});
+
+test('a group inside an even group is even too, also where it would meet the grid again', () => {
+  const times = (text: string) => withSwing(text, 3).map((n) => [n.start, n.length]);
+  assert.deepEqual(times('time 3/4\nswing 67 1/8\n1 | [B3 [C4 [C3 D3 E3]] F3 G3] |'), times('time 3/4\n1 | [B3 [C4 [C3 D3 E3]] F3 G3] |'));
+  assert.deepEqual(times('time 3/4\nswing 67 1/8\n1 | [[C3 D3 E3] F3 G3 A3] |'), times('time 3/4\n1 | [[C3 D3 E3] F3 G3 A3] |'));
+});
+
+test('with any swing, a full line has no gap and no overlap', () => {
+  for (const share of [50, 54.5, 58, 66.67, 75]) for (const step of ['1/8', '1/16']) {
+    const { notes } = parsePart(`swing ${share} ${step}\n1-2 | C3 [D3 E3] [C3 D3 E3 F3] [G3 A3 B3] | [C3 D3 E3 F3 G3 A3 B3 C4] [D3 E3 F3] C3 [D3 [E3 F3]] |`);
+    assert.equal(notes.at(-1)!.start + notes.at(-1)!.length, 7680);
+    notes.slice(1).forEach((n, i) => assert.equal(notes[i]!.start + notes[i]!.length, n.start, `${share} ${step}, note ${i}`));
+    if (share === 50) assert.deepEqual(notes, parsePart('1-2 | C3 [D3 E3] [C3 D3 E3 F3] [G3 A3 B3] | [C3 D3 E3 F3 G3 A3 B3 C4] [D3 E3 F3] C3 [D3 [E3 F3]] |').notes);
+  }
+});
+
 test('the drum names are in the text an agent reads', () => {
   for (const name of ['kick', 'open-hat', 'low-tom']) assert.match(NOTATION, new RegExp(`drum names:.*\\b${name}\\b`));
 });
@@ -82,6 +116,15 @@ test('every mistake is named, with its line and bar', () => {
     ['1 | C3=1500 C3 . . |', /starts while the C3 from bar 1, beat 1 still sounds/],
     ['1 | C3+1000 C3 . . |', /still sounds/],
     ['1 | C3-1 |', /1 ticks before the part begins\. Nothing can come before bar 1/],
+    ['late 5000\n1 | C3 |', /line 1: late 5000 is more than a quarter note, which is 960 ticks/],
+    ['1 snare late -961 | x |', /late -961 is more than a quarter note/],
+    ['1 | C3+9999999 |', /^C3 at bar 2605, .* starts after the part's last bar\. Make it less late, or write another bar$/],
+    ['swing 58\n1 | C3 |', /line 1: "swing 58" doesn't say how much and which notes\. Write it like swing 58 1\/16/],
+    ['swing 80 1/8\n1 | C3 |', /swing 80 is outside 50 \(straight\) to 75/],
+    ['swing 60 1/8\ntime 6/8\n1 | C3 |', /^swing 60 1\/8 doesn't fit 6\/8: what swings has to be shorter than a beat there, like 1\/16$/],
+    ['swing 56 1/16\n1 | A1 _ _ . A1 . C2 _ |\n2 | A1 _ _ . . G1 E1 _ |', /^swing 56 1\/16 moves nothing: no note begins on a second sixteenth\. Your offbeats are eighths, so write swing 56 1\/8, or take the line out$/],
+    ['swing 56 1/16\n1 | C3 D3 . . |', /^swing 56 1\/16 moves nothing: no note begins on a second sixteenth\. Take the line out$/],
+    ['swing 67 1/8\n1 | [C3 D3 E3] . . . |', /^swing 67 1\/8 moves nothing: no note begins on a second eighth\. Take the line out$/],
     ['late soon\n1 | C3 |', /line 1: "soon" is not a number of ticks/],
     ['1 | C3 |\nlate 40\n2 | C3 |', /line 2: "late 40" must come before the first bar\. For one line only, write it there: 9 late 40 \|/],
     ['1 | C3 |\n1 bend late 20 | 0 |', /line 2: .*Write late 20 before the first bar/],

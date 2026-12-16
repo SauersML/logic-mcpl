@@ -1,5 +1,5 @@
-import { curveOf, SHAPES, type ShapeCell } from './curves.js';
-import type { Curve, Note, Part, Shape } from './logic.js';
+import { BEND, LINES, pointsOf, swaying, type Line, type ShapeCell } from './curves.js';
+import type { Curve, Note, Part, Point } from './logic.js';
 
 const DRUMS: Record<string, number> = {
   kick: 36, rim: 37, snare: 38, clap: 39, 'low-tom': 45, hat: 42, 'pedal-hat': 44, 'open-hat': 46, 'mid-tom': 47,
@@ -45,20 +45,27 @@ Shape the sound while it plays, with a line for each thing that moves. It stays 
 
   expression   loudness inside the part, 0 to 127: each bar above swells and fades
   bend         semitones, -2 to 2. It bends every note that sounds
-  mod          the modulation wheel, 0 to 127: vibrato in many sounds
+  vibrato      how far the pitch sways to each side, in cents: 30 is a singer's, 100 the most. It counts as bend, and both together can't go past 2 semitones. So for a D3 that is bent up to E3 and then sways, write the upper note: 9 | E3 _ _ _ |, 9 bend | -2 ~ 0 _ |, 9 vibrato | 0 _ ~ 30 |
+  mod          the modulation wheel, 0 to 127: what it does is up to the sound
   pedal        down or up. A down while it is down already lifts it on the beat and presses it again just after: here, a new pedal in each bar
-A ~ at the end of a line glides to the number that the next bar's line begins with, or if none follows, back to its own line's first number. Where its lines end, each goes back to rest: expression 127, bend and mod 0, pedal up. Only at the end of the whole part that waits until the take is over, so that the last note can fade as it is.
+A ~ at the end of a line glides to the number that the next bar's line begins with, or if none follows, back to its own line's first number: to end anywhere else, end on that number. Where its lines end, each goes back to rest: expression 127, bend, vibrato and mod 0, pedal up. Only at the end of the whole part that waits until the take is over, so that the last note can fade as it is.
 
 Two lines for the same bar sound together. Before the bars you may put:
 
   time 6/8
   vel 80
   late 40
+  swing 58 1/16
+  vibrato 4
 
-time is for counting the cells, 4/4 if not given. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given. late plays the whole part 40 ticks behind the beat, curves too; late -15 pushes ahead of it. For one line only it goes before the first |, as in 1-8 snare late 15 | . . x . . . x . |. All of it adds up, a note's own +10 too.`;
+time is for counting the cells, 4/4 if not given. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given. late plays the whole part 40 ticks behind the beat (25 ms at 100 bpm), curves too; late -15 pushes ahead of it. For one line only it goes before the first |, as in 1-8 snare late 15 | . . x . . . x . |. All of it adds up, a note's own +10 too. swing moves every second sixteenth (with 1/8: every second eighth) to 58% of its pair. The note before lasts until then, and finer notes in between shift along: 50 is straight, 67 a triplet feel, 75 the most. Triplets and other groups in [ ] that aren't on that grid stay even. vibrato is how many waves a quarter note has, 3 if not given. Five to six a second sound natural: 4 at 80 bpm, 3 at 110, 2 at 160.`;
 
 const QUARTER = 960;
 const VELOCITY = 90;
+/** Nobody means to be later than this, in ticks. More is a slip of the finger. */
+const LATEST = QUARTER;
+/** Waves of a vibrato in a quarter note. */
+const WAVES = 3;
 const LAST_BAR = 9999;
 
 const CHORDS: Record<string, number[]> = {
@@ -128,9 +135,11 @@ function place(tick: number, from: number, time: string): string {
 /** Throws if the notes can't be a MIDI part. The same pitch twice at once can't: nobody knows which one a note-off ends. */
 export function checkPart(part: Part): void {
   const last = new Map<number, Note>();
+  const over = part.bars * meter(part.time).bar;
   for (const n of [...part.notes].sort((a, b) => a.start - b.start)) {
     const name = `${pitchName(n.pitch)} at ${place(Math.max(0, n.start), part.from, part.time)}`;
     if (n.start < 0) throw new Error(`${name} is ${-n.start} ticks before the part begins. ${part.from > 1 ? `Give it room with a silent bar: ${part.from - 1} | . |` : 'Nothing can come before bar 1, so take the minus away, or give this note a plus'}`);
+    if (n.start >= over) throw new Error(`${name} starts after the part's last bar. Make it less late, or write another bar`);
     if (n.length < 1) throw new Error(`${name} has no length`);
     const before = last.get(n.pitch);
     if (before && before.start + before.length > n.start) {
@@ -161,9 +170,39 @@ function cellsOf(text: string): Cell[] {
   return top;
 }
 
-/** A note or chord as written; `end` moves when it is held. */
+/** Off-beats that come later than written: `step` is the note that swings, in ticks, and `share` where it comes in its pair. */
+interface Swing { text: string; step: number; share: number }
+
+function swingOf(text: string): Swing {
+  const m = /^(\d+(?:\.\d+)?)%?\s+1\/(8|16)$/.exec(text);
+  if (!m) throw new Error(`"swing ${text}" doesn't say how much and which notes. Write it like swing 58 1/16, or swing 67 1/8`);
+  const share = Number(m[1]);
+  if (share < 50 || share > 75) throw new Error(`swing ${m[1]} is outside 50 (straight) to 75`);
+  return { text, step: (QUARTER * 4) / Number(m[2]), share: share / 100 };
+}
+
+/** Where a place in a bar comes with swing. Before and after the late note, finer ones share the room there is, so nothing overlaps. */
+function swung(tick: number, bar: number, { step, share }: Swing): number {
+  const inPair = (tick % bar) % (2 * step);
+  return tick - inPair + 2 * (inPair <= step ? inPair * share : step * share + (inPair - step) * (1 - share));
+}
+
+/** Whether cells of this length can swing: they are as long as the note that swings, some of them long, or halves or quarters of it. Triplets aren't. */
+function onGrid(length: number, cells: number, { step }: Swing): boolean {
+  return Number.isInteger(length / (step * cells)) || Number.isInteger(Math.log2((step * cells) / length));
+}
+
+function wavesOf(text: string): number {
+  const waves = /^\d+(\.\d+)?$/.test(text) ? Number(text) : NaN;
+  if (!(waves >= 1 && waves <= 8)) throw new Error(`"vibrato ${text}" doesn't say how fast. Write how many waves a quarter note has, 1 to 8, like vibrato 4`);
+  return waves;
+}
+
+/** A note or chord as written; `end` moves when it is held. `on` and `off` are where that comes with swing. */
 interface Event {
   text: string;
+  on: number;
+  off: number;
   /** `until` is where the same pitch comes again. */
   pitches: Array<{ pitch: number; velocity: number; until?: number }>;
   start: number;
@@ -173,7 +212,7 @@ interface Event {
   exact?: number;
 }
 
-function eventOf(token: string, start: number, end: number, velocity: number, lane?: number): Event {
+function eventOf(token: string, start: number, end: number, velocity: number, lane?: number): Omit<Event, 'on' | 'off'> {
   const what = HEAD.exec(token)?.[0];
   if (what === undefined) {
     pitchOf(token);
@@ -211,10 +250,12 @@ export function parsePart(text: string): Part {
   /** The last event of each voice, so `_` can hold it. A voice is a line's name, and its place among the lines with that name in a bar. */
   const held = new Map<string, Event | undefined>();
   const linesIn = new Map<string, number>();
-  const shapes = new Map<Shape, ShapeCell[]>();
+  const shapes = new Map<Line, ShapeCell[]>();
   let time = '4/4';
   let velocity = VELOCITY;
   let late = 0;
+  let swing: Swing | undefined;
+  let waves: number | undefined;
   let first = Infinity;
   let last = 0;
 
@@ -223,12 +264,15 @@ export function parsePart(text: string): Part {
     if (!line || line.startsWith('#')) continue;
     let at = `line ${i + 1}`;
     try {
-      const setting = /^(time|vel|late)\s+(\S+)$/.exec(line);
+      const setting = /^(time|vel|late|swing|vibrato)\s+([^|]+)$/.exec(line);
       if (setting) {
         if (last) throw new Error(`"${line}" must come before the first bar${setting[1] === 'late' ? `. For one line only, write it there: 9 ${line} | A1 . A1 . |` : ''}`);
         if (setting[1] === 'late') {
-          if (!/^[+-]?\d+$/.test(setting[2]!)) throw new Error(`"${setting[2]}" is not a number of ticks. Write it like late 40, or late -15 for early`);
-          late = Number(setting[2]);
+          late = latenessOf(setting[2]!);
+        } else if (setting[1] === 'swing') {
+          swing = swingOf(setting[2]!);
+        } else if (setting[1] === 'vibrato') {
+          waves = wavesOf(setting[2]!);
         } else if (setting[1] === 'time') {
           meter(setting[2]!);
           time = setting[2]!;
@@ -243,7 +287,9 @@ export function parsePart(text: string): Part {
       const lazy = /^(.*?)\s*\blate\s+([+-]?\d+)$/i.exec(m[3]!);
       const called = lazy ? lazy[1]! : m[3]!;
       const name = called.toLowerCase();
-      const shape = SHAPES.find((one) => one === name);
+      const shape = LINES.find((one) => one === name);
+      if (/^vibrato\s/.test(name)) throw new Error('how fast a vibrato is goes before the first bar, for the whole part: vibrato 4. Its line only says how far: 9 vibrato | 0 _ ~ 30 |');
+      const lineLate = lazy ? latenessOf(lazy[2]!) : 0;
       const lane = name === '' || shape ? undefined : Object.hasOwn(DRUMS, name) ? DRUMS[name] : laneOf(called);
       if (shape && lazy) throw new Error(`${shape} can't be late by itself, it goes with the whole part. Write late ${lazy[2]} before the first bar`);
       const written = m[4]!.replace(/\|\s*$/, '').split('|');
@@ -266,58 +312,87 @@ export function parsePart(text: string): Part {
         if (beats % cells.length && cells.length % beats) {
           throw new Error(`has ${cells.length} cells, which don't fit ${beats} beats. Count again, or put uneven groups in [ ]`);
         }
-        const fill = (row: Cell[], start: number, length: number): void => {
+        /** `on` and `off` are where `start` and the end of the row come with swing. What isn't on its grid is spread evenly between them, and so is all that is inside it: `grid` is missing there. */
+        const fill = (row: Cell[], start: number, length: number, on: number, off: number, grid: Swing | undefined): void => {
+          const swings = grid && onGrid(length, row.length, grid) ? grid : undefined;
+          const comes = (k: number, tick: number) => (k > 0 && k < row.length && swings ? swung(tick, ticks, swings) : on + (off - on) * k / row.length);
           for (const [k, cell] of row.entries()) {
             const a = start + length * k / row.length;
             const b = start + length * (k + 1) / row.length;
-            if (typeof cell !== 'string') fill(cell, a, b - a);
-            else if (shape) shapes.set(shape, [...shapes.get(shape) ?? [], { text: cell, start: Math.round(a), end: Math.round(b), line: i, at }]);
+            const [begins, ends] = [comes(k, a), comes(k + 1, b)];
+            if (typeof cell !== 'string') fill(cell, a, b - a, begins, ends, swings);
+            else if (shape) shapes.set(shape, [...shapes.get(shape) ?? [], { text: cell, start: Math.round(begins), end: Math.round(ends), line: i, at }]);
             else if (cell === '.') held.set(voice, undefined);
             else if (cell === '_') {
               const e = held.get(voice);
               if (!e || e.end !== Math.round(a)) throw new Error(`the _ on beat ${beatOf(Math.round(a), time)} has no note before it to hold`);
               if (e.exact !== undefined) throw new Error(`${e.text} has an exact length, so _ can't hold it`);
               e.end = Math.round(b);
+              e.off = Math.round(ends);
             } else {
               if (Math.round(b) <= Math.round(a)) throw new Error('has more cells than there are ticks');
-              const e = eventOf(cell, Math.round(a), Math.round(b), velocity, lane);
-              e.late += late + Number(lazy?.[2] ?? 0);
+              const e = { ...eventOf(cell, Math.round(a), Math.round(b), velocity, lane), on: Math.round(begins), off: Math.round(ends) };
+              e.late += late + lineLate;
               held.set(voice, e);
               events.push(e);
             }
           }
         };
-        fill(cells, bar * ticks, ticks);
+        fill(cells, bar * ticks, ticks, bar * ticks, (bar + 1) * ticks, swing);
       }
     } catch (e) {
       wrong.push(`${at}: ${(e as Error).message}`);
     }
   }
   if (!wrong.length && !last) wrong.push('There are no bars. Write at least one: 9 | A1 . A1 . |');
+  const beat = meter(time).bar / meter(time).beats;
+  if (swing && swing.step >= beat) wrong.push(`swing ${swing.text} doesn't fit ${time}: what swings has to be shorter than a beat there${beat > QUARTER / 4 ? ', like 1/16' : ''}`);
+  // Said before anything is played: a take without the swing that was asked for would be one track too many.
+  if (swing && swing.share > 0.5 && events.length && !wrong.length && events.every((e) => Math.abs(e.on - e.start) < 1)) {
+    const eighths = swing.step === QUARTER / 4 && beat > QUARTER / 2 && events.some((e) => ((e.start % meter(time).bar) / (QUARTER / 2)) % 2 === 1);
+    wrong.push(`swing ${swing.text} moves nothing: no note begins on a second ${swing.step === QUARTER / 4 ? 'sixteenth' : 'eighth'}. `
+      + (eighths ? `Your offbeats are eighths, so write swing ${Number((swing.share * 100).toFixed(2))} 1/8, or take the line out` : 'Take the line out'));
+  }
+
   const origin = first * meter(time).bar;
-  const curves: Curve[] = [];
+  const over = (last + 1) * meter(time).bar;
+  const moves = new Map<Line, Point[]>();
   for (const [shape, cells] of shapes) {
     try {
-      curves.push(curveOf(shape, cells, origin - late, (last + 1) * meter(time).bar));
+      moves.set(shape, pointsOf(shape, cells, origin - late, over));
     } catch (e) {
       wrong.push((e as Error).message);
     }
   }
+  if (waves !== undefined && !shapes.has('vibrato')) wrong.push(`vibrato ${waves} says how fast, but nothing says how far. Add a line for it, in cents: ${Number.isFinite(first) ? first : 9} vibrato | 30 |`);
   if (wrong.length) throw new NotationError(wrong.join('\n'));
+
+  const [bend, depth] = [moves.get('bend'), moves.get('vibrato')];
+  if (depth) {
+    const both = swaying(bend ?? [{ at: 0, value: 0, glides: false }], depth, waves ?? WAVES, over - origin + late);
+    const far = both.find(({ value }) => Math.abs(value) > BEND + 1e-9);
+    if (far) {
+      throw new NotationError(`bend and vibrato together go past ${BEND} semitones at ${place(far.at, first, time)}, and a bend can't. `
+        + 'Make one of them smaller, or write the note the bend goes to and come from the other side: for D3 up to E3, write E3 with bend | -2 ~ 0 _ |');
+    }
+    moves.set('bend', both);
+  }
+  const called = bend ? 'bend and vibrato' : 'vibrato';
+  const curves = [...moves].flatMap(([shape, points]): Curve[] => (shape === 'vibrato' ? [] : [{ shape, ...(shape === 'bend' && depth && { called }), points }]));
 
   // Cells that don't overlap as written must not do so because one was moved early or late: the note before gives way.
   const next = new Map<number, Event>();
   for (const e of [...events].sort((a, b) => b.start - a.start)) {
     for (const p of e.pitches) {
       const after = next.get(p.pitch);
-      if (after && e.end <= after.start && e.start + e.late < after.start + after.late) p.until = after.start + after.late;
+      if (after && e.end <= after.start && e.on + e.late < after.on + after.late) p.until = after.on + after.late;
       next.set(p.pitch, e);
     }
   }
 
   const notes = events.flatMap((e) => e.pitches.map(({ pitch, velocity, until = Infinity }) => ({
-    start: e.start - origin + e.late,
-    length: e.exact ?? Math.min(e.short ? Math.max(1, Math.floor((e.end - e.start) / 2)) : e.end - e.start, until - e.start - e.late),
+    start: e.on - origin + e.late,
+    length: e.exact ?? Math.min(e.short ? Math.max(1, Math.floor((e.off - e.on) / 2)) : e.off - e.on, until - e.on - e.late),
     pitch,
     velocity,
   })));
@@ -330,11 +405,17 @@ export function parsePart(text: string): Part {
   return part;
 }
 
+function latenessOf(text: string): number {
+  if (!/^[+-]?\d+$/.test(text)) throw new Error(`"${text}" is not a number of ticks. Write it like late 40, or late -15 for early`);
+  if (Math.abs(Number(text)) > LATEST) throw new Error(`late ${text} is more than a quarter note, which is ${QUARTER} ticks`);
+  return Number(text);
+}
+
 function laneOf(name: string): number {
   try {
     return pitchOf(name);
   } catch {
-    throw new Error(`I don't know the line name "${name}". Use a note like F#1, or one of: ${[...Object.keys(DRUMS), ...SHAPES].join(' ')}`);
+    throw new Error(`I don't know the line name "${name}". Use a note like F#1, or one of: ${[...Object.keys(DRUMS), ...LINES].join(' ')}`);
   }
 }
 

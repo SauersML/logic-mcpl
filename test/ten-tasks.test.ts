@@ -31,26 +31,55 @@ const WISHES: Wish[] = [
   },
   {
     wish: 'Make a warm pad play four chords, each swelling and fading',
-    calls: [['logic_write_part', { part: '1-4 | {Am7} | {Fmaj7} | {C} | {G} |' }]],
-    check: ({ tracks }) => assert.equal(tracks.find(({ notes }) => notes.length)?.notes.length, 14),
-    missing: [NO_SOUND, 'a swell inside a part'],
+    calls: [['logic_write_part', { part: '1-4 | {Am7} | {Fmaj7} | {C} | {G} |\n1-4 expression | 30 ~ ~ ~ 110 ~ ~ ~ |' }]],
+    check({ tracks }) {
+      const { notes, controls } = tracks.find((track) => track.notes.length)!;
+      assert.equal(notes.length, 14);
+      const loud = controls.filter(({ bytes: [status, number] }) => status === 0xb0 && number === 11).map(({ at, bytes }) => ({ at, value: bytes[2]! }));
+      for (const bar of [0, 1, 2, 3]) {
+        const values = loud.filter(({ at }) => at >= bar * 3840 - 5 && at < (bar + 1) * 3840 - 5).map(({ value }) => value);
+        const top = values.indexOf(110);
+        assert.ok(top > 0 && values[0]! < 35 && values.at(-1)! < 35, `bar ${bar + 1} goes ${values[0]}, ${Math.max(...values)}, ${values.at(-1)}`);
+        assert.ok(values.every((value, i) => i === 0 || (i <= top ? value >= values[i - 1]! : value <= values[i - 1]!)), `bar ${bar + 1} doesn't rise once and fall once`);
+      }
+    },
+    missing: [NO_SOUND],
   },
   {
     wish: 'Write a bass line with a lazy feel, slightly behind the beat',
-    calls: [['logic_write_part', { part: '1-4 | A0+40 _ . A0+40 . G0+40 A0+40 . |' }]],
+    calls: [['logic_write_part', { part: 'late 40\n1-4 | A0 _ . A0 . G0 A0 . |' }]],
     check({ tracks }) {
       const { notes } = tracks.find((track) => track.notes.length)!;
       assert.equal(notes.length, 16);
       for (const { at } of notes) assert.ok(Math.abs((at % 480) - 40) <= 4, `a note at ${at}`);
     },
-    missing: [NO_SOUND, 'saying it once for the whole line'],
+    missing: [NO_SOUND],
   },
-  { wish: 'Bend one guitar note up a whole tone, slowly, with vibrato at the end', missing: ['bends and vibrato', NO_SOUND] },
+  {
+    wish: 'Bend one guitar note up a whole tone, slowly, with vibrato at the end',
+    calls: [['logic_write_part', { part: '1 | D3 |\n1 bend | 0 ~ ~ 2 |' }]],
+    check({ tracks }) {
+      const { controls } = tracks.find((track) => track.notes.length)!;
+      const wheel = controls.filter(({ bytes }) => bytes[0] === 0xe0).map(({ bytes: [, low, high] }) => low! + high! * 128);
+      assert.deepEqual([wheel[0], wheel.at(-1)], [8192, 16383]); // from the middle to the very top, which is a whole tone in most sounds
+      assert.ok(wheel.length > 50 && wheel.every((value, i) => i === 0 || value > wheel[i - 1]!), 'not one slow bend');
+    },
+    missing: ['the vibrato', NO_SOUND],
+  },
   { wish: 'Make the chorus louder, but not louder than the drop', missing: ['a volume that changes over time', 'hearing how loud each is'], waitsFor: ['logic_bounce'] },
   { wish: 'Change the tempo to 92 and slow down over the last two bars', missing: ['setting the tempo'] },
   { wish: 'Put an echo on the voice, only on the last word of each line', missing: ['effects and sends', 'a send that changes over time', 'where the words are'], waitsFor: ['logic_plugin'] },
   { wish: 'Find out why the mix sounds muddy', missing: ['hearing the mix'], waitsFor: ['logic_bounce'] },
-  { wish: 'Take back the last thing you did', missing: ['a way back from our own edits'], waitsFor: ['logic_set_track'] },
+  {
+    wish: 'Take back the last thing you did',
+    calls: [['logic_set_track', { number: 2, name: 'Bass', volumeDb: -6 }], ['logic_set_track', { number: 2, name: 'Bass', volumeDb: 0 }]],
+    check({ tracks }, [first]) {
+      assert.match(first!, /volume -6\.0 dB \(was about 0\.0\)/); // or nobody would know where to go back to
+      assert.ok(Math.abs(tracks[1]!.volumeDb) < 0.15, `the fader is at ${tracks[1]!.volumeDb}`);
+    },
+    missing: ['taking back a new track or a part', 'one call for it, whatever it was'],
+    waitsFor: ['logic_do'],
+  },
   { wish: 'Deliver the song and each track separately as WAV files', missing: ['a bounce', 'an export of each track'], waitsFor: ['logic_bounce'] },
 ];
 

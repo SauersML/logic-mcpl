@@ -14,5 +14,5 @@ if (wish && !listening) log(`LOGIC_MCPL_LISTEN can be ${LEVELS.join(', ')}, not 
 const conn = McplConnection.fromStreams(process.stdin, process.stdout);
 onSignal(() => conn.close());
 
-await serve(conn, await reachLogic(), { log, listening });
+await serve(conn, await reachLogic(), { log, listening, bounces: { folder: process.env.LOGIC_MCPL_BOUNCES } });
 process.stdin.destroy(); // after a signal it is still open, and would keep us here

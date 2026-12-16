@@ -15,7 +15,7 @@ const KEPT = 20;
 /** Guess. A host that hasn't answered by then may never do so. */
 const ANSWER_MS = 5000;
 /** We see these as they happen. The rest is gathered, or read only on looking. */
-const SEEN_LIVE: LogicTag[] = ['logic:take', 'logic:stopped', 'logic:transport', 'logic:trouble'];
+const SEEN_LIVE: LogicTag[] = ['logic:take', 'logic:bounce', 'logic:stopped', 'logic:transport', 'logic:trouble'];
 
 /** `sentAt`: when it went to the host, which hasn't refused it. */
 interface Item { text: string; at: number; live: boolean; sentAt?: number }

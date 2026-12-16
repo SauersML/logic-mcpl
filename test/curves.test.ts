@@ -42,6 +42,11 @@ test('in a late part the curves are as late as the notes, and none comes before 
   assert.deepEqual(values('late 200\n1 | C3 |\n1 pedal | up _ _ [up _ _ _ _ _ _ down] |'), [[0, 0], [3920, 127], [3920, 0]]);
 });
 
+test('with swing, a curve moves with the notes', () => {
+  assert.deepEqual(points('swing 60 1/8\n1 | . D3 _ _ . . . . |\n1 bend | 0 1 _ ~ 2 _ _ _ |', 'bend'), [[0, 0], [576, 1], [1536, 1, '~'], [1920, 2]]);
+  assert.equal(parsePart('swing 60 1/8\n1 | . D3 _ _ . . . . |').notes[0]!.start, 576);
+});
+
 test('the pedal is pressed anew at a change of chord, and is never left down', () => {
   assert.deepEqual(values('1-2 | {C} |\n1-2 pedal | down |'), [[0, 127], [3840, 0], [3930, 127], [7680, 0]]);
   assert.deepEqual(values('1 pedal | down _ up _ |'), [[0, 127], [1920, 0]]);
@@ -59,6 +64,42 @@ test('a glide goes in steps too small to hear, and arrives', () => {
   assert.ok(swell.every(([, value], i) => value !== swell[i - 1]?.[1]));
 });
 
+/** What a part sends as bend, as [tick, cents]. */
+const cents = (text: string) => messagesOf(parsePart(text)).filter(({ bytes }) => bytes[0] === 0xe0)
+  .map(({ at, bytes: [, low = 0, high = 0] }): [number, number] => [at, ((low + high * 128 - 8192) * 200) / 8192]);
+
+test('a vibrato sways as far and as fast as it says, and starts and ends in the middle', () => {
+  const sway = cents('1 | D3 |\n1 vibrato | 30 |');
+  assert.deepEqual([sway[0], sway.at(-1)], [[0, 0], [3840, 0]]);
+  assert.ok(Math.abs(Math.max(...sway.map(([, c]) => c)) - 30) < 0.3 && Math.abs(Math.min(...sway.map(([, c]) => c)) + 30) < 0.3);
+  const waves = (text: string) => cents(text).filter(([, c], i, all) => c > 0 && (all[i - 1]?.[1] ?? 0) <= 0).length;
+  assert.equal(waves('1 | D3 |\n1 vibrato | 30 |'), 12);
+  assert.equal(waves('vibrato 4\n1 | D3 |\n1 vibrato | 30 |'), 16);
+  assert.equal(waves('vibrato 2.5\n1-2 | D3 |\n1 vibrato | 30 |'), 10);
+  assert.deepEqual(parsePart('1 | D3 |\n1 vibrato | 30 |').curves?.map(({ shape, called }) => [shape, called]), [['bend', 'vibrato']]);
+  assert.deepEqual(backToRest(parsePart('1 | D3 |\n1 vibrato | 30 |')), [[0xe0, 0, 64]]);
+});
+
+test('a vibrato comes in slowly, on top of the bend, and only where it is written', () => {
+  const guitar = cents('9 | E3 _ _ _ |\n9 bend | -2 ~ 0 _ |\n9 vibrato | 0 _ ~ 30 |');
+  const furthest = (from: number, to: number) => Math.max(...guitar.filter(([at]) => at >= from && at < to).map(([, c]) => Math.abs(c)));
+  assert.deepEqual(guitar[0], [0, -200]);
+  assert.ok(guitar.filter(([at]) => at < 1920).every(([, c], i, all) => i === 0 || c > all[i - 1]![1])); // up, without a wobble
+  assert.ok(furthest(1935, 2240) < 11 && furthest(2560, 2880) > 20 && furthest(2880, 3840) > 29.7);
+  assert.deepEqual(cents('1-3 | D3 |\n2 vibrato | 30 |').filter(([at]) => at <= 3840 || at >= 7680), [[0, 0], [7680, 0]]);
+  const { curves } = parsePart('1 | D3 |\n1 vibrato | 20 |\n1 bend | 1 |\n1 mod | 5 |');
+  assert.deepEqual(curves?.map(({ shape, called = shape }) => called).sort(), ['bend and vibrato', 'mod']);
+});
+
+test('a vibrato never jumps, not where it comes in and not where whole waves end', () => {
+  for (const waves of [1, 3, 6]) for (const line of ['0 ~ 30 _', '30 _ 0 _', '0 30 ~ 0']) for (const late of [0, 40]) {
+    const text = `late ${late}\nvibrato ${waves}\n1 | D3 |\n1 vibrato | ${line} |`;
+    const steepest = (30 * 2 * Math.PI * waves * 15) / 960 + 0.5; // of the wave itself, in the 15 ticks between two steps
+    const all = cents(text);
+    for (const [i, [at, c]] of all.entries()) assert.ok(Math.abs(c - (all[i - 1]?.[1] ?? 0)) < steepest, `${text}: ${c} at ${at}`);
+  }
+});
+
 test('mistakes are named with their line and bar, and say how to go on', () => {
   const mistakes: [string, RegExp][] = [
     ['1 bend | 0 ~ 3 _ |', /^line 1, bar 1: 3 is outside -2 to 2, which is what bend can do$/],
@@ -68,6 +109,15 @@ test('mistakes are named with their line and bar, and say how to go on', () => {
     ['1 mod | ~ 80 |', /the ~ has no number before it/],
     ['1 mod | _ 80 |', /the _ has nothing before it/],
     ['1 mod | 0 |\n1 mod | 20 |', /^line 2, bar 1: there is a second line for mod here/],
+    ['1 vibrato | 0.3 |', /^line 1, bar 1: vibrato is in whole cents, 100 to a semitone, so 0\.3 won't do\. 30 is a singer's$/],
+    ['1 vibrato | 120 |', /120 is outside 0 to 100, which is what vibrato can do/],
+    ['1 vibrato 4 | 30 |', /how fast a vibrato is goes before the first bar, for the whole part: vibrato 4/],
+    ['vibrato fast\n1 vibrato | 30 |', /^line 1: "vibrato fast" doesn't say how fast\. Write how many waves a quarter note has, 1 to 8/],
+    ['vibrato 30\n1 vibrato | 30 |', /"vibrato 30" doesn't say how fast/],
+    ['vibrato 4\n9 | D3 |', /^vibrato 4 says how fast, but nothing says how far\. Add a line for it, in cents: 9 vibrato \| 30 \|$/],
+    ['9 | D3 |\n9 bend | 0 ~ 2 _ |\n9 vibrato | 0 _ _ 30 |', /^bend and vibrato together go past 2 semitones at bar 9, beat 4\.\d+, and a bend can't\. .*for D3 up to E3, write E3 with bend/],
+    ['1 | C3 |\n1 bend | 0 _ _ ~ |', /^line 2, bar 1: nothing follows the ~, so it glides back to where its line began, and that is 0 too: nothing moves\. End the line on the number it should reach$/],
+    ['1-4 vibrato | 0 _ _ ~ |', /^line 1, bar 2: the ~ before this glides from 0 to 0, so nothing moves\. Put the number it should reach after it\nline 1, bar 4: nothing follows[^\n]*$/], // once, not for every bar
     ['1 pedal | down ~ |', /it can't glide/],
     ['1 pedal | 64 |', /Write down, up, or _/],
     ['1 bend | 0 1 2 |', /has 3 cells, which don't fit 4 beats/],
