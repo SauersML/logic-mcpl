@@ -22,7 +22,7 @@ import { writePartTool } from './tools/write-part.js';
 import { TrackList } from './tracklist.js';
 import type { Wires } from './wires.js';
 
-const SILENT = 'Logic has not said anything yet. It may not be running, or it has no Mackie Control on the MIDI ports "logic-mcpl": '
+const SILENT = 'Logic has not said anything on the MIDI ports "logic-mcpl" yet. If it is running, it may have no Mackie Control there: '
   + 'the person can add one in Logic Pro > Control Surfaces > Setup.';
 
 /**
@@ -44,7 +44,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   let gone = 'problem' in wires ? wires.problem : undefined;
   const about = (session: () => Session) => ({ version: '0.0.1', whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
   if ('problem' in wires) {
-    return new Server(about(() => nothing)).add(sessionTool(() => nothing, async () => [gone]), findTool(texts, sounds, (tool) => tool === 'logic_session')).serve(conn);
+    const server = new Server(about(() => nothing));
+    return server.add(sessionTool(() => nothing, async () => [gone]), findTool(texts, server, sounds)).serve(conn);
   }
 
   const { clock } = wires;
@@ -73,7 +74,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
     transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw),
-    findTool(texts, sounds, (tool) => server.has(tool)),
+    findTool(texts, server, sounds),
   );
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   try {

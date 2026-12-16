@@ -8,6 +8,7 @@ One JSON object on each line.
     in    {"to": "surface", "bytes": "905e7f", "at": 81234.5}
           {"id": 1, "do": "front"}
           {"id": 2, "do": "menu", "path": ["File", "New"], "seen": {what front answered}}
+          {"id": 3, "do": "tracks", "seen": {what front answered}}
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
           {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
@@ -184,9 +185,11 @@ def answer(windows, order):
     try:
         if order["do"] == "front":
             return {"result": windows.front()}
+        if order["do"] == "tracks":
+            return {"result": windows.tracks(order["seen"])}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
-        return {"error": str(why) if order["do"] == "front" else f"{why}. Nothing was pressed."}
+        return {"error": f"{why}. Nothing was pressed." if order["do"] == "menu" else str(why)}
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()
         return {"result": "unknown"} if order["do"] == "menu" else {"error": "the helper program made a mistake"}

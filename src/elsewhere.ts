@@ -15,7 +15,8 @@ const BY_HAND = 'No tool here can do that yet, so ask the person.';
 /** Each thing with a verb or two, as people ask for it. */
 const wishes = (things: string, ...verbs: string[]) => things.split(', ').flatMap((thing) => [thing, ...verbs.map((verb) => `${verb} ${thing}`)]);
 
-export const ELSEWHERE: Elsewhere[] = [
+/** `has` tells which of our own tools this server offers. */
+export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
   {
     name: 'an effect',
     also: [
@@ -37,7 +38,9 @@ export const ELSEWHERE: Elsewhere[] = [
   {
     name: 'a curve',
     also: wishes('automation, volume automation, volume curve, swell, swell up and down, fade in, louder in verse only, pitch bend, slide note, vibrato, change over time', 'draw'),
-    help: `Not a command: whatever changes over time is drawn on the track, once "Show/Hide Automation" has made the curves visible. ${BY_HAND}`,
+    help: has('logic_write_part')
+      ? 'In a part you write, logic_write_part does it: swells, bends, the mod wheel and the pedal. On what is there already, it is drawn by hand, once "Show/Hide Automation" has made the curves visible: ask the person.'
+      : `Not a command: whatever changes over time is drawn on the track, once "Show/Hide Automation" has made the curves visible. ${BY_HAND}`,
   },
   {
     name: 'undo',

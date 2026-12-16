@@ -14,7 +14,8 @@ const FOLDERS = ['/Library/Application Support/com.apple.musicapps.content', joi
 /**
  * Every instrument patch that comes with Logic. The single drums that go into
  * a kit are left out. `here` only if the patch lists what it needs, and all of
- * that is on this Mac; a missing echo room doesn't count, the sound plays without.
+ * that is on this Mac. A missing echo room counts too: whether Logic would play
+ * the sound without it, or ask for a download, nobody has seen yet.
  */
 export function readSounds(app = '/Applications/Logic Pro.app', folders = FOLDERS): Sound[] {
   if (!existsSync(app)) throw new Error(`There is no ${app} on this computer, so nobody can look up its sounds.`);
@@ -28,7 +29,7 @@ export function readSounds(app = '/Applications/Logic Pro.app', folders = FOLDER
       const tags = join(path, 'com.apple.musicapps.tags.plist');
       const { needs, ...rest } = existsSync(tags) ? readTags(readFileSync(tags, 'utf8')) : { words: [], plugIns: [], stack: false };
       const name = entry.name.slice(0, -'.patch'.length);
-      const here = needs?.every((file) => file.includes('/Impulse Responses/') || there(file)) ?? false;
+      const here = needs?.every(there) ?? false;
       sounds.set([...place, name].join('/'), { name, place, here, ...rest });
     }
   };

@@ -129,7 +129,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
   const ui: UiWire = {
     front: () => ask<Front>({ do: 'front' }),
     menu: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'menu', path, seen }, 'unknown'),
-    tracks: async () => { throw new Error("reading the track headers of the real Logic isn't built yet"); },
+    tracks: (seen) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen }),
   };
   return {
     surface: port('surface'),

@@ -135,6 +135,8 @@ export interface Found<T> { thing: T; score: number; whole: boolean; unmet: stri
 export class Finder<T extends Findable> {
   private readonly pages: Page<T>[];
   private readonly seen = new Map<string, number>();
+  /** The pages each word is on. The others needn't be looked at. */
+  private readonly on = new Map<string, Page<T>[]>();
 
   constructor(private readonly things: T[]) {
     this.pages = things.flatMap((thing) => {
@@ -144,7 +146,11 @@ export class Finder<T extends Findable> {
       const around = { places: [...keys, ...menus], menus: new Set(words(menus.join(' '))), help: new Set(words(help)) };
       return [...new Set(names)].map((name) => ({ thing, name: choices(name), harsh: HARSH.test(name.trim()), ...around }));
     });
-    for (const page of this.pages) for (const word of new Set(page.name.flat())) this.seen.set(word, (this.seen.get(word) ?? 0) + 1);
+    for (const page of this.pages) {
+      const named = new Set(page.name.flat());
+      for (const word of named) this.seen.set(word, (this.seen.get(word) ?? 0) + 1);
+      for (const word of new Set([...named, ...page.menus, ...page.help])) this.on.set(word, [...this.on.get(word) ?? [], page]);
+    }
   }
 
   find(wish: string, count = 5): Found<T>[] {
@@ -159,7 +165,7 @@ export class Finder<T extends Findable> {
     const none: Found<T>['unmet'] = [];
     const best = new Map(this.things.map((thing) => [thing, { thing, score: ENOUGH, whole: false, unmet: none }])), justThis = /\b(?:this|these|selected)\b/i.test(wish);
     for (const [i, said] of wordings(wish).entries()) {
-      for (const page of this.pages) {
+      for (const page of new Set(said.flatMap((word) => this.on.get(word) ?? []))) {
         const score = this.score(said, page, strange) * (i ? 0.97 : 1) * (justThis && page.harsh && /\ball\b(?!.*select)/i.test(page.thing.name) ? 0.7 : 1);
         if (score > best.get(page.thing)!.score) best.set(page.thing, { thing: page.thing, score, unmet: this.unmet(wish, said, page), whole: i === 0 && page.name.every((either) => either.some((one) => VAGUE.has(one) || said.includes(one))) });
       }
@@ -222,7 +228,8 @@ function wordings(wish: string): string[][] {
   const texts = [plain(wish).split(' ').filter((word) => !EMPTY.has(word)).join(' ')];
   for (const [said, logic] of SAME) {
     const place = new RegExp(`(^| )${said}(?= |$)`);
-    for (const text of texts.slice(0, 48)) if (place.test(text)) texts.push(text.replace(place, `$1${logic}`));
+    // No more than this in all, or a long wish would take seconds.
+    for (const text of [...texts]) if (texts.length < 64 && place.test(text)) texts.push(text.replace(place, `$1${logic}`));
   }
   return texts.map(words).filter((list) => list.length > 0);
 }
