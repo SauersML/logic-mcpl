@@ -51,6 +51,9 @@ export interface SimOptions {
   apartMs?: number;
 }
 
+/** What becomes of a message on its way. `late`: so many ms, and whatever comes after it waits too, because a MIDI port keeps the order. */
+export type Fate = 'arrives' | 'lost' | 'twice' | { late: number };
+
 const strip = (from: Partial<Strip> & { name: string }): Strip => ({
   kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, notes: [], ...from,
 });
@@ -72,6 +75,12 @@ export class SimLogic {
   /** Which half of an answer comes first. Nobody has measured it, so a test should try both. */
   drawsFirst: Part = 'display';
   front: Front = { typing: false, project: null, title: 'Untitled - Tracks', dialog: null };
+  /**
+   * The gremlin: asked about every message, both ways. Nobody has seen macOS
+   * lose, double or hold up a message between two programs, so this shows what
+   * we survive, not what to expect.
+   */
+  gremlin?: (message: Uint8Array, to: 'surface' | 'logic') => Fate;
 
   private readonly bar: number;
   private readonly countIn: number;
@@ -91,6 +100,8 @@ export class SimLogic {
   private answering = new Set<Part>();
   private dialog?: { buttons: string[]; kind: string };
   private closed = false;
+  private gone = false;
+  private onTheWay = { surface: { count: 0, last: 0 }, logic: { count: 0, last: 0 } }; // messages held up, and when the last of them arrives
   private first = 0; // the strip under the first fader
   private touched = new Set<number>();
   private blinkOn = false;
@@ -110,7 +121,7 @@ export class SimLogic {
     this.first = options.firstStrip ?? 0;
     this.wires = {
       surface: {
-        send: (message) => this.fromSurface(message),
+        send: (message) => this.carry(message, 'logic', () => this.fromSurface(message)),
         onMessage: (listener) => {
           // The greeting comes about a quarter of a second after the port appears [measured].
           if (this.listeners.push(listener) === 1) this.clock.after(260, () => this.greet());
@@ -208,6 +219,13 @@ export class SimLogic {
     this.show();
   }
 
+  /** Logic is gone, in the middle of whatever it was doing. It says nothing to the surface [guess], and nothing reaches it any more. */
+  quit(): void {
+    this.gone = true;
+    this.running = 'stopped';
+    this.place = 0;
+  }
+
   /** Draw the surface again, after a change. Never at once, and in two halves. Many changes at once make one answer. */
   show(): void {
     if (!this.blinking) this.blink();
@@ -255,7 +273,28 @@ export class SimLogic {
   }
 
   private emit(message: Uint8Array): void {
-    if (!this.closed) for (const listener of this.listeners) listener(message);
+    if (this.gone) return;
+    this.carry(message, 'surface', () => {
+      if (!this.closed) for (const listener of this.listeners) listener(message);
+    });
+  }
+
+  private carry(message: Uint8Array, to: 'surface' | 'logic', arrive: () => void): void {
+    const fate = this.gremlin?.(message, to) ?? 'arrives';
+    if (fate === 'lost') return;
+    const line = this.onTheWay[to];
+    const at = Math.max(line.count ? line.last : 0, this.clock.now() + (typeof fate === 'object' ? fate.late : 0));
+    for (let times = fate === 'twice' ? 2 : 1; times > 0; times--) {
+      if (!line.count && at === this.clock.now()) arrive();
+      else {
+        line.count++;
+        line.last = at;
+        this.clock.after(at - this.clock.now(), () => {
+          line.count--;
+          arrive();
+        });
+      }
+    }
   }
 
   private face(): Face {
@@ -358,6 +397,7 @@ export class SimLogic {
 
   private fromSurface(message: Uint8Array): void {
     if (this.closed) throw new Error('A message was sent to Logic after the wires were closed.');
+    if (this.gone) return;
     const [status = 0, a = 0, b = 0] = message;
     if (status === 0xf0) return; // answers to "who are you?"; a surface that Logic knows is greeted without them [measured]
     if (status === 0x90 && a >= 0x68 && a <= 0x70) {
@@ -442,6 +482,7 @@ export class SimLogic {
 
   private fromKeys(message: Uint8Array): void {
     if (this.closed) throw new Error('A note was sent to Logic after the wires were closed.');
+    if (this.gone) return;
     const [status = 0, pitch = 0, velocity = 0] = message;
     const kind = status & 0xf0;
     if (kind !== 0x90 && kind !== 0x80) return;
@@ -466,6 +507,7 @@ export class SimLogic {
   // --- Menus: only what the first goal needs, until we have seen the real names ---
 
   private look(): Front {
+    if (this.gone) throw new Error('Logic is not running.');
     return this.front.typing ? { typing: true } : { ...this.front };
   }
 
