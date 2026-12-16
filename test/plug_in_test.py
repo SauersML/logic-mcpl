@@ -191,6 +191,17 @@ class Knobs(Window):
         self.assertEqual(len(self.read()["knobs"]), 7)
         self.assertEqual(self.mac.pressed, ["open", "100%", "Controls", "100%", "Editor", "close"])
 
+    def test_a_part_that_only_answers_single_questions(self):
+        """As the switches in the first real run."""
+        switch, many = self.rows[10]["AXChildren"][0]["AXChildren"][1], self.mac.many
+        self.mac.many = lambda part, names: dict.fromkeys(names) if part is switch else many(part, names)
+        found = self.read()
+        self.assertEqual((len(found["knobs"]), found["missing"]), (7, 0))
+        self.assertIs(found["knobs"][5]["value"], False)
+        del switch["AXRole"]
+        found = self.read()
+        self.assertEqual((len(found["knobs"]), found["missing"]), (6, 1))
+
     def test_a_row_with_something_unknown_is_counted(self):
         self.rows[:] = [row("Cutoff:", *dial(242.0, "0.484", 500.0)), row("Name:", {"AXRole": "AXTextField", "AXValue": "Lead"})]
         found = self.read()

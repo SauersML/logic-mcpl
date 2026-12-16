@@ -26,13 +26,14 @@ test('a wish is found from the words alone, from where the knob stands and never
     [hertz, 0.5, '1.2 kHz', '1.20 kHz'], [hertz, 0.5, '80 Hz', '80 Hz'], [hertz, 0.5, '1200 Hz', '1.20 kHz'], [level, 0.7, '-12 dB', '-12.0 dB'], [level, 0.7, '-3', '-3.0 dB'],
     [(place) => (place * 1000 / 500).toFixed(3), 0.121, '0.484', '0.484'], [(place) => `${((1 - place) * 200).toFixed(1)} ms`, 0.3, '25 ms', '25.0 ms'],
     [(place) => (place < 0.004 ? 'Off' : `${Math.round(place * 100)} ms`), 0, '40 ms', '40 ms'], [(place) => (place < 0.004 ? 'Off' : `${Math.round(place * 100)} ms`), 0.4, 'off', 'Off'],
+    [(place) => `${(place < 0.6 ? 7 : 8)} dB`, 0.55, '8 dB', '8 dB'], [(place) => `${(place > 0.2 ? 7 : 6)} dB`, 0.4, '6 dB', '6 dB'], // no change at all in the direction that it tries first
     [row('1/4', '1/8', '1/16', '1/32'), 0, '1/16', '1/16'], [hertz, 0.5, '30 % of its range', '159 Hz'],
   ];
   for (const [words, from, wish, shows] of wishes) {
     const { turns, wish: to } = knob(words, from), { done, after } = await to(wish);
     assert.deepEqual([done, after?.shows], [true, shows], wish);
     if (words === level) assert.ok(Math.max(...turns) < 0.98, `${wish}: the volume went up to ${Math.max(...turns)}`);
-    assert.ok(turns.length <= 20, `${wish} took ${turns.length} turns`);
+    assert.ok(turns.length <= 12, `${wish} took ${turns.length} turns`);
   }
   const still = knob(hertz, 0.5);
   assert.equal((await still.wish('632 Hz')).done, true);
