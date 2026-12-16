@@ -3,9 +3,11 @@ import type { Part, Session, Track, Transport } from '../logic.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
 import { playPart, type Played } from '../play.js';
 import type { Tool } from '../server.js';
+import { outOfSight } from '../tracklist.js';
 import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
+import type { Saw } from './add-track.js';
 
 /** A part that ends after this bar is only recorded if the agent has said that it can wait. */
 const SOON = 24;
@@ -16,7 +18,7 @@ const UNEVEN = 20;
  * Records a part, played live, onto a new track of its own. It never touches
  * a track that was there before: if another one would record too, nothing starts.
  */
-export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal): Promise<string> {
+export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal, saw?: Saw): Promise<string> {
   if (part.notes.length === 0) throw new Error('The part has no notes. Nothing was done.');
   const { ui } = wires;
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. Nothing was done.");
@@ -25,11 +27,11 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const seen = await ui.front();
   const later = notNow(seen);
   if (later) throw new Error(`${later}. Nothing was done.`);
-  const { tracks } = await ui.tracks(seen);
-  const listening = othersListening(tracks) ?? withoutHeader(tracks);
+  const before = await ui.tracks(seen);
+  const listening = othersListening(before.tracks) ?? withoutHeader(before);
   if (listening) throw new Error(`${listening}. Nothing was done.`);
 
-  const added = await addTrack(wires, cancelled);
+  const added = await addTrack(wires, cancelled, saw);
   if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No note was played. Look at the track list before you try again, or there may be two.`);
   const { track } = added;
   const called = `track ${track.number}${track.name === undefined ? '' : ` ${quoted(track.name, 60)}`}`;
@@ -49,7 +51,7 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   if (!list.all) throw empty("The track list couldn't be read to its end");
   const [selected, ...more] = list.tracks.filter((one) => one.selected);
   if (!selected || more.length || selected.number !== track.number || selected.name !== track.name) throw empty("It isn't the one selected track, so the notes would go elsewhere");
-  const other = othersListening(list.tracks.filter((one) => one !== selected)) ?? withoutHeader(list.tracks) ?? notReady(desk.transport);
+  const other = othersListening(list.tracks.filter((one) => one !== selected)) ?? withoutHeader(list) ?? notReady(desk.transport);
   if (other) throw empty(other);
   if (cancelled.aborted) throw empty('Cancelled');
   const take = await desk.record().catch(refused);
@@ -127,23 +129,16 @@ function othersListening(tracks: Track[]): string | undefined {
     : `It isn't known whether these are armed, and then the notes would be recorded there too: ${names}`;
 }
 
-/** Such tracks leave gaps in the numbers. At the end of the list nobody would notice. */
-function withoutHeader(tracks: Track[]): string | undefined {
-  const gaps: string[] = [];
-  let next = 1;
-  for (const { number } of tracks) {
-    if (number > next) gaps.push(number - next === 1 ? `${next}` : `${next}-${number - 1}`);
-    next = number + 1;
-  }
-  if (gaps.length === 0) return undefined;
-  return `Logic's window doesn't show these tracks: ${gaps.join(', ')}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
+function withoutHeader(list: Parameters<typeof outOfSight>[0]): string | undefined {
+  const numbers = outOfSight(list);
+  return numbers && `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
 }
 
 function bars({ from, bars: count }: Part): string {
   return count === 1 ? `bar ${from}` : `bars ${from}-${from + count - 1}`;
 }
 
-export function writePartTool(wires: Wires, desk: Desk, session: () => Session): Tool {
+export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw): Tool {
   return {
     name: 'logic_write_part',
     description: 'Write notes into the song: they are recorded, played live, onto a new software instrument track below the selected one. '
@@ -161,7 +156,7 @@ export function writePartTool(wires: Wires, desk: Desk, session: () => Session):
       const part = parsePart(text);
       const last = part.from + part.bars - 1;
       if (last > SOON && !canWait) throw new Error(`This would record from bar 1 to the end of bar ${last}${duration(last, part.time, session().tempo)}. If that is fine, call again with canWait: true. Nothing was done.`);
-      return writePart(part, wires, desk, cancelled);
+      return writePart(part, wires, desk, cancelled, saw);
     },
   };
 }

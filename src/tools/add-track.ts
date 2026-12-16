@@ -12,18 +12,22 @@ export type Added =
   /** Pressed, and not seen what came of it. */
   | { unknown: string };
 
+/** Told each list of tracks that was read. `ours`: the only difference to the one before is the new track. */
+export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ours: boolean) => void;
+
 /**
  * Adds an empty software instrument track below the selected one. Presses
  * once, and says it is there only when Logic's own track list shows it.
  * Throws if nothing was done.
  */
-export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal): Promise<Added> {
+export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}): Promise<Added> {
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. Nothing was done.");
   const seen = await ui.front();
   const why = notNow(seen);
   if (why) throw new Error(`${why}. Nothing was done.`);
   const before = await ui.tracks(seen);
   if (!before.all) throw new Error("The track list couldn't be read to its end. Nothing was done.");
+  saw(seen, before, false);
   if (before.tracks.length > 0 && before.tracks.filter((track) => track.selected).length !== 1) {
     throw new Error('A new track goes below the selected one, and not exactly one is selected. Nothing was done.');
   }
@@ -34,7 +38,7 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
   for (const wait of LOOKS) {
     await pause(clock, wait);
     if (cancelled.aborted) break;
-    const look = await lookFor(ui, before.tracks, seen);
+    const look = await lookFor(ui, before.tracks, seen, saw);
     if (typeof look !== 'string') return { track: look };
     missing = look;
   }
@@ -42,14 +46,17 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
 }
 
 /** The new track, or why it can't be told. */
-async function lookFor(ui: UiWire, before: Track[], home: Front): Promise<Track | string> {
+async function lookFor(ui: UiWire, before: Track[], home: Front, saw: Saw): Promise<Track | string> {
   try {
     const now = await ui.front();
     const why = notNow(now);
     if (why) return `the track list was left alone. ${why}`;
     if (!sameProject(now, home)) return 'another project is in front now';
-    const { tracks, all } = await ui.tracks(now);
-    return all ? newcomer(before, tracks) : "the track list couldn't be read to its end";
+    const list = await ui.tracks(now);
+    if (!list.all) return "the track list couldn't be read to its end";
+    const found = newcomer(before, list.tracks);
+    if (typeof found !== 'string') saw(now, list, true);
+    return found;
   } catch (error) {
     return `the track list can't be read (${error instanceof Error ? error.message : String(error)})`;
   }
@@ -90,14 +97,14 @@ function pause(clock: Clock, ms: number): Promise<void> {
   return new Promise((resolve) => clock.after(ms, resolve));
 }
 
-export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>): Tool {
+export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw): Tool {
   return {
     name: 'logic_add_track',
     description: 'Add an empty software instrument track below the selected one. It gets the instrument Logic gives new tracks; '
       + 'choosing one is not possible yet, so tell the person if it matters.',
     effect: 'edits',
     run: async (_args, cancelled) => {
-      const added = await addTrack(wires, cancelled);
+      const added = await addTrack(wires, cancelled, saw);
       if ('unknown' in added) throw new Error(`Unknown: the menu item was pressed once, but ${added.unknown}. Look at the track list before you try again, or there may be two.`);
       const { number, name, selected } = added.track;
       return `Track ${number}${name === undefined ? '' : ` ${quoted(name, 60)}`} is new and empty${selected ? ', and selected' : ''}. Its instrument was not chosen by us. Any track below it has moved down by one.`;

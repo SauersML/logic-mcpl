@@ -8,6 +8,23 @@ import type { State } from './state.js';
 import { duration, quoted } from './view.js';
 import type { Clock, Front, UiWire } from './wires.js';
 
+type List = Awaited<ReturnType<UiWire['tracks']>>;
+
+/** Whether the last header is a closed stack. Then nobody can see how many tracks come after it. */
+const endsShut = ({ tracks, shut = [] }: List) => tracks.length > 0 && shut.includes(tracks.at(-1)!.number);
+
+/** The numbers of the tracks without a header, such as "3, 5-6, 9 and on". They leave gaps. */
+export function outOfSight(list: List): string | undefined {
+  const gaps: string[] = [];
+  let next = 1;
+  for (const { number } of list.tracks) {
+    if (number > next) gaps.push(number - next === 1 ? `${next}` : `${next}-${number - 1}`);
+    next = number + 1;
+  }
+  if (endsShut(list)) gaps.push(`${next} and on`);
+  return gaps.join(', ') || undefined;
+}
+
 export class TrackList {
   private project?: string;
   private readAt?: number;
@@ -36,16 +53,19 @@ export class TrackList {
       if (front.typing) return this.old('Someone is typing in Logic');
       if (front.typing === undefined) return this.old("It can't be seen whether someone is typing in Logic");
       if (front.dialog) return this.old(`Logic shows a dialog, ${quoted(front.dialog, 200)}`);
-      const { tracks, all, shut = [] } = await this.ui.tracks(front);
-      const last = tracks.at(-1)?.number;
-      const open = last === undefined || !shut.includes(last);
-      this.takeProject(front);
-      this.takeTracks(tracks, all && open);
-      this.readAt = this.clock.now();
-      return all ? this.hidden(tracks, open) : 'The list of tracks could not be read to its end.';
+      const list = await this.ui.tracks(front);
+      this.saw(front, list);
+      return list.all ? this.hidden(list) : 'The list of tracks could not be read to its end.';
     } catch (error) {
       return this.old(`Logic's window can't be read (${error instanceof Error ? error.message : String(error)})`);
     }
+  }
+
+  /** Also for a tool that has read the list itself. `ours`: all that is different since the last time is that tool's doing. */
+  saw(front: Front, list: List, ours = false): void {
+    this.takeProject(front);
+    this.takeTracks(list.tracks, list.all && !endsShut(list), ours);
+    this.readAt = this.clock.now();
   }
 
   old(why: string): string {
@@ -67,17 +87,9 @@ export class TrackList {
     this.state.heard('window', { song: { project: name } });
   }
 
-  /** Tracks without a header leave gaps in the numbers, except at the end of the list. `open`: it doesn't end with a closed stack. */
-  private hidden(tracks: Track[], open: boolean): string | undefined {
-    const gaps: string[] = [];
-    let next = 1;
-    for (const { number } of tracks) {
-      if (number > next) gaps.push(number - next === 1 ? `${next}` : `${next}-${number - 1}`);
-      next = number + 1;
-    }
-    if (!open) gaps.push(`${next} and on`);
-    if (gaps.length === 0) return undefined;
-    return `Logic's window doesn't show these tracks: ${gaps.join(', ')}. They may be hidden or in a closed stack, and what is listed for them may be old.`;
+  private hidden(list: List): string | undefined {
+    const numbers = outOfSight(list);
+    return numbers && `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and what is listed for them may be old.`;
   }
 
   /**
@@ -85,7 +97,7 @@ export class TrackList {
    * has moved, a number is still the same track only if its name is the same,
    * and the only one.
    */
-  private takeTracks(tracks: Track[], all: boolean): void {
+  private takeTracks(tracks: Track[], all: boolean, ours: boolean): void {
     const { state } = this;
     const before = new Map(state.session.tracks.map(({ number }) => [number, state.last(number, 'name')]));
     const [end, now] = [lastOf(before.keys()), lastOf(tracks.map((t) => t.number))];
@@ -100,8 +112,8 @@ export class TrackList {
       // Its name stands once in the old list and once in the new.
       || (before.get(number) === name && name !== undefined && names.filter((other) => other === name).length === 2);
     for (const track of tracks) {
-      if (same(track)) state.heard('window', { track });
-      else state.replaced('window', track);
+      if (same(track)) state.heard('window', { track }, { ours });
+      else state.replaced('window', track, { ours });
     }
     // One that is only out of sight keeps what we knew.
     if (moved) for (const number of before.keys()) if (!tracks.some((t) => t.number === number)) state.forget(number);
