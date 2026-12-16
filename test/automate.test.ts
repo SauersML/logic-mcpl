@@ -21,7 +21,7 @@ async function studio(change: (logic: SimLogic) => void = () => {}, options: Sim
 
 test('a climb, and the line meets the old one at both ends', async () => {
   const { line, drawn, hangUp, logic } = await studio();
-  assert.equal(await line(), 'The volume of track 2 "Bass" moves now, as a line on the track: 5.1 -12.0 dB, 5.3 -12.0 dB ~ 6.3 0.0 dB, 7.1 -4.0 dB as before. '
+  assert.equal(await line(), 'The volume of track 2 "Bass" moves now, as a line on the track: 5.1 -12.0 dB, 5.3 -12.0 dB ~ 6.3 0.0 dB, 7.1 as before (-4.0 dB). '
     + 'Logic has shown it so at 7 places. Before, it was -4.0 dB there.');
   assert.deepEqual(drawn(2), [[4 * BAR - 1, -4], [4 * BAR, -12], [4 * BAR + 1920, -12], [5 * BAR + 1920, 0], [6 * BAR - 1, 0], [6 * BAR, -4]]);
   for (const track of [1, 3]) assert.deepEqual(drawn(track), []);
@@ -42,7 +42,7 @@ test('a fade at the end of the song stays down, and the name alone is enough', a
 
 test('pan, from bar 1 on, with a jump', async () => {
   const { line, drawn, hangUp } = await studio();
-  assert.match(await line({ what: 'pan', curve: '1 | L30 _ R20 _ |' }), /^The pan of track 2 "Bass" moves now, as a line on the track: 1\.1 L30, 1\.3 R20, 2\.1 C as before\. Logic has shown it so at \d places\. Before, it was C there\.$/);
+  assert.match(await line({ what: 'pan', curve: '1 | L30 _ R20 _ |' }), /^The pan of track 2 "Bass" moves now, as a line on the track: 1\.1 L30, 1\.3 R20, 2\.1 as before \(C\)\. Logic has shown it so at \d places\. Before, it was C there\.$/);
   assert.deepEqual(drawn(2, 'Pan'), [[0, -30], [1919, -30], [1920, 20], [BAR - 1, 20], [BAR, 0]]);
   assert.deepEqual(drawn(2), []);
   await hangUp();
@@ -50,14 +50,14 @@ test('pan, from bar 1 on, with a jump', async () => {
 
 test('a bar written for several comes again in each', async () => {
   const { line, drawn, hangUp } = await studio();
-  assert.match(await line({ curve: '5-7 | -12 ~ 0 _ |' }), /: 5\.1 -12\.0 dB, 5\.2 -12\.0 dB ~ 5\.3 0\.0 dB, 6\.1 -12\.0 dB, 6\.2 .* ~ 7\.3 0\.0 dB, 8\.1 -4\.0 dB as before\./);
+  assert.match(await line({ curve: '5-7 | -12 ~ 0 _ |' }), /: 5\.1 -12\.0 dB, 5\.2 -12\.0 dB ~ 5\.3 0\.0 dB, 6\.1 -12\.0 dB, 6\.2 .* ~ 7\.3 0\.0 dB, 8\.1 as before \(-4\.0 dB\)\./);
   assert.equal(drawn(2).length, 1 + 3 * 4 + 1);
   await hangUp();
 });
 
 test('in 3/4 the beats are where the song has them', async () => {
   const { line, drawn, hangUp } = await studio(undefined, { tracks: ['Drums', 'Bass'], beatsPerBar: 3 });
-  assert.match(await line({ curve: 'time 3/4\n5 | -12 ~ 0 |' }), /: 5\.1 -12\.0 dB, 5\.2 -12\.0 dB ~ 5\.3 0\.0 dB, 6\.1 0\.0 dB as before\./);
+  assert.match(await line({ curve: 'time 3/4\n5 | -12 ~ 0 |' }), /: 5\.1 -12\.0 dB, 5\.2 -12\.0 dB ~ 5\.3 0\.0 dB, 6\.1 as before \(0\.0 dB\)\./);
   assert.equal(drawn(2)[1]![0], 4 * 3 * 960);
   assert.match(await line({ curve: '9 | -12 ~ 0 _ |' }), /Perhaps the song is in another time than 4 beats a bar\. Nothing was drawn\./);
   await hangUp();
@@ -182,10 +182,49 @@ test('a line that Logic does not follow is no success', async () => {
   await hangUp();
 });
 
+/** Bars 1 to 45 of a waltz, for a guitar that leads and steps back again. */
+const WALTZ = `time 3/4
+  1 -3 ~ 13 -3 ~ 20.2 -3.5 ~ 21 -3 ~ 24.2 -2 ~ 25.3 -0.5
+  ~ 27 -2 ~ 28.3 -4 ~ 31 -3 ~ 38.2 -4 ~ 39 -5 ~ 46 -7`;
+
+test('a slow line over a whole song, written as places, and taken to another track as the answer said it', async () => {
+  const { line, drawn, hangUp } = await studio(undefined, { tracks: ['Drums', 'Bass', 'Strings'], beatsPerBar: 3 });
+  const said = await line({ curve: WALTZ });
+  assert.match(said, /^The volume of track 2 "Bass" moves now, as a line on the track: 1\.1 -3\.0 dB ~ 13\.1 -3\.0 dB ~ 20\.2 -3\.5 dB ~ .* ~ 46\.1 -7\.0 dB, and stays there to the end of the song\. Logic has shown it so at 22 places\. Before, it was 0\.0 dB there\.$/);
+  const beat = (bar: number, of = 1) => ((bar - 1) * 3 + of - 1) * 960;
+  assert.deepEqual(drawn(2).map(([at]) => at), [beat(1), beat(13), beat(20, 2), beat(21), beat(24, 2), beat(25, 3), beat(27), beat(28, 3), beat(31), beat(38, 2), beat(39), beat(46)]);
+  const again = /on the track: (.*)\. Logic has shown/.exec(said)![1]!;
+  assert.match(await line({ track: 3, name: 'Strings', curve: `time 3/4\n${again}` }), /^The volume of track 3 "Strings" moves now/);
+  assert.deepEqual(drawn(3), drawn(2));
+  await hangUp();
+});
+
+test('places go back to what was there, at once or in a slope', async () => {
+  const { line, drawn, hangUp } = await studio();
+  assert.match(await line({ curve: '5 -12 ~ 6 0, 7 as before\n9.3 -20 ~ 10 as before' }), /: 5\.1 -12\.0 dB ~ 6\.1 0\.0 dB, 7\.1 as before \(-4\.0 dB\); 9\.3 -20\.0 dB ~ 10\.1 as before \(-4\.0 dB\)\. /);
+  assert.deepEqual(drawn(2), [[4 * BAR - 1, -4], [4 * BAR, -12], [5 * BAR, 0], [6 * BAR - 1, 0], [6 * BAR, -4], [8 * BAR + 1919, -4], [8 * BAR + 1920, -20], [9 * BAR, -4]]);
+  await hangUp();
+});
+
+test('a song whose time is known needs no time in the line', async () => {
+  const { line, drawn, hangUp, ask, logic } = await studio();
+  assert.match(await ask('logic_new_song', { name: 'Waltz', tempo: 78, time: '3/4' }), /3\/4/);
+  await ask('logic_add_track', {});
+  const { name } = logic.selected;
+  const track = logic.tracks.indexOf(logic.selected) + 1;
+  assert.match(await line({ track, name, curve: '5.4 -6' }), /beats in a bar go from 1 to 3/);
+  assert.match(await line({ track, name, curve: '5.3 -6, 6 as before' }), /: 5\.3 -6\.0 dB, 6\.1 as before \(0\.0 dB\)\. /);
+  assert.deepEqual(drawn(track)[1], [14 * 960, -6]);
+  await hangUp();
+});
+
 test('every example in the notation works', () => {
-  const examples = LINE_NOTATION.split('\n').filter((line) => /^ {2}\d+(-\d*)? \|/.test(line)).join('\n');
-  const { stretches } = parseLine('volume', examples);
-  assert.deepEqual(stretches.map(({ from, until }) => [from / BAR + 1, until === undefined ? undefined : until / BAR + 1]), [[9, 14], [17, undefined]]);
+  const [places, more, ...bars] = LINE_NOTATION.split('\n').filter((line) => /^ {2}\d/.test(line));
+  assert.equal(parseLine('volume', places!).stretches[0]!.points.length, 5);
+  assert.deepEqual(parseLine('volume', more!).stretches.map(({ from, until }) => [from / BAR + 1, until! / BAR + 1]), [[9, 17]]);
+  assert.equal(parseLine('volume', '9.3.2.21 -6').stretches[0]!.from, 8 * BAR + 2 * 960 + 240 + 20);
+  const { stretches } = parseLine('volume', bars.join('\n'));
+  assert.deepEqual(stretches.map(({ from, until }) => [from / BAR + 1, until === undefined ? undefined : until / BAR + 1]), [[9, undefined]]);
   const two = parseLine('volume', '17- | 0 _ ~ ~ | -6 |').stretches[0]!;
   assert.deepEqual([two.until, two.points.at(-1)], [undefined, { at: 17 * BAR, value: -6, glides: false }]);
   assert.deepEqual(marksOf(parseLine('volume', '1 | -12 0 ~ ~ |').stretches[0]!, () => -4).map(({ value }) => value), [-12, -12, 0, 0, -12, -4]);
@@ -205,7 +244,18 @@ test('mistakes are named with their place', () => {
   assert.match(said('volume', '5 | ~ 0 |'), /no number before it to glide from/);
   assert.match(said('volume', '5 | 0 |\n5 | -6 |'), /a second line for volume here/);
   assert.match(said('volume', '5- | 0 |\n9 | -6 |'), /bar 5 goes to the end of the song, so no later bar/);
-  assert.match(said('volume', ''), /there are no bars in it/);
+  assert.match(said('volume', ''), /there is no place in it/);
+  assert.match(said('volume', '|'), /is not a bar/);
+  assert.match(said('volume', 'fade out over 8 bars'), /^"fade out over 8 bars" is not a place with a value\. Write 13\.2 -6 for bar 13, beat 2; or write whole bars/);
+  assert.match(said('volume', '5.5 0'), /^there is no place 5\.5: beats in a bar go from 1 to 4\. Another time/);
+  assert.match(said('volume', '5 0, 4 -6, 7 20%'), /^"4 -6" is not after the place before it\n"20%" is not a volume/);
+  assert.match(said('volume', '5 0 ~'), /^the last ~ leads nowhere/);
+  assert.match(said('volume', '~ 5 0'), /^a ~ needs a place before it/);
+  assert.match(said('volume', '5 as before'), /none has begun/);
+  assert.match(said('volume', '5 0, 6 as before ~ 7 0'), /can't glide on/);
+  assert.match(said('volume', '5 0\ntime 3/4'), /must come before the first place/);
+  assert.match(said('volume', 'time 3/5\n5 0'), /"3\/5" is not a time signature/);
+  assert.match(said('pan', '5 0, and stays there to the end of the song, 9 C'), /^"9 C" comes after the line has gone to the end/);
   assert.equal(said('volume', '# loud\n5 | 0 dB ~ ~ -inf |'), 'fine');
 });
 

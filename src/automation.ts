@@ -7,16 +7,24 @@ import { decibels, panned } from './view.js';
 export type Moving = 'volume' | 'pan';
 
 /** What an agent reads before it writes a line. The tests check that its examples work. */
-export const LINE_NOTATION = `One line per bar, or per run of bars. The cells in a bar share it equally, as in logic_write_part. It stays on a number for that cell, and on through _. It moves only in ~ cells, in one straight glide to the next number:
+export const LINE_NOTATION = `Values: volume in dB, 6 at most, like 0 or -4.5, and -inf for silence; pan from L64 to R63, and C is the middle.
+
+Write a line that moves slowly as places: bar, or bar.beat, and the value there. ~ is one straight slope to the next place, a comma stays until there and jumps. After the last place it stays to the end of the song, or goes back to what it was with "as before":
+
+  1 -3 ~ 20.2 -3.5 ~ 25.3 -0.5 ~ 28 -4, 31 -3
+  9 -12 ~ 13 0, 17 as before
+
+20.2 is bar 20, beat 2, and not a fifth of a bar; 20.2.3 is its third sixteenth.
+
+Write a pattern in bars. The cells in a bar share it equally, as in logic_write_part. It stays on a number for that cell, and on through _. It moves only in ~ cells, to the next number:
 
   9-12 | -12 ~ ~ ~ | ~ | ~ | ~ ~ ~ 0 |
-  13 | 0 _ _ -inf |
+  13-16 | -12 ~ 0 _ |
   17- | -6 |
 
-  volume   in dB, 6 at most: 0, -4.5, or -inf for silence. "-6 dB" is fine too
-  pan      L64 to R63, and C is the middle
+The first line is one climb over four bars. One bar that is written for several comes again in each, so the second pumps four times. A ~ at the end of a line glides to what the next bar begins with, or if none follows, back to its own line's first number. "17-" is from bar 17 to the end of the song.
 
-The first line is one climb over four bars. One bar that is written for several comes again in each: 1-8 | -12 ~ 0 _ | pumps eight times. A ~ at the end of a line glides to what the next bar begins with, or if none follows, back to its own line's first number. "17-" is from bar 17 to the end of the song. Bars you don't write stay as they are: here, in bars 14 to 16 it is where it was before. A song that isn't in 4/4 needs its time first, on a line of its own: time 3/4.`;
+Bars you don't write stay as they are. If the song isn't in 4/4, begin with its time, on a line of its own: time 3/4.`;
 
 const LAST_BAR = 9999;
 
@@ -26,8 +34,9 @@ export const SCALES: Record<Moving, Scale & { /** As people write it. */ say(val
   volume: {
     called: 'volume',
     read(text) {
-      if (/^-(inf|oo|∞)$/i.test(text)) return -Infinity;
-      const db = numberIn(text.replace(/dB$/i, ''));
+      const bare = text.replace(/\s*dB$/i, '');
+      if (/^-(inf|oo|∞)$/i.test(bare)) return -Infinity;
+      const db = numberIn(bare);
       if (Number.isNaN(db)) throw new Error(`"${text}" is not a volume. Write dB, like -6, or -inf for silence; ~ glides to the next number, and _ stays`);
       if (db > 6 || db < -60) throw new Error(`${text} is outside -60 to 6 dB${db < -60 ? '. For silence write -inf' : ", which is the top of Logic's fader"}`);
       return db;
@@ -52,6 +61,7 @@ export interface Stretch {
   from: number;
   /** Where the old line goes on. Missing if ours goes to the end of the song. */
   until?: number;
+  /** If the last one glides, it is to where the old line goes on. */
   points: Point[];
 }
 
@@ -62,11 +72,82 @@ export interface Written {
   stretches: Stretch[];
 }
 
-/** Reads a line. Throws a NotationError that names every mistake. */
-export function parseLine(what: Moving, text: string): Written {
+/** Reads a line, in either way of writing it. `time` is the song's, if the text doesn't say it. Throws a NotationError that names every mistake. */
+export function parseLine(what: Moving, text: string, time = '4/4'): Written {
+  return text.includes('|') ? parseBars(what, text, time) : parsePlaces(what, text, time);
+}
+
+const TO_THE_END = 'stays there to the end of the song';
+
+/** "9 -12 ~ 13 0, 17 as before". A new line is as good as a comma. It also reads what stretchText() has written. */
+function parsePlaces(what: Moving, text: string, time: string): Written {
+  const wrong: string[] = [];
+  let written = '';
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const [, setting] = /^time\s+(\S+)$/.exec(line) ?? [];
+    if (setting && written) wrong.push(`"${line}" must come before the first place`);
+    else if (setting) time = setting;
+    else written += (/(^|[~,;])$/.test(written) || /^[~,;]/.test(line) ? '' : ',') + line;
+  }
+  const { bar, beats } = meter(time);
+  const song = { bar, beat: bar / beats };
+
+  const stretches: Stretch[] = [];
+  let mine: Stretch | undefined; // the one that has no end yet
+  let last = -1;
+  let ended = false;
+  for (const [, said, sign] of written.matchAll(/([^~,;]*)([~,;]|$)/g)) {
+    const piece = said!.trim();
+    if (!piece) {
+      if (sign === '~') wrong.push(`a ~ needs a place before it`);
+      continue;
+    }
+    const glides = sign === '~';
+    try {
+      if (ended) throw new Error(`"${piece}" comes after the line has gone to the end of the song`);
+      if (mine && piece === `and ${TO_THE_END}`) {
+        ended = true;
+        continue;
+      }
+      const [, where, value] = /^(\d+(?:\.\d+){0,3})\s+(\S.*)$/.exec(piece) ?? [];
+      if (!where || !value) throw new Error(`"${piece}" is not a place with a value. Write 13.2 -6 for bar 13, beat 2; or write whole bars, like 13 | -6 ~ 0 _ |`);
+      const at = placed(where, song);
+      if (at <= last) throw new Error(`"${piece}" is not after the place before it`);
+      last = at;
+      if (/^as before\b/.test(value)) {
+        if (!mine) throw new Error(`"${piece}" ends a line, and none has begun`);
+        if (glides) throw new Error(`"${piece}" can't glide on. Write the value it has there instead`);
+        mine.until = at;
+        mine = undefined;
+        continue;
+      }
+      if (!mine) stretches.push(mine = { from: at, points: [] });
+      mine.points.push({ at, value: SCALES[what].read(value), glides });
+    } catch (error) {
+      wrong.push((error as Error).message);
+    }
+  }
+  if (!wrong.length && mine?.points.at(-1)!.glides) wrong.push('the last ~ leads nowhere. Write a place after it');
+  if (!wrong.length && !stretches.length) wrong.push('there is no place in it. Write one like 13.2 -6, or bars like 9 | -6 ~ 0 _ |');
+  if (wrong.length) throw new NotationError(wrong.join('\n'));
+  return { ...song, stretches };
+}
+
+/** "13.2.1.20" in ticks. */
+function placed(where: string, { bar, beat }: Pick<Written, 'bar' | 'beat'>): number {
+  const [bars = 1, beats = 1, sixteenths = 1, ticks = 1] = where.split('.').map(Number);
+  const most = [LAST_BAR, bar / beat, Math.ceil(beat / 240), 240];
+  for (const [i, n] of [bars, beats, sixteenths, ticks].entries()) {
+    if (n < 1 || n > most[i]!) throw new Error(`there is no place ${where}: ${['bars', 'beats in a bar', 'sixteenths in a beat', 'ticks in a sixteenth'][i]} go from 1 to ${most[i]}${i === 1 ? '. Another time signature is written first, like: time 3/4' : ''}`);
+  }
+  return (bars - 1) * bar + (beats - 1) * beat + (sixteenths - 1) * 240 + ticks - 1;
+}
+
+function parseBars(what: Moving, text: string, time: string): Written {
   const wrong: string[] = [];
   const cells: ShapeCell[] = [];
-  let time = '4/4';
   let open: number | undefined; // the bar from which on it goes to the end of the song
 
   for (const [i, raw] of text.split('\n').entries()) {
@@ -162,7 +243,7 @@ export function marksOf({ from, until, points }: Stretch, old: (at: number) => n
     if (until === undefined || at < until) add(at, value); // a ~ at the very end arrives just before the old line, below
   }
   if (until !== undefined) {
-    add(until - 1, points.at(-1)!.value);
+    if (!points.at(-1)!.glides) add(until - 1, points.at(-1)!.value);
     add(until, old(until));
   }
   // Between two of the same height, a third says nothing. Nor does the last one if nothing comes after it.
@@ -175,13 +256,13 @@ export function marksOf({ from, until, points }: Stretch, old: (at: number) => n
 /** The most places that are told one by one. */
 const TOLD = 16;
 
-/** A stretch in words: "13.1 0.0 dB ~ 16.4 -∞ dB, 17.1 0.0 dB as before". A ~ is a slope, a comma a jump. */
+/** A stretch as places, in the notation above: "13.1 0.0 dB ~ 16.4 -∞ dB, 17.1 as before (0.0 dB)". So it can be written on another track as it is. */
 export function stretchText(what: Moving, { points, until }: Stretch, old: (at: number) => number, written: Pick<Written, 'bar' | 'beat'>): string {
   const { say } = SCALES[what];
   const told = points.filter(({ value, glides }, i) => glides || value !== points[i - 1]?.value || points[i - 1]!.glides);
   const text = told.slice(0, TOLD).map(({ at, value }, i) => `${i === 0 ? '' : told[i - 1]!.glides ? ' ~ ' : ', '}${placeText(at, written)} ${say(value)}`).join('');
   const more = told.length > TOLD ? `, and so on, ${told.length} places in all` : '';
-  return `${text}${more}, ${until === undefined ? 'and stays there to the end of the song' : `${placeText(until, written)} ${say(old(until))} as before`}`;
+  return `${text}${more}${points.at(-1)!.glides ? ' ~ ' : ', '}${until === undefined ? `and ${TO_THE_END}` : `${placeText(until, written)} as before (${say(old(until))})`}`;
 }
 
 /** "13.1" for a beat; "13.1.3" and "13.1.3.20" where that isn't enough. */
