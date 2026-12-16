@@ -78,18 +78,20 @@ export class Clips {
 
   /**
    * The person has ended a playback, and `where` says what was played. Returns
-   * what is worth telling; where in it the output clipped, nobody knows. The peak begins anew with each start [seen in Logic
-   * 13], but a light that shows what it showed before may still be the old one,
-   * and if nobody knows what it showed before, it may be, too.
+   * what is worth telling; where in it the output clipped, nobody knows. The
+   * peak begins anew with each start [seen in Logic 13]. Whether the light goes
+   * out then, nobody has seen, so it counts only with a peak that can have lit
+   * it: one that is there, that isn't below 0, and that isn't the same as
+   * before. If nobody knows what was there before, it may be an old light, too.
    */
   async ended(where: string): Promise<News | undefined> {
     const { before } = this;
     const now = await this.after;
-    if (!before || !now?.output.clipped) return undefined;
+    if (!before || !now?.output.clipped || (now.output.db ?? -Infinity) < 0) return undefined; // 0.0 can be a little more, rounded
     const [{ output: old }, { output }] = [before, now];
     if (!sameProject(before.front, now.front) || old.name !== output.name || (old.clipped && old.db === output.db)) return undefined;
     const who = output.name === 'Stereo Out' ? 'The output' : `The output ${quoted(output.name, 60)}`;
-    const how = [output.db !== undefined && `: peak ${decibels(output.db)} dB`, where && ` (played: ${where})`].filter(Boolean).join('');
+    const how = [`: peak ${decibels(output.db!)} dB`, where && ` (played: ${where})`].filter(Boolean).join('');
     return { text: `${who} clipped${how}.`, tags: ['logic:clip'], level: 'companion' };
   }
 }

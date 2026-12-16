@@ -177,6 +177,8 @@ export class SimLogic {
   private recordFrom = 0;
   private ticking?: () => void;
   private readonly peaks = new Map<Strip, number>();
+  /** Strips whose clip light is on from before, whatever their peak says now. Whether Logic leaves it on when it begins to play, nobody has seen. */
+  readonly stillLit = new Set<Strip>();
   private held = new Map<number, { at: number; velocity: number; onto: Strip[] }>();
 
   // The surface.
@@ -946,7 +948,7 @@ export class SimLogic {
   }
 
   private levelOf(one: Strip): Peak {
-    return { name: one.name, db: this.peaks.get(one), clipped: (this.peaks.get(one) ?? 0) > 0 };
+    return { name: one.name, db: this.peaks.get(one), clipped: this.stillLit.has(one) || (this.peaks.get(one) ?? 0) > 0 };
   }
 
   /** Below the selected track [manual], and then selected. "Audio 3" is the third audio track [measured]; for the others see `newInstrument`. */
