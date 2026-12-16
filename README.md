@@ -10,7 +10,7 @@ It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way 
 
 **Early. Try it on a copy of a project.** On one Mac with Logic Pro 13.0.1 it has connected and read where the playhead stands. It hasn't pressed a button in a real Logic yet. Everything else is tested only against a simulated Logic, made from public documentation and other people's measurements.
 
-Built so far: looking at the session, play and stop, listening for what happens, and adding a track. Writing parts, levels, plug-ins and bouncing are on their way.
+What it offers today: looking at the session, play, stop and record, and listening for what happens. Adding tracks and writing parts are written but not switched on yet. Levels, sounds, plug-ins and bouncing are on their way.
 
 ## Moving in
 
