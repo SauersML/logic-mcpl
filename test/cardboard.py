@@ -95,14 +95,15 @@ def roll(*notes, legend=("Eight notes", "on Track Nylon Fingered Guitar"), shows
         part("AXScrollArea", None, part("AXLayoutArea", "Piano Roll", *[part("AXLayoutItem", note, *handles) for note in notes]), part("AXScrollBar", None)))))
 
 
-def event_list(*rows, items=None, region="Eight notes", front="Event", off=()):
-    """The List Editors, as printed from Logic 13.0.1, without most of their knobs. A row: where, kind, number, how that is written, value, and its length or what it controls."""
+def event_list(*rows, items=None, region="Eight notes", front="Event", off=(), muted=()):
+    """The List Editors, as printed from Logic 13.0.1, without most of their knobs. A row: where, kind, number, how that is written, value, and its length or what it controls.
+    `muted`: which rows are, counted from 0. What Logic puts into that cell then is a guess."""
     part = lambda role, name=None, *inside, **more: {"AXRole": role, "AXDescription": name, "AXChildren": list(inside), **more}
     slider = lambda value, says: part("AXSlider", None, AXValue=float(value), AXValueDescription=str(says))
     cell = lambda *inside: part("AXCell", None, *inside)
     silent = {"AXRole": "AXCell", "AXChildren": Unread("Logic did not say what AXChildren is (error -25200)", -25200)}
-    listed = [part("AXRow", None, silent, silent, cell(part("AXGroup", f"{at} ", *[slider(1, one) for one in at.split()])), cell(part("AXCell", kind)), cell(slider(1, 1)), cell(slider(number, says)),
-                   cell(slider(value << 25, value)), cell(part("AXGroup", last) if kind == "Note" else part("AXPopUpButton", None, AXValue=last))) for at, kind, number, says, value, last in rows]
+    listed = [part("AXRow", None, silent, cell(part("AXCell", "Muted")) if i in muted else silent, cell(part("AXGroup", f"{at} ", *[slider(1, one) for one in at.split()])), cell(part("AXCell", kind)), cell(slider(1, 1)), cell(slider(number, says)),
+                   cell(slider(value << 25, value)), cell(part("AXGroup", last) if kind == "Note" else part("AXPopUpButton", None, AXValue=last))) for i, (at, kind, number, says, value, last) in enumerate(rows)]
     columns = [part("AXColumn", None, AXIdentifier=name) for name in ("Lock", "Muted", "Position", "Status", "Ch", "Num", "Val", "Length")]
     kinds = [part("AXCheckBox", name, AXValue=float(name not in off), AXHelp=f"Display {name} Events, Event Type buttons. Click to show or hide specific event types. ")
              for name in ("Notes", "Progr. Change", "Pitch Bend", "Controller", "Aftertouch", "Poly Aftertouch", "Syst. Exclusive")]

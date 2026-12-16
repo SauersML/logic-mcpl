@@ -341,6 +341,8 @@ export interface EventRow {
   value?: number;
   /** Of a note: bars, beats, divisions and ticks, each counted from 0. */
   length?: number[];
+  /** Logic shows it and doesn't play it. If this is missing, nothing is known: no muted event has been seen in the real list yet. */
+  muted?: true;
 }
 
 /** The lines on the tracks, and the piano roll among the open editor's tabs. */
