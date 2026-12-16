@@ -267,7 +267,7 @@ export class SimLogic {
     const lights = new Map<number, boolean>();
     const soloed = this.tracks.some((track) => track.solo);
     shown.forEach((one, i) => {
-      lights.set(0x00 + i, one.armed && this.blinkOn);
+      lights.set(0x00 + i, one.armed && (this.blinkOn || running === 'recording')); // steady while it records [manual]
       lights.set(0x08 + i, one.solo);
       // A solo lights the mute light of every track it silences, though their own mute is off [measured].
       lights.set(0x10 + i, one.mute || (soloed && !one.solo && this.isTrack(one)));
@@ -453,9 +453,9 @@ export class SimLogic {
     const at = Math.round(this.position);
     // What is played before the recording begins is lost [guess].
     if (kind === 0x80 || velocity === 0 || this.running !== 'recording' || at < this.recordFrom) return;
-    // Onto every armed track; with none armed, onto the selected one [manual].
+    // Onto the selected track, armed or not, and onto every other armed one [manual].
     const armed = this.tracks.filter((track) => track.armed);
-    const onto = (armed.length ? armed : [this.selected]).filter((track) => track.kind === 'instrument');
+    const onto = [...new Set([this.selected, ...armed])].filter((track) => track.kind === 'instrument');
     this.held.set(pitch, { at, velocity, onto });
   }
 

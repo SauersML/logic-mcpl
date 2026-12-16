@@ -1,34 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parsePart } from '../src/notes.js';
-import { playPart, type OnTime } from '../src/play.js';
+import { playPart } from '../src/play.js';
 import { SimLogic, type SimOptions } from '../src/sim/logic.js';
-
-/** The time display, read as the manual describes it: digits from the right, a point is a bit in the digit before it. */
-function display(logic: SimLogic): OnTime {
-  const digits = Array<number>(10).fill(0);
-  const listeners = new Set<Parameters<OnTime>[0]>();
-  let waiting = false;
-  logic.wires.surface.onMessage(([status = 0, a = 0, b = 0]) => {
-    if (status !== 0xb0 || a < 0x40 || a > 0x49) return;
-    digits[a - 0x40] = b & 0x3f;
-    if (waiting) return;
-    waiting = true;
-    const at = logic.clock.now();
-    logic.clock.after(1, () => {
-      waiting = false;
-      const text = digits.map((digit) => String.fromCharCode(digit)).reverse().join('');
-      const [bar, beat, sixteenth, tick] = [text.slice(0, 3), text.slice(3, 5), text.slice(5, 7), text.slice(7)].map(Number) as [number, number, number, number];
-      if (Number.isNaN(bar + beat + sixteenth + tick)) return; // a dialog's kind, not a time
-      for (const listener of listeners) listener({ bar, beat, sixteenth, tick }, at);
-    });
-  });
-  return (listener) => (listeners.add(listener), () => void listeners.delete(listener));
-}
+import { simDeck } from './sim-deck.js';
 
 async function record(text: string, options: SimOptions = {}, meanwhile: (logic: SimLogic, cancel: AbortController) => void = () => {}) {
   const logic = new SimLogic({ tracks: ['Ours'], ...options });
-  const onTime = display(logic);
+  const { onTime } = simDeck(logic);
   await logic.clock.pass(300);
   const cancel = new AbortController();
   const part = parsePart(text);
