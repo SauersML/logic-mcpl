@@ -74,6 +74,16 @@ export interface MoreUi {
    * and the names of songs: those under Open Recent and in the Window menu.
    */
   menus(seen: Front): Promise<{ items: MenuItem[]; all: boolean }>;
+  /**
+   * Chooses a sound in the Library for the selected track: opens the Library
+   * if it is closed, then its folders one by one, then the sound. `onto` is
+   * that track; right before each press this looks again that it is the only
+   * one selected. Rejects if no sound was chosen, though folders may be open
+   * then. "chosen" only means that Logic took it: whether it was loaded, or
+   * only marked, the caller has to see. It leaves every dialog open.
+   * Missing on the real Mac until somebody has seen what loads a sound there.
+   */
+  chooseSound?(seen: Front, sound: { name: string; place: string[] }, onto: { number: number; name: string }): Promise<'chosen' | 'unknown'>;
 }
 
 export interface MenuItem {

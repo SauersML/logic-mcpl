@@ -20,6 +20,8 @@ import { findTool } from './tools/find.js';
 import { listenTool } from './tools/listen.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
+import { soundTool } from './tools/sound.js';
+import type { SoundWires } from './tools/sound.js';
 import { transportTool } from './tools/transport.js';
 import { writePartTool } from './tools/write-part.js';
 import { TrackList } from './tracklist.js';
@@ -43,13 +45,15 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   sounds?(): Sound[];
 } = {}): Promise<void> {
   const nothing: Session = { transport: {}, tracks: [] };
+  let read: Sound[] | undefined;
+  const allSounds = () => (read ??= sounds());
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
   let gone = 'problem' in wires ? wires.problem : undefined;
   const about = (session: () => Session) => ({ version: '0.0.1', whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
   if ('problem' in wires) {
     const { problem } = wires;
     const server = new Server(about(() => nothing));
-    return server.add(sessionTool(() => nothing, async () => [problem]), checkTool(async () => problem), findTool(texts, server, sounds)).serve(conn);
+    return server.add(sessionTool(() => nothing, async () => [problem]), checkTool(async () => problem), findTool(texts, server, allSounds)).serve(conn);
   }
 
   const { clock, check } = wires;
@@ -79,11 +83,12 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
     transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw),
-    findTool(texts, server, sounds),
+    findTool(texts, server, allSounds),
   );
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(new Mixer(surface, desk, wires.ui, clock)));
+  if (wires.ui?.more?.chooseSound) server.add(soundTool({ clock, ui: wires.ui as SoundWires['ui'] }, allSounds, surface, session, saw));
   try {
     surface.hello();
     await server.serve(conn);

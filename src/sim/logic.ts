@@ -42,6 +42,20 @@ export interface Strip {
   controls: { at: number; bytes: number[] }[];
 }
 
+/** A sound in the simulated Library. */
+export interface SimSound {
+  name: string;
+  place: string[];
+  /** Tracks that come with it, right below the selected one. */
+  brings?: string[];
+  /** Whether those are out of sight, because the stack comes folded. [guess] */
+  folded?: boolean;
+  /** Where it puts the track's fader. Whether real sounds do that nobody has seen yet. */
+  volumeDb?: number;
+  /** Logic asks this instead of loading it. */
+  asks?: string;
+}
+
 export interface SimOptions {
   /** Tracks from the top. A bare name is a software instrument. */
   tracks?: (string | (Partial<Strip> & { name: string }))[];
@@ -89,6 +103,11 @@ export class SimLogic {
    * we survive, not what to expect.
    */
   gremlin?: (message: Uint8Array, to: 'surface' | 'logic') => Fate;
+
+  /** What the Library has. */
+  library: SimSound[] = [];
+  /** Tracks that a person has named keep their name when a sound is loaded. [guess] */
+  readonly named = new Set<Strip>();
 
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
@@ -140,7 +159,7 @@ export class SimLogic {
         },
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
-      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen), more: { menus: async (seen) => this.menus(seen) } },
+      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen), more: { menus: async (seen) => this.menus(seen), chooseSound: async (seen, sound, onto) => this.chooseSound(seen, sound, onto) } },
       clock: this.clock,
       close: async () => {
         this.closed = true;
@@ -555,6 +574,26 @@ export class SimLogic {
     if (!item.on) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
     this.clock.after(200, () => this.addTrack()); // Logic takes its time after a press [guess]
     return 'pressed';
+  }
+
+  private chooseSound(seen: Front, { name, place }: { name: string; place: string[] }, onto: { number: number; name: string }): 'chosen' {
+    this.mustBeInFront(seen);
+    if (this.front.dialog !== null) throw new Error('A dialog is open in Logic. No sound was chosen.');
+    const sound = this.library.find((one) => one.name === name && one.place.join('/') === place.join('/'));
+    if (!sound) throw new Error(`The Library shows no ${name} in ${place.join(' > ')}. No sound was chosen.`);
+    const track = this.selected;
+    if (this.tracks[onto.number - 1] !== track || track.name !== onto.name) throw new Error('Another track is selected. No sound was chosen.');
+    this.clock.after(1500, () => this.load(sound, track)); // [guess]
+    return 'chosen';
+  }
+
+  /** The track takes the sound's name [measured for new tracks, by others]. */
+  load({ name, brings = [], folded = false, volumeDb, asks }: SimSound, track: Strip): void {
+    if (asks) return this.openDialog(asks, ['Download', 'Cancel']);
+    if (!this.named.has(track)) track.name = name;
+    if (volumeDb !== undefined) track.volumeDb = volumeDb;
+    this.tracks.splice(this.tracks.indexOf(track) + 1, 0, ...brings.map((one) => strip({ name: one, noHeader: folded })));
+    this.show();
   }
 
   private menus(seen: Front): { items: MenuItem[]; all: boolean } {
