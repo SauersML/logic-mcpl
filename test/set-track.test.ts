@@ -303,12 +303,12 @@ test('a drum kit brings a stack of tracks, and the eight before them can still b
 
 test('in a long song the desk goes where the selection goes, and only what is near it can be set', async () => {
   const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES, ...PORCH]);
-  await assert.rejects(clock.finish(set(18, { mute: true })), /Select the track in Logic and ask again. Nothing was done/);
+  await assert.rejects(clock.finish(set(18, { mute: true })), /Ask again with select: true in logic_set_track\. If that doesn't settle it, the person can select the track in Logic\. Nothing was done/);
   logic.select(logic.tracks[17]!);
   await clock.pass(3000);
   assert.equal(await clock.finish(set(18, { mute: true })), 'Track 18 "Nylon Plucked Bass": muted.');
   const before = pushed.length;
-  await assert.rejects(clock.finish(set(2, { mute: true })), /Select the track in Logic and ask again. Nothing was done/, 'its double is in view');
+  await assert.rejects(clock.finish(set(2, { mute: true })), /Ask again with select: true in logic_set_track\. If that doesn't settle it, the person can select the track in Logic\. Nothing was done/, 'its double is in view');
   assert.equal(pushed.length, before);
   assert.deepEqual(logic.tracks.flatMap((track, i) => (track.mute ? [i + 1] : [])), [18]);
 });
@@ -332,7 +332,7 @@ test('tracks that the list does not have are never taken for those of the same n
       logic.show();
       await clock.pass(1000);
     }
-    await assert.rejects(clock.finish(set(wanted, { mute: true })), /Select the track in Logic and ask again. Nothing was done/, what);
+    await assert.rejects(clock.finish(set(wanted, { mute: true })), /Ask again with select: true in logic_set_track\. If that doesn't settle it, the person can select the track in Logic\. Nothing was done/, what);
     assert.deepEqual(pushed, [], what);
   }
 });
@@ -510,7 +510,7 @@ test('an order that proves nothing: it says so and leaves all as it is', async (
     const { tracks, all } = await read(seen);
     return { tracks: [...tracks, { ...tracks[0]!, number: 7, selected: false }], all };
   };
-  await assert.rejects(clock.finish(set(5, { mute: true })), /Select the track in Logic and ask again. Nothing was done/);
+  await assert.rejects(clock.finish(set(5, { mute: true })), /Ask again with select: true in logic_set_track\. If that doesn't settle it, the person can select the track in Logic\. Nothing was done/);
   assert.deepEqual(pushed, []);
   logic.select(logic.tracks[4]!);
   await clock.pass(3000);
