@@ -218,11 +218,18 @@ export class Server {
   private async call(name: unknown, args: unknown, cancelled: AbortSignal): Promise<{ content: ContentBlock[]; isError?: true }> {
     const tool = this.tools.get(String(name));
     if (!tool) throw new RpcError(-32602, `Unknown tool: ${String(name)}`);
+    /** Nobody gets the answer to an edit that was cut off. But it may be the only trace of a take that couldn't be ended. */
+    const trace = (answer: unknown) => {
+      if (cancelled.aborted && tool.effect !== 'reads') this.log(`${tool.name}, cut off`, answer);
+    };
     try {
       refuseIf(validateJson(schemaOf(tool), args));
       const answer = await (tool.effect === 'reads' ? tool.run(args, cancelled) : this.edit(tool, args, cancelled));
-      return { content: typeof answer === 'string' ? [textContent(answer)] : answer };
+      if (typeof answer !== 'string') return { content: answer };
+      trace(answer);
+      return { content: [textContent(answer)] };
     } catch (error) {
+      trace(error);
       return { content: [textContent(messageOf(error))], isError: true };
     }
   }
