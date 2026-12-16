@@ -4,7 +4,8 @@
     python3 presets.py take-back    deletes what we have put there, but nothing that somebody has changed since
 
 Only into this one folder, and never over a file. A hidden list in it says what is ours: each file with its
-fingerprint, and the folders we have made. Logic isn't touched.
+fingerprint, and the folders we have made. A newer sound takes the place of our own older one, if that is still as
+we put it there: the old one is deleted first. Logic isn't touched.
 """
 import hashlib, json, os, plistlib, sys
 from pathlib import Path
@@ -21,7 +22,7 @@ def put(files, inside=(), place=PLACE):
     for name in inside:
         if not name or name.startswith(".") or "/" in name or ":" in name:
             raise Refused(f"{name!r} can't be the name of a folder for sounds")
-    ways, new = [], []
+    ways, meant, new, ours = [], {}, [], read_list(place)
     for file in map(Path, files):
         try:
             data = file.read_bytes()
@@ -31,17 +32,24 @@ def put(files, inside=(), place=PLACE):
             raise Refused(f"{file.name} is no sound for {place.name}")
         there = place.joinpath(*inside, file.name)
         ways.append([*inside, file.stem])
-        if not there.exists():
-            new.append((there, data))
-        elif there.read_bytes() != data:
+        if meant.setdefault(there, data) != data:
+            raise Refused(f"Two different sounds are called {there.name}")
+        if there in new or there.is_file() and there.read_bytes() == data:
+            continue
+        if os.path.lexists(there) and not still_ours(place, ours, there):
             raise Refused(taken(there))
-    ours = read_list(place)
-    for there, data in new:
+        new.append(there)
+    for there in new:
+        data = meant[there]
         for folder in reversed([there.parent, *there.parent.parents]):
             if not folder.exists():
                 folder.mkdir()
                 if folder in homes(place) or place in folder.parents:
                     ours["folders"].append(os.path.relpath(folder, place))
+        if os.path.lexists(there):
+            if not still_ours(place, ours, there):  # looked at again, right before it goes
+                raise Refused(taken(there))
+            there.unlink()
         ours["files"][str(there.relative_to(place))] = fingerprint(data)
         write_list(place, ours)  # before the file, so that none of ours is ever missing in it
         try:
@@ -55,15 +63,15 @@ def put(files, inside=(), place=PLACE):
 def take_back(place=PLACE):
     """(what was deleted, what was left because it isn't as we put it there). The second is no longer ours then."""
     ours, gone, left = read_list(place), [], []
-    for name, mark in ours["files"].items():
+    for name in ours["files"]:
         file = place / name
         if ".." in Path(name).parts or place not in file.parents or not file.is_file():
             continue
-        if file.is_symlink() or fingerprint(file.read_bytes()) != mark:
-            left.append(name)
-        else:
+        if still_ours(place, ours, file):
             file.unlink()
             gone.append(name)
+        else:
+            left.append(name)
     (place / LIST).unlink(missing_ok=True)
     folders = {Path(os.path.normpath(place / name)) for name in ours["folders"]}
     for folder in sorted(folders, key=lambda one: -len(one.parts)):
@@ -73,6 +81,12 @@ def take_back(place=PLACE):
             except OSError:
                 pass
     return gone, left
+
+
+def still_ours(place, ours, file):
+    """Is it on our list, and just as we put it there?"""
+    mark = ours["files"].get(str(file.relative_to(place)))
+    return mark is not None and file.is_file() and not file.is_symlink() and fingerprint(file.read_bytes()) == mark
 
 
 def homes(place):

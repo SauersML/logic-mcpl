@@ -9,7 +9,7 @@ from windows import Refused
 
 
 def preset(**other):
-    codes = {key: int.from_bytes(code.encode(), "big") for key, code in {**presets.CODES, **other}.items()}
+    codes = {key: int.from_bytes(code.encode(), "big") if isinstance(code, str) else code for key, code in {**presets.CODES, **other}.items()}
     return plistlib.dumps({"name": "pad", **codes})
 
 
@@ -37,7 +37,7 @@ class Sounds(unittest.TestCase):
     def test_a_second_time_nothing_happens(self):
         presets.put([self.pad], [], self.place)
         before = (self.place / presets.LIST).read_bytes()
-        self.assertEqual(presets.put([self.pad], [], self.place), [["Clocks pad"]])
+        self.assertEqual(presets.put([self.pad, self.pad], [], self.place), [["Clocks pad"], ["Clocks pad"]])  # two tracks can share a sound
         self.assertEqual((self.place / presets.LIST).read_bytes(), before)
 
     def test_what_was_there_stays_there(self):
@@ -50,6 +50,36 @@ class Sounds(unittest.TestCase):
         self.assertEqual(presets.take_back(self.place), ([], []))
         self.assertEqual(self.files(), ["Sauers", "Sauers/Patina Test", "Sauers/Patina Test/Clocks pad.aupreset", "Sauers/Patina Test/Clocks sub.aupreset"])
         self.assertEqual((self.place / "Clocks sub.aupreset").read_bytes(), b"somebody's own")
+
+    def test_a_newer_sound_takes_the_place_of_our_older_one(self):
+        presets.put([self.pad, self.sub], ["logic-mcpl"], self.place)
+        self.pad.write_bytes(preset(version=2))
+        self.assertEqual(presets.put([self.pad, self.sub], ["logic-mcpl"], self.place), [["logic-mcpl", "Clocks pad"], ["logic-mcpl", "Clocks sub"]])
+        self.assertEqual((self.place / "logic-mcpl/Clocks pad.aupreset").read_bytes(), self.pad.read_bytes())
+        self.assertEqual(presets.take_back(self.place), (["logic-mcpl/Clocks pad.aupreset", "logic-mcpl/Clocks sub.aupreset"], []))
+        self.assertEqual(self.files(), [])
+
+    def test_a_newer_sound_leaves_our_older_one_if_somebody_has_changed_it(self):
+        presets.put([self.pad, self.sub], [], self.place)
+        (self.place / "Clocks sub.aupreset").write_bytes(b"better now")
+        before = (self.place / presets.LIST).read_bytes()
+        old = self.pad.read_bytes()
+        self.pad.write_bytes(preset(version=2))
+        self.sub.write_bytes(preset(version=2))
+        with self.assertRaisesRegex(Refused, "^There is another file called Clocks sub.aupreset in "):
+            presets.put([self.pad, self.sub], [], self.place)
+        self.assertEqual([(self.place / name).read_bytes() for name in ("Clocks pad.aupreset", "Clocks sub.aupreset", presets.LIST)], [old, b"better now", before])
+
+    def test_two_different_sounds_of_one_name_are_refused(self):
+        (self.root / "other").mkdir()
+        other = self.root / "other/Clocks pad.aupreset"
+        other.write_bytes(preset(version=2))
+        for there in ([], ["Sauers", "Sauers/Patina Test", f"Sauers/Patina Test/{presets.LIST}", "Sauers/Patina Test/Clocks pad.aupreset"]):
+            with self.assertRaisesRegex(Refused, "^Two different sounds are called Clocks pad.aupreset$"):
+                presets.put([self.pad, other], [], self.place)
+            self.assertEqual(self.files(), there)
+            presets.put([self.pad], [], self.place)
+        self.assertEqual((self.place / "Clocks pad.aupreset").read_bytes(), self.pad.read_bytes())
 
     def test_what_somebody_has_changed_is_no_longer_ours(self):
         presets.put([self.pad, self.sub], ["logic-mcpl"], self.place)
