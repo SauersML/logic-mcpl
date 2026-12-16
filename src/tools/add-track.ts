@@ -73,7 +73,7 @@ function newcomer(before: Track[], after: Track[]): Track | string {
   return `tracks ${fitting.map((track) => track.number).join(' and ')} have the same name, so nobody can tell which one is new`;
 }
 
-export function pause(clock: Clock, ms: number): Promise<void> {
+function pause(clock: Clock, ms: number): Promise<void> {
   return new Promise((resolve) => clock.after(ms, resolve));
 }
 

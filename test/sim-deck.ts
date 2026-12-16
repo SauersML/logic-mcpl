@@ -11,12 +11,14 @@ export function simDeck(logic: SimLogic): Deck & { presses: number[] } {
   const { surface } = logic.wires;
   const lights = new Map<number, boolean>();
   const digits = Array<number>(10).fill(0);
+  let ours = false;
   const listeners = new Set<Parameters<OnTime>[0]>();
   const presses: number[] = [];
   const text = () => digits.map((digit) => String.fromCharCode(digit)).reverse().join('');
 
   surface.onMessage(([status = 0, a = 0, b = 0]) => {
     if (status === 0x90) lights.set(a, b > 0);
+    if (state() === 'stopped' || state() === 'playing') ours = false; // dark lights, as behind a dialog, don't end it
     if (status !== 0xb0 || a < 0x40 || a > 0x49) return;
     digits[a - 0x40] = b & 0x3f;
     // After every single digit: also places that never were.
@@ -26,6 +28,7 @@ export function simDeck(logic: SimLogic): Deck & { presses: number[] } {
     for (const listener of listeners) listener({ bar, beat, sixteenth, tick }, logic.clock.now());
   });
 
+  const where = () => [text().slice(0, 3), text().slice(3, 5), text().slice(5, 7), text().slice(7)].map(Number).join(' ');
   const state = (): Transport['state'] => (lights.get(0x5f) ? 'recording' : lights.get(0x5e) ? 'playing' : lights.get(0x5d) ? 'stopped' : undefined);
   async function press(button: number, done: () => boolean): Promise<{ confirmed: boolean }> {
     if (done()) return { confirmed: true };
@@ -38,11 +41,18 @@ export function simDeck(logic: SimLogic): Deck & { presses: number[] } {
   return {
     presses,
     get transport() {
-      return { state: state(), cycle: lights.get(0x56) };
+      return { state: state(), cycle: lights.get(0x56), position: state() === 'stopped' ? where() : undefined };
     },
     onTime: (listener) => (listeners.add(listener), () => void listeners.delete(listener)),
     toStart: () => press(0x5d, () => state() === 'stopped' && text().trim() === '10101001'),
-    record: () => press(0x5f, () => state() === 'recording'),
-    stop: () => press(0x5d, () => state() === 'stopped'),
+    async record() {
+      const { confirmed } = await press(0x5f, () => state() === 'recording');
+      ours = confirmed;
+      return { confirmed };
+    },
+    async endOurTake() {
+      if (!ours) throw new Error('Our take is over. Nothing was done.');
+      return press(0x5d, () => state() === 'stopped');
+    },
   };
 }

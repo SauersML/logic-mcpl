@@ -22,7 +22,7 @@ async function setUp(options: SimOptions = {}) {
 test('eight bars go onto a new track, and the answer says what and where', async () => {
   const { logic, write, notes } = await setUp();
   const answer = await write(BASS);
-  assert.match(String(answer), /^Played 40 notes, E1 to A1, into bars 1-8 of the new track 2 "Inst 2", at 120 bpm\. Logic doesn't show us the notes/);
+  assert.match(String(answer), /^Played 40 notes, E1 to A1, into bars 1-8 of the new track 2 "Inst 2", at 120 bpm\. The playhead is at "9 1 1 \d+" now\. Logic doesn't show us the notes/);
   assert.deepEqual(notes(), [0, 40, 0]);
   assert.equal(logic.state, 'stopped');
   const first = logic.tracks[1]!.notes.slice(0, 5).map((note) => [note.pitch, Math.round(note.at / 10) * 10]);
@@ -60,7 +60,8 @@ test('it looks again before the take', async () => {
     return slow();
   };
   assert.match(String(await write(BASS)), /Armed: 1 "Drums".*The new track 2 "Inst 2" is there and empty; no note was played/);
-  assert.deepEqual([notes(), deck.presses], [[0, 0, 0], []]);
+  assert.deepEqual(notes(), [0, 0, 0]);
+  assert.ok(!deck.presses.includes(0x5f)); // back to bar 1, but no take
 });
 
 test('a new track that arms itself is fine, one that isn\'t selected is not', async () => {
@@ -83,20 +84,25 @@ test('a new track that arms itself is fine, one that isn\'t selected is not', as
   assert.deepEqual(lost.notes(), [0, 0, 0]);
 });
 
-test('a desk that can\'t tell yet is asked again, and a track that was made is never called nothing', async () => {
-  const { logic, deck, write, notes } = await setUp();
-  const { record } = deck;
-  let refusals = 3;
-  deck.record = async () => {
-    if (refusals-- > 0) throw new Error("The desk can't tell yet. Nothing was done.");
-    return record();
-  };
-  assert.match(String(await write(BASS)), /^Played 40 notes/);
-  assert.deepEqual(notes(), [0, 40, 0]);
+test('a refusal of the desk after the track was made is never called nothing', async () => {
+  for (const step of ['toStart', 'record'] as const) {
+    const { logic, deck, write } = await setUp();
+    deck[step] = async () => { throw new Error("The desk can't tell yet. Nothing was done."); };
+    assert.match(String(await write(BASS)), /^Error: The desk can't tell yet\. The new track 2 "Inst 2" is there and empty; no note was played\.$/);
+    assert.equal(logic.state, 'stopped');
+  }
+});
 
-  refusals = Infinity;
-  assert.match(String(await write(BASS)), /^Error: The desk can't tell yet\. The new track 3 "Inst 3" is there and empty; no note was played\.$/);
-  assert.equal(logic.state, 'stopped');
+test('someone who stops our take and starts their own keeps it', async () => {
+  const { logic, write } = await setUp();
+  const drums = logic.tracks[0]!;
+  logic.clock.after(8000, () => {
+    logic.stop();
+    logic.select(drums);
+    logic.clock.after(300, () => logic.record());
+  });
+  assert.match(String(await write(BASS)), /The part is not complete: track 2 "Inst 2" holds what was played until then\. Logic is recording, and was left alone: Our take is over\.$/);
+  assert.equal(logic.state, 'recording');
 });
 
 test('if the take breaks off, it says so, and nothing keeps running', async () => {
@@ -111,7 +117,7 @@ test('if the take breaks off, it says so, and nothing keeps running', async () =
 
   const dialog = await setUp();
   dialog.logic.clock.after(8000, () => dialog.logic.openDialog('The disk is full'));
-  assert.match(String(await dialog.write(BASS)), /may still be recording/);
+  assert.match(String(await dialog.write(BASS)), /Logic may still be recording, and was left alone: it didn't show that it stopped\.$/);
 });
 
 test('a long wait is asked about first', async () => {

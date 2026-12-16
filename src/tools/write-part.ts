@@ -4,7 +4,7 @@ import { playPart, type OnTime, type Played } from '../play.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
-import { addTrack, pause } from './add-track.js';
+import { addTrack } from './add-track.js';
 
 /**
  * What recording needs from the control surface. A call rejects if it pressed
@@ -15,14 +15,11 @@ export interface Deck {
   readonly onTime: OnTime;
   /** Bar 1, from standstill. */
   toStart(): Promise<Pick<Change<unknown>, 'confirmed'>>;
+  /** From standstill. It waits by itself while the surface has just been drawn and nobody can tell what is armed. */
   record(): Promise<Pick<Change<unknown>, 'confirmed'>>;
-  /** Without `endTake` it refuses during a take. */
-  stop(how: { endTake: true }): Promise<Pick<Change<unknown>, 'confirmed'>>;
+  /** Ends the take that our record() began. Rejects if that one is over, so that it never ends a person's own. */
+  endOurTake(): Promise<Pick<Change<unknown>, 'confirmed'>>;
 }
-
-/** The surface draws all its strips again for a new track, and for a moment nobody can tell what it shows. */
-const TRIES = 5;
-const BETWEEN_MS = 1000;
 
 /** A part that ends after this bar is only recorded if the agent has said that it can wait. */
 const SOON = 24;
@@ -49,33 +46,22 @@ export async function writePart(part: Part, wires: Wires, deck: Deck, cancelled:
   const called = `track ${track.number}${track.name === undefined ? '' : ` ${quoted(track.name, 60)}`}`;
   const empty = (reason: string) => new Error(`${reason}. The new ${called} is there and empty; no note was played.`);
 
-  /** Everything that must be so right before the take. */
-  const lookAgain = async () => {
-    const now = await ui.front();
-    if (now.project !== seen.project) throw empty('Another project is in front now');
-    if (now.typing || now.dialog) throw empty(now.typing ? 'Someone is typing in Logic' : `A dialog is open in Logic: ${quoted(now.dialog!, 200)}`);
-    const list = await ui.tracks(now);
-    if (!list.all) throw empty("The track list couldn't be read to its end");
-    const [selected, ...more] = list.tracks.filter((one) => one.selected);
-    if (!selected || more.length || selected.number !== track.number || selected.name !== track.name) throw empty("It isn't the one selected track, so the notes would go elsewhere");
-    const other = othersListening(list.tracks.filter((one) => one !== selected)) ?? notReady(deck.transport);
-    if (other) throw empty(other);
-    if (cancelled.aborted) throw empty('Cancelled');
-  };
+  const refused = (error: unknown): never => { throw empty(reasonOf(error)); }; // it has pressed nothing
 
-  await lookAgain();
-  const start = await deck.toStart().catch((error: Error) => { throw empty(reasonOf(error)); });
+  // Everything above took a while. Look once more, right before the take.
+  const now = await ui.front();
+  if (now.project !== seen.project) throw empty('Another project is in front now');
+  if (now.typing || now.dialog) throw empty(now.typing ? 'Someone is typing in Logic' : `A dialog is open in Logic: ${quoted(now.dialog!, 200)}`);
+  const start = await deck.toStart().catch(refused);
   if (!start.confirmed) throw empty("Logic didn't show that it went to bar 1");
-  let take: { confirmed: boolean } | undefined;
-  for (let i = 1; !take; i++) {
-    await lookAgain();
-    try {
-      take = await deck.record();
-    } catch (error) {
-      if (i === TRIES) throw empty(reasonOf(error)); // it has pressed nothing, so asking again is safe
-      await pause(wires.clock, BETWEEN_MS);
-    }
-  }
+  const list = await ui.tracks(now);
+  if (!list.all) throw empty("The track list couldn't be read to its end");
+  const [selected, ...more] = list.tracks.filter((one) => one.selected);
+  if (!selected || more.length || selected.number !== track.number || selected.name !== track.name) throw empty("It isn't the one selected track, so the notes would go elsewhere");
+  const other = othersListening(list.tracks.filter((one) => one !== selected)) ?? notReady(deck.transport);
+  if (other) throw empty(other);
+  if (cancelled.aborted) throw empty('Cancelled');
+  const take = await deck.record().catch(refused);
   if (!take.confirmed) {
     throw new Error(`Unknown: record was pressed once, but Logic didn't show that it records. No note was played. Look whether it does; ${called} is new and was empty.`);
   }
@@ -87,9 +73,7 @@ export async function writePart(part: Part, wires: Wires, deck: Deck, cancelled:
   } catch (error) {
     trouble = reasonOf(error);
   }
-  // The take is ours, so we end it, also when we were cancelled.
-  const ended = deck.transport.state === 'stopped' || await deck.stop({ endTake: true }).then(({ confirmed }) => confirmed, () => false);
-  const still = ended ? '' : ' Logic has not shown that it stopped: it may still be recording.';
+  const still = await endTake(deck); // also when we were cancelled
   if (!played) throw new Error(`${trouble}. The part is not complete: ${called} holds what was played until then.${still}`);
 
   const pitches = part.notes.map((note) => note.pitch);
@@ -97,8 +81,23 @@ export async function writePart(part: Part, wires: Wires, deck: Deck, cancelled:
   const range = low === high ? pitchName(low) : `${pitchName(low)} to ${pitchName(high)}`;
   const count = part.notes.length === 1 ? '1 note' : `${part.notes.length} notes`;
   const late = played.latestMs > 10 ? ` The latest left ${Math.round(played.latestMs)} ms late, because this computer was busy.` : '';
-  return `Played ${count}, ${range}, into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${late}${still} `
+  const { position } = deck.transport;
+  const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now.`;
+  return `Played ${count}, ${range}, into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${late}${still}${playhead} `
     + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us.";
+}
+
+/** Ends our take, and only ours. Returns what to say if Logic may be recording all the same. */
+async function endTake(deck: Deck): Promise<string> {
+  let why = "it didn't show that it stopped";
+  try {
+    if ((await deck.endOurTake()).confirmed) return '';
+  } catch (error) {
+    why = reasonOf(error);
+  }
+  const { state } = deck.transport;
+  if (state === 'stopped' || state === 'playing') return '';
+  return ` Logic ${state === 'recording' ? 'is' : 'may still be'} recording, and was left alone: ${why}.`;
 }
 
 /** Why something was refused, without a "Nothing was done" that isn't true any more. */
