@@ -16,6 +16,8 @@ const PART = `time 4/4
 
 const CUT = 'Cut, not pasted: the notes are only on Logic\'s clipboard and in the file "/Music/Logic/logic-mcpl parts/Piano bars 5-6.mid". '
   + 'Edit > Undo in Logic brings them back, step by step, onto the track where they came in.';
+const MAYBE_CUT = 'It isn\'t clear where the notes are. Cut was chosen once: if they aren\'t on track 4 "GM Device 1" any more, where they came in, '
+  + 'they are only on Logic\'s clipboard and in the file "/Music/Logic/logic-mcpl parts/Piano bars 5-6.mid", and Edit > Undo in Logic brings them back.';
 
 /** An agent, and a person's song with three instruments. The second track has a melody in bars 1-4. */
 async function studio(tracks = ['Strings', 'Piano', 'Bass'], change: (logic: SimLogic) => void = () => {}) {
@@ -561,13 +563,16 @@ test('while somebody plays the song nothing is cut', async () => {
 });
 
 test('a song that is played on and on isn\'t stopped, and after five minutes the answer says where the notes are', async () => {
-  const { write, hangUp, logic, names } = await studio();
-  const chosen = atThatMoment(logic, 'Cut', () => logic.clock.after(100, () => logic.play()));
-  const said = await write();
-  assert.match(said, /^Somebody has been playing the song for 5 minutes, and the notes can't go on to their track before it stops\. /);
-  assert.ok(said.includes(CUT.slice(0, -1)), said);
-  assert.deepEqual([names().length >= 3, chosen.includes('Paste'), logic.state], [true, false, 'playing']);
-  await hangUp();
+  // Before anybody has seen that the notes are cut, and after that.
+  for (const [item, where] of [['Cut', MAYBE_CUT], ['Delete Track', CUT.slice(0, -1)]] as const) {
+    const { write, hangUp, logic, names } = await studio();
+    const chosen = atThatMoment(logic, item, () => logic.clock.after(100, () => logic.play()));
+    const said = await write();
+    assert.match(said, /^Somebody has been playing the song for 5 minutes, and the notes can't go on to their track before it stops\. /, item);
+    assert.ok(said.includes(where), said);
+    assert.deepEqual([names().length >= 3, chosen.includes('Paste'), logic.state], [true, false, 'playing'], item);
+    await hangUp();
+  }
 });
 
 test('if anything about the tracks is different once the notes are cut, no track is deleted, and it says where the empty one is', async () => {
@@ -643,7 +648,7 @@ test('someone who moves a region meanwhile stops us, and is told where the notes
     if (path.at(-1) === 'Cut') logic.scores[0]!.bar = 9;
     return menu(path, seen);
   };
-  assert.match(await write(), /^the notes are still where they came in, or something else has changed\. It isn't clear where the notes are\. They are also in the file "\/Music\/Logic\/logic-mcpl parts\/Piano bars 5-6\.mid"\.$/);
+  assert.equal(await write(), `the notes are still where they came in, or something else has changed. ${MAYBE_CUT}`);
   await hangUp();
 });
 

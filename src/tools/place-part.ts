@@ -354,12 +354,12 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
       await noEditor(last.front);
       if (await stopped()) last = await wait(home, (now) => (ours(now) ? asTheyCame(now) : 'other regions than ours are selected, or Logic doesn\'t say which'));
       await ui.menu(LOGIC.cut, last.front);
-      left = `It isn't clear where the notes are. They are also in the file ${quoted(file, 300)}`;
+      const it = `track ${own.number} ${quoted(own.name ?? '?', 60)}`;
+      left = `It isn't clear where the notes are. Cut was chosen once: if they aren't on ${it} any more, where they came in, they are only on Logic's clipboard and in the file ${quoted(file, 300)}, and Edit > Undo in Logic brings them back`;
       const cutOut = (now: Song) => (sameRegions(shifted(first, own.number), now.regions) ? now : 'the notes are still where they came in, or something else has changed');
       last = await wait(home, cutOut);
       tracks?.wrote(own.number, undefined, []);
       const cut = `Cut, not pasted: the notes are only on Logic's clipboard and in the file ${quoted(file, 300)}. Edit > Undo in Logic brings them back, step by step, onto the track where they came in`;
-      const it = `track ${own.number} ${quoted(own.name ?? '?', 60)}`;
       left = `${cut}. Nothing was deleted: the empty track came in as ${it}`;
 
       // The track that Logic made for them goes again. Only if all numbers and names are as they were when it came, if it is the one
@@ -398,7 +398,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
         throw new Error(`${reasonOf(error)}. ${selected ? `Selected now: track ${selected}` : "Which track is selected now can't be seen"}`);
       });
       await ui.menu(LOGIC.paste, last.front);
-      left = `It isn't clear where the notes are. They are also in the file ${quoted(file, 300)}`;
+      left = `It isn't clear where the notes are. Paste was chosen once: if they aren't on track ${number} ${quoted(name, 60)} from bar ${from} on, they are only on Logic's clipboard and in the file ${quoted(file, 300)}`;
       last = await wait(home, (now) => {
         const more = newcomers(first.regions, now.regions);
         return more.length && sameNames(first.tracks, now.tracks) ? now : 'the notes can\'t be seen on any track';
