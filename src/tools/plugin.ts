@@ -114,9 +114,11 @@ async function granted(whose: string, { knobs, turn }: OpenPlugIn, set: Wish[], 
   const wishes = set.map(({ knob, to }) => ({ knob: theKnob(whose, knobs, knob), to })); // all of them, before the first one moves
   const names = wishes.map(({ knob }) => `"${called(knobs, knob)}"`);
   const said: string[] = [], missed: string[] = [], untold: string[] = [];
+  let unseen = false;
   const all = (end?: string) => [
     ...said.length ? [`${whose}: ${said.join(', ')}.`] : [], ...missed,
-    ...untold.length ? [`What ${untold.join(', ')} had before can't be told: Logic's list shows such a knob wrongly until it is turned.`] : [], ...end ? [end] : [],
+    ...untold.length ? [`What ${untold.join(', ')} had before can't be told: Logic's list shows such a knob wrongly until it is turned.`] : [],
+    ...unseen ? ['Look with this tool before you try again.'] : [], ...end ? [end] : [],
   ].join(' ');
   for (const [i, { knob, to }] of wishes.entries()) {
     const name = names[i]!, left = (from: number) => (from < names.length ? ` Not tried: ${names.slice(from).join(', ')}.` : '');
@@ -138,7 +140,8 @@ async function granted(whose: string, { knobs, turn }: OpenPlugIn, set: Wish[], 
       continue;
     }
     const why = notDone(name, to, result);
-    if (!after || unknown || halted) throw new Error(all(`${why}${left(i + 1)}`)); // the next one could end like this, too
+    if (halted) throw new Error(all(`${why}${left(i + 1)}`));
+    unseen ||= unknown === true || !after;
     missed.push(why);
   }
   if (missed.length) throw new Error(all());
@@ -147,7 +150,7 @@ async function granted(whose: string, { knobs, turn }: OpenPlugIn, set: Wish[], 
 
 function notDone(name: string, to: string, { before, after, back, left, unknown, halted, saw, doubtful }: Turned): string {
   const was = doubtful ? '' : ` (was ${says(before)})`;
-  if (unknown || !after) return `Unknown: ${name} was being turned, and Logic hasn't said where it is now. ${doubtful ? "What it had before can't be told either." : `Before, it was at ${says(before)}.`} Look with this tool before you try again.`;
+  if (unknown || !after) return `Unknown: ${name} was being turned, and Logic hasn't said where it is now. ${doubtful ? "What it had before can't be told either." : `Before, it was at ${says(before)}.`}`;
   if (halted) return `${halted}. ${name} was on its way to ${quoted(to, 40)} then, and stands at ${says(after)}${was}.`;
   if (doubtful && back) return `${name} wasn't turned.`;
   if (left) return `${name} never showed ${quoted(to, 40)}. It is at ${says(after)} now, and can't be put back: what it had before isn't known, because Logic's list shows such a knob wrongly until it is turned.`;
