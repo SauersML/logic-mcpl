@@ -78,7 +78,8 @@ export interface UiWire {
   /**
    * Gives a track another name, on the terms of menu(). It has to be the one
    * selected track, and still to have this number and name. The track list
-   * tells afterwards what it is called.
+   * tells afterwards what it is called. For a moment a field has the keyboard,
+   * so Logic comes to the front for it, as with menu().
    */
   rename?(seen: Front, track: { number: number; name: string }, to: string): Promise<'pressed' | 'unknown'>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
