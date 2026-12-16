@@ -20,7 +20,7 @@ from windows import NOT_PRESSED, Refused, Unread
 
 LIST, DRAWN = "Controls", "Editor"  # as the window's View menu calls them [seen in its help text]
 KNOBS = ("AXSlider", "AXPopUpButton", "AXCheckBox", "AXRadioButton")
-OTHERS = ("AXTextField", "AXComboBox")  # nobody has seen one in the list. A row with one is counted, not read
+AROUND = ("AXCell", "AXGroup")  # what else is in a row, with the controls inside. A row with anything different is counted as not read
 ASKED = ("AXRole", "AXChildren", "AXValue", "AXValueDescription", "AXMinValue", "AXMaxValue", "AXEnabled", "AXTitle", "AXDescription")
 TABLE = "AXTable"
 DEEP = 4  # from a row down to its knob: a cell, and perhaps a group in it
@@ -240,7 +240,7 @@ def inside(mac, level):
     for _ in range(DEEP):
         below = []
         for part in level:
-            said = mac.many(part, ASKED)
+            said = asked(mac, part)
             role, value = sure(said["AXRole"]), said["AXValue"]
             if role == "AXStaticText":
                 if isinstance(sure(value), str) and value.strip():
@@ -248,13 +248,28 @@ def inside(mac, level):
             elif role in KNOBS:
                 controls.append(told(role, said))
                 parts.append(part)
-            elif role in OTHERS:
+            elif role in AROUND:
+                below += sure(said["AXChildren"]) or []
+            else:
                 controls.append(None)
                 parts.append(part)
-            else:
-                below += sure(said["AXChildren"]) or []
         level = below
     return texts, controls, parts
+
+
+def asked(mac, part):
+    """In our first run in the real Logic the four switches of Retro Synth were missing, though single questions find them
+    [measured in 13.0.1]. Perhaps they don't tell their role when they are asked for everything at once [guess]."""
+    said = mac.many(part, ASKED)
+    if said["AXRole"] is not None:
+        return said
+    alone = {}
+    for name in ASKED:
+        try:
+            alone[name] = mac.get(part, name)
+        except Unread as why:
+            alone[name] = why
+    return alone
 
 
 def together(controls):
