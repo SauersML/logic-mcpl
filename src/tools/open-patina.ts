@@ -65,6 +65,9 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
   /** A track that was begun and isn't finished, for the next call. Logic may still call it "Inst 3", and without a name nobody has seen yet whether it came. */
   let begun: { home: string; track: string; number: number; name?: string } | undefined;
 
+  /** Lines of ours that stopped halfway, and what there was to say about it. If that call was cut off, nobody has heard it. */
+  const halves = new Map<string, { said: string; heard: boolean }>();
+
   /** Our own older sounds that had to make room in this call. */
   let replaced: string[] = [];
 
@@ -139,7 +142,7 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
     // The notes come last. So a track with notes has its sound and its place in the mix, and is left as it is.
     const levels = ({ number, name }: Seat) => use('logic_set_track', { track: number, name, volumeDb: onFader(track.volumeDb), pan: track.pan }, cancelled);
     let setting: string | undefined, notes: string | undefined;
-    const drawn: Lane[] = [], kept: Lane[] = [], without: string[] = [], again: string[] = [];
+    const drawn: Lane[] = [], kept: Lane[] = [], left: string[] = [], without: string[] = [], again: string[] = [];
     if (isPlayed(track)) {
       if (!full) {
         const { makerName, name: plugIn } = track.plugIn, { place, older } = await ui.offer(track.sound, track.plugIn, song.name);
@@ -162,16 +165,29 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
         }
         await use('logic_transport', { action: 'to start' }, cancelled); // logic_automate goes back there, and then its fader says how the song begins
         const line = { track: seat.number, name: seat.name, what: lane.knob, ...(!lane.on && { plugin: track.plugIn.name }), curve: lineText(withinReach(lane), song.frame.time) };
-        const call = `logic_automate ${JSON.stringify(line)}`;
+        const call = `logic_automate ${JSON.stringify(line)}`, key = JSON.stringify([home, track.name, lane.on, lane.knob]);
         try {
           await use('logic_automate', line, cancelled);
           drawn.push(lane);
+          halves.delete(key);
           if (isVolume(lane) && lane.points.some(([, db]) => db > HIGHEST)) without.push(`its volume above ${HIGHEST} dB, because Logic's fader ends there`);
         } catch (error) {
-          if (error instanceof HalfALine) throw new Error(`${reasonOf(error)}. To draw the whole line again after that: ${call}`);
+          if (error instanceof HalfALine) {
+            const said = `${reasonOf(error)}. To draw the whole line again after that: ${call}`;
+            halves.set(key, { said, heard: !cancelled.aborted });
+            throw new Error(said);
+          }
           if (cancelled.aborted) throw error;
-          if (/ moves already where /.test(reasonOf(error))) kept.push(lane);
-          else { // nothing of it was drawn, and the next time it is tried again
+          if (/ moves already where /.test(reasonOf(error))) {
+            const half = halves.get(key);
+            if (half && !half.heard) {
+              half.heard = true;
+              throw new Error(`From the try that was cut off, and Undo only fits if nobody has changed the song since: ${half.said}`);
+            }
+            kept.push(lane);
+            left.push(half ? `${its(lane)} is not all as in Patina, because an earlier try stopped there. The person can take its points out, in Logic's Mix menu or by hand. To draw it whole after that: ${call}`
+              : `${its(lane)} moved already. That line was left as it is, and nobody has compared it with Patina's`);
+          } else { // nothing of it was drawn, and the next time it is tried again
             without.push(`how ${its(lane)} moves (${reasonOf(error)})`);
             again.push(call);
           }
@@ -185,11 +201,11 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
     const { instrument, effects } = await ui.strip.look(await calm(home, cancelled));
     await aside.hide();
     const picture = await lookAt(seat, { ...inWords(drawn, song), ...(fresh && !kept.length && !drawn.length && { lines: [] }), ...(fresh && !isPlayed(track) && { notes: [] }), effects, ...(instrument && { sound: { instrument, ...(setting !== undefined && { setting }) } }) });
-    return { number: seat.number, fresh, said: [picture, ...remarks(track, seat, instrument, { notes, drawn, kept, without, again, fresh })].join('\n') };
+    return { number: seat.number, fresh, said: [picture, ...remarks(track, seat, instrument, { notes, drawn, kept, left, without, again, fresh })].join('\n') };
   };
 
   /** What isn't as in Patina, and what Logic doesn't do of it. It goes below the picture that every tool gives of a track. */
-  const remarks = (track: PatinaTrack, { number, name }: Seat, instrument: string | null | undefined, { notes, drawn, kept, without, again, fresh }: { notes?: string; drawn: Lane[]; kept: Lane[]; without: string[]; again: string[]; fresh: boolean }): string[] => {
+  const remarks = (track: PatinaTrack, { number, name }: Seat, instrument: string | null | undefined, { notes, drawn, kept, left, without, again, fresh }: { notes?: string; drawn: Lane[]; kept: Lane[]; left: string[]; without: string[]; again: string[]; fresh: boolean }): string[] => {
     const { volumeDb, pan } = session().tracks.find((one) => one.number === number) ?? {};
     const rides = (knob: string) => [...drawn, ...kept].some((lane) => lane.on && lane.knob === knob); // then it stands wherever its line is
     const off = [
@@ -205,7 +221,7 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
       ...(notes ? [`  ${notes}`] : []),
       ...(fresh ? [] : ['  was there already, and what was on it was left as it is']),
       ...(off.length ? [`  not as in Patina: ${off.join('; ')}`] : []),
-      ...kept.map((lane) => `  ${its(lane)} moved already. That line was left as it is, and nobody has compared it with Patina's`),
+      ...left.map((one) => `  ${one}`),
       ...(missing.length ? [`  left out: ${missing.map((one) => quoted(one, 240)).join(', ')}`] : []),
       ...again.map((call) => `  to draw it once that is mended: ${call}`),
     ];
