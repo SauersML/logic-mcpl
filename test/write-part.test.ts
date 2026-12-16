@@ -60,6 +60,18 @@ test('nothing is touched if another track would record too, or Logic isn\'t at r
   }
 });
 
+test('a closed stack at the end may hide an armed track, so nothing is touched', async () => {
+  const { logic, write, notes } = await setUp();
+  const ui = logic.wires.ui!;
+  const read = ui.tracks.bind(ui);
+  ui.tracks = async (seen) => {
+    const list = await read(seen);
+    return { ...list, shut: [list.tracks.at(-1)!.number] };
+  };
+  assert.match(String(await write(BASS)), /^Error: Logic's window doesn't show these tracks: \d+ and on\. .*if one of them is armed.*Nothing was done\.$/);
+  assert.ok(notes().every((count) => count === 0));
+});
+
 /** Something happens after the new track was found, before the last look. */
 function later(logic: SimLogic, happens: () => void): void {
   const { front } = logic.wires.ui!;

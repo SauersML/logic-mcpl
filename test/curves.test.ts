@@ -36,6 +36,12 @@ test('a value ends with its line, as a note does, but not at the end of the part
   assert.deepEqual(points('1-3 | D3 |\n1 mod | 80 |\n3 mod | 20 |', 'mod'), [[0, 80], [3840, 0], [7680, 20]]); // and the last one stays
 });
 
+test('in a late part the curves are as late as the notes, and none comes before the part', () => {
+  assert.deepEqual(points('late 40\n1-2 | D3 |\n1 bend | 0 ~ 2 _ |', 'bend'), [[0, 0], [40, 0], [1000, 0, '~'], [1960, 2], [3880, 0]]);
+  assert.deepEqual(points('late -20\n1 | . D3 . . |\n1 mod | 0 ~ 80 _ |', 'mod'), [[0, 0], [940, 0, '~'], [1900, 80]]);
+  assert.deepEqual(values('late 200\n1 | C3 |\n1 pedal | up _ _ [up _ _ _ _ _ _ down] |'), [[0, 0], [3920, 127], [3920, 0]]);
+});
+
 test('the pedal is pressed anew at a change of chord, and is never left down', () => {
   assert.deepEqual(values('1-2 | {C} |\n1-2 pedal | down |'), [[0, 127], [3840, 0], [3930, 127], [7680, 0]]);
   assert.deepEqual(values('1 pedal | down _ up _ |'), [[0, 127], [1920, 0]]);

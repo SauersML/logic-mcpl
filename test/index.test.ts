@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { McplConnection } from '@animalabs/mcpl-core';
@@ -10,30 +11,34 @@ import { whyNoEdits } from '../src/logic.js';
 import { onSignal } from '../src/signals.js';
 
 /** Always with ports of cardboard: the real ones would show up in the Logic of whoever runs the tests. */
-const start = (cardboard = 'silent') => spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/index.ts', import.meta.url))], {
-  stdio: ['pipe', 'pipe', 'inherit'],
-  detached: true, // a group of its own, as in a terminal
-  env: { ...process.env, LOGIC_MCPL_HELPER: fileURLToPath(new URL('./cardboard.py', import.meta.url)), CARDBOARD: cardboard },
-});
+function start(t: TestContext, cardboard = 'silent') {
+  const program = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/index.ts', import.meta.url))], {
+    stdio: ['pipe', 'pipe', 'inherit'],
+    detached: true, // a group of its own, as in a terminal
+    env: { ...process.env, LOGIC_MCPL_HELPER: fileURLToPath(new URL('./cardboard.py', import.meta.url)), CARDBOARD: cardboard },
+  });
+  t.after(() => program.kill('SIGKILL')); // if the test fails half way, nothing stays behind
+  return program;
+}
 
-test('the program starts, shows a session it knows nothing about, and leaves when the client does', async () => {
-  const program = start();
+test('the program starts, shows what the window says while the desk is silent, and leaves when the client does', async (t) => {
+  const program = start(t);
   const exit = once(program, 'exit');
   const client = McplConnection.fromStreams(program.stdout, program.stdin);
 
   const hello = await client.sendRequest('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '0' } }) as any;
   assert.equal(hello.serverInfo.version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
   const answer = await client.sendRequest('tools/call', { name: 'logic_session', arguments: { count: 8 } }) as any;
-  assert.match(answer.content[0].text, /^Project \?/);
-  assert.match(answer.content[0].text, /No tracks seen yet\./);
-  assert.match(answer.content[0].text, /Logic has not said anything yet\. It may not be running/);
+  assert.match(answer.content[0].text, /^"Untitled"/);
+  assert.match(answer.content[0].text, /Bass/);
+  assert.match(answer.content[0].text, /Logic has not said anything on the MIDI ports "logic-mcpl" yet\./);
 
   program.stdin.end();
   assert.deepEqual(await exit, [0, null]);
 });
 
-test('without ports there is still the look, and it says what is wrong', async () => {
-  const program = start('taken');
+test('without ports there is still the look, and it says what is wrong', async (t) => {
+  const program = start(t, 'taken');
   const exit = once(program, 'exit');
   const client = McplConnection.fromStreams(program.stdout, program.stdin);
   const answer = await client.sendRequest('tools/call', { name: 'logic_session', arguments: {} }) as any;
@@ -42,8 +47,8 @@ test('without ports there is still the look, and it says what is wrong', async (
   assert.deepEqual(await exit, [0, null]);
 });
 
-test('a signal ends the program as if the client had left', async () => {
-  const program = start();
+test('a signal ends the program as if the client had left', async (t) => {
+  const program = start(t);
   const exit = once(program, 'exit');
   const client = McplConnection.fromStreams(program.stdout, program.stdin);
   await client.sendRequest('ping', {});
@@ -66,8 +71,8 @@ test('a signal that comes twice in a moment is one signal; a second later it end
   assert.equal(listeners(), before);
 });
 
-test('a Ctrl-C goes to everyone in the terminal, and may come twice: everything is still let go first', async () => {
-  const program = start();
+test('a Ctrl-C goes to everyone in the terminal, and may come twice: everything is still let go first', async (t) => {
+  const program = start(t);
   const exit = once(program, 'exit');
   const client = McplConnection.fromStreams(program.stdout, program.stdin);
   await client.sendRequest('ping', {});

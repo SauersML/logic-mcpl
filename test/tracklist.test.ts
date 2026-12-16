@@ -98,6 +98,33 @@ test('closing and opening a stack moves nothing, but then not all tracks are see
   assert.deepEqual(changes.filter(({ place }) => place !== 'song'), []);
 });
 
+test('a closed stack at the end hides tracks too, though no number is missing', async () => {
+  const { logic, state, list, levels, known } = window('Keys', 'Strings', 'Violin');
+  const ui = logic.wires.ui!;
+  const read = ui.tracks.bind(ui);
+  await list.read();
+  levels(-1, -2, -3);
+  const everything = known();
+  ui.tracks = async (seen) => ({ ...await read(seen), tracks: (await read(seen)).tracks.slice(0, 2), shut: [2] });
+  assert.match((await list.read())!, /^Logic's window doesn't show these tracks: 3 and on\. /);
+  assert.equal(state.session.allTracksSeen, false);
+  assert.deepEqual(known(), everything);
+  ui.tracks = async (seen) => ({ ...await read(seen), shut: [2] }); // a closed stack in the middle leaves a gap, if anything
+  assert.equal(await list.read(), undefined);
+  assert.equal(state.session.allTracksSeen, true);
+});
+
+test('a list that a tool has read counts the same, closed stacks too', async () => {
+  const { logic, state, list } = window('Keys', 'Strings');
+  const ui = logic.wires.ui!;
+  const front = await ui.front();
+  const seen = await ui.tracks(front);
+  list.saw(front, seen, true);
+  assert.equal(state.session.allTracksSeen, true);
+  list.saw(front, { ...seen, shut: [2] }, true);
+  assert.equal(state.session.allTracksSeen, false);
+});
+
 test('while someone types, or a dialog is open, or a take runs, the old list stays and says how old it is', async () => {
   const { logic, desk, list, known } = window('Drums', 'Bass');
   logic.front.typing = true;
