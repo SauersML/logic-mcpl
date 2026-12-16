@@ -204,7 +204,7 @@ export const PORCH_LIGHT: Voice[] = [
   { name: 'Drums', sound: 'Drum Synth Kit', orElse: 'Shockwave', volumeDb: -16, pan: 0, part: DRUMS },
   { name: 'Tune', sound: 'Realistic Vibraphones', orElse: 'Midnight Mallets', volumeDb: -13, pan: 0, part: TUNE },
   { name: 'Guitar', sound: 'Plucked Nylon Guitar', orElse: 'Delicate Touch Plucks', volumeDb: -20, pan: 25, part: GUITAR },
-  { name: 'Strings', sound: 'Authentic Strings', orElse: 'Smooth and Gentle', volumeDb: -22, pan: -20, part: STRINGS },
+  { name: 'Strings', sound: 'Smooth and Gentle', orElse: 'Authentic Strings', volumeDb: -22, pan: -20, part: STRINGS },
   { name: 'Bells', sound: 'Delicate Bells', orElse: 'Gentle Sine Bells', volumeDb: -22, pan: -30, part: BELLS },
 ];
 
