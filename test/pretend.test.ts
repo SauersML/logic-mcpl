@@ -57,7 +57,7 @@ test('in the pretended Logic a newcomer writes, mixes and bounces, and the numbe
 
   assert.match(look, /^"Pretended song"[^]*No tracks/);
   assert.match(await ask('logic_write_part', { part: '1-2 | C3 . E3 . | [C3 E3 G3] {Am} _ . |' }), /^Played/);
-  assert.match(await ask('logic_read_part', { track: 1, name: 'Inst 1', time: '4/4' }), /\n1 \| C3 \. E3 \. \|\n2 \| C3 E3 G3 \(A2 C3 E3\) _ /);
+  assert.match(await ask('logic_read_part', { track: 1, name: 'Inst 1', time: '4/4' }), /\n1 \| C3 \. E3 \. \|\n2 \| C3 E3 G3 \{Am\} _ /);
   const one = await ask('logic_bounce', { name: 'One', lastBar: 2 });
   assert.match(one, /One\.wav": 4\.0 s, stereo, 44\.1 kHz\. Peak -/); // two bars at 120
   assert.match(await ask('logic_set_track', { track: 1, name: 'Inst 1', volumeDb: -12 }), /volume -12\.0 dB/);
