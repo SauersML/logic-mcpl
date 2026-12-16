@@ -90,6 +90,11 @@ export function automateTool(drawing: Drawing): Tool {
 /** Some points of the line are in the song, but not all, or not as they should be. */
 export class HalfALine extends Error {}
 
+/** Something moves there already, so nothing was drawn. `agrees`: whether that line is the one that was asked for, and where, for "It is as in ... at 5 of the 10 corners". */
+export class MovesAlready extends Error {
+  constructor(said: string, readonly agrees: { whole: boolean; where: string }) { super(said); }
+}
+
 type Drawn = { said: string; which: { number: number; name: string }; lines: NonNullable<Known['lines']>; regions?: Region[] };
 type DrawnWith = Omit<Drawing, 'lookAt'> & { aside?: Pick<Aside, 'hide'> };
 
@@ -231,9 +236,9 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait }:
       const moves = inside.find((at) => !same(before.get(at)!, before.get(from)!));
       if (moves !== undefined) {
         const stop = (Math.floor(last / line.bar) + 1) * line.bar;
-        throw new Error(`The ${what} of ${title} moves already where you want to draw: ${say(old(from))} at ${placeText(from, line)}, ${say(old(moves))} at ${placeText(moves, line)}. ${until === undefined && moves > stop
+        throw new MovesAlready(`The ${what} of ${title} moves already where you want to draw: ${say(old(from))} at ${placeText(from, line)}, ${say(old(moves))} at ${placeText(moves, line)}. ${until === undefined && moves > stop
           ? `Your line goes to the end of the song. To leave what comes later as it is, end yours before that: ${curve.includes('|') ? 'write the bars it is for, like 9-12 |, not 9- |' : `add ", ${placeText(stop, line).replace(/\.1$/, '')} as before"`}`
-          : "Its old points would stay between the new ones, and we can't take them out yet. The person can, in Logic's Mix menu, or by hand on the track"}`);
+          : "Its old points would stay between the new ones, and we can't take them out yet. The person can, in Logic's Mix menu, or by hand on the track"}`, agreement(points, before, thing, line));
       }
     }
     const marks = line.stretches.map((stretch) => marksOf(stretch, old));
@@ -313,8 +318,19 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait }:
   } catch (error) {
     tidying = true;
     const said = [`${reasonOf(error)}. ${left}.`, await putBack?.()].filter(Boolean).join(' ');
+    if (error instanceof MovesAlready) throw new MovesAlready(said, error.agrees);
     throw drawn ? new HalfALine(said) : new Error(said);
   }
+}
+
+/** How far the line that is there is the one that was asked for. `seen`: what Logic showed, at some of the corners or at all. */
+function agreement(points: Written['stretches'][number]['points'], seen: Map<number, Seen>, { room, scale: { say } }: Mover, line: Written): MovesAlready['agrees'] {
+  const values = points.map(({ value }) => value).filter(Number.isFinite), span = values.length ? Math.max(...values) - Math.min(...values) : 0;
+  const looked = points.filter(({ at }) => seen.has(at));
+  const off = looked.filter(({ at, value }) => !near(seen.get(at)!.value, value, Math.max(seen.get(at)!.within, room(value, span))));
+  const corners = `${looked.length} corners${looked.length < points.length ? ` that were looked at, of ${points.length}` : ''}`, [first] = off;
+  return first ? { whole: false, where: `at ${looked.length - off.length} of the ${corners}. The first that isn't is at ${placeText(first.at, line)}: ${say(seen.get(first.at)!.value)}, not ${say(first.value)}` }
+    : { whole: true, where: `at all ${corners}` };
 }
 
 /** From which bar to which it moves, and between which values. */

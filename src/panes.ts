@@ -105,7 +105,7 @@ export function automationAside({ ui, clock }: { ui: UiWire; clock: Clock }, bus
     return await until(clock, MOVES_MS, undefined, async () => ((await shows(await ui.front())) === shown ? true : undefined)) ?? false;
   };
   const showAgain = async (home: Front): Promise<string> => {
-    const left = (why: string) => `Automation was hidden for this, and still is: ${why.replace(/\.$/, '')}. logic_show can show it again.`;
+    const left = (why: string) => `Automation was hidden for this, and may still be: ${why.replace(/\.$/, '')}. logic_show can show it again.`;
     try {
       const now = await ui.front();
       const why = busy() ?? notNow(now) ?? (sameProject(now, home) ? undefined : 'another project is in front now');
@@ -129,7 +129,7 @@ export function automationAside({ ui, clock }: { ui: UiWire; clock: Clock }, bus
       const [done] = await Promise.allSettled([work()]);
       const problem = hidden ? await showAgain(hidden) : '';
       if (done.status === 'fulfilled') return [done.value, problem].filter(Boolean).join('\n\n');
-      if (problem) throw new Error(`${(done.reason as Error).message} ${problem}`);
+      if (problem && done.reason instanceof Error) done.reason.message += ` ${problem}`; // still the same error: its class says whether anything was done
       throw done.reason;
     },
   };
