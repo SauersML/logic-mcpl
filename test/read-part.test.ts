@@ -216,6 +216,15 @@ test('a list that is open stays open, and what lies beyond the region is named',
   await hangUp();
 });
 
+test('a muted note is in the text, and the answer says that Logic does not play it', async () => {
+  const { logic, read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes: at(0, 960, 1920) }] });
+  logic.regions.muted = [960];
+  assert.match(await read(1, 'Lead'), /\n- 1 muted event \(bar 1\) is in the text like all others, and Logic doesn't play it\. Written back, it would sound\.$/);
+  logic.regions.muted = [960, 1920];
+  assert.match(await read(1, 'Lead'), /\n- 2 muted events \(the first in bar 1\) are in the text like all others, and Logic doesn't play them\. Written back, they would sound\.$/);
+  await hangUp();
+});
+
 test('without a time signature nothing is guessed', async () => {
   const { logic, ask, read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes: at(0, 2880) }] });
   assert.match(await ask('logic_read_part', { track: 1, name: 'Lead' }), /^Logic hasn't told which time signature the song has, .* Ask again with time, like "4\/4" or "3\/4"\. If you don't know it, ask the person\. Nothing in the song was changed\.$/);
