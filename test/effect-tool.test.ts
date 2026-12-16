@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EFFECTS } from '../src/effects.js';
 import { isLogics } from '../src/instruments.js';
-import type { Instrument, Setting } from '../src/instruments.js';
+import type { Instrument, Setting, There } from '../src/instruments.js';
 import { addedTo, effectCalled } from '../src/tools/effect.js';
 import { together } from './together.js';
 
 const SETTINGS: Record<string, Setting[]> = {
   ChromaVerb: [{ name: 'Small Ambience', place: ['Ambiences'] }, { name: 'Large Ambience', place: ['Ambiences'] }, { name: 'Dark Hall', place: ['Halls'] }, { name: 'Secret Cave', place: [], own: true }],
-  'Tape Delay': [{ name: '1/8 Note Dotted', place: [] }],
+  'Tape Delay': [{ name: '1/8 Note Dotted', place: [] }, { name: 'Slap', place: [] }],
   EnVerb: [{ name: 'Large Ambience', place: [] }],
 };
 const settings = ({ name }: Instrument) => SETTINGS[name] ?? [];
@@ -33,15 +33,21 @@ test('an effect is known by its name, by its place in the menu, and by a setting
 
 test('whoever asks for what is no effect hears what there is', () => {
   const says = (said: string, answer: string) => assert.equal(effectCalled(said, settings), answer);
-  says('reverb', '"reverb" is a kind of effect. In it are: ChromaVerb, EnVerb, Quantec Room Simulator, SilverVerb, Space Designer. Say which.');
-  says('ChromaVerb > ?', 'ChromaVerb has no setting called "?". Its folders: Ambiences, Halls.');
-  says('ChromaVerb > Ambiences', '"Ambiences" is a folder of ChromaVerb. In it are: Small Ambience, Large Ambience. Say which.');
+  const lists = (there: string, ...all: string[]) => all.forEach((said) => assert.deepEqual(effectCalled(said, settings), { there }, said));
+  lists('"reverb" is a kind of effect. In it are: ChromaVerb, EnVerb, Quantec Room Simulator, SilverVerb, Space Designer. Say which.', 'reverb', 'reverb > ?');
+  lists('ChromaVerb has 3 settings. Its folders: Ambiences, Halls.', 'ChromaVerb > ?', 'Reverb > ChromaVerb > ?');
+  lists('"Ambiences" is a folder of ChromaVerb. In it are: Small Ambience, Large Ambience. Say which.', 'ChromaVerb > Ambiences', 'ChromaVerb > Ambiences > ?');
+  lists('Tape Delay has 2 settings. Its settings: 1/8 Note Dotted, Slap.', 'Tape Delay > ?'); // in no folder: a newcomer took it for one that has none
+  lists('As far as we can see on this Mac, Logic brings no settings for Gain. Its own menu in Logic may have some.', 'Gain > ?');
+  says('Tape Delay > Kazoo', 'Tape Delay has no setting called "Kazoo". Its settings: 1/8 Note Dotted, Slap.');
+  says('ChromaVerb > Small Ambience > ?', 'ChromaVerb has no folder called "Small Ambience". Its folders: Ambiences, Halls.');
+  assert.match((effectCalled('?', settings) as There).there, /^The kinds of effects are: Amps and Pedals, Delay, /);
   says('ChromaVerb > Bright Hall', 'ChromaVerb has no setting called "Bright Hall". Nearest: Halls > Dark Hall.');
   says('Large Ambience', '"Large Ambience" is a setting of: ChromaVerb > Ambiences > Large Ambience; EnVerb > Large Ambience. Say which.');
   says('hall reverb', 'No effect here is called "hall reverb". Nearest: ChromaVerb, EnVerb, Quantec Room Simulator, SilverVerb, Space Designer.');
   says('Audio Units > AUReverb2', 'An Audio Unit needs its maker, too: "Audio Units > its maker > its name".');
   assert.match(effectCalled('Kazoo', settings) as string, /^No effect here is called "Kazoo"\. The kinds are: Amps and Pedals, Delay, /);
-  assert.doesNotMatch(['cave', 'ChromaVerb > cave', 'ChromaVerb > ?'].map((said) => String(effectCalled(said, settings))).join(), /Secret/);
+  assert.doesNotMatch(['cave', 'ChromaVerb > cave', 'ChromaVerb > ?'].map((said) => JSON.stringify(effectCalled(said, settings))).join(), /Secret/);
 });
 
 test('which one is new is only said if all others are as they were', () => {
@@ -72,9 +78,19 @@ test('an audio track can have one, too', async () => {
   await hangUp();
 });
 
+test('to ask what there is, is no mistake', async () => {
+  const { logic, raw, hangUp } = await start();
+  for (const [effect, failed] of [['reverb', undefined], ['Tape Delay > ?', undefined], ['?', undefined], ['Tape Delay > Kazoo', true]] as const) {
+    const { content, isError } = await raw('logic_effect', { ...WALTZ, effect });
+    assert.match(content[0]!.text!, /\. Nothing was added\.$/);
+    assert.equal(isError || undefined, failed, effect);
+  }
+  assert.deepEqual([logic.slots.chosen, logic.tracks[1]!.effects], [[], []]);
+  await hangUp();
+});
+
 test('if anything speaks against it, nothing is added', async () => {
   const { logic, ask, hangUp } = await start();
-  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'reverb' }), /Say which\. Nothing was added\.$/);
   assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Test Oscillator' }), /plays a loud tone at once.*Nothing was added\.$/);
   assert.match(await ask('logic_effect', { ...WALTZ, name: 'Tango', effect: 'EnVerb' }), /Nothing was added\.$/);
   assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Audio Units > Apple > AUKazoo' }), /The effect slot's menu offers no 'Audio Units > Apple > AUKazoo'\. Nothing was chosen\. Nothing was added\.$/);

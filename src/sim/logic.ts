@@ -235,7 +235,7 @@ export class SimLogic {
       this.show();
     });
     this.regions = new SimList(this.clock, () => this.tracks, () => ({ bar: this.bar, division: (QUARTER * 4) / this.division }), () => this.audio, () => this.scores);
-    this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show());
+    this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show(), (track, knob, slot) => this.automation.number(track, knob, slot));
     this.sends = new SimSends(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (one) => this.select(one), (name) => strip({ name, kind: 'aux' }));
     this.imports = new SimImport(this.clock, () => {
       const { open } = this.imports;

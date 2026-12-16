@@ -19,6 +19,7 @@ import type { Saw } from './add-track.js';
 import { one } from './bounce.js';
 import { fileWindow } from './file-window.js';
 import type { FilesUi } from './file-window.js';
+import type { Rename } from './rename.js';
 
 /**
  * Seen in Logic 13.0.1: a MIDI file comes in on a track of its own, without an
@@ -74,6 +75,8 @@ export interface Placing {
   saw?: Saw;
   /** Hears of each region that we lay onto a track, so that it can be taken back. */
   ours?: OurTracks;
+  /** Gives a new track its part's name, where that can be done. */
+  rename?: Rename;
   /** Hears of each part, says where it rubs against another, and knows afterwards what we wrote. */
   written?: Written;
   /** The song's time signature, if Logic has told it. */
