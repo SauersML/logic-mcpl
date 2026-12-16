@@ -26,13 +26,14 @@ test('what nobody has tried in the real Logic is there only for whoever tries it
     const { ui, close } = await cardboard();
     process.env.LOGIC_MCPL_UNTRIED = before;
     close();
-    return [ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.dialog?.file && 'import', ui!.dialog?.midiFile && 'notes', ui!.offer && 'patina'].filter(Boolean).join();
+    return [ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.dialog?.file && 'import', ui!.dialog?.midiFile && 'notes', ui!.offer && 'patina', ui!.events && 'read'].filter(Boolean).join();
   };
   assert.equal(await there(''), '');
   assert.equal(await there('sound,import'), 'sound,import');
   assert.equal(await there('do'), 'do');
   assert.equal(await there('notes'), 'notes');
   assert.equal(await there('patina'), 'patina');
+  assert.equal(await there('read'), 'read');
 });
 
 test('a sound for one plug-in goes to where logic_sound finds it, and none for any other', async (t) => {

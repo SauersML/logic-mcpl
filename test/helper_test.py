@@ -135,8 +135,8 @@ HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog"
 
 class Orders(unittest.TestCase):
     """Each order as src/mac/wires.ts sends it, with what the client takes for the answer if none comes. Only what may press something has that."""
-    # These change nothing in the song: they read, or close a plug-in's window. Whoever adds an order puts it here, or into PRESSES.
-    HARMLESS = {"check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "photo", "strip", "knobs", "controls", "menus", "shut"}
+    # These change nothing in the song: they read, close a plug-in's window, or put a sound beside Logic. Whoever adds an order puts it here, or into PRESSES.
+    HARMLESS = {"offer", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "photo", "strip", "knobs", "controls", "menus", "shut"}
     LOST = {"'unknown'": "unknown", "{ took: 'unknown' }": {"took": "unknown"}, "{}": {}}
 
     def sent(self):
@@ -161,7 +161,8 @@ class Orders(unittest.TestCase):
             with self.subTest(do), contextlib.redirect_stderr(io.StringIO()) as printed:
                 said = helper.answer(Broken(), {"do": do, **more, **({"path": "/Users/x/1 Drums.wav"} if do in ("pick", "open") else {})}, None)
                 self.assertEqual(said, {"result": self.LOST[lost]} if lost else {"error": "the helper program made a mistake"})
-                self.assertIn("ValueError: a mistake of ours", printed.getvalue())
+                # "offer" doesn't ask the windows. It stumbles over its missing words, so that no test gets near the real folder.
+                self.assertIn("KeyError: 'sound'" if do == "offer" else "ValueError: a mistake of ours", printed.getvalue())
 
 
 class Looking(unittest.TestCase):

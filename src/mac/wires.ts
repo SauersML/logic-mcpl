@@ -139,9 +139,12 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     open: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'open', path, seen }, 'unknown'),
     peaks: (seen) => ask<Peak[]>({ do: 'peaks', seen }),
     roll: (seen) => ask<Roll | null>({ do: 'roll', seen }),
-    events: (seen) => ask<EventList | null>({ do: 'events', seen }),
-    tab: (seen, name) => ask<'pressed' | 'unknown'>({ do: 'tab', seen, name }, 'unknown'),
-    choose: (seen, region) => ask<'pressed' | 'unknown'>({ do: 'choose', seen, region }, 'unknown'),
+    // logic_read_part.
+    ...(untried.has('read') && {
+      events: (seen: Front) => ask<EventList | null>({ do: 'events', seen }),
+      tab: (seen: Front, name: string) => ask<'pressed' | 'unknown'>({ do: 'tab', seen, name }, 'unknown'),
+      choose: (seen: Front, region: Region) => ask<'pressed' | 'unknown'>({ do: 'choose', seen, region }, 'unknown'),
+    }),
     panes: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['panes']>>>>({ do: 'panes', seen }),
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
