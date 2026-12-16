@@ -5,7 +5,8 @@
  * more once something stirs: then we look again, or refuse.
  *
  * What is left: somebody moves a track in the few milliseconds before our push
- * arrives. Then it lands on another track, and we never say "confirmed". If it
+ * arrives, or selects one in another bank, and the desk follows. Then it lands
+ * on another track, and we never say "confirmed". If it
  * is our fader that they move just then, ours comes last; as long as they hold
  * it, their next move wins. And if two tracks with the same letters change
  * places, we notice it only by the selection. That dragging a track selects it
@@ -215,28 +216,30 @@ export class Mixer {
   private async find(which: Which): Promise<number> {
     for (let look = 1; ; look++) {
       const { stirs } = this;
-      const tracks = await this.list();
+      const { tracks, shut = [] } = await this.list();
       const { number } = findTrack({ transport: {}, tracks, allTracksSeen: true }, which);
-      const last = Math.max(...tracks.map((track) => track.number)); // of all, the hidden ones too
-      if (last > STRIPS) throw refused(`There are ${last} tracks, and so far we can do this only in a project with up to ${STRIPS}`);
+      // With more tracks than strips the desk can stand anywhere: it follows the selection. There are more than the list says if it
+      // ends with a closed stack, or if the selected one isn't in it.
+      const last = Math.max(...tracks.map((track) => track.number));
+      const whole = last <= STRIPS && !shut.includes(last) && tracks.some((track) => track.selected);
       // The list can know of a click that isn't on the desk yet. They are from the same moment if nothing comes for a while.
       await this.desk.until(() => this.stirs !== stirs, DRAWN_MS);
       const still = this.stirs === stirs && this.surface.layout !== undefined;
-      const strip = still ? numbersOf(this.strips(), tracks, true).indexOf(number) : -1;
+      const strip = still ? numbersOf(this.strips(), tracks, whole).indexOf(number) : -1;
       if (strip >= 0) return strip;
       if (look === LOOKS) throw refused("The desk can't tell for certain which of its strips is this track. Select the track in Logic and ask again");
       await this.desk.until(() => false, LOOK_AGAIN_MS);
     }
   }
 
-  private async list(): Promise<Track[]> {
+  private async list(): Promise<{ tracks: Track[]; shut?: number[] }> {
     if (!this.ui) throw refused("macOS Accessibility isn't allowed for this program, and without the track list the desk can't tell the tracks apart");
     const seen = await this.ui.front();
     const why = notNow(seen);
     if (why) throw refused(why);
-    const { tracks, all } = await this.ui.tracks(seen);
-    if (!all) throw refused("The track list couldn't be read to its end");
-    return tracks;
+    const list = await this.ui.tracks(seen);
+    if (!list.all) throw refused("The track list couldn't be read to its end");
+    return list;
   }
 
   /** Throws unless it is safe to push, and the desk is on its page of names, volumes and pans. */

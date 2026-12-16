@@ -22,7 +22,7 @@ export function checkTool(check: () => Promise<Condition | string>, look: () => 
         lines.push(`Track names and menus: ${await windows(locked, allowed)}`);
       }
       if (running && greeted) {
-        lines.push(`Can't be seen from here: whether that Mackie Control has "logic-mcpl" as its Input Port, and not "Any". With "Any", notes that we play could press buttons. One look in ${SETUP} tells.`);
+        lines.push(`Can't be seen from here: whether that Mackie Control has "logic-mcpl" as its Input Port. A newly added one has "Any", and then notes that we play could press buttons. One look in ${SETUP} tells.`);
       }
       if (lowered.length) {
         lines.push(`Slow: something on this Mac has put ${list(lowered)} behind all other programs. The sound can drop out, and what we play can come late.`);

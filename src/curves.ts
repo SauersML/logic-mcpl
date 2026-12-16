@@ -1,5 +1,5 @@
 /** What shapes a part's sound while it plays: swells, bends, the wheel, the pedal. */
-import type { Curve, Part, Point, Shape } from './logic.js';
+import type { Part, Point, Shape } from './logic.js';
 
 const QUARTER = 960; // Logic's ticks
 /** Ticks between two steps of a glide. At 120 bpm that is 8 ms, and a bend of a whole tone over a beat goes in steps of 3 cents. */
@@ -7,7 +7,7 @@ const STEP = 15;
 /** How long the pedal is up when it is pressed anew, in ticks: the old chord goes, the new one stays. */
 const LIFT = 90;
 /** As far as most sounds are set to bend, in semitones. */
-const BEND = 2;
+export const BEND = 2;
 
 interface Control {
   low: number;
@@ -34,7 +34,11 @@ const CONTROLS: Record<Shape, Control> = {
 };
 
 export const PEDAL_UP = CONTROLS.pedal.bytes(0);
-export const SHAPES = Object.keys(CONTROLS) as Shape[];
+
+/** What a line can be called. A vibrato is sent as a bend that sways, and is written in cents. */
+export type Line = Shape | 'vibrato';
+const RANGES: Record<Line, Pick<Control, 'low' | 'high' | 'rest'>> = { ...CONTROLS, vibrato: { low: 0, high: 100, rest: 0 } };
+export const LINES = Object.keys(RANGES) as Line[];
 
 /** One cell of a shape's line, with where it is in the song. */
 export interface ShapeCell {
@@ -47,8 +51,8 @@ export interface ShapeCell {
   at: string;
 }
 
-function valueOf(shape: Shape, text: string): number {
-  const { low, high } = CONTROLS[shape];
+function valueOf(shape: Line, text: string): number {
+  const { low, high } = RANGES[shape];
   if (shape === 'pedal') {
     if (text === 'down' || text === 'up') return text === 'down' ? high : low;
     throw new Error(`"${text}" is not something a pedal does. Write down, up, or _ to leave it`);
@@ -56,13 +60,15 @@ function valueOf(shape: Shape, text: string): number {
   const value = /^[+-]?\d+(\.\d+)?$/.test(text) ? Number(text) : NaN;
   if (Number.isNaN(value)) throw new Error(`"${text}" is not a value for ${shape}. Write a number, ~ to glide to the next number, or _ to stay`);
   if (value < low || value > high) throw new Error(`${text} is outside ${low} to ${high}, which is what ${shape} can do`);
+  if (shape === 'vibrato' && !Number.isInteger(value)) throw new Error(`vibrato is in whole cents, 100 to a semitone, so ${text} won't do. 30 is a singer's`);
   return value;
 }
 
-/** The cells of all lines of one shape, as a curve for a part from `origin` to `over`, in ticks of the song. In a part that is late, `origin` is that much earlier. Throws with every mistake, one a line. */
-export function curveOf(shape: Shape, cells: ShapeCell[], origin: number, over: number): Curve {
-  const { low, high, rest } = CONTROLS[shape];
-  const wrong: string[] = [];
+/** The cells of all lines of one shape, as the points of a curve for a part from `origin` to `over`, in ticks of the song. In a part that is late, `origin` is that much earlier. Throws with every mistake, one a line. */
+export function pointsOf(shape: Line, cells: ShapeCell[], origin: number, over: number): Point[] {
+  const { low, high, rest } = RANGES[shape];
+  /** Each mistake with the place where it comes first. In a range of bars, every bar has it. */
+  const wrong = new Map<string, string>();
   const points: Point[] = [];
   const add = (at: number, value: number, glides = false) => void points.push({ at: Math.max(0, at - origin), value, glides });
   const inOrder = [...cells].sort((a, b) => a.start - b.start);
@@ -84,6 +90,7 @@ export function curveOf(shape: Shape, cells: ShapeCell[], origin: number, over: 
         gliding = true;
         if (after?.start !== end) { // nothing follows: back to where the line began
           if (first === undefined) throw new Error('the ~ has no number after it to glide to');
+          if (first === last.value) throw new Error(`nothing follows the ~, so it glides back to where its line began, and that is ${first} too: nothing moves. End the line on the number it should reach`);
           add(end, first);
           gliding = false;
         }
@@ -93,6 +100,7 @@ export function curveOf(shape: Shape, cells: ShapeCell[], origin: number, over: 
       } else {
         const value = valueOf(shape, text);
         first ??= value;
+        if (gliding && value === last?.value) throw new Error(`the ~ before this glides from ${value} to ${value}, so nothing moves. Put the number it should reach after it`);
         gliding = false;
         if (shape === 'pedal' && value === high && last?.value === high) {
           add(start, low);
@@ -102,14 +110,42 @@ export function curveOf(shape: Shape, cells: ShapeCell[], origin: number, over: 
       // Like a note, a value ends with its line. At the end of the part it stays, or the last note's tail would jump.
       if (after?.start !== end && end < over) add(end, rest);
     } catch (e) {
-      wrong.push(`${at}: ${(e as Error).message}`);
+      const { message } = e as Error;
+      if (!wrong.has(`${line} ${message}`)) wrong.set(`${line} ${message}`, `${at}: ${message}`);
       gliding = false;
     }
   }
-  if (wrong.length) throw new Error(wrong.join('\n'));
+  if (wrong.size) throw new Error([...wrong.values()].join('\n'));
   // Whoever starts the song here again must not find what the end of the part has left behind.
   if (points[0] && points[0].at > 0) points.unshift({ at: 0, value: rest, glides: false });
-  return { shape, points };
+  return points;
+}
+
+/** Reads a curve from front to back: no time asked for may be before the last one. */
+function reader(points: Point[]): (at: number) => number {
+  let i = 0;
+  return (at) => {
+    while (points[i + 1] && points[i + 1]!.at <= at) i++;
+    const [now, next] = [points[i]!, points[i + 1]];
+    return now.glides && next ? now.value + ((next.value - now.value) * (at - now.at)) / (next.at - now.at) : now.value;
+  };
+}
+
+/** A bend with a vibrato on it, until `end`: `depth` is in cents, `waves` how many there are in a quarter note. Each vibrato begins in the middle of a wave, on the note itself, and where it comes in slowly, that is the start of the glide. */
+export function swaying(bend: Point[], depth: Point[], waves: number, end: number): Point[] {
+  const steps = Array.from({ length: Math.ceil(end / STEP) }, (_, i) => i * STEP);
+  const times = [...new Set([...steps, ...[...bend, ...depth].map(({ at }) => at)])].filter((at) => at < end).sort((a, b) => a - b);
+  const [bent, deep] = [reader(bend), reader(depth)];
+  const comesIn = new Set(depth.filter(({ glides }) => glides).map(({ at }) => at));
+  let began: number | undefined;
+  const points = times.map((at) => {
+    const cents = deep(at);
+    if (cents === 0) began = comesIn.has(at) ? at : undefined;
+    else began ??= at;
+    const sway = began === undefined ? 0 : (cents / 100) * Math.sin((2 * Math.PI * waves * (at - began)) / QUARTER);
+    return { at, value: bent(at) + sway, glides: false };
+  });
+  return [...points, { at: end, value: bent(end), glides: false }];
 }
 
 /** A part's curves as MIDI on channel 1, in ticks from its first bar. */
