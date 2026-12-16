@@ -53,8 +53,9 @@ Two lines for the same bar sound together. Before the bars you may put:
 
   time 6/8
   vel 80
+  late 40
 
-time is for counting the cells, 4/4 if not given. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given.`;
+time is for counting the cells, 4/4 if not given. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given. late plays the whole part 40 ticks behind the beat, curves too; late -15 pushes ahead of it. For one line only it goes before the first |, as in 1-8 snare late 15 | . . x . . . x . |. All of it adds up, a note's own +10 too.`;
 
 const QUARTER = 960;
 const VELOCITY = 90;
@@ -129,7 +130,7 @@ export function checkPart(part: Part): void {
   const last = new Map<number, Note>();
   for (const n of [...part.notes].sort((a, b) => a.start - b.start)) {
     const name = `${pitchName(n.pitch)} at ${place(Math.max(0, n.start), part.from, part.time)}`;
-    if (n.start < 0) throw new Error(`${name} is ${-n.start} ticks before the part begins. ${part.from > 1 ? `Give it room with a silent bar: ${part.from - 1} | . |` : 'Nothing can come before bar 1, so take the minus away'}`);
+    if (n.start < 0) throw new Error(`${name} is ${-n.start} ticks before the part begins. ${part.from > 1 ? `Give it room with a silent bar: ${part.from - 1} | . |` : 'Nothing can come before bar 1, so take the minus away, or give this note a plus'}`);
     if (n.length < 1) throw new Error(`${name} has no length`);
     const before = last.get(n.pitch);
     if (before && before.start + before.length > n.start) {
@@ -213,6 +214,7 @@ export function parsePart(text: string): Part {
   const shapes = new Map<Shape, ShapeCell[]>();
   let time = '4/4';
   let velocity = VELOCITY;
+  let late = 0;
   let first = Infinity;
   let last = 0;
 
@@ -221,10 +223,13 @@ export function parsePart(text: string): Part {
     if (!line || line.startsWith('#')) continue;
     let at = `line ${i + 1}`;
     try {
-      const setting = /^(time|vel)\s+(\S+)$/.exec(line);
+      const setting = /^(time|vel|late)\s+(\S+)$/.exec(line);
       if (setting) {
-        if (last) throw new Error(`"${line}" must come before the first bar`);
-        if (setting[1] === 'time') {
+        if (last) throw new Error(`"${line}" must come before the first bar${setting[1] === 'late' ? `. For one line only, write it there: 9 ${line} | A1 . A1 . |` : ''}`);
+        if (setting[1] === 'late') {
+          if (!/^[+-]?\d+$/.test(setting[2]!)) throw new Error(`"${setting[2]}" is not a number of ticks. Write it like late 40, or late -15 for early`);
+          late = Number(setting[2]);
+        } else if (setting[1] === 'time') {
           meter(setting[2]!);
           time = setting[2]!;
         } else {
@@ -235,9 +240,12 @@ export function parsePart(text: string): Part {
       }
       const m = /^(\d+)(?:\s*-\s*(\d+))?\s*([^|]*?)\s*\|(.*)$/.exec(line);
       if (!m) throw new Error(`"${line}" is not a bar. Start with its number: 9 | A1 . A1 . |`);
-      const name = m[3]!.toLowerCase();
+      const lazy = /^(.*?)\s*\blate\s+([+-]?\d+)$/i.exec(m[3]!);
+      const called = lazy ? lazy[1]! : m[3]!;
+      const name = called.toLowerCase();
       const shape = SHAPES.find((one) => one === name);
-      const lane = name === '' || shape ? undefined : Object.hasOwn(DRUMS, name) ? DRUMS[name] : laneOf(m[3]!);
+      const lane = name === '' || shape ? undefined : Object.hasOwn(DRUMS, name) ? DRUMS[name] : laneOf(called);
+      if (shape && lazy) throw new Error(`${shape} can't be late by itself, it goes with the whole part. Write late ${lazy[2]} before the first bar`);
       const written = m[4]!.replace(/\|\s*$/, '').split('|');
       const from = Number(m[1]);
       const to = m[2] === undefined ? from + written.length - 1 : Number(m[2]);
@@ -273,6 +281,7 @@ export function parsePart(text: string): Part {
             } else {
               if (Math.round(b) <= Math.round(a)) throw new Error('has more cells than there are ticks');
               const e = eventOf(cell, Math.round(a), Math.round(b), velocity, lane);
+              e.late += late + Number(lazy?.[2] ?? 0);
               held.set(voice, e);
               events.push(e);
             }
@@ -289,7 +298,7 @@ export function parsePart(text: string): Part {
   const curves: Curve[] = [];
   for (const [shape, cells] of shapes) {
     try {
-      curves.push(curveOf(shape, cells, origin, (last + 1) * meter(time).bar));
+      curves.push(curveOf(shape, cells, origin - late, (last + 1) * meter(time).bar));
     } catch (e) {
       wrong.push((e as Error).message);
     }
