@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { instrumentCalled, INSTRUMENTS, parts, pathOf, saysSo, settingCalled, soundCalled } from '../src/instruments.js';
+import type { There } from '../src/instruments.js';
 import { readSettings, settingsAsSounds } from '../src/mac/settings.js';
 import { pretendLogic } from '../src/sim/pretend.js';
 import { together } from './together.js';
@@ -43,6 +44,8 @@ test('settings come from the disk, and what the person saved is found but never 
   assert.equal(ask('Bowed Instruments > Tiny Plucks'), `"Tiny Plucks" isn't in Bowed Instruments. It is in: ${PLUCKED} > Tiny Plucks; 14 Surround Synth > Tiny Plucks.`);
   assert.equal(ask('Slow Cello'), 'Sculpture has no setting called "Slow Cello". Nearest: 09 Bowed Instruments > Solo Cello.');
   assert.equal(ask('Kazoo'), `Sculpture has no setting called "Kazoo". Its folders: ${PLUCKED}, 09 Bowed Instruments, 14 Surround Synth.`);
+  assert.deepEqual(ask('?'), { there: `Sculpture has 4 settings. Its folders: ${PLUCKED}, 09 Bowed Instruments, 14 Surround Synth.` });
+  for (const said of ['Bowed Instruments', '09 Bowed Instruments > ?']) assert.match((ask(said) as There).there, /is a folder of Sculpture\. In it are: Solo Cello\. Say which\.$/, said);
   assert.doesNotMatch(ask('Big Harp') as string, /Secret/);
   assert.deepEqual(ask('Secret Harp'), { name: 'Secret Harp', place: [], own: true });
   assert.deepEqual(readSettings({ name: '../Sculpture' }, app, own), []);
@@ -71,6 +74,9 @@ test('a sound is known by the line of logic_find, or by its name if there is onl
   assert.deepEqual(ask('Studio Bass > Upright'), { instrument: instrumentCalled('Studio Bass'), path: ['Upright'] });
   assert.deepEqual(ask('Studio Bass > Fretless'), { instrument: instrumentCalled('Studio Bass'), path: ['Fretless'] }, 'with recordings, the menu may have more than we see');
   assert.equal(ask(' > '), 'No sound was named.');
+  assert.match((ask('?') as There).there, /^Logic's instruments are: Alchemy, .*Sculpture, .*"Sculpture > \?" tells the settings of one/);
+  for (const said of ['Drums', 'drums > ?']) assert.match((ask(said) as There).there, /is a kind of instrument\. In it are: Drum Synth, Drum Kit Designer, Ultrabeat\. Say which\.$/, said);
+  assert.match((ask('Studio Bass > ?') as There).there, /^Studio Bass has 1 setting\. Its settings: Upright\.$/, 'and "?" is not looked for in its menu');
 
   put(join(own, 'Sculpture/logic-mcpl/Waltz Cello.pst'));
   assert.deepEqual(ask('Waltz Cello'), { instrument: instrumentCalled('Sculpture'), path: ['logic-mcpl', 'Waltz Cello'] });

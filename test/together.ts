@@ -45,7 +45,7 @@ export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { t
   }) as { instructions?: string };
   if (client === 'mcpl') await host.sendRequest('featureSets/update', { effectiveCapabilities: ['tools', 'pushEvents'] });
   await logic.clock.pass(1000);
-  const raw = (name: string, args: object = {}) => logic.clock.finish(host.sendRequest('tools/call', { name, arguments: args }), 600_000) as Promise<{ content: { type: string; text?: string; data?: string }[] }>;
+  const raw = (name: string, args: object = {}) => logic.clock.finish(host.sendRequest('tools/call', { name, arguments: args }), 600_000) as Promise<{ content: { type: string; text?: string; data?: string }[]; isError?: boolean }>;
   return {
     logic, files,
     /** What the agent was told as it arrived. */
