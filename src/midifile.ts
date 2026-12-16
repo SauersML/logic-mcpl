@@ -5,6 +5,9 @@ import { checkPart } from './notes.js';
 /** Logic's ticks, and this file's: 960 to a quarter note. */
 const QUARTER = 960;
 
+/** One MIDI message, in ticks from the start. */
+export interface MidiEvent { at: number; bytes: number[] }
+
 /**
  * A part as a MIDI file for Logic: one track on one channel, because Logic makes a track per channel.
  * It says nothing about tempo, key or time signature, because Logic may take those into the project.
@@ -25,6 +28,12 @@ export function writeMidi(part: Part, { name, pad }: { name: string; pad: boolea
   events.sort((a, b) => a.at - b.at || a.order - b.order);
   if (pad && events[0] && events[0].at > 0) events.unshift({ at: 0, order: 0, bytes: [0xb0, 110, 0] });
 
+  const [beats, unit] = part.time.split('/').map(Number) as [number, number];
+  return fileOf({ name, events, end: part.bars * beats * QUARTER * 4 / unit, unit: QUARTER });
+}
+
+/** One track with these events, in this order, that ends at `end`. `unit`: how many ticks a quarter note has. */
+export function fileOf({ name, events, end, unit }: { name: string; events: MidiEvent[]; end: number; unit: number }): Uint8Array {
   const title = new TextEncoder().encode(name);
   const track = [0, 0xff, 0x03, ...variable(title.length), ...title];
   let now = 0;
@@ -32,11 +41,9 @@ export function writeMidi(part: Part, { name, pad }: { name: string; pad: boolea
     track.push(...variable(at - now), ...bytes);
     now = at;
   }
-  const [beats, unit] = part.time.split('/').map(Number) as [number, number];
-  const end = part.bars * beats * QUARTER * 4 / unit;
   track.push(...variable(Math.max(0, end - now)), 0xff, 0x2f, 0);
   return Uint8Array.from([
-    ...ascii('MThd'), ...big(6, 4), ...big(0, 2), ...big(1, 2), ...big(QUARTER, 2),
+    ...ascii('MThd'), ...big(6, 4), ...big(0, 2), ...big(1, 2), ...big(unit, 2),
     ...ascii('MTrk'), ...big(track.length, 4), ...track,
   ]);
 }

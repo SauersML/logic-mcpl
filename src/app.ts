@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { McplConnection } from '@animalabs/mcpl-core';
@@ -50,7 +51,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   /** Where bounces go; Logic's own folder for them if nothing is said. */
   bounces?: { folder?: string; disk?: Disk };
   /** Keeps the MIDI files that Logic takes in; next to Logic's songs if nothing is said, because its window mostly stands there. */
-  parts?: { keep?: Keep };
+  parts?: { keep?: Keep; read?(path: string): Promise<Uint8Array> };
   /** How audio files are measured. */
   listen?: Listen;
   /** Where the names of Logic's commands come from. */
@@ -98,7 +99,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
     transportTool(desk, list, session), addTrackTool(wires, saw),
-    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(join(homedir(), 'Music/Logic/logic-mcpl parts')), saw }) : writePartTool(wires, desk, session, saw, timed),
+    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(join(homedir(), 'Music/Logic/logic-mcpl parts')), read: parts.read ?? ((path) => readFile(path)), saw }) : writePartTool(wires, desk, session, saw, timed),
     findTool(texts, server, sounds),
   );
   const left = new AbortController();

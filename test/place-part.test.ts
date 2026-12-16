@@ -8,6 +8,9 @@ const PART = `time 4/4
 6 | (C3 E3 G3):70 _ _ _ |
 5-6 pedal | down up |`;
 
+const CUT = 'Cut, not pasted: the notes are only on Logic\'s clipboard and in the file "/Music/Logic/logic-mcpl parts/Piano bars 5-6.mid". '
+  + 'Edit > Undo in Logic brings them back, step by step, onto the track where they came in.';
+
 /** An agent, and a person's song with three instruments. The second track has a melody in bars 1-4. */
 async function studio(tracks = ['Strings', 'Piano', 'Bass'], change: (logic: SimLogic) => void = () => {}) {
   const all = await together('mcpl', { tracks, tempo: 90 });
@@ -72,7 +75,7 @@ test('without a track the notes get a new one', async () => {
 test('nothing is pressed while Logic plays, without the right name, or without a name', async () => {
   const { write, ask, hangUp, scores, logic } = await studio();
   assert.match(await write({ name: 'Violin' }), /^Track 2 is "Piano", not "Violin"\. Nothing was done\.$/);
-  assert.equal(await write({ name: undefined }), 'A track needs its number and its name, as a check. Nothing was done.');
+  assert.equal(await write({ name: undefined }), 'Track 2 needs its name too, as a check. Nothing was done.');
   await ask('logic_transport', { action: 'play' });
   assert.match(await write(), /^Logic is running; stop it first\. Nothing was done\.$/);
   assert.match(await ask('logic_write_part', { part: PART }), /^Logic is running; stop it first\. Nothing was done\.$/);
@@ -83,7 +86,7 @@ test('nothing is pressed while Logic plays, without the right name, or without a
 
 test('a song in another metre is told apart by where the region ends', async () => {
   const { write, hangUp } = await studio();
-  assert.match(await write({ part: 'time 3/4\n9-12 | C3 E3 G3 |' }), /^They should end where bar 13 begins\. The part is in 3\/4; perhaps the song isn't\. The notes are in the song: on track 2, bars 9-11\. Edit > Undo in Logic takes them back\.$/);
+  assert.match(await write({ part: 'time 3/4\n9-12 | C3 E3 G3 |' }), /^They should end where bar 13 begins\. Perhaps the song is in another time signature than the notes\. The notes are in the song: on track 2, bars 9-11\. Edit > Undo in Logic takes them back\.$/);
   await hangUp();
 });
 
@@ -116,8 +119,29 @@ test('when the notes are cut and can\'t be pasted, the answer says where they ar
     if (path.at(-1) === 'Paste') throw new Error('The menu item Edit > Paste is greyed out. Nothing was pressed.');
     return menu(path, seen);
   };
-  assert.equal(await write(), 'The menu item Edit > Paste is greyed out. The song is as it was, without the notes.');
+  assert.equal(await write(), 'The menu item Edit > Paste is greyed out. ' + CUT);
   assert.deepEqual(names(), ['Strings', 'Piano', 'Bass']);
+  await hangUp();
+});
+
+test('after Cut nothing is pasted unless the right track is selected', async () => {
+  const { write, hangUp, logic, names, scores } = await studio();
+  const { menu, tracks } = logic.wires.ui!;
+  let pasted = false;
+  let gone = false;
+  logic.wires.ui!.menu = async (path, seen) => {
+    pasted ||= path.at(-1) === 'Paste';
+    gone ||= path.at(-1) === 'Delete Track';
+    return menu(path, seen);
+  };
+  // Someone clicks on the bass whenever we have selected the piano.
+  logic.wires.ui!.tracks = async (seen) => {
+    if (gone && logic.tracks.length === 3) logic.select(logic.tracks[2]!);
+    return tracks(seen);
+  };
+  assert.match(await write(), new RegExp(`^.*\\. Selected now: track 3 "Bass"\\. ${CUT.replace(/[/()+.>]/g, '\\$&')}$`));
+  assert.equal(pasted, false);
+  assert.deepEqual([names().length, scores().length], [3, 1]);
   await hangUp();
 });
 
@@ -139,3 +163,58 @@ test('a window that stands elsewhere is closed again, and the song is as it was'
   assert.deepEqual([names().length, scores().length], [3, 1]);
   await hangUp();
 });
+
+test('notes from a file come as they are, and its tempo and markers stay behind', async () => {
+  const { write, ask, hangUp, logic, files, scores } = await studio();
+  files.set('/Users/someone/waltz.mid', midiFile(480, [
+    [[0, 0xff, 0x03, 4, ...chars('Song')], [0, 0xff, 0x58, 4, 4, 2, 24, 8], [0, 0xff, 0x51, 3, 13, 14, 246], [0, 0xff, 0x06, 2, ...chars('In')]],
+    [[0, 0xff, 0x03, 5, ...chars('Cello')], [0, 0xc4, 42], [0, 0xb4, 11, 22], [1920 * 8 + 100, 0x94, 40, 70], [60, 0xe4, 5, 70], [0, 0xb4, 11, 50], [1800, 0x94, 40, 0], [0, 0xb4, 64, 127]],
+    [[0, 0xff, 0x03, 5, ...chars('Flute')], [0, 0x95, 80, 70], [480, 80, 0]], // the second one without its kind again
+  ]));
+  assert.equal(await write({ from: '/Users/someone/waltz.mid', part: 'cello', track: 3, name: 'Bass' }), '1 note, with expression, bend and pedal, is on track 3 "Bass", bars 9-10: one region, "cello", which opens in the Piano Roll. '
+    + 'They were not played. Nothing else is on this track. The pedal was still down at the end, so it is lifted there. 1 event that would choose a sound or talk to a device stayed behind. Logic has shown us the region, not the notes in it.');
+  const { held } = logic.scores.at(-1)!;
+  assert.deepEqual(held!.notes, [{ at: 200, length: 3720, pitch: 40, velocity: 70 }]); // twice the ticks, because Logic has 960
+  assert.deepEqual(held!.controls, [
+    { at: 0, bytes: [0xb0, 11, 22] }, // set long before, and still true
+    { at: 320, bytes: [0xe0, 5, 70] }, { at: 320, bytes: [0xb0, 11, 50] }, { at: 3920, bytes: [0xb0, 64, 127] }, { at: 7680, bytes: [0xb0, 64, 0] },
+  ]);
+  assert.equal(held!.aboutTheSong, false);
+  assert.match(await ask('logic_write_part', { from: '/Users/someone/waltz.mid', part: 'Flute', bar: 20 }), /^1 note is on track 4 "Inst 4", bar 20: one region, "Flute", /);
+  assert.equal(scores().at(-1), 'Flute: bars 20-20 on Inst 4, 1 notes');
+  await hangUp();
+});
+
+test('a file that is wrong changes nothing, and the answer says what it has', async () => {
+  const { write, hangUp, files, logic } = await studio();
+  const name = (text: string) => [0, 0xff, 0x03, text.length, ...chars(text)];
+  files.set('/a.mid', midiFile(96, [[name('One'), [0, 0x90, 60, 9], [96, 0x80, 60, 0]], [name('Two'), [0, 0x90, 60, 9], [0, 0x91, 60, 9], [9, 0x80, 60, 0], [0, 0x81, 60, 0]], [name('Long'), [0, 0x90, 60, 9]]]));
+  files.set('/b.mid', Uint8Array.from(chars('RIFF and so on, no MIDI at all')));
+  files.set('/c.mid', files.get('/a.mid')!.slice(0, 40));
+  for (const [args, says] of [
+    [{ from: 'a.mid', part: 'One' }, /^"a\.mid" needs its whole path/], [{ from: '/no.mid', part: 'One' }, /^"\/no\.mid" can't be read: there is no such file/],
+    [{ from: '/a.mid', part: 'Three' }, /^The file has no track with notes called "Three"\. With notes it has: "One", "Two", "Long"/],
+    [{ from: '/a.mid', part: 'Two' }, /^"Two" is on more than one MIDI channel/], [{ from: '/a.mid', part: 'Long' }, /^"Long" has a note that never ends/],
+    [{ from: '/b.mid', part: 'One' }, /^This is no MIDI file/], [{ from: '/c.mid', part: 'One' }, /^This MIDI file is cut short/],
+  ] as const) assert.match(await write(args), new RegExp(says.source + '.*\\. Nothing was done\\.$'));
+  assert.equal(logic.imports.contents.size, 0);
+  await hangUp();
+});
+
+test('a new part is called as the agent says', async () => {
+  const { ask, hangUp, scores } = await studio();
+  assert.match(await ask('logic_write_part', { part: PART, name: 'Felt Piano' }), /^6 notes, with pedal, are on track 2 "Inst 4", bars 5-6: one region, "Felt Piano", /);
+  assert.equal(scores().at(-1), 'Felt Piano: bars 5-6 on Inst 4, 6 notes');
+  await hangUp();
+});
+
+const chars = (text: string) => [...text].map((one) => one.charCodeAt(0));
+/** `tracks`: for each event the ticks before it, below 128 * 128, and its bytes. */
+function midiFile(unit: number, tracks: number[][][]): Uint8Array {
+  const four = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const chunk = (events: number[][]) => {
+    const bytes = [...events, [0, 0xff, 0x2f, 0]].flatMap(([wait = 0, ...rest]) => [...(wait > 127 ? [(wait >> 7) | 128] : []), wait & 127, ...rest]);
+    return [...chars('MTrk'), ...four(bytes.length), ...bytes];
+  };
+  return Uint8Array.from([...chars('MThd'), ...four(6), 0, 1, 0, tracks.length, unit >> 8, unit & 255, ...tracks.flatMap(chunk)]);
+}

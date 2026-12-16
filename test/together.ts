@@ -31,7 +31,10 @@ export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { t
     logic.imports.put(path, bytes);
     return path;
   };
-  const served = serve(McplConnection.fromStreams(up, down), logic.wires, { bounces, listen, parts: { keep } });
+  /** MIDI files of the person's. */
+  const files = new Map<string, Uint8Array>();
+  const read = async (path: string) => files.get(path) ?? Promise.reject(new Error('there is no such file'));
+  const served = serve(McplConnection.fromStreams(up, down), logic.wires, { bounces, listen, parts: { keep, read } });
   const host = McplConnection.fromStreams(down, up);
   const events: PushEventParams[] = [];
   host.on('request', (request) => {
@@ -46,7 +49,7 @@ export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { t
   if (client === 'mcpl') await host.sendRequest('featureSets/update', { effectiveCapabilities: ['tools', 'pushEvents'] });
   await logic.clock.pass(1000);
   return {
-    logic,
+    logic, files,
     /** What the agent was told as it arrived. */
     told: hello.instructions,
     hangUp: async () => { up.end(); await served; },

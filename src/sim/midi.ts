@@ -1,4 +1,4 @@
-/** Reads the MIDI files that we write: one track, 960 ticks to a quarter. Another one is a mistake in a test. */
+/** Reads the MIDI files that we give to Logic: one track. Another one is a mistake in a test. Times are in ticks, 960 to a quarter. */
 export interface HeldMidi {
   name: string;
   notes: { at: number; length: number; pitch: number; velocity: number }[];
@@ -11,9 +11,10 @@ export interface HeldMidi {
 
 export function readMidi(bytes: Uint8Array): HeldMidi {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0) !== 0x4d546864 || view.getUint16(10) !== 1 || view.getUint16(12) !== 960) throw new Error('Not a MIDI file as we write them');
+  if (view.getUint32(0) !== 0x4d546864 || view.getUint16(10) !== 1) throw new Error('Not a MIDI file as we write them');
+  const unit = view.getUint16(12);
   let i = 22;
-  let at = 0;
+  let ticks = 0;
   const number = () => {
     for (let n = 0; ; ) {
       const byte = bytes[i++]!;
@@ -24,7 +25,8 @@ export function readMidi(bytes: Uint8Array): HeldMidi {
   const held = new Map<number, HeldMidi['notes'][number]>();
   const read: HeldMidi = { name: '', notes: [], controls: [], end: 0, aboutTheSong: false };
   while (i < bytes.length) {
-    at += number();
+    ticks += number();
+    const at = Math.round((ticks * 960) / unit);
     const status = bytes[i++]!;
     if (status === 0xff) {
       const kind = bytes[i++]!;
