@@ -5,7 +5,7 @@ import { knobScale, parseLine } from '../src/automation.js';
 import { Mixer } from '../src/mixer.js';
 import type { Knobs } from '../src/movers.js';
 import { eyesOn } from '../src/picture.js';
-import { likeThese, read } from '../src/readings.js';
+import { fits, likeThese, read } from '../src/readings.js';
 import type { SimKnob } from '../src/sim/automation.js';
 import { SimLogic } from '../src/sim/logic.js';
 import { automateTool } from '../src/tools/automate.js';
@@ -25,11 +25,12 @@ async function studio(change: (logic: SimLogic, knobs: Knobs) => void = () => {}
   const { clock, wires } = logic;
   const turned: string[] = [];
   const knobs: Knobs = {
-    async find(name, plugin) {
+    async find(track, name, plugin) {
+      if (logic.selected.name !== track) throw new Error(`Track "${logic.selected.name}" is selected now, not "${track}"`);
       const found = (logic.selected.knobs ?? []).filter((one) => one.name === name && (plugin === undefined || one.plugin === plugin));
       if (found.length !== 1) throw new Error(found.length ? `Several plug-ins have a knob "${name}": ${found.map((one) => one.plugin).join(', ')}. Say which with plugin` : `No plug-in on this track has a knob "${name}"`);
       const [one] = found;
-      return { name, plugin: one!.plugin, shows: one!.shows(one!.place) };
+      return { track, name, plugin: one!.plugin, shows: one!.shows(one!.place) };
     },
     async set({ name, plugin }, wish) {
       const one = logic.selected.knobs!.find((each) => each.name === name && each.plugin === plugin)!;
@@ -38,7 +39,8 @@ async function studio(change: (logic: SimLogic, knobs: Knobs) => void = () => {}
       const off = (place: number) => Math.abs(read(one.shows(place))!.value - goal);
       const all = Array.from({ length: places + 1 }, (_, i) => i / places);
       if (off(one.place) > 0) one.place = all.reduce((best, place) => (off(place) < off(best) ? place : best));
-      return { shows: one.shows(one.place) };
+      const shows = one.shows(one.place);
+      return { done: fits(shows, wish), shows };
     },
   };
   const surface = new MackieSurface(wires.surface, () => clock.now());
@@ -53,9 +55,10 @@ async function studio(change: (logic: SimLogic, knobs: Knobs) => void = () => {}
   const session = () => ({ transport: {}, tracks: [] });
   const told: string[] = [];
   const tool = automateTool({ ui: wires.ui as never, desk, mixer, knobs, clock, time: () => undefined, drew: ({ what }) => told.push(what), lookAt: eyesOn(wires.ui, session) });
-  const line = (args: object = {}) => clock.finish(Promise.resolve(tool.run({ name: 'Bass', what: 'Cutoff', curve: '9 640 Hz ~ 13 4 kHz, 17 as before', ...args }, new AbortController().signal)).catch((error: Error) => error.message), 600_000) as Promise<string>;
+  const cancel = new AbortController();
+  const line = (args: object = {}) => clock.finish(Promise.resolve(tool.run({ name: 'Bass', what: 'Cutoff', curve: '9 640 Hz ~ 13 4 kHz, 17 as before', ...args }, cancel.signal)).catch((error: Error) => error.message), 600_000) as Promise<string>;
   const drawn = (name = 'Cutoff', plugin = 'Retro Synth') => logic.automation.line(logic.tracks[1]!, `${plugin} > ${name}`).map(({ at, value }) => [at / BAR + 1, logic.tracks[1]!.knobs!.find((one) => one.name === name && one.plugin === plugin)!.shows(value)]);
-  return { logic, tool, line, drawn, turned, told, bass: logic.tracks[1]!, now: (name = 'Cutoff') => { const one = logic.tracks[1]!.knobs!.find((each) => each.name === name)!; return one.shows(one.place); } };
+  return { logic, tool, cancel, line, drawn, turned, told, bass: logic.tracks[1]!, now: (name = 'Cutoff') => { const one = logic.tracks[1]!.knobs!.find((each) => each.name === name)!; return one.shows(one.place); } };
 }
 const TICK = 1 / BAR;
 
@@ -79,13 +82,13 @@ test('in bars, with units and without', async () => {
 test('a knob that can not go there is found out before anything is drawn', async () => {
   const { line, drawn, now, turned, logic } = await studio();
   assert.equal(await line({ curve: '9 640 Hz ~ 13 90 kHz' }), 'The knob "Cutoff" ("Retro Synth") doesn\'t go to 90000 Hz. The nearest it shows is "20.0 kHz". Nothing was drawn. This track may be selected now.');
-  assert.deepEqual([drawn(), now(), turned.at(-1), logic.position], [[], '632 Hz', '632 Hz', 2 * BAR]);
+  assert.deepEqual([drawn(), now(), turned, logic.position], [[], '632 Hz', ['640 Hz', '90000 Hz', '640 Hz', '632 Hz'], 2 * BAR]);
 });
 
 test('a knob with few places stands at the nearest, and that is said', async () => {
   const { line, drawn } = await studio(undefined, 1000);
-  assert.match(await line({ curve: '9 2 kHz, 10 3.03 kHz, 11 as before' }), /^The knob .*\. It stands at the nearest places it has: 3000 Hz for 3030 Hz\. Logic has shown it so/);
-  assert.deepEqual(drawn()[3], [10, '3.0 kHz']);
+  assert.match(await line({ curve: '9 2 kHz, 10 1240 Hz, 11 as before' }), /10\.1 1240 Hz, 11\.1 as before \(632 Hz\)\. Logic has shown it so/, '1.2 kHz is all that its words can tell');
+  assert.deepEqual(drawn()[3], [10, '1.2 kHz']);
   assert.match(await line({ curve: '13 700 Hz, 14 as before' }), /It stands at the nearest places it has: 70[12] Hz for 700 Hz\./);
   const coarse = await studio(undefined, 20);
   assert.match(await coarse.line({ curve: '9 700 Hz' }), /doesn't go to 700 Hz, and stays at "632 Hz"\. Nothing was drawn/);
@@ -119,8 +122,24 @@ test('what someone else has turned meanwhile is theirs', async () => {
   assert.deepEqual([drawn(), now(), bass.knobs![0]!.place], [[], '10.0 kHz', 0.9]);
 });
 
+test('someone selects another track before a knob is turned', async () => {
+  let asked = 0;
+  const { line, drawn, turned } = await studio((logic, knobs) => {
+    const { find } = knobs;
+    knobs.find = async (...what) => { if (++asked === 3) logic.select(logic.tracks[0]!); return find(...what); };
+  });
+  assert.match(await line(), /^Track "Drums" is selected now, not "Bass"\. Nothing was drawn/);
+  assert.deepEqual([drawn(), turned], [[], []]);
+});
+
+test('cancelled while a knob is turned', async () => {
+  const { line, drawn, cancel, logic } = await studio((_, knobs) => { knobs.set = async ({ shows }) => { cancel.abort(); return { done: false, shows }; }; });
+  assert.equal(await line(), 'Cancelled. Nothing was drawn. This track may be selected now.');
+  assert.deepEqual([drawn(), logic.position], [[], 2 * BAR]);
+});
+
 test('no answer from the knob: where it stands is unknown', async () => {
-  const { line, drawn } = await studio((_, knobs) => { knobs.set = async () => ({}); knobs.find = async (name) => ({ name, plugin: 'Retro Synth', shows: '632 Hz' }); });
+  const { line, drawn } = await studio((_, knobs) => { knobs.set = async () => ({ done: false }); });
   assert.match(await line(), /^Logic didn't answer when the knob "Cutoff" \("Retro Synth"\) was turned to 640 Hz, so where it stands is unknown\. Nothing was drawn/);
   assert.deepEqual(drawn(), []);
 });
@@ -129,6 +148,7 @@ test('a plug-in\'s words and our numbers', () => {
   assert.deepEqual(['1.2 kHz', '-6,5 dB', '45%', '-∞ dB', '300 ms'].map((text) => read(text)?.value), [1200, -6.5, 45, -Infinity, 0.3]);
   for (const text of ['Square', '1/8', '2:1 Soft', '']) assert.equal(read(text), undefined, text);
   assert.deepEqual([likeThese('1.2 kHz').say(900), likeThese('640 Hz').say(1200.5), likeThese('45%').say(7), likeThese('-6.0 dB').say(-Infinity), likeThese('12').say(3)], ['0.9 kHz', '1200.5 Hz', '7%', '-∞ dB', '3']);
+  assert.deepEqual([['1.2 kHz', '1200 Hz'], ['1.2 kHz', '1240'], ['1.2 kHz', '1.24'], ['45 %', '45'], ['45 %', '46 %'], ['Square', 'square'], ['640 Hz', '640 %']].map(([shows, wish]) => fits(shows!, wish!)), [true, false, true, true, false, true, false]);
   const scale = knobScale('Attack', '12 ms');
   assert.deepEqual(['12 ms', '0.5 s', '30'].map((text) => scale.read(text)), [0.012, 0.5, 0.03]);
   assert.equal(parseLine(scale, '9 | 12 ms ~ 0.5 s _ |').stretches[0]!.points.length, 3);

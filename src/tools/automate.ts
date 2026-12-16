@@ -141,7 +141,7 @@ async function draw({ track, name, what: called, plugin, curve }: Asked, { ui, d
     const { confirmed } = await mixer.select(which);
     if (!confirmed) throw new Error(`${title} was selected once, and Logic doesn't show that it is`);
     if (!mover) {
-      mover = await theKnob(knobs!, called, plugin);
+      mover = await theKnob(knobs!, which.name, called, plugin);
       line = parseLine(mover.scale, curve, song);
     }
     thing = mover;

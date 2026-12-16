@@ -32,10 +32,20 @@ export interface Mover {
  * the plug-in's window or our script inside Logic, has these two.
  */
 export interface Knobs {
-  /** The knob with this name, as the plug-in writes it, and what it shows now, read again each time. Rejects if there is none, or more than one. */
-  find(name: string, plugin?: string): Promise<{ name: string; plugin: string; shows: string }>;
-  /** Turns it until it shows this, or as near as it goes. `shows` is what it says afterwards; undefined if Logic didn't answer. */
-  set(knob: { name: string; plugin: string }, wish: string, cancelled?: AbortSignal): Promise<{ shows?: string }>;
+  /** The knob with this name, and what it shows now, read again each time. `track` is the selected track's name, as a check. Rejects if there is no such knob, or more than one. */
+  find(track: string, name: string, plugin?: string): Promise<FoundKnob>;
+  /** Turns it until it shows this. If it never does (`done` is false), it stays at the nearest value or goes back. `shows` is missing if Logic didn't answer, and then where the knob is now is unknown. */
+  set(knob: FoundKnob, wish: string, cancelled?: AbortSignal): Promise<{ done: boolean; shows?: string }>;
+}
+
+export interface FoundKnob {
+  track: string;
+  plugin: string;
+  /** If two plug-ins on the track have the same name. */
+  slot?: number;
+  /** As the plug-in writes it. "Level (knob 14)" if it has several of that name. */
+  name: string;
+  shows: string;
 }
 
 /** How far what the desk shows may be from what we wrote: its scale is only an estimate between known heights. */
@@ -72,21 +82,28 @@ export function onTheStrip(what: Moving, mixer: Pick<Mixer, 'levels' | 'setVolum
 }
 
 /** Rejects if there is no such knob, or if it shows words and not a number. The track must be selected. */
-export async function theKnob(knobs: Knobs, called: string, plugin?: string): Promise<Mover> {
-  const knob = await knobs.find(called, plugin);
+export async function theKnob(knobs: Knobs, track: string, called: string, plugin?: string): Promise<Mover> {
+  const knob = await knobs.find(track, called, plugin);
+  let last = knob.shows; // each look may take seconds
   const scale = knobScale(knob.name, knob.shows);
   const what = `knob ${quoted(knob.name, 60)} (${quoted(knob.plugin, 60)})`;
   return {
     what, short: quoted(knob.name, 60), lane: knob.name, plugin: knob.plugin, scale, tries: true,
-    read: async () => read((await knobs.find(knob.name, knob.plugin)).shows),
+    async read() {
+      last = (await knobs.find(track, knob.name, knob.plugin)).shows;
+      return read(last);
+    },
     async put({ cancelled }, value) {
-      const before = await knobs.find(knob.name, knob.plugin);
-      const { shows } = await knobs.set(knob, scale.say(value), cancelled);
+      const before = last;
+      const { done, shows } = await knobs.set(knob, scale.say(value), cancelled);
       if (shows === undefined) throw new Error(`Logic didn't answer when the ${what} was turned to ${scale.say(value)}, so where it stands is unknown`);
       const now = read(shows);
-      if (now && near(now.value, value, Math.max(now.within, Number.isFinite(value) ? Math.abs(value) * CLOSE : 0))) return now;
-      if (shows !== before.shows) await knobs.set(knob, before.shows).catch(() => {});
-      throw new Error(`The ${what} doesn't go to ${scale.say(value)}${shows === before.shows ? `, and stays at ${quoted(shows, 60)}` : `. The nearest it shows is ${quoted(shows, 60)}`}`);
+      last = shows;
+      if (now && done) return { value, within: now.within }; // as exactly as its words can tell
+      if (now && near(now.value, value, Number.isFinite(value) ? Math.abs(value) * CLOSE : 0)) return now;
+      if (shows !== before) last = (await knobs.set(knob, before).catch(() => undefined))?.shows ?? before;
+      if (cancelled?.aborted) throw new Error('Cancelled');
+      throw new Error(`The ${what} doesn't go to ${scale.say(value)}${shows === before ? `, and stays at ${quoted(shows, 60)}` : `. The nearest it shows is ${quoted(shows, 60)}`}`);
     },
   };
 }
