@@ -186,6 +186,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       ...(untried.has('import') && { file: pick }),
       // logic_write_part, onto a track that is there. By hand it worked with eight notes [measured].
       ...(untried.has('notes') && { midiFile: pick }),
+      // by_path.py: the same by the whole path, for both. It presses keys, and what they open nobody has read in the real Logic yet.
+      ...(untried.has('path') && { byPath: (seen: Control[], path: string) => ask<'pressed' | 'unknown' | 'no'>({ do: 'path', seen, path }, 'unknown') }),
     },
     // presets.py, for logic_open_patina_song. That tool is made of others, so it is only there with sound,notes,patina.
     ...(untried.has('patina') && { offer: (sound: string, plugIn: { name: string }, song: string) => ask<Offered>({ do: 'offer', sound, plug_in: plugIn.name, inside: ['logic-mcpl', song] }) }),

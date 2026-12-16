@@ -6,7 +6,7 @@ more if someone is typing, and never while windows come and go. Nothing here run
 """
 import ctypes, re, struct, subprocess, time
 from contextlib import contextmanager
-from ctypes import POINTER, byref, c_bool, c_char_p, c_double, c_float, c_int32, c_long, c_uint32, c_uint64, c_void_p
+from ctypes import POINTER, byref, c_bool, c_char_p, c_double, c_float, c_int32, c_long, c_uint16, c_uint32, c_uint64, c_void_p
 from os.path import exists
 from urllib.parse import unquote, urlparse
 
@@ -95,6 +95,10 @@ class Mac:
             (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32), (ax, "CGRectMakeWithDictionaryRepresentation", c_bool, c_void_p, c_void_p),
             (ax, "AXUIElementCopyElementAtPosition", c_int32, c_void_p, c_float, c_float, POINTER(c_void_p)),
             (ax, "CGEventSourceSecondsSinceLastEventType", c_double, c_int32, c_uint32),
+            (ax, "CGEventSourceCounterForEventType", c_uint32, c_int32, c_uint32), (ax, "CGPreflightPostEventAccess", c_bool),
+            (ax, "CGEventSourceCreate", c_void_p, c_int32), (ax, "CGEventCreateKeyboardEvent", c_void_p, c_void_p, c_uint16, c_bool),
+            (ax, "CGEventSetFlags", None, c_void_p, c_uint64), (ax, "CGEventPostToPid", None, c_int32, c_void_p),
+            (ax, "AXUIElementCopyActionNames", c_int32, c_void_p, POINTER(c_void_p)),
         ):
             function = getattr(lib, name)
             function.restype, function.argtypes = result, arguments
@@ -193,6 +197,31 @@ class Mac:
 
     def perform(self, element, action):
         return self.ax.AXUIElementPerformAction(element, self.name(action))
+
+    def actions(self, element):
+        """What can be done with it, by name. Nothing if it doesn't say."""
+        out = c_void_p()
+        return [] if self.ax.AXUIElementCopyActionNames(element, byref(out)) else self.value(self.own(out.value)) or []
+
+    def key(self, pid, key, flags=0):
+        """One key, down and up, to this program alone. Only by_path.py uses it. The event has a source of its own, so a Shift that a person holds isn't in it."""
+        source = self.own(self.ax.CGEventSourceCreate(-1))  # kCGEventSourceStatePrivate
+        for down in (True, False):
+            event = self.own(self.ax.CGEventCreateKeyboardEvent(source, key, down))
+            self.ax.CGEventSetFlags(event, flags)
+            self.ax.CGEventPostToPid(pid, event)
+
+    def may_press_keys(self):
+        """Whether the person allows that for the app that started us. This never makes macOS ask them."""
+        return self.ax.CGPreflightPostEventAccess()
+
+    def keys_pressed(self):
+        """How many keys have gone down since the Mac started: on the devices themselves, and in this session, which may count ours too."""
+        return tuple(self.ax.CGEventSourceCounterForEventType(source, 10) for source in (1, 0))  # kCGEventKeyDown
+
+    def since_a_key(self):
+        """Seconds since a key went down."""
+        return min(self.ax.CGEventSourceSecondsSinceLastEventType(source, 10) for source in (0, 1))
 
     def put(self, element, attribute, text):
         """Writes a text into an attribute, without the keyboard. The error, 0 for none."""

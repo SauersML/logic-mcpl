@@ -51,10 +51,7 @@ def pick(windows, seen, path):
     """In a window for opening a file: selects this one file, looks whether it is so, and presses the button once. If the
     window shows a folder above the file's, it first goes down, folder by folder, in the same way [measured]. It never goes
     up. What else is in a list is never told. Refused means that the file wasn't opened; the window may show another folder."""
-    *above, name = path.split("/")
-    folders = above[1:]
-    if above[:1] != [""] or not folders or not all(folders) or not name or {".", ".."} & {*folders, name}:
-        raise Refused("That is not the whole path of a file in a folder")
+    *folders, name = whole(path)
     with windows.mac.asking():
         unchanged(windows, seen)
         shown = shelf(windows)[0]
@@ -66,6 +63,14 @@ def pick(windows, seen, path):
             if not settled(windows, folders[place + 1], [*folders, name][place + 2]):
                 return "unknown"
         return take(windows, folders[-1], name)
+
+
+def whole(path):
+    """The folders on the way to a file, and its name."""
+    start, *parts = path.split("/")
+    if start or len(parts) < 2 or not all(parts) or {".", ".."} & {*parts}:
+        raise Refused("That is not the whole path of a file in a folder")
+    return parts
 
 
 def take(windows, folder, name):
@@ -85,11 +90,17 @@ def take(windows, folder, name):
     chosen = [row for row in rows if get(row, "AXSelected") is True]
     if len(chosen) != 1 or not any(row is chosen[0] for row in called(get, rows, name)):
         raise Refused(f"{name!r} should be selected, and nothing else, but that isn't so")
+    return open_it(windows, button)
+
+
+def open_it(windows, button):
+    """Presses the button once. What is selected has to be right by then."""
+    get = windows.mac.get
     if get(button, "AXTitle") not in OPENS or get(button, "AXEnabled") is False:
         raise Refused("The button that opens it can't be pressed, or has another name")
     if windows.leaving():
         raise Refused("The client has left")
-    return pressed(mac.press(button), "the button")
+    return pressed(windows.mac.press(button), "the button")
 
 
 def settled(windows, folder, name):

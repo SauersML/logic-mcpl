@@ -431,6 +431,12 @@ export interface DialogUi {
   file?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
   /** The same for a MIDI file. It stands apart because each of the two is only offered once it has been tried in the real Logic. */
   midiFile?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
+  /**
+   * The same for both by the whole path, as a person does it with Cmd+Shift+G. How the window sorts its files, and which folder it
+   * shows, doesn't matter then. "no" if it doesn't go this way now, as when Logic isn't in front: nothing was opened, and `file` or
+   * `midiFile` can be tried, after another look. Rejects if the file wasn't opened and nobody should go on, as when a person types.
+   */
+  byPath?(seen: Control[], path: string): Promise<'pressed' | 'unknown' | 'no'>;
 }
 
 /** What may stand between us and Logic on this Mac. */

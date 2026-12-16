@@ -47,7 +47,7 @@ import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, 
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
 sys.dont_write_bytecode = True  # nothing appears beside this program
-import dialog, lanes, playhead, plug_in, presets, slots
+import by_path, dialog, lanes, playhead, plug_in, presets, slots
 from menus import menus
 from windows import Halfway, Mac, Refused, Unread, Windows
 
@@ -221,7 +221,7 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-PRESSES = ("menu", "playhead", "change", "push", "pick", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn")  # the orders after which something may have happened
+PRESSES = ("menu", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn")  # the orders after which something may have happened
 
 
 def answer(windows, order, greeters):
@@ -249,6 +249,8 @@ def answer(windows, order, greeters):
             return {"result": dialog.push(windows, order["seen"], order["which"])}
         if order["do"] == "pick":
             return {"result": dialog.pick(windows, order["seen"], order["path"])}
+        if order["do"] == "path":
+            return {"result": by_path.pick(windows, order["seen"], order["path"])}
         if order["do"] == "pane":
             return {"result": windows.pane(order["seen"], order["name"], order["shown"])}
         if order["do"] == "tab":
@@ -285,7 +287,7 @@ def answer(windows, order, greeters):
     except Halfway as why:
         return {"error": str(why)}
     except (Unread, Refused) as why:
-        nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "open": "Nothing was opened",
+        nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "path": "The file was not opened", "open": "Nothing was opened",
                    "insert": "Nothing was chosen", "load": "Nothing was chosen", "add": "Nothing was chosen", "remove": "Nothing was chosen", "rename": "Nothing was changed", "turn": "Nothing was turned"}.get(order["do"], "Nothing was pressed")
         return {"error": f"{why}. {nothing}." if order["do"] in PRESSES else str(why)}
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
