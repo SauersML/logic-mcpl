@@ -38,6 +38,7 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
       const which = `Track ${asked.track} ${quoted(asked.name, 60)}`;
       const newName = asked.newName?.trim();
       if (newName !== undefined && (!rename || !newName || /\p{Cc}/u.test(newName))) throw new Error(`${rename ? 'newName has to be one line with something in it' : "A track can't get another name from here yet"}. Nothing was done.`);
+      if ((asked.arm ?? asked.monitor) !== undefined && !mixer.canArm) throw new Error("Record enable and input monitoring can't be switched in the open song from here yet. Nothing was done.");
       const steps = stepsFor({ ...asked, ...newName !== undefined && { newName } }, mixer, cancelled, (fact) => tell({ number: asked.track, ...fact }), rename);
       if (steps.length === 0) throw new Error(`Give at least one of ${listed(['select', 'volumeDb', 'pan', 'mute', 'solo', ...(mixer.canArm ? ['arm', 'monitor'] : []), ...(rename ? ['newName'] : [])])}. Nothing was done.`);
       const said: string[] = [];
