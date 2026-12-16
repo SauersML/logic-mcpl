@@ -37,11 +37,13 @@ export class SimAutomation<T extends Moved> {
 
   /** Faders and pans go to where their lines are at this tick. */
   follow(tracks: T[], at: number): void {
-    for (const track of tracks) {
-      const [volume, pan] = [this.height(this.line(track, 'Volume'), at, this.up), this.height(this.line(track, 'Pan'), at, (value) => value)];
-      if (volume !== undefined) track.volumeDb = this.down(Math.round(volume));
-      if (pan !== undefined) track.pan = Math.round(pan);
-    }
+    for (const track of tracks) Object.assign(track, this.at(track, at));
+  }
+
+  /** Where a track's fader and pan are at this tick. What has no line stays where it is. */
+  at(track: T, tick: number): Moved {
+    const [volume, pan] = [this.height(this.line(track, 'Volume'), tick, this.up), this.height(this.line(track, 'Pan'), tick, (value) => value)];
+    return { volumeDb: volume === undefined ? track.volumeDb : this.down(Math.round(volume)), pan: pan === undefined ? track.pan : Math.round(pan) };
   }
 
   private height(line: SimPoint[], at: number, scale: (value: number) => number): number | undefined {

@@ -3,6 +3,7 @@ import type { Desk } from '../desk.js';
 import type { Mixer } from '../mixer.js';
 import type { Known, LookAt } from '../picture.js';
 import type { Tool } from '../server.js';
+import { songName } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock, Front, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
@@ -43,6 +44,8 @@ export interface Drawing {
   desk: Desk;
   mixer: Pick<Mixer, 'select' | 'levels' | 'setVolume' | 'setPan'>;
   clock: Clock;
+  /** Hears of each track that has got a point, also if the line isn't complete. */
+  drew?(line: { project?: string; number: number; name: string; what: Moving }): void;
   /** The song's time signature, if anyone has said it. */
   time(): string | undefined;
   lookAt: LookAt;
@@ -69,17 +72,18 @@ export function automateTool(drawing: Drawing): Tool {
   };
 }
 
-async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mixer, clock, time, lookAt }: Drawing, cancelled: AbortSignal): Promise<string> {
+async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mixer, clock, time, drew, lookAt }: Drawing, cancelled: AbortSignal): Promise<string> {
   const what = movingOf(called);
   const line = parseLine(what, curve, time());
   const { say } = SCALES[what];
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
 
+  let tidying = false;
   /** What is in front, if Logic may be touched at all. */
   const front = async (home?: Front): Promise<Front> => {
     const { state } = desk.transport;
     if (state !== 'stopped') throw new Error(state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first');
-    if (cancelled.aborted) throw new Error('Cancelled');
+    if (cancelled.aborted && !tidying) throw new Error('Cancelled');
     const seen = await ui.front();
     const why = notNow(seen) ?? (home && !sameProject(seen, home) ? 'Another project is in front now' : undefined);
     if (why) throw new Error(why);
@@ -87,18 +91,24 @@ async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mix
   };
 
   let left = 'Nothing was done';
+  /** Puts back what we have moved, as long as no point is drawn: then Undo is the way. Says what isn't as before. */
+  let putBack: (() => Promise<string>) | undefined;
   try {
     const home = await front();
     const list = await ui.tracks(home);
     const which = { ...chosen(list, { number: track, name }), cancelled };
     const title = `track ${which.number} ${quoted(which.name, 60)}`;
     const begun = desk.transport.position;
+    let landed = begun; // where the playhead was after our last move
+    let was: number | undefined; // the fader or knob, before we moved it
 
     const isAt = (at: number) => numbersOf(desk.transport.position).join() === placeOf(at, line).join();
     const reach = async (at: number): Promise<boolean> => {
       if (isAt(at)) return true;
       await ui.playhead(await front(home), ...placeOf(at, line));
-      if (!await desk.until(() => isAt(at), MOVES_MS)) return false;
+      const there = await desk.until(() => isAt(at), MOVES_MS);
+      landed = desk.transport.position;
+      if (!there) return false;
       await pause(FOLLOWS_MS);
       return true;
     };
@@ -121,7 +131,15 @@ async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mix
     };
 
     // How it is now. The new line has to meet the old one, and may not have old points in it. The desk follows the selection.
-    left = 'Nothing was drawn. The playhead may have moved, and this track may be selected now';
+    left = 'Nothing was drawn. This track may be selected now';
+    putBack = async () => {
+      const ready = await front(home).then(() => true, () => false);
+      const set = was === undefined || (ready && await put(mixer, { number: which.number, name: which.name }, what, was).then(() => true, () => false));
+      const at = desk.transport.position;
+      // If it isn't where we left it, someone has moved it since, and it is theirs.
+      const place = at === begun ? '' : at === landed ? await goBack(begun, goTo, line) : ELSEWHERE;
+      return [set ? '' : `The ${what} may not be back at ${say(was!)}.`, place].filter(Boolean).join(' ');
+    };
     const { confirmed } = await mixer.select(which);
     if (!confirmed) throw new Error(`${title} was selected once, and Logic doesn't show that it is`);
     const end = await songEnd(ui, home, line);
@@ -156,6 +174,7 @@ async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mix
     let drawn = 0;
     for (const { at, value } of marks.flat()) {
       await goTo(at);
+      if (value !== old(at)) was ??= old(at); // most lines begin with what was there
       await put(mixer, which, what, value);
       const seen = await front(home);
       const now = await ui.tracks(seen);
@@ -164,8 +183,11 @@ async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mix
       const shows = await ui.lane(seen, LOGIC.names[what]);
       if (shows !== LOGIC.names[what]) throw new Error(`The track's automation should show ${LOGIC.names[what]}, and ${shows === undefined ? "we can't read what it shows" : `shows ${quoted(shows)}`}`);
       if (!isAt(at)) throw new Error('Someone has moved the playhead');
+      if (cancelled.aborted) throw new Error('Cancelled');
       const pressed = await ui.menu(LOGIC.point, seen);
       drawn++;
+      putBack = undefined;
+      drew?.({ project: songName(home), number: which.number, name: which.name, what });
       left = `${drawn} of ${count} points were asked for, up to ${placeText(at, line)}, so the line is not complete. Edit > Undo in Logic takes them back one by one`;
       if (pressed === 'unknown') throw new Error("Logic didn't answer when it was asked for the last of them, so that one may be there or not");
       await pause(DRAWS_MS);
@@ -194,7 +216,8 @@ async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mix
       back,
     ].filter(Boolean).join(' ')}\n\n${picture}`;
   } catch (error) {
-    throw new Error(`${reasonOf(error)}. ${left}.`);
+    tidying = true;
+    throw new Error([`${reasonOf(error)}. ${left}.`, await putBack?.()].filter(Boolean).join(' '));
   }
 }
 
@@ -263,12 +286,13 @@ function checks(marks: Mark[][]): { at: number; low: number; high: number }[] {
   }));
 }
 
+const ELSEWHERE = 'The playhead is somewhere else than before.';
+
 /** The playhead goes back to where the person had it. It is only a courtesy, so if it fails, that is said and nothing more. */
 async function goBack(begun: string | undefined, goTo: (at: number) => Promise<void>, { bar, beat }: Written): Promise<string> {
   const [bars = 0, beats = 0, sixteenths = 0, ticks = 0] = numbersOf(begun);
-  const failed = 'The playhead is somewhere else than before.';
-  if (![bars, beats, sixteenths, ticks].every((n) => n > 0)) return failed; // also before bar 1, or if it couldn't be read
-  return goTo((bars - 1) * bar + (beats - 1) * beat + (sixteenths - 1) * 240 + ticks - 1).then(() => '', () => failed);
+  if (![bars, beats, sixteenths, ticks].every((n) => n > 0)) return ELSEWHERE; // also before bar 1, or if it couldn't be read
+  return goTo((bars - 1) * bar + (beats - 1) * beat + (sixteenths - 1) * 240 + ticks - 1).then(() => '', () => ELSEWHERE);
 }
 
 /** "9 1 1 1", as the desk shows a place. */
