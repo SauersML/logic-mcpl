@@ -53,31 +53,41 @@ export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home
     return now;
   };
   const picked = async () => (await ui.regions(await here())).filter(({ selected }) => selected);
+  /** What the list shows, or why that can't be told. */
+  const shown = async () => ui.events(await here()).catch((error: Error) => error);
 
+  /**
+   * The list follows the selection with a delay, and regions on two tracks can
+   * have the same name and even the same notes. So first nothing is selected,
+   * until the list has let go of whatever has this name. Only then what it
+   * shows under it can be this region.
+   */
   const select = async (region: Lying): Promise<void> => {
     const only = (some: Region[]) => some.length === 1 && sameRegion(some[0]!, region);
-    const now = await picked();
-    if (only(now)) return;
-    if (now.length) {
+    if ((await picked()).length) {
       await ui.menu(['Edit', 'Select', 'Deselect All'], await here());
-      await until(clock, SELECTS_MS, cancelled, async () => ((await picked()).length ? undefined : true));
+      if (!await until(clock, SELECTS_MS, cancelled, async () => ((await picked()).length ? undefined : true))) throw new Error('Logic was asked to select nothing, and there are still regions selected');
     }
+    const gone = await until(clock, SELECTS_MS, cancelled, async () => {
+      const list = await shown();
+      return list instanceof Error || list?.region !== region.name ? true : undefined;
+    });
+    if (!gone) throw new Error(`Nothing is selected, and the Event List still shows a region ${quoted(region.name, 60)}. So it can't be told whose notes these are`);
     await ui.choose(await here(), region);
     if (!await until(clock, SELECTS_MS, cancelled, async () => (only(await picked()) ? true : undefined))) {
       throw new Error(`Logic was asked to select the region ${quoted(region.name, 60)} and no other, and it can't be seen that it did`);
     }
   };
 
-  const listOf = async (region: Lying, before?: EventList): Promise<EventList> => {
+  const listOf = async (region: Lying): Promise<EventList> => {
     let why = '';
     for (const ms of LISTS) {
       await new Promise<void>((resolve) => clock.after(ms, resolve));
-      const front = await here();
-      const list = await ui.events(front).catch((error: Error) => error);
+      const list = await shown();
       if (list instanceof Error) why = list.message;
       else if (list?.hidden.includes('Notes')) throw new Error('Somebody has hidden the notes in Logic\'s Event List. The button "Notes" above the list shows them again');
       else {
-        why = faultOf(list, region, time, before);
+        why = faultOf(list, region, time);
         if (!why) return list!;
       }
     }
@@ -93,7 +103,7 @@ export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home
     if (first && first.list !== 'Event') await ui.tab(await here(), 'Event');
     for (const region of regions) {
       await select(region);
-      read.push({ region, list: await listOf(region, read.at(-1)?.list) });
+      read.push({ region, list: await listOf(region) });
     }
   } catch (error) {
     failed = error as Error;
@@ -108,14 +118,13 @@ export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home
 
 const sameRegion = (one: Region, other: Region) => one.name === other.name && one.track === other.track && one.start === other.start && one.end === other.end;
 
-/** Why this can't be the whole region. `before` is what the list showed last: it may lag behind. */
-function faultOf(list: EventList | null, { name, from, to }: Lying, time: string, before?: EventList): string {
+/** Why this can't be the whole region. */
+function faultOf(list: EventList | null, { name, from, to }: Lying, time: string): string {
   if (!list) return "it isn't open any more";
   if (list.list !== 'Event') return `the list ${quoted(list.list, 30)} is in front of it`;
   if (list.region !== name) return `it shows ${quoted(list.region, 60)}`;
   if (list.rows.length !== list.count) return `Logic counts ${list.count} events, and ${list.rows.length} of them can be seen`;
   if (!list.rows.length) return '';
-  if (before && JSON.stringify(before.rows) === JSON.stringify(list.rows)) return 'it still shows the region before';
   return list.rows.some(({ at }) => within(tickOf(at, time), from, to)) ? '' : 'none of its events lies within the region';
 }
 

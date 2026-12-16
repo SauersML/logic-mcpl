@@ -2,7 +2,7 @@ import { canList, lyingOn, notesOn } from '../event-list.js';
 import type { Listing } from '../event-list.js';
 import type { Session } from '../logic.js';
 import { meter } from '../notes.js';
-import { heardIn, textOf } from '../print.js';
+import { heardIn, home, textOf } from '../print.js';
 import type { Tool } from '../server.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock } from '../wires.js';
@@ -22,7 +22,7 @@ export function readPartTool(ui: Listing, clock: Clock, session: () => Session, 
   return {
     name: 'logic_read_part',
     description: "Read the notes on a track, as the text that logic_write_part takes: pitches, lengths, velocities, pedal, bends and swells. So you can see what is there, change some of it, and write it again. "
-      + "Only what the text can say comes back; the answer names the rest. Logic must be stopped. The regions on the track get selected one after the other, and Logic's Event List opens for that long. Nothing in the song changes.",
+      + "Only what the text can say comes back; the answer names the rest. These are the notes as they are in the regions: what is set for a whole region, like Transpose or Loop, isn't in them. Logic must be stopped. The regions on the track get selected one after the other, and Logic's Event List opens for that long. Nothing in the song changes.",
     effect: 'edits', // it works Logic's windows, so it waits for its turn
     busy: "Logic's Event List is being read",
     args: {
@@ -64,26 +64,28 @@ export function readPartTool(ui: Listing, clock: Clock, session: () => Session, 
       const [begins, ends] = [Math.floor(lying[0]!.from / bar) + 1, Math.ceil(Math.max(...lying.map(({ to }) => to)) / bar)];
       if (asked && asked.to - asked.from + 1 > MANY) nothing(new Error(`That is ${asked.to - asked.from + 1} bars, and ${MANY} is the most at once`));
       const wanted = asked ?? { from: begins, to: begins + MANY - 1 };
-      const meantRegions = lying.filter(({ from, to }) => to > (wanted.from - 1) * bar && from < wanted.to * bar);
+      // Also the region that ends where these bars begin: its last note may be meant for them, or ring on into them.
+      const meantRegions = lying.filter(({ from, to }) => to >= (wanted.from - 1) * bar && from < wanted.to * bar);
       if (!meantRegions.length) return `${called} has no notes in ${barsOf(wanted.from, wanted.to)}. What lies on it is in ${barsOf(begins, ends)}.`;
       const { track, left: unread, says } = await notesOn({ ui, clock }, front, meantRegions, time, running, cancelled).catch((error: Error) => nothing(new Error(`${called}: ${error.message}`)));
       const whole = meantRegions.length === lying.length;
       const beside = [...unread.map(missing), ...says];
       if (!track.notes.length) return [`${called} has no notes${whole ? '' : ` in ${barsOf(wanted.from, wanted.to)}`}.`, ...beside].join('\n- ');
 
+      const elsewhere = whole ? '' : ` What lies on it is in ${barsOf(begins, ends)}.`;
       const [first, last] = [track.notes[0]!, track.notes.at(-1)!].map(({ start }) => barAt(start, bar)) as [number, number];
       const from = asked?.from ?? first;
       const to = asked?.to ?? Math.min(last, first + MANY - 1);
       const heard = heardIn(track, (from - 1) * bar, { from, bars: to - from + 1, time });
-      if (!heard.notes.length) return [`${called} has no notes in ${barsOf(from, to)}.${whole ? ` Its notes are in ${barsOf(first, last)}.` : ''}`, ...beside].join('\n- ');
-      const { text, about, left, moved, cut } = textOf(heard, { lanes: drums }, round);
+      const { text, about, left, moved, cut, off } = textOf(heard, { lanes: drums }, round);
+      if (!heard.notes.length) return [`${called} has no notes in ${barsOf(from, to)}.${whole ? ` Its notes are in ${barsOf(first, last)}.` : elsewhere}`, ...left.map(missing), ...beside].join('\n- ');
       const more = whole && heard.notes.length < track.notes.length ? ` of ${track.notes.length}` : '';
       const said = [
         heard.from < from ? `A note begins just before bar ${from}, so the text starts with a silent bar ${from - 1} that gives it room.` : '',
         about.length ? `${listed(about)} ${about.length > 1 ? 'come' : 'comes'} close, but not exactly: what is played or drawn by hand is finer than text. Written back, it would be as it stands here.` : '',
         ...left.map(missing),
         ...beside,
-        moved ? `${moved === 1 ? '1 note is' : `${moved} notes are`} shown on the beat and ${moved === 1 ? 'is' : 'are'} up to ${round} ticks off it. round: 0 shows how much.` : '',
+        moved ? `${moved === 1 ? '1 note is' : `${moved} notes are`} shown on the beat and ${moved === 1 ? 'is' : 'are'} up to ${off} ${off === 1 ? 'tick' : 'ticks'} off it. round: 0 shows how much.` : '',
         cut ? `${cut === 1 ? '1 note sounds' : `${cut} notes sound`} into the next one of the same pitch. In the text ${cut === 1 ? 'it ends' : 'they end'} where that begins.` : '',
         track.channels.length > 1 ? `The notes are on ${track.channels.length} MIDI channels, and the text has only one.` : '',
       ].filter(Boolean);
@@ -101,7 +103,7 @@ function rangeOf(bars: string): { from: number; to: number } {
 }
 
 /** A note just before the bar line is the next bar's. */
-const barAt = (tick: number, bar: number) => Math.floor((tick + 60) / bar) + 1;
+const barAt = (tick: number, bar: number) => Math.floor(home(tick) / bar) + 1;
 const missing = (what: string) => `Not in the text: ${what}. Written back, that would be missing.`;
 const barsOf = (from: number, to: number) => (from === to ? `bar ${from}` : `bars ${from}-${to}`);
 const listed = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join());

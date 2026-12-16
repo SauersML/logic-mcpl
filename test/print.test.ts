@@ -215,6 +215,7 @@ test('what still sounds from before, or stands in a bar that is only there for a
   assert.deepEqual(read(pad).left, ['E2 from before, still sounding until bar 9, beat 2.5', 'C2 from before, still sounding until bar 10']);
   assert.equal(read(pad).text, '9 | C3 . . . |');
   const early = [note(0, 960, 60), note(960, 960, 62), note(3830, 960, 64)];
+  assert.deepEqual(read([note(0, 3845, 48), note(3830, 960, 64)]).left, ['one other note in bar 8, which is only here because a note comes early']); // let go just after the bar line
   assert.deepEqual([read(early).text, read(early).left], ['8 | . |\n9 | E3 . . . |', ['2 other notes in bar 8, which is only here because a note comes early']]);
   assert.deepEqual(read(pad.slice(3), cc(7, [0, 100])).left, ['controller 7 (volume): set before bar 9']);
   assert.deepEqual(read(pad.slice(3), cc(7, [0, 100], [4000, 90])).left, ['controller 7 (volume): once in bar 9, and before']);
