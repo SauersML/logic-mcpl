@@ -48,7 +48,7 @@ test('a track that follows our line says so, and turning it up doesn\'t pretend 
 
 test('a line that may have been taken back only may be followed, until it is drawn again', async () => {
   const { ask, hangUp, logic } = await together('mcpl', { tracks: ['Drums', 'Bass'] });
-  const line = { track: 2, name: 'Bass', what: 'volume', curve: '3 0 ~ 5 -12' };
+  const line = { track: 2, name: 'Bass', what: 'volume', curve: '3 0 ~ 7 -12' };
   const bass = async () => rows(await ask('logic_session'))[1]!;
   await ask('logic_automate', line);
   assert.match(await bass(), /\(volume follows a line\)/);
