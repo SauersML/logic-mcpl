@@ -325,9 +325,9 @@ export interface Lane {
 }
 
 /** The same line in the notation above. */
-export function lineText({ knob, on, unit, points }: Lane, time: string): string {
-  const { bar, beats } = meter(time);
-  const say = on === 'strip' ? onStrip(knob) : (value: number) => `${Number(value.toFixed(4))}${unit ? ` ${unit}` : ''}`;
+export function lineText(lane: Lane, time: string): string {
+  const { points } = lane, { bar, beats } = meter(time);
+  const say = wordsOf(lane);
   let text = '';
   for (const [i, [at, value]] of points.entries()) {
     const [before, after] = [points[i - 1], points[i + 1]];
@@ -336,6 +336,11 @@ export function lineText({ knob, on, unit, points }: Lane, time: string): string
     text += `${i === 0 ? '' : jumps ? ', ' : ' ~ '}${placeText(at, { bar, beat: bar / beats })} ${say(value)}`;
   }
   return `time ${time}\n${text}`;
+}
+
+/** How one of its values is written. */
+export function wordsOf({ knob, on, unit }: Pick<Lane, 'knob' | 'on' | 'unit'>): (value: number) => string {
+  return on === 'strip' ? onStrip(knob) : (value) => `${Number(value.toFixed(4))}${unit ? ` ${unit}` : ''}`;
 }
 
 /** Below what a fader shows is silence, and a pan has whole numbers only. */

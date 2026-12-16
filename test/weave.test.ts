@@ -27,7 +27,7 @@ const pedal = moves(64), swell = moves(11), mod = moves(1);
 function region(from: number, to: number, notes: Note[], messages: Message[] = [], more: Partial<Listed> = {}): Listed & { region: Lying } {
   return {
     region: { name: 'Piano', start: `${from} bars`, end: `${to + 1} bars`, track: 1, from: at(from), to: at(to + 1) },
-    track: { notes, messages, channels: [1] }, left: [], hidden: [], lost: [], untold: [], says: [], ...more,
+    track: { notes, messages, channels: [1] }, left: [], others: {}, hidden: [], lost: [], untold: [], says: [], ...more,
   };
 }
 const put = (old: Listed & { region: Lying }, fresh: Events | string, from: number, bars: number) => weave(old, typeof fresh === 'string' ? eventsIn(parsePart(fresh)) : fresh, { from, bars, time: TIME, name: 'Piano 2' });
