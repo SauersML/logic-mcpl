@@ -35,6 +35,8 @@ export interface Strip {
   mute: boolean;
   solo: boolean;
   armed: boolean;
+  /** In a closed stack, or hidden: no header in the window, and the numbers go on as if there were one. [guess] */
+  noHeader: boolean;
   notes: SimNote[];
 }
 
@@ -42,6 +44,8 @@ export interface SimOptions {
   /** Tracks from the top. A bare name is a software instrument. */
   tracks?: (string | (Partial<Strip> & { name: string }))[];
   tempo?: number;
+  /** What the third number of the time display counts in, 16 for sixteenths. A person can change it in the LCD [manual]. */
+  division?: number;
   beatsPerBar?: number;
   /** Bars of count-in before a recording. One is a [guess] at Logic's own setting. */
   countIn?: number;
@@ -56,7 +60,7 @@ export interface SimOptions {
 export type Fate = 'arrives' | 'lost' | 'twice' | { late: number };
 
 const strip = (from: Partial<Strip> & { name: string }): Strip => ({
-  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, notes: [], ...from,
+  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], ...from,
 });
 
 export class SimLogic {
@@ -70,6 +74,7 @@ export class SimLogic {
   readonly master = strip({ name: 'Master', kind: 'master' });
   selected: Strip;
   tempo: number;
+  private readonly division: number;
   click = false;
   /** In ticks. Bars 1 to 4 are a [guess] at a new song's own setting. */
   cycle = { on: false, from: 0, to: 16 * QUARTER };
@@ -118,6 +123,7 @@ export class SimLogic {
     this.tracks = (options.tracks ?? []).map((track) => strip(typeof track === 'string' ? { name: track } : track));
     this.selected = this.tracks[0] ?? this.stereoOut;
     this.tempo = options.tempo ?? 120;
+    this.division = options.division ?? 16;
     this.bar = (options.beatsPerBar ?? 4) * QUARTER;
     this.countIn = options.countIn ?? 1;
     this.answerMs = options.answerMs ?? 30;
@@ -141,6 +147,19 @@ export class SimLogic {
   }
 
   // --- What a person does in Logic's window -------------------------------
+
+  /** The song goes on at another tempo from here, as its tempo track may have it. */
+  changeTempo(tempo: number): void {
+    this.locate(this.position);
+    this.tempo = tempo;
+  }
+
+  /** The person puts the playhead at this tick, also while it runs. */
+  locate(ticks: number): void {
+    this.place = ticks;
+    this.since = this.clock.now();
+    this.show();
+  }
 
   /** Where the playhead is, in ticks from bar 1. */
   get position(): number {
@@ -306,7 +325,7 @@ export class SimLogic {
     const lights = new Map<number, boolean>();
     const soloed = this.tracks.some((track) => track.solo);
     shown.forEach((one, i) => {
-      lights.set(0x00 + i, one.armed && this.blinkOn);
+      lights.set(0x00 + i, one.armed && (this.blinkOn || running === 'recording')); // steady while it records [manual]
       lights.set(0x08 + i, one.solo);
       // A solo lights the mute light of every track it silences, though their own mute is off [measured].
       lights.set(0x10 + i, one.mute || (soloed && !one.solo && this.isTrack(one)));
@@ -388,8 +407,8 @@ export class SimLogic {
     let text: string;
     if (this.beats) {
       const bar = String(Math.floor(ticks / this.bar) + 1).padStart(3).slice(-3);
-      const sixteenth = QUARTER / 4;
-      text = bar + two(Math.floor(inBar / QUARTER) + 1) + two(Math.floor((inBar % QUARTER) / sixteenth) + 1) + String((inBar % sixteenth) + 1).padStart(3, '0');
+      const step = (QUARTER * 4) / this.division;
+      text = bar + two(Math.floor(inBar / QUARTER) + 1) + two(Math.floor((inBar % QUARTER) / step) + 1) + String((inBar % step) + 1).padStart(3, '0');
     } else {
       // Bar 1 at one hour, 25 frames: [guess].
       const seconds = 3600 + (ticks * 60) / (this.tempo * QUARTER);
@@ -494,9 +513,9 @@ export class SimLogic {
     const at = Math.round(this.position);
     // What is played before the recording begins is lost [guess].
     if (kind === 0x80 || velocity === 0 || this.running !== 'recording' || at < this.recordFrom) return;
-    // Onto every armed track; with none armed, onto the selected one [manual].
+    // Onto the selected track, armed or not, and onto every other armed one [manual].
     const armed = this.tracks.filter((track) => track.armed);
-    const onto = (armed.length ? armed : [this.selected]).filter((track) => track.kind === 'instrument');
+    const onto = [...new Set([this.selected, ...armed])].filter((track) => track.kind === 'instrument');
     this.held.set(pitch, { at, velocity, onto });
   }
 
@@ -537,7 +556,8 @@ export class SimLogic {
     const read = this.tracks.slice(0, this.typingAfter);
     const all = this.tracks.length <= this.typingAfter;
     if (!all) this.front.typing = true;
-    return { tracks: read.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed, mute: one.mute, solo: one.solo })), all };
+    const headers = read.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed, mute: one.mute, solo: one.solo }));
+    return { tracks: headers.filter((_, i) => !read[i]!.noHeader), all };
   }
 
   /** Below the selected track [manual], and then selected; its name is a [guess]. */
