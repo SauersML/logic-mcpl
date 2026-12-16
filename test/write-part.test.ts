@@ -36,52 +36,57 @@ test('nothing is touched if another track would record too, or Logic isn\'t at r
     [/Logic is running/, {}, (logic) => logic.play()],
     [/hasn't said/, {}, (logic) => logic.openDialog('Save?')],
     [/typing/, {}, (logic) => void (logic.front.typing = true)],
+    [/doesn't show these tracks: 2-3\. .*if one of them is armed/, { tracks: ['Drums', { name: 'Kick', noHeader: true }, { name: 'Snare', noHeader: true, armed: true }, 'Bass'] }, () => {}],
   ];
   for (const [message, options, before] of cases) {
     const { logic, deck, write, notes } = await setUp(options);
     before(logic);
     await logic.clock.pass(200);
     assert.match(String(await write(BASS)), message);
-    assert.deepEqual([notes(), deck.presses], [[0, 0], []]);
+    assert.deepEqual([notes().every((count) => count === 0), notes().length, deck.presses], [true, options.tracks?.length ?? 2, []]);
   }
 });
 
+/** Something happens after the new track was found, before the last look. */
+function later(logic: SimLogic, happens: () => void): void {
+  const { front } = logic.wires.ui!;
+  let looks = 0;
+  logic.wires.ui!.front = async () => {
+    if (++looks === 4) {
+      happens();
+      await new Promise<void>((resolve) => logic.clock.after(500, resolve));
+    }
+    return front();
+  };
+}
+
 test('it looks again before the take', async () => {
-  const { logic, deck, write, notes } = await setUp();
+  const cases: [RegExp, (logic: SimLogic) => void][] = [
+    [/^Error: Armed: 1 "Drums"/, (logic) => logic.arm(logic.tracks[0]!, true)],
+    [/^Error: It isn't the one selected track/, (logic) => logic.select(logic.tracks[0]!)],
+    [/^Error: Another project is in front now/, (logic) => void (logic.front.title = 'Untitled 2 - Tracks')], // never saved, like ours
+    [/^Error: Logic's window doesn't show these tracks: 1\./, (logic) => void (logic.tracks[0]!.noHeader = true)],
+  ];
+  for (const [message, happens] of cases) {
+    const { logic, deck, write, notes } = await setUp();
+    later(logic, () => happens(logic));
+    const answer = String(await write(BASS));
+    assert.match(answer, message);
+    assert.match(answer, /The new track 2 "Inst 2" is there and empty; no note was played\.$/);
+    assert.deepEqual(notes(), [0, 0, 0]);
+    assert.ok(!deck.presses.includes(0x5f)); // back to bar 1 at most, but no take
+  }
+});
+
+test('a new track that arms itself is fine', async () => {
+  const { logic, write, notes } = await setUp();
   const add = logic.addTrack.bind(logic);
   logic.addTrack = () => {
     add();
-    logic.clock.after(400, () => logic.arm(logic.tracks[0]!, true)); // the person arms the drums, after we counted
+    logic.arm(logic.selected, true);
   };
-  const slow = logic.wires.ui!.front;
-  let looks = 0;
-  logic.wires.ui!.front = async () => {
-    if (++looks === 4) await new Promise<void>((resolve) => logic.clock.after(1000, resolve));
-    return slow();
-  };
-  assert.match(String(await write(BASS)), /Armed: 1 "Drums".*The new track 2 "Inst 2" is there and empty; no note was played/);
-  assert.deepEqual(notes(), [0, 0, 0]);
-  assert.ok(!deck.presses.includes(0x5f)); // back to bar 1, but no take
-});
-
-test('a new track that arms itself is fine, one that isn\'t selected is not', async () => {
-  const self = await setUp();
-  const add = self.logic.addTrack.bind(self.logic);
-  self.logic.addTrack = () => {
-    add();
-    self.logic.arm(self.logic.selected, true);
-  };
-  assert.match(String(await self.write('1 | C3 . . . |')), /^Played 1 note, C3, into bar 1 of/);
-  assert.deepEqual(self.notes(), [0, 1, 0]);
-
-  const lost = await setUp();
-  const addThere = lost.logic.addTrack.bind(lost.logic);
-  lost.logic.addTrack = () => {
-    addThere();
-    lost.logic.select(lost.logic.tracks[0]!);
-  };
-  assert.match(String(await lost.write(BASS)), /isn't the one selected track.*no note was played/);
-  assert.deepEqual(lost.notes(), [0, 0, 0]);
+  assert.match(String(await write('1 | C3 . . . |')), /^Played 1 note, C3, into bar 1 of/);
+  assert.deepEqual(notes(), [0, 1, 0]);
 });
 
 test('a refusal of the desk after the track was made is never called nothing', async () => {
@@ -102,6 +107,19 @@ test('if the last look fails, the answer still tells about the new track', async
     return done;
   };
   assert.match(String(await write(BASS)), /^Error: Someone is typing in Logic\. The new track 2 "Inst 2" is there and empty; no note was played\.$/);
+});
+
+test('nothing waits between the last look at the list and the press', async () => {
+  const { logic, deck, write } = await setUp();
+  const steps: string[] = [];
+  const { tracks } = logic.wires.ui!;
+  logic.wires.ui!.tracks = (seen) => (steps.push('list'), tracks(seen));
+  for (const step of ['toStart', 'readyToRecord', 'record'] as const) {
+    const call = deck[step] as () => Promise<never>;
+    deck[step] = () => (steps.push(step), call());
+  }
+  await write('1 | C3 . . . |');
+  assert.deepEqual(steps.slice(-4), ['toStart', 'readyToRecord', 'list', 'record']);
 });
 
 test('someone who stops our take and starts their own keeps it, without a note of ours', async () => {

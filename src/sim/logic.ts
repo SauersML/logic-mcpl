@@ -35,6 +35,8 @@ export interface Strip {
   mute: boolean;
   solo: boolean;
   armed: boolean;
+  /** In a closed stack, or hidden: no header in the window, and the numbers go on as if there were one. [guess] */
+  noHeader: boolean;
   notes: SimNote[];
 }
 
@@ -53,7 +55,7 @@ export interface SimOptions {
 }
 
 const strip = (from: Partial<Strip> & { name: string }): Strip => ({
-  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, notes: [], ...from,
+  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], ...from,
 });
 
 export class SimLogic {
@@ -495,7 +497,8 @@ export class SimLogic {
     const read = this.tracks.slice(0, this.typingAfter);
     const all = this.tracks.length <= this.typingAfter;
     if (!all) this.front.typing = true;
-    return { tracks: read.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed, mute: one.mute, solo: one.solo })), all };
+    const headers = read.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed, mute: one.mute, solo: one.solo }));
+    return { tracks: headers.filter((_, i) => !read[i]!.noHeader), all };
   }
 
   /** Below the selected track [manual], and then selected; its name is a [guess]. */

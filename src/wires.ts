@@ -44,8 +44,10 @@ export interface UiWire {
    * The track headers in Logic's window, read once from the top: number, full
    * name, and which are selected, armed, muted and soloed. With the same care
    * as front(), never on a timer; it rejects as menu() does if something else
-   * is in front. `all` is false if there may be more, as when someone starts
-   * typing: then it stops there. What could not be read is left out.
+   * is in front. `all` means that it was read to the last header; it is false
+   * when, say, someone started typing. What could not be read is left out.
+   * A track in a closed stack has no header [guess]: if the numbers have gaps,
+   * there are tracks that nobody can see here, whatever `all` says.
    */
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean }>;
 }
