@@ -330,10 +330,10 @@ const namesOf = (track: PatinaTrack): string[] => [track.name, ...(isPlayed(trac
 /** What its region may be called in Logic. */
 const titlesOf = (track: PatinaTrack): string[] => (isPlayed(track) ? namesOf(track) : [basename(track.audio, extname(track.audio))]);
 
+const onFader = (db: number) => Math.min(HIGHEST, Math.max(LOWEST, db));
+
 /** Whether some tracks are out of sight, or may be. */
 const hides = (list: List): boolean => !!list.more || outOfSight(list) !== undefined;
-
-const onFader = (db: number) => Math.min(HIGHEST, Math.max(LOWEST, db));
 
 const isVolume = ({ on, knob }: Lane) => on !== undefined && knob === 'volume';
 /** The fader and the pan are the track's own. A knob is called as its plug-in calls it. */
