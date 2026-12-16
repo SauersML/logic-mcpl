@@ -60,7 +60,7 @@ const some: Command[] = readFileSync(new URL('commands.txt', import.meta.url), '
 
 /** The phrases for which nothing right is among the first three answers, with what came instead. */
 function lost(commands: Command[]): string[] {
-  const tool = findTool(() => ({ commands }), (name) => name in TOOLS);
+  const tool = findTool(() => ({ commands }), () => [], (name) => name in TOOLS);
   return PHRASES.flatMap(([said, ...right]) => {
     const answer = tool.run({ for: said, count: 3 }, new AbortController().signal) as string;
     const names = [...answer.matchAll(/^(?:\d+\.|   or:) (.*?)(?: - (?:menu|key command) .*)?$/gm)].map(([, name]) => name!);
@@ -86,7 +86,7 @@ test('what deletes is found by whoever asks for it, and never more than that', (
 });
 
 test('says where a command is, puts the same ones together, and sends nobody to a tool that is missing', () => {
-  const ask = (said: string, ...tools: string[]) => findTool(() => ({ version: '13.0.1', commands: some }), (name) => tools.includes(name))
+  const ask = (said: string, ...tools: string[]) => findTool(() => ({ version: '13.0.1', commands: some }), () => [], (name) => tools.includes(name))
     .run({ for: said, count: 1 }, new AbortController().signal) as string;
   const lines = ask('export stems').split('\n');
   assert.equal(lines[0], `From the ${some.length} commands of Logic Pro 13.0.1:`);
@@ -101,7 +101,7 @@ test('says where a command is, puts the same ones together, and sends nobody to 
 });
 
 test('our own tools come first when they are meant, and only then', () => {
-  const tool = findTool(() => ({ commands: some }), (name) => name in TOOLS);
+  const tool = findTool(() => ({ commands: some }), () => [], (name) => name in TOOLS);
   const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
   for (const said of ['play', 'pause the song', 'stop', 'record', 'start recording']) assert.match(answer(said), /\n1\. logic_transport\n/, said);
   for (const said of ['copy this to another track', 'add a marker here']) assert.doesNotMatch(answer(said), /logic_/, said);

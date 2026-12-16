@@ -27,7 +27,7 @@ export const ELSEWHERE: Elsewhere[] = [
   {
     name: 'a sound',
     also: wishes('sound, instrument, preset, patch, piano, organ, pad, strings, bass sound, synth, drum kit', 'choose', 'change'),
-    help: `Not a command: the selected track's sound is chosen in the Library ("Show/Hide Library"). ${BY_HAND}`,
+    help: `Not a command: to see which sounds there are, ask again with among: "sounds". One is given to the selected track in the Library ("Show/Hide Library"). ${BY_HAND}`,
   },
   {
     name: 'a send',
