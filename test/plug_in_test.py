@@ -255,6 +255,40 @@ class Turning(Window):
         plug_in.shut(self.windows, FRONT, "Lead", what["drawn"])
         self.assertEqual(self.mac.pressed[1:], ["100%", "Editor", "close"])
 
+    def face(self, does):
+        self.view = with_menu({"AXRole": "AXMenuButton", "AXTitle": "100%", "AXDescription": "view"}, item("Controls", does=lambda: self.show(True)), item("Editor", does=does))
+        self.show(False)
+
+    def test_the_window_is_closed_once_its_own_face_is_there(self):
+        naps = []
+        self.face(lambda: naps.append(0))  # the choice is taken, and the face comes later
+        self.windows.sleep = lambda _: (naps and naps.append(1), len(naps) == 4 and self.show(False))
+        what = self.keep()
+        self.assertEqual(plug_in.shut(self.windows, FRONT, "Lead", what["drawn"]), {})
+        self.assertEqual((self.listed, self.mac.pressed), (False, ["100%", "Editor", "close"]))
+
+    def test_a_look_that_fails_while_the_window_is_built_anew_means_not_yet(self):
+        naps = []
+        def comes_late(_):
+            if naps:
+                naps.append(1)
+                self.window["AXChildren"] = [self.view, {"AXRole": Unread("no", -25200)}]
+                if len(naps) == 4:
+                    self.show(False)
+        self.face(lambda: naps.append(0))
+        self.windows.sleep = comes_late
+        what = self.keep()
+        self.assertEqual(plug_in.shut(self.windows, FRONT, "Lead", what["drawn"]), {})
+        self.assertGreaterEqual(len(naps), 4)
+
+    def test_if_its_own_face_does_not_come_that_is_said(self):
+        self.face(lambda: None)
+        what = self.keep()
+        self.assertEqual(plug_in.shut(self.windows, FRONT, "Lead", what["drawn"]), {"listed": True})
+        self.assertEqual(self.mac.pressed, ["100%", "Editor", "close"])
+        self.show(False)
+        self.assertIs(self.read()["listed"], True)
+
     def test_it_waits_for_the_words(self):
         """Until both sliders say the same, nobody knows how the knob stands."""
         self.keep()
