@@ -7,8 +7,8 @@ const short = (part: Part): number[][] => part.notes.map((n) => [n.start, n.leng
 
 test('the examples in the notation text all work', () => {
   const examples = NOTATION.split('\n\n').filter((block) => /^ {2}\d/m.test(block) && block.includes('|'));
-  assert.equal(examples.length, 3);
-  for (const example of examples) assert.ok(parsePart(example).notes.length);
+  assert.equal(examples.length, 4);
+  for (const example of examples) assert.ok(parsePart(example).notes.length || parsePart(example).curves);
 });
 
 test('cells share the bar, _ holds over the bar line, and bars are the song\'s', () => {
@@ -70,7 +70,8 @@ test('every mistake is named, with its line and bar', () => {
     ['1 | C3 |\n1 | . C3 |', /C3 at bar 1, beat 3 starts while the C3 from bar 1, beat 1 still sounds/],
     ['1 | C3=1500 C3 . . |', /starts while the C3 from bar 1, beat 1 still sounds/],
     ['1 | C3+1000 C3 . . |', /still sounds/],
-    ['1 | C3-1 |', /1 ticks before the part begins/],
+    ['1 | C3-1 |', /1 ticks before the part begins\. Nothing can come before bar 1/],
+    ['9 | C3-30 |', /30 ticks before the part begins\. Give it room with a silent bar: 8 \| \. \|/],
     ['', /There are no bars/],
   ];
   for (const [text, message] of mistakes) {
