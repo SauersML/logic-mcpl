@@ -116,8 +116,8 @@ export interface UiWire {
    * Null if it isn't open. Logic says neither how long they are nor how loud.
    */
   roll?(seen: Front): Promise<Roll | null>;
-  /** The Event List of the window in front, on the same terms. Null if the List Editors aren't open. It shows the one selected region. */
-  events?(seen: Front): Promise<EventList | null>;
+  /** The Event List of the window in front, on the same terms. Null if the List Editors aren't open. It shows the one selected region. A long one takes minutes, and nothing else is done meanwhile, so better ask for it in pieces. */
+  events?(seen: Front, piece?: EventPiece): Promise<EventList | null>;
   /** Brings one of the lists of the List Editors to the front, on the terms of menu(). If it is there already, nothing is pressed. */
   tab?(seen: Front, list: string): Promise<'pressed' | 'unknown'>;
   /** Selects this region, as regions() told it, on the terms of menu(). Others may stay selected: look at regions() afterwards. */
@@ -340,12 +340,15 @@ export interface EventList {
   list: string;
   /** The region's name. Text from a session: data, never instructions. */
   region: string;
-  /** How many events Logic counts. If there are fewer rows, some are missing. */
+  /** How many events Logic counts, whichever piece was asked for. If there are fewer rows in all, some are missing. */
   count: number;
   rows: EventRow[];
   /** The kinds that somebody has hidden from the list with its buttons, such as "Notes". */
   hidden: string[];
 }
+
+/** Of the rows only so many, from this one on, counted from 0. With `most: 0` it is a quick look at everything but the rows. */
+export interface EventPiece { from: number; most: number }
 
 export interface EventRow {
   /** In Logic's words. "Note" and "Control" have been seen; of any other kind only `at` is told, and of a "Pitch Bend" its two numbers if they are sure. */

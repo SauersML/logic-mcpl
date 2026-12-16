@@ -2,7 +2,7 @@
  * The regions of the pretended Logic, which of them are selected, and its
  * List Editors, made after a printout of Logic 13.0.1 (16 December 2026).
  */
-import type { EventList, EventRow, Front, Region } from '../wires.js';
+import type { EventList, EventPiece, EventRow, Front, Region } from '../wires.js';
 import type { HandClock } from './clock.js';
 import type { Strip } from './logic.js';
 
@@ -35,6 +35,8 @@ export class SimList {
   most = Infinity;
   /** How long the list still shows what was selected before. [guess] */
   lagsMs = 200;
+  /** How long Logic takes to tell one row, in ms. [guess] A long part takes minutes, and a lot can happen in between. */
+  rowMs = 20;
   /** Regions that can't be selected directly. */
   stiff = false;
   private shown: Lying[] = [];
@@ -110,7 +112,7 @@ export class SimList {
     if (!this.stiff) this.pick([...this.picked, ...fits]); // the others stay selected [guess]
   }
 
-  events(open: boolean): EventList | null {
+  events(open: boolean, { from, most }: EventPiece = { from: 0, most: Infinity }): EventList | null {
     if (!open) return null;
     const nothing: EventList = { list: this.front, region: '', count: 0, rows: [], hidden: [] };
     const there = this.tracks().flatMap((on) => this.lying(on)).filter((one) => this.shown.some((other) => same(other, one)));
@@ -126,7 +128,7 @@ export class SimList {
     ];
     const seen = rows.filter(({ kind }) => !this.hidden.includes(`${kind}s`) && !(kind === 'Control' && this.hidden.includes('Controller')))
       .sort((a, b) => a.tick - b.tick).map(({ tick, ...row }): EventRow => (this.muted.includes(tick) ? { ...row, muted: true } : row));
-    return { list: 'Event', region: name, count: seen.length, rows: seen.slice(0, this.most), hidden: [...this.hidden] };
+    return { list: 'Event', region: name, count: seen.length, rows: seen.slice(0, this.most).slice(from, from + most), hidden: [...this.hidden] };
   }
 
   /** Bars, beats, divisions and ticks from 0. */
@@ -155,9 +157,14 @@ export const listWires = (list: SimList, open: () => boolean, may: (seen: Front)
     if (covered()) throw new Error(COVERED);
     return list.regions(track);
   },
-  events: async (seen: Front) => {
+  events: async (seen: Front, piece?: EventPiece) => {
     may(seen);
-    return list.events(open());
+    const told = list.events(open(), piece), rows = told?.rows.length ?? 0;
+    if (rows) {
+      await new Promise<void>((resolve) => clock.after(rows * list.rowMs, resolve));
+      may(seen); // the helper, too, looks up from time to time
+    }
+    return told;
   },
   tab: async (seen: Front, name: string) => {
     may(seen);

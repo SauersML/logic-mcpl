@@ -591,9 +591,10 @@ class Windows:
         found = {get(tab, "AXTitle") or get(tab, "AXDescription"): tab for tab in inside} if role == "AXRadioGroup" else {}
         return found if set(found) == LISTS else None
 
-    def events(self, seen):
+    def events(self, seen, piece=None):
         """The Event List of the front window, row by row; None if the List Editors aren't open. `count` is what Logic counts
-        itself. If there are fewer rows than that, some are missing."""
+        itself. If there are fewer rows than that, some are missing. `piece`: only so many rows ("most"), "from" this one on,
+        counted from 0. Only they are read then, so a piece of a long list takes no longer than one of a short list."""
         get = self.mac.get
         with self.mac.asking():
             pid = self.logic()
@@ -618,15 +619,20 @@ class Windows:
             if not table or not count or not isinstance(told.get("Region Path"), str):
                 raise Unread("the Event List doesn't say as expected which region it shows, and how many events that has")
             children = get(table, "AXChildren") or []
-            roles = [get(one, "AXRole") for one in children]
-            columns = [get(one, "AXIdentifier") for one, role in zip(children, roles) if role == "AXColumn"]
+            listed, columns = list(children), []
+            while listed and (role := get(listed[-1], "AXRole")) != "AXRow":  # the rows come first, and after the last one the columns [measured]
+                last = listed.pop()
+                if role == "AXColumn":
+                    columns.insert(0, get(last, "AXIdentifier"))
             if not set(COLUMNS) <= set(columns):
                 raise Unread("the Event List has other columns than expected")
             where = {name: columns.index(name) for name in (*COLUMNS, MUTED) if name in columns}
-            rows = []
-            for row in [one for one, role in zip(children, roles) if role == "AXRow"]:
+            rows, start = [], piece["from"] if piece else 0
+            for row in listed[start:start + piece["most"] if piece else None]:
                 if len(rows) % 10 == 0:
                     self.must_be_calm(pid)
+                if get(row, "AXRole") != "AXRow":
+                    raise Unread("the Event List has something else between its rows")
                 cells = get(row, "AXChildren") or []
                 if len(cells) != len(columns):
                     raise Unread("a row of the Event List has other cells than expected")

@@ -1082,6 +1082,29 @@ class Song(unittest.TestCase):
         self.window(area(("Keys", [])), roll("Note at 1 bar , E1"))
         self.assertIsNone(self.windows.events(HOME))
 
+    def test_a_piece_of_a_long_list_asks_only_its_own_rows(self):
+        rows = [(f"{1 + i // 16} {1 + i // 4 % 4} {1 + i % 4} 1", "Note", 60, "C3", 1 + i % 127, "0 0 1 0") for i in range(400)]
+        def asked(some, piece):
+            self.window(event_list(*some))
+            self.mac.asked.clear()
+            return self.windows.events(HOME, piece), len(self.mac.asked)
+        whole, _ = asked(rows, None)
+        for start, most in ((0, 100), (99, 101), (390, 50), (400, 5), (7, 0)):
+            piece, _ = asked(rows, {"from": start, "most": most})
+            self.assertEqual(piece, {**whole, "rows": whole["rows"][start:start + most]})
+        self.assertEqual(asked(rows, {"from": 5, "most": 20})[1], asked(rows[:40], {"from": 5, "most": 20})[1])
+        said = helper.answer(self.windows, {"do": "events", "seen": HOME, "piece": {"from": 1, "most": 2}}, None)
+        self.assertEqual(said["result"]["rows"], whole["rows"][1:3])
+
+    def test_what_is_no_row_is_not_passed_over(self):
+        pane = event_list(*[("1 1 1 1", "Note", 60, "C3", 90, "0 1 0 0")] * 3)
+        table = pane["AXChildren"][1]["AXChildren"][0]["AXChildren"][-1]["AXChildren"][0]["AXChildren"][0]
+        table["AXChildren"][1]["AXRole"] = "AXGroup"
+        self.window(pane)
+        self.fails(self.windows.events, "something else between its rows")
+        table["AXChildren"].sort(key=lambda one: one["AXRole"] == "AXRow")  # the columns first: another Logic than the one we know
+        self.fails(self.windows.events, "other columns than expected")
+
     def test_an_event_list_that_speaks_differently_is_not_guessed_at(self):
         note = ("1 1 1 3", "Note", 40, "E1", 84, "0 0 3 218")
         for odd, why in ((("1 1 3", *note[1:]), "'1 1 3' under 'Position', not four numbers"), (("01:00:00:00.00 1 1 1", *note[1:]), "not four numbers"),

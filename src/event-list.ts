@@ -3,6 +3,7 @@
  * each event, but only for the one region that is selected, so the regions
  * are selected one after the other. Nothing in the song changes.
  */
+import { isDeepStrictEqual } from 'node:util';
 import { AS_BEFORE, openPane } from './panes.js';
 import type { Note } from './logic.js';
 import type { Message, MidiTrack } from './midiread.js';
@@ -11,7 +12,7 @@ import { sameRegion } from './regions.js';
 import { until } from './songs.js';
 import { notNow, sameProject } from './tools/add-track.js';
 import { quoted } from './view.js';
-import type { Clock, EventList, Front, Region, UiWire } from './wires.js';
+import type { Clock, EventList, EventPiece, Front, Region, UiWire } from './wires.js';
 
 /**
  * Between beats and ticks Logic counts divisions. In a new song these are
@@ -23,6 +24,10 @@ const DIVISION = 240;
 /** Guess. How long Logic takes to show that a region is selected, and then its events, in ms. */
 const SELECTS_MS = 5000;
 const LISTS = [300, 700, 1500, 3000];
+/** So many rows are read at once. Between two pieces the client can cancel, and others get their turn. */
+const PIECE = 100;
+/** Which region the list shows, without a single row. */
+const GLANCE: EventPiece = { from: 0, most: 0 };
 
 export type Listing = UiWire & Required<Pick<UiWire, 'regions' | 'events' | 'tab' | 'choose' | 'panes' | 'pane'>>;
 export const canList = (ui: UiWire | undefined): ui is Listing => !!(ui?.regions && ui.events && ui.tab && ui.choose && ui.panes && ui.pane);
@@ -69,8 +74,9 @@ export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home
     return now;
   };
   const picked = async () => (await ui.regions(await here())).filter(({ selected }) => selected);
+  const only = (some: Region[], region: Lying) => some.length === 1 && sameRegion(some[0]!, region);
   /** What the list shows, or why that can't be told. */
-  const shown = async () => ui.events(await here()).catch((error: Error) => error);
+  const shown = async (piece: EventPiece) => ui.events(await here(), piece).catch((error: Error) => error);
   /** Waits for it. If it doesn't come because somebody has, that is the reason. */
   const wait = async (ask: () => Promise<boolean>, otherwise: string): Promise<void> => {
     if (await until(clock, SELECTS_MS, cancelled, async () => (await ask()) || undefined)) return;
@@ -85,27 +91,46 @@ export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home
    * shows under it can be this region.
    */
   const select = async (region: Lying): Promise<void> => {
-    const only = (some: Region[]) => some.length === 1 && sameRegion(some[0]!, region);
     const some = (await picked()).length > 0;
     // Also if none is seen to be selected: one that is scrolled out of the window may be, and the list would show both, or neither.
     await ui.menu(['Edit', 'Select', 'Deselect All'], await here()).catch((error: Error) => { if (some) throw error; });
     if (some) await wait(async () => !(await picked()).length, 'Logic was asked to select nothing, and there are still regions selected');
     let failed = 0;
     await wait(async () => {
-      const list = await shown();
+      const list = await shown(GLANCE);
       // One look can fail while the old region is still there. What isn't a list of events fails every time.
       failed = list instanceof Error ? failed + 1 : 0;
       return list instanceof Error ? failed > 1 : list?.region !== region.name;
     }, `Nothing is selected, and the Event List still shows a region ${quoted(region.name, 60)}. So it can't be told whose notes these are`);
     await ui.choose(await here(), region);
-    await wait(async () => only(await picked()), `Logic was asked to select the region ${quoted(region.name, 60)} and no other, and it can't be seen that it did`);
+    await wait(async () => only(await picked(), region), `Logic was asked to select the region ${quoted(region.name, 60)} and no other, and it can't be seen that it did`);
+  };
+
+  /** The rest of a long list, piece by piece. Each begins with the last row of the one before, so that it is seen to be the same list. */
+  const goOn = async (list: EventList, region: Lying): Promise<EventList | Error> => {
+    while (list.rows.length && list.rows.length < list.count) {
+      if (!only(await picked(), region)) return new Error("while it was read, the region was moved, or isn't the one that is selected any more");
+      const piece = { from: list.rows.length - 1, most: PIECE + 1 };
+      let next = await shown(piece);
+      if (next instanceof Error) next = await shown(piece); // one look can fail, and to begin anew takes long
+      if (next instanceof Error) return next;
+      if (!next || !goesOn(list, next)) return new Error('it changed while it was read');
+      if (next.rows.length < 2) break; // Logic tells of no more
+      list.rows.push(...next.rows.slice(1));
+    }
+    return list;
   };
 
   const listOf = async (region: Lying): Promise<EventList> => {
-    let why = '';
+    let why = '', anew = false;
     for (const ms of LISTS) {
       await new Promise<void>((resolve) => clock.after(ms, resolve));
-      const list = await shown();
+      let list = await shown({ from: 0, most: PIECE });
+      if (list && !(list instanceof Error) && list.region === region.name && !list.hidden.includes('Notes') && list.rows.length < list.count) {
+        list = await goOn(list, region);
+        if (list instanceof Error && anew) throw new Error(`The Event List doesn't show the region ${quoted(region.name, 60)} as it should: ${list.message}`);
+        anew = true;
+      }
       if (list instanceof Error) why = list.message;
       else if (list?.hidden.includes('Notes')) throw new Error('Somebody has hidden the notes in Logic\'s Event List. The button "Notes" above the list shows them again');
       else {
@@ -121,7 +146,7 @@ export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home
   let failed: Error | undefined;
   let first: EventList | undefined;
   try {
-    first = await until(clock, SELECTS_MS, cancelled, async () => (await ui.events(await here())) ?? undefined);
+    first = await until(clock, SELECTS_MS, cancelled, async () => (await ui.events(await here(), GLANCE)) ?? undefined);
     if (first && first.list !== 'Event') await ui.tab(await here(), 'Event');
     for (const region of regions) {
       await select(region);
@@ -137,6 +162,9 @@ export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home
   const listed = gathered(read, time);
   return { ...listed, says: [...listed.says, problem].filter(Boolean) };
 }
+
+/** Whether this piece goes on where the rows end, in the same list. */
+const goesOn = ({ rows, ...list }: EventList, { rows: [first], ...next }: EventList) => isDeepStrictEqual([list, rows.at(-1)], [next, first]);
 
 /** Why this can't be the whole region. */
 function faultOf(list: EventList | null, { name, from, to }: Lying, time: string): string {
