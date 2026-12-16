@@ -151,6 +151,8 @@ export class SimLogic {
   private answering = new Set<Part>();
   private dialog?: { buttons: string[]; kind: string; then?: (button: string) => void };
   tempoTrack = false;
+  /** The tempos of a song from a MIDI file, by their ticks. The control bar shows them. They don't change how fast it plays here. */
+  private tempos: { at: number; bpm: number }[] = [];
   /** The Edit menu says only "Undo", and not what. When Logic does that, nobody knows; it does it often [measured]. */
   vague = false;
   /** A plug-in's window is in front. Then the Edit menu is short [measured]. */
@@ -192,6 +194,7 @@ export class SimLogic {
       // No track is selected in a song that Logic has just made of a MIDI file [measured]. That it is the output then is a [guess].
       this.selected = (fresh ? undefined : this.tracks[0]) ?? this.stereoOut;
       if (song) [this.tempo, this.bar] = [song.tempo, song.beats * 4 * QUARTER / song.unit];
+      this.tempos = song?.tempos ?? [];
       this.audio.length = 0;
       this.place = 0;
       this.show();
@@ -220,7 +223,7 @@ export class SimLogic {
         front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen),
         tempo: async (seen) => {
           this.mustBeInFront(seen);
-          return this.tempo;
+          return this.tempos.findLast(({ at }) => at <= this.position)?.bpm ?? this.tempo;
         },
         regions: async (seen, number) => {
           this.mustBeInFront(seen);
@@ -292,6 +295,7 @@ export class SimLogic {
   changeTempo(tempo: number): void {
     this.locate(this.position);
     this.tempo = tempo;
+    this.tempos = [];
   }
 
   /** The person puts the playhead at this tick, also while it runs. */
