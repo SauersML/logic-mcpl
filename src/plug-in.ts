@@ -1,0 +1,153 @@
+/**
+ * The knobs of a plug-in, read and turned in its own window. The window opens
+ * for it, shows Logic's plain list instead of what the maker drew, and closes
+ * again when the work is done.
+ */
+import type { FoundKnob, Knobs } from './movers.js';
+import { quoted } from './view.js';
+import { fulfil, type Fulfilled, type Stand } from './wishes.js';
+import type { Front, PlugInKnob, PlugInKnobs, PlugInSlot, Strip, StripUi, UiWire } from './wires.js';
+
+export type Readable = UiWire & { strip: StripUi & Required<Pick<StripUi, 'knobs'>> };
+export type Turnable = UiWire & { strip: StripUi & Required<Pick<StripUi, 'knobs' | 'turn' | 'shut'>> };
+export const canReadKnobs = (ui: UiWire | undefined): ui is Readable => !!ui?.strip?.knobs;
+export const canTurnKnobs = (ui: UiWire | undefined): ui is Turnable => canReadKnobs(ui) && !!ui.strip.turn && !!ui.strip.shut;
+
+type Standing = Stand & { knob: PlugInKnob };
+export interface Turned extends Omit<Fulfilled<PlugInKnob>, 'before'> { before: PlugInKnob }
+export interface OpenPlugIn extends PlugInKnobs {
+  /** Turns it until Logic shows this. Rejects if nothing was moved. */
+  turn(knob: PlugInKnob, wish: string, cancelled?: AbortSignal): Promise<Turned>;
+}
+
+/** Keeps the plug-in's window open for as long as `work` takes. `only`: just this knob is read, which is quicker. */
+export async function withPlugIn<T>(ui: Turnable, seen: Front, slot: PlugInSlot, work: (open: OpenPlugIn) => Promise<T>, only?: Pick<PlugInKnob, 'name' | 'row'>): Promise<T> {
+  const { drawn = false, ...found } = await ui.strip.knobs(seen, slot, { keep: true, only });
+  try {
+    return await work({ ...found, turn: (knob, wish, cancelled) => turned(ui, seen, slot.track, knob, wish, cancelled) });
+  } finally {
+    await ui.strip.shut(seen, slot.track, drawn).catch(() => undefined); // then it stays open, and that harms nothing
+  }
+}
+
+async function turned(ui: Turnable, seen: Front, track: string, knob: PlugInKnob, wish: string, cancelled?: AbortSignal): Promise<Turned> {
+  if (knob.row === undefined) throw new Error('This knob has no row in the list. Nothing was turned.');
+  const at = { name: knob.name, row: knob.row };
+  const to = async (what: number | string | boolean) => (await ui.strip.turn(seen, track, at, what)).knob;
+  const { kind, low, high, value } = knob;
+  if (kind !== 'Slider') {
+    const after = await to(kind === 'CheckBox' ? onOrOff(wish) : knob.choices?.find((one) => same(one, wish)) ?? wish);
+    return { before: knob, after, done: after !== undefined && same(says(after), kind === 'CheckBox' ? says({ ...knob, value: onOrOff(wish) }) : wish), ...after === undefined && { unknown: true }, saw: [] };
+  }
+  if (typeof value !== 'number' || low === undefined || high === undefined || !(high > low)) throw new Error(`Logic doesn't say how far ${quoted(knob.name, 60)} goes. Nothing was turned.`);
+  // Logic's own knobs count in whole steps, Output Volume from 0 to 84 [measured]. One that doesn't is halved 14 times at most.
+  const whole = [value, low, high].every(Number.isInteger) && high - low > 1;
+  const stand = (one: PlugInKnob): Standing => ({ knob: one, shows: one.shows ?? String(one.value), place: ((one.value as number) - low) / (high - low) });
+  const { before, after, ...rest } = await fulfil<Standing>({
+    now: stand(knob), step: whole ? 1 / (high - low) : 1 / 16384,
+    async turn(place) {
+      const there = low + place * (high - low), now = await to(whole ? Math.round(there) : there);
+      return now && stand(now);
+    },
+  }, wish, cancelled);
+  return { ...rest, before: before.knob, ...after && { after: after.knob } };
+}
+
+function onOrOff(wish: string): boolean {
+  const word = plain(wish);
+  if (!['on', 'off', 'true', 'false'].includes(word)) throw new Error(`This is a switch: "on" or "off", not ${quoted(wish, 40)}. Nothing was turned.`);
+  return word === 'on' || word === 'true';
+}
+
+/** `Knobs` for logic_automate. A plug-in's names are remembered, so that only the first look reads all of them. `front` rejects while someone is typing or a dialog is open. */
+export function knobsInWindows(ui: Turnable, front: () => Promise<Front>): Knobs {
+  const known = new Map<string, PlugInKnob[]>();
+  const here = async (track: string) => {
+    const seen = await front(), strip = await ui.strip.look(seen);
+    if (strip.name !== track) throw new Error(`The inspector shows ${quoted(strip.name, 60)}, not ${quoted(track, 60)}`);
+    return { seen, strip };
+  };
+  /** One knob again, by its row. If the list has changed since, all of it is read. */
+  const again = async (seen: Front, slot: PlugInSlot, name: string): Promise<PlugInKnob | undefined> => {
+    const names = known.get(slot.holds), before = names && pick(names, name)[0];
+    if (before) {
+      const [one, ...more] = (await ui.strip.knobs(seen, slot, { only: { name: before.name, row: before.row } })).knobs;
+      if (one && !more.length && one.row === before.row) return one;
+      known.delete(slot.holds);
+    }
+    const { knobs } = await ui.strip.knobs(seen, slot);
+    known.set(slot.holds, knobs);
+    return pick(knobs, name)[0];
+  };
+  return {
+    async find(track, name, plugin, slot) {
+      const { seen, strip } = await here(track), found: FoundKnob[] = [];
+      for (const { holds, effect, twin } of slotsOf(strip, plugin, slot)) {
+        const where = { track, holds, ...effect !== undefined && { effect } };
+        const names = known.get(holds);
+        if (names && !pick(names, name).length) continue;
+        const knob = await again(seen, where, name);
+        if (!knob) continue;
+        if (pick(known.get(holds)!, name).length > 1) throw new Error(`${quoted(holds, 60)} has several knobs called ${quoted(name, 60)}: ${pick(known.get(holds)!, name).map((one) => `"${called(known.get(holds)!, one)}"`).join(', ')}`);
+        found.push({ track, plugin: holds, ...twin && effect !== undefined && { slot: effect + 1 }, name: called(known.get(holds)!, knob), shows: says(knob) });
+      }
+      if (found.length > 1) throw new Error(`Several plug-ins have a knob called ${quoted(name, 60)}: ${found.map((one) => quoted(one.plugin, 60) + (one.slot ? ` in slot ${one.slot}` : '')).join(', ')}`);
+      if (!found.length) throw new Error(`No knob is called ${quoted(name, 60)}${plugin === undefined ? ' on this track' : ` in ${quoted(plugin, 60)}`}. logic_plugin lists them`);
+      return found[0]!;
+    },
+    async set({ track, plugin, slot, name }, wish, cancelled) {
+      const { seen, strip } = await here(track), [where] = slotsOf(strip, plugin, slot);
+      const names = known.get(plugin), one = names && pick(names, name)[0];
+      return withPlugIn(ui, seen, { track, holds: where!.holds, ...where!.effect !== undefined && { effect: where!.effect } }, async ({ knobs, turn }) => {
+        const [knob] = one ? knobs : pick(knobs, name);
+        if (!knob) throw new Error(`${quoted(plugin, 60)} has no knob ${quoted(name, 60)} any more. Nothing was turned.`);
+        const { done, after } = await turn(knob, wish, cancelled);
+        return { done, ...after && { shows: says(after) } };
+      }, one && { name: one.name, row: one.row });
+    },
+  };
+}
+
+interface Place { holds: string; effect?: number; /** Another one here has the same name. */ twin: boolean }
+
+/** The plug-ins that are meant, of those on the track: all of them if none is named. Rejects if there is none, or if one is named and there are several. */
+export function slotsOf({ instrument, effects }: Strip, plugin?: string, slot?: number): Place[] {
+  const all: Omit<Place, 'twin'>[] = [...instrument ? [{ holds: instrument }] : [], ...effects.map((holds, effect) => ({ holds, effect }))];
+  const places = all.map((one) => ({ ...one, twin: all.filter(({ holds }) => same(holds, one.holds)).length > 1 }));
+  if (slot !== undefined) {
+    const there = places.find(({ effect }) => effect === slot - 1);
+    if (!there || (plugin !== undefined && !same(there.holds, plugin))) throw new Error(`Slot ${slot} ${there ? `has ${quoted(there.holds, 60)}, not ${quoted(plugin!, 60)}` : 'is empty'}`);
+    return [there];
+  }
+  if (plugin === undefined) return places;
+  const found = places.filter(({ holds, effect }) => same(holds, plugin) || (effect === undefined && same(plugin, 'instrument')));
+  if (found.length > 1) throw new Error('There are several of that name: say which with `slot`, or "instrument"');
+  if (!found.length) throw new Error(`It has no ${quoted(plugin, 60)}`);
+  return found;
+}
+
+/** The knobs that are meant by this name, as `called` gives it, or by the bare name. */
+export function pick(knobs: PlugInKnob[], name: string): PlugInKnob[] {
+  const one = knobs.filter((knob) => same(called(knobs, knob), name));
+  return one.length ? one : knobs.filter((knob) => same(printed(knob.name, 80), name));
+}
+
+/** A knob's name, with its number in the list if another has the same. */
+export function called(knobs: PlugInKnob[], knob: PlugInKnob): string {
+  const name = printed(knob.name, 80), alike = knobs.filter((other) => same(printed(other.name, 80), name));
+  const at = knobs.findIndex((one) => one === knob || (one.row !== undefined && one.row === knob.row));
+  return alike.length > 1 ? `${name} (knob ${at + 1})` : name;
+}
+
+export const printed = (text: string, width: number) => quoted(text, width).slice(1, -1);
+
+/** What it says, in Logic's words as far as it has any. */
+export function says({ kind, value, shows, low, high }: PlugInKnob): string {
+  if (shows !== undefined) return printed(shows, 40);
+  if (typeof value === 'boolean') return value ? 'on' : 'off';
+  if (typeof value === 'number' && low !== undefined && high !== undefined && high > low) return `at ${Math.round(((value - low) / (high - low)) * 100)} % of its range`;
+  return value === undefined ? `Logic doesn't say (${kind})` : printed(String(value), 40);
+}
+
+export const same = (one: string, other: string) => plain(one) === plain(other);
+const plain = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
