@@ -48,7 +48,7 @@ test('the agent plays, the person presses stop, and the agent hears it', async (
 
   logic.stop();
   await logic.clock.pass(1000);
-  assert.deepEqual(heard(), [[['logic:stopped'], 'Playback stopped: at bar 9, about 16 s. You had started it. Someone stopped it, or the song ended.']]);
+  assert.deepEqual(heard(), [[['logic:stopped'], 'Playback stopped: at bar 9.1, about 16 s. You had started it. Someone stopped it, or the song ended.']]);
   assert.match(await ask('logic_session'), /■ Stopped at 9 1 /);
 });
 
@@ -144,7 +144,7 @@ for (const first of ['display', 'lights'] as const) {
     await logic.clock.pass(1000);
     logic.closeDialog();
     await logic.clock.pass(1000);
-    assert.deepEqual(heard(), [[['logic:take'], 'Recording stopped: at bar 3, about 7 s.']]);
+    assert.deepEqual(heard(), [[['logic:take'], 'Recording stopped: at bar 3.1, at most 7 s.']]);
   });
 }
 
