@@ -103,6 +103,26 @@ class Looking(unittest.TestCase):
         self.assertEqual(self.windows.front(), {})
         self.refused("can't be seen whether someone is typing")
 
+    def test_behind_another_program_nobody_types_in_logic(self):
+        self.mac.logic.update(AXFocusedUIElement=None, AXFrontmost=False)
+        self.assertEqual(self.windows.front(), HOME)
+        self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField"})  # a name left half typed
+        self.assertEqual(self.windows.front(), {"typing": True})
+
+    def test_a_locked_screen_is_never_an_empty_logic(self):
+        self.windows.front()
+        self.mac.locked, self.mac.logic["AXWindows"] = True, [{"AXTitle": "Logic Pro"}]
+        with self.assertRaisesRegex(Unread, "screen is locked"):
+            self.windows.front()
+        self.mac.locked = False  # and if the lock itself went unnoticed: no word about dialogs
+        self.assertEqual(self.windows.front(), {"typing": False})
+
+    def test_no_song_open(self):
+        self.mac.logic["AXWindows"] = []
+        nothing = {"typing": False, "project": None, "title": "", "dialog": None}
+        self.assertEqual(self.windows.front(), nothing)
+        self.assertEqual(self.windows.menu(["File", "New"], nothing), "pressed")
+
     def test_a_menu_item_is_pressed_once_and_no_answer_is_unknown(self):
         self.assertEqual(self.windows.menu(["File", "New"], HOME), "pressed")
         self.mac.error = -25204

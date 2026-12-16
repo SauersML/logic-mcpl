@@ -1,9 +1,10 @@
 """The real helper with ports of cardboard, for the tests: no MIDI, no Mac. They say back whatever is sent to them.
 
-CARDBOARD=silent: they say nothing. CARDBOARD=taken: another program has them. The SysEx f0 7d f7 kills the helper.
+CARDBOARD=silent: they say nothing. CARDBOARD=taken: another program has them. The SysEx f0 7d f7 kills the helper,
+and f0 7c f7 is a Ctrl-C and a closed terminal.
 The windows are of cardboard too: one unsaved song, and a File menu. CARDBOARD=blind: Accessibility isn't allowed.
 """
-import os, sys
+import os, signal, sys, time
 from contextlib import contextmanager
 
 sys.dont_write_bytecode = True
@@ -18,21 +19,25 @@ class Cardboard:
         self.heard = heard
 
     def open(self):
+        print("This line is no JSON.", flush=True)
         if MOOD == "taken":
             raise helper.Failed(helper.TAKEN)
 
     def send(self, port, message, at=None):
         if message == b"\xf0\x7d\xf7":
             os._exit(3)
+        if message == b"\xf0\x7c\xf7":
+            os.kill(os.getpid(), signal.SIGINT)
+            os.kill(os.getpid(), signal.SIGHUP)
         if MOOD != "silent":
             self.heard(port, message, at)
 
     def close(self):
-        pass
+        time.sleep(0.3)  # long enough for a second Ctrl-C
 
 
 def song(title="Untitled - Tracks", document=None):
-    return {"AXRole": "AXWindow", "AXSubrole": "AXStandardWindow", "AXMain": True, "AXTitle": title, "AXDocument": document}
+    return {"AXRole": "AXWindow", "AXSubrole": "AXStandardWindow", "AXMain": True, "AXModal": False, "AXTitle": title, "AXDocument": document}
 
 
 def menu(title, *items):
@@ -44,7 +49,7 @@ class CardboardMac:
     def __init__(self):
         self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked = [], 0, [1], [77], False, []
         self.logic = {
-            "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [song()],
+            "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [song()],
             "AXMenuBar": {"AXChildren": [menu("File", {"AXTitle": "New", "AXEnabled": True}, {"AXTitle": "Save", "AXEnabled": False},
                                              {"AXTitle": "Hang", "AXEnabled": True})]},
         }

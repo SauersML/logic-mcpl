@@ -168,8 +168,6 @@ class Windows:
             return "unknown" if error else "pressed"
 
     def logic(self):
-        if self.mac.screen_locked():
-            raise Unread("The screen is locked")
         found = self.mac.logics()
         if len(found) != 1:
             raise Unread("More than one Logic Pro is running" if found else "Logic Pro isn't running")
@@ -177,6 +175,8 @@ class Windows:
 
     def look(self, pid):
         """What is in front. What is left out could not be read."""
+        if self.mac.screen_locked():  # then Logic seems to have one nameless, empty window [measured]
+            raise Unread("The screen is locked")
         get, app = self.mac.get, self.mac.app(pid)
         front = self.keyboard(app)
         if front.get("typing") is not False:
@@ -192,7 +192,9 @@ class Windows:
             dialogs = [dialog for window in windows for dialog in self.dialogs_in(window)]
             front["dialog"] = " / ".join(self.words(dialog) for dialog in dialogs) if dialogs else None
             main = next((window for window in windows if get(window, "AXMain")), None)
-            if main is not None and main not in dialogs:
+            if not windows:
+                front.update(title="", project=None)
+            elif main is not None and main not in dialogs:
                 title, document = get(main, "AXTitle"), get(main, "AXDocument")
                 if title:
                     front["title"] = title
@@ -203,12 +205,16 @@ class Windows:
 
     def keyboard(self, app):
         """Whether someone may be typing. Always read this before anything else."""
+        get = self.mac.get
         try:
-            focused = self.mac.get(app, "AXFocusedUIElement")
-            role = self.mac.get(focused, "AXRole") if focused else None
+            focused = get(app, "AXFocusedUIElement")
+            if focused:
+                role = get(focused, "AXRole")
+                return {} if role is None else {"typing": role in TEXT_FIELDS}
+            # Behind another program, Logic often says that nothing has the keyboard [measured]. Then nobody types in it.
+            return {"typing": False} if get(app, "AXFrontmost") is False else {}
         except Unread:
-            role = None
-        return {} if role is None else {"typing": role in TEXT_FIELDS}
+            return {}
 
     def must_be_in_front(self, pid, seen):
         now = self.look(pid)
@@ -238,8 +244,11 @@ class Windows:
 
     def dialogs_in(self, window):
         get = self.mac.get
-        if get(window, "AXModal") or get(window, "AXSubrole") in DIALOGS:
+        modal = get(window, "AXModal")
+        if modal or get(window, "AXSubrole") in DIALOGS:
             yield window
+        elif modal is None:
+            raise Unread("Logic did not say whether a window is a dialog")
         for child in get(window, "AXChildren") or []:
             if get(child, "AXRole") == "AXSheet":
                 yield child

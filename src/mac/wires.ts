@@ -11,6 +11,8 @@ import type { Clock, Front, MidiWire, UiWire, Wires } from '../wires.js';
 const START_MS = 15_000;
 /** Guess. After this long without an end, the helper hangs. */
 const END_MS = 5000;
+/** No add-ons, settings or folders of this Mac's own Python: one word from them on stdout would come between the lines. */
+const BARE = ['-E', '-s', '-S', '-B'];
 /** setTimeout takes no more. */
 const LONGEST_MS = 2 ** 31 - 1;
 
@@ -37,7 +39,7 @@ export async function reachLogic(): Promise<Wires | { problem: string }> {
 
 /** Starts the helper, a Python program, and waits for its ports. Rejects with the reason if there are none. */
 export async function macWires(helper: string[] = [fileURLToPath(new URL('./helper.py', import.meta.url))]): Promise<Wires> {
-  const program = spawn('python3', helper, { stdio: ['pipe', 'pipe', 'inherit'] });
+  const program = spawn('python3', [...BARE, ...helper], { stdio: ['pipe', 'pipe', 'inherit'] });
   const { clock, stop } = realClock();
   const heard = { surface: new Inbox(), keys: new Inbox() };
   const listeners: ((why: string) => void)[] = [];
@@ -69,7 +71,12 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       reject(new Error(failed));
     });
     createInterface(program.stdout).on('line', (line) => {
-      const told = JSON.parse(line) as FromHelper;
+      let told: FromHelper;
+      try {
+        told = JSON.parse(line);
+      } catch {
+        return console.error(`logic-mcpl: the helper program said something strange: ${line.slice(0, 200)}`);
+      }
       if ('from' in told) return heard[told.from].take(Buffer.from(told.bytes, 'hex'), told.at);
       if ('id' in told) {
         const waiting = asked.get(told.id);
