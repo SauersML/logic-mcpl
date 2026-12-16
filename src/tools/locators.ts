@@ -118,7 +118,10 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
           await front();
           asked = true;
           did = `${moved.length ? 'Both' : `The ${end} one`} may have been moved; ${LOOK}`;
-          if (!(await desk.setLocator(end))) throw new Error(`The desk's buttons for the ${end} locator were pressed once. Cycle should be on then, and Logic doesn't show that it is`);
+          if (!(await desk.setLocator(end))) {
+            await front(); // if somebody plays, that is why
+            throw new Error(`The desk's buttons for the ${end} locator were pressed once. Cycle should be on then, and Logic doesn't show that it is`);
+          }
           moved.push(end);
         }
         const are = await look(other(moved.at(-1)!)); // the playhead is still at the last one
