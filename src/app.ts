@@ -9,6 +9,7 @@ import { Lines } from './lines.js';
 import { whyNoEdits } from './logic.js';
 import type { Session } from './logic.js';
 import type { Instrument, Setting } from './instruments.js';
+import { withPacks } from './mac/packs.js';
 import { readSounds } from './mac/patches.js';
 import { readSettings, settingsAsSounds } from './mac/settings.js';
 import { readTexts } from './mac/texts.js';
@@ -59,7 +60,7 @@ const NEW_MS = 5000;
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, listen, texts = readTexts, sounds = () => [...readSounds(), ...settingsAsSounds()], settings = readSettings, patina, before = '' }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, listen, texts = readTexts, sounds = () => [...withPacks(readSounds()), ...settingsAsSounds()], settings = readSettings, patina, before = '' }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;

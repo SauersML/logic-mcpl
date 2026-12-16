@@ -198,10 +198,10 @@ test('logic_find names settings that need no download, and how to put one on a t
   assert.equal(line, '1. Sculpture > 08 Plucked Instruments > Nylon Fingered Guitar');
   assert.match(answer, /\nTo put one on a track, give its line to logic_sound as "sound"\.\n/);
   assert.match(await ask('logic_sound', { track: 1, name: 'Nylon', sound: line, replaces: 'E-Piano' }), /Its setting is "Nylon Fingered Guitar"/, 'the line works as it stands');
-  assert.match(await ask('logic_find', { among: 'sounds', for: 'upright bass' }), /may start a download/);
+  assert.match(await ask('logic_find', { among: 'sounds', for: 'upright bass' }), /they need a download first/);
   const patch = { name: 'Nylon Dream', place: ['Synthesizer', 'Pad'], words: [], plugIns: [], stack: false, here: true };
   const other = await together('mcp', { tracks: ['Nylon'] }, undefined, undefined, { settings, sounds: () => [patch], texts: () => ({ commands: [] }) });
-  assert.match(await other.ask('logic_find', { among: 'sounds', for: 'nylon dream' }), /Nothing fits[^]*these are patches in the Library, and no tool here can choose one yet\. Only the person can: Synthesizer > Pad > Nylon Dream\./);
+  assert.match(await other.ask('logic_find', { among: 'sounds', for: 'nylon dream' }), /Nothing fits[^]*these are patches from Logic's Library, and no tool here can choose one yet: Synthesizer > Pad > Nylon Dream\./);
   await other.hangUp();
   await hangUp();
 });

@@ -6,6 +6,7 @@ import type { Texts } from '../mac/texts.js';
 import type { Server, Tool } from '../server.js';
 import { findSounds } from '../sounds.js';
 import type { Hit, Sound } from '../sounds.js';
+import { quoted } from '../view.js';
 
 const NOT_SEEN = "The names come from Logic's own files; whether one can be chosen at this moment, only Logic's menus show.";
 /** Said once for all of them, or whoever asks goes on searching for one that can be called. */
@@ -137,7 +138,7 @@ function names(commands: Command[]): string {
 function soundsFor(sounds: Sound[], wish: string, count: number, canChoose: boolean): string {
   const [here, away] = [sounds.filter((sound) => sound.here), sounds.filter((sound) => !sound.here)];
   const mine = here.filter((sound) => !canChoose || sound.instrument), found = findSounds(mine, wish, count);
-  const closer = (others: Sound[]) => findSounds(others, wish, 3).filter(({ score }) => score > (found[0]?.score ?? 0)).map(({ sound }) => path(sound)).join('; ');
+  const closer = (others: Sound[]) => findSounds(others, wish, 3).filter(({ score }) => score > (found[0]?.score ?? 0)).map(({ sound }) => `${path(sound)}${boxed(sound)}`).join('; ');
   const [patches, missing] = [closer(here.filter((sound) => !mine.includes(sound))), closer(away)];
   const asked = (word: string) => Number(wish.toLowerCase().includes(word));
   const about = ({ sound, unmet }: Hit) => [
@@ -149,11 +150,15 @@ function soundsFor(sounds: Sound[], wish: string, count: number, canChoose: bool
     ...found.map((hit, i) => `${i + 1}. ${path(hit.sound)}${about(hit) && `\n   ${about(hit)}`}`),
     ...found.length ? [] : ['Nothing fits among those that are here. Try one word for the instrument and one for its character, such as "warm pad".'],
     ...found.length && canChoose ? ['To put one on a track, give its line to logic_sound as "sound".'] : [],
-    ...patches ? [`Closer, but these are patches in the Library, and no tool here can choose one yet. Only the person can: ${patches}.`] : [],
-    ...missing ? [`Closer, but choosing one of these may start a download, so ask the person first: ${missing}.`] : [],
+    ...patches ? [`Closer, but these are patches from Logic's Library, and no tool here can choose one yet: ${patches}.`] : [],
+    ...missing ? [`Closer, but as far as we can tell they need a download first, and that is for the person to decide: ${missing}.`] : [],
     "The words are Logic's own. Nothing was chosen, and nobody has listened.",
   ].join('\n');
 }
+
+/** Which download brings it. Of several packs the smallest is enough. */
+const boxed = ({ packs }: Sound) => (packs?.[0] ? ` (in Apple's sound pack ${quoted(packs[0].name, 60)}, ${size(packs[0].bytes)})` : '');
+const size = (bytes: number) => (bytes < 1e9 ? `${Math.max(1, Math.round(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
 
 /** As logic_sound takes it. */
 const path = ({ place, name }: Sound) => [...place, name].join(' > ');
