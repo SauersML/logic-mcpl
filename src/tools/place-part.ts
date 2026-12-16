@@ -8,6 +8,7 @@ import { findTrack, quoted } from '../view.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
+import { one } from './bounce.js';
 import { fileWindow } from './file-window.js';
 import type { FilesUi } from './file-window.js';
 
@@ -24,6 +25,8 @@ const LOGIC = {
   paste: ['Edit', 'Paste'],
   remove: ['Track', 'Delete Track'],
 };
+/** Logic asks this of every MIDI file for a song with something in it, even of one without a tempo. The song keeps its own. */
+const TEMPO = { asks: 'Also import tempo information?', no: { kind: 'Button', name: 'No' } };
 /** How often we look for what a press should do, and for how long. Guess. */
 const LOOK_EVERY_MS = 400;
 const PATIENCE_MS = 10_000;
@@ -101,11 +104,11 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
 
   /** The whole song as it is now. Throws if Logic must be left alone, or if anything in it can't be read. */
   const look = async (home?: Front): Promise<Song> => {
+    const front = await ui.front();
+    const why = notNow(front); // first, because with a dialog open Logic doesn't say whether it is playing
+    if (why) throw new Error(why);
     const { state } = desk.transport;
     if (state !== 'stopped') throw new Error(state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first');
-    const front = await ui.front();
-    const why = notNow(front);
-    if (why) throw new Error(why);
     if (home && !sameProject(front, home)) throw new Error('Another project is in front now');
     const list = await ui.tracks(front);
     if (!list.all) throw new Error("The track list couldn't be read to its end");
@@ -114,8 +117,8 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     return { front, list, tracks: list.tracks, regions };
   };
 
-  /** Looks until `is` finds what it waits for. Throws with the last reason if it never comes. */
-  const wait = async <T>(home: Front, is: (now: Song) => T | string): Promise<T> => {
+  /** Looks until `is` finds what it waits for. Throws with the last reason if it never comes. `held`: what to do each time the song can't be read. */
+  const wait = async <T>(home: Front, is: (now: Song) => T | string, held = async () => {}): Promise<T> => {
     let why = 'Logic shows no change';
     for (const end = clock.now() + PATIENCE_MS; clock.now() < end;) {
       await pause(LOOK_EVERY_MS);
@@ -129,9 +132,20 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
         why = found;
       } catch (error) {
         why = reasonOf(error);
+        await held();
       }
     }
     throw new Error(why);
+  };
+
+  /** Answers that one question, once. Any other stays open, and then we stop. */
+  let answered = false;
+  const keepTempo = async (): Promise<void> => {
+    const asked = await ui.dialog.controls().catch(() => undefined);
+    const no = asked?.some(({ value }) => value === TEMPO.asks) ? one(asked, TEMPO.no) : undefined;
+    if (answered || no === undefined) return;
+    answered = true;
+    await ui.dialog.press(asked!, no).catch(() => {}); // if it is still open then, that is the reason we give
   };
 
   // Nothing is pressed before all of this is clear.
@@ -174,7 +188,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
       if (closed) left = 'Nothing has changed in the song';
       throw new Error(`The file can't be chosen in Logic's import window: ${reasonOf(error)}. ${closed ? 'The window is closed again' : 'The window may still be open, and then nothing else works in Logic until someone presses Cancel there'}`);
     });
-    const came = await wait(home, (now) => arrival(first, now));
+    const came = await wait(home, (now) => arrival(first, now), keepTempo);
     let last = came.now;
     if (came.track) {
       const own = came.track;

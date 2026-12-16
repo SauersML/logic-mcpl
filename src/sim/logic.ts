@@ -14,7 +14,7 @@
 import type { Track } from '../logic.js';
 import type { Front, Wires } from '../wires.js';
 import { SimBounce } from './bounce.js';
-import { SimImport } from './import.js';
+import { SimImport, TEMPO } from './import.js';
 import { readMidi, type HeldMidi } from './midi.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
@@ -111,7 +111,7 @@ export class SimLogic {
   private cutOut: Score[] = [];
   /** Regions that stay selected beside the new one after an import. */
   alsoPicked: Score[] = [];
-  /** Where a MIDI file goes: onto a track that Logic makes for it, or onto the selected one. [guess], until the trial has shown it. */
+  /** Where a MIDI file goes: onto a track that Logic makes for it [measured], or onto the selected one, which nobody has seen. */
   midiGoes: 'a track of its own' | 'the selected track' = 'a track of its own';
 
   /** A person starts typing once this many tracks have been read from the list. */
@@ -162,8 +162,8 @@ export class SimLogic {
     });
     this.imports = new SimImport(this.clock, () => {
       const { open } = this.imports;
-      this.front.dialog = open ? { files: this.imports.title, question: 'Change Project Sample Rate?', working: 'Importing…' }[open] : null;
-    }, (name, midi) => (midi ? this.addScore(midi) : this.addAudio(name)));
+      this.front.dialog = open ? { files: this.imports.title, question: 'Change Project Sample Rate?', tempo: TEMPO.join(' '), working: 'Importing…' }[open] : null;
+    }, (name, midi) => (midi ? this.addScore(midi) : this.addAudio(name)), () => this.scores.length + this.audio.length === 0);
     const dialog = () => (this.imports.open ? this.imports : this.bounce);
     this.wires = {
       surface: {
@@ -651,16 +651,14 @@ export class SimLogic {
     if (this.selected.kind === 'audio') this.audio.push({ name: file.replace(/\.[^.]*$/, ''), bar: this.place / this.bar + 1, bars: this.imports.bars, on: this.selected });
   }
 
-  /** Logic makes a track "GM Device 1" without an instrument for it [measured]; that it is the last one, and then selected with its region, is a [guess]. */
+  /** Logic makes a track "GM Device 1" without an instrument for it, at the end. The new region is selected, and still the track from before [all measured]. */
   private addScore(midi: Uint8Array): void {
     const held = readMidi(midi);
-    if (this.midiGoes === 'a track of its own') {
-      const track = strip({ name: `GM Device ${this.tracks.filter(({ name }) => name.startsWith('GM Device ')).length + 1}` });
-      this.tracks.push(track);
-      this.select(track);
-    }
+    let on = this.selected;
+    if (this.midiGoes === 'a track of its own') this.tracks.push(on = strip({ name: 'GM Device 1' })); // a second one is called the same [measured]
+    this.show();
     this.place = Math.round(this.place / this.bar) * this.bar; // [manual]
-    const score: Score = { name: held.name, bar: this.place / this.bar + 1, bars: held.end / this.bar, on: this.selected, held };
+    const score: Score = { name: held.name, bar: this.place / this.bar + 1, bars: Math.max(1, Math.ceil(held.last / this.bar)), on, held };
     this.lay(score);
     this.picked = [score, ...this.alsoPicked];
   }

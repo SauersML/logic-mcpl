@@ -3,8 +3,8 @@ export interface HeldMidi {
   name: string;
   notes: { at: number; length: number; pitch: number; velocity: number }[];
   controls: { at: number; bytes: number[] }[];
-  /** Where the track ends, in ticks. */
-  end: number;
+  /** Where its last event is, in ticks. Logic doesn't care where the file says that the track ends [measured]. */
+  last: number;
   /** Tempo, metre or key: Logic may take those into the song. */
   aboutTheSong: boolean;
 }
@@ -23,7 +23,7 @@ export function readMidi(bytes: Uint8Array): HeldMidi {
     }
   };
   const held = new Map<number, HeldMidi['notes'][number]>();
-  const read: HeldMidi = { name: '', notes: [], controls: [], end: 0, aboutTheSong: false };
+  const read: HeldMidi = { name: '', notes: [], controls: [], last: 0, aboutTheSong: false };
   while (i < bytes.length) {
     ticks += number();
     const at = Math.round((ticks * 960) / unit);
@@ -33,10 +33,10 @@ export function readMidi(bytes: Uint8Array): HeldMidi {
       const text = bytes.subarray(i + 1, i + 1 + bytes[i]!);
       i += 1 + bytes[i]!;
       if (kind === 0x03) read.name = new TextDecoder().decode(text);
-      else if (kind === 0x2f) read.end = at;
-      else read.aboutTheSong = true;
+      else if (kind !== 0x2f) read.aboutTheSong = true;
       continue;
     }
+    read.last = at;
     const [a, b] = [bytes[i++]!, bytes[i++]!];
     if (status === 0x90 && b > 0) {
       const note = { at, length: 0, pitch: a, velocity: b };

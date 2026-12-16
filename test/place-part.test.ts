@@ -33,6 +33,7 @@ test('notes go onto a track that is there, at their bar, and nothing is played',
   assert.deepEqual(held!.notes.slice(0, 3), [{ at: 0, length: 960, pitch: 60, velocity: 90 }, { at: 960, length: 960, pitch: 64, velocity: 90 }, { at: 1920, length: 960, pitch: 67, velocity: 110 }]);
   assert.deepEqual(held!.controls.filter(({ bytes }) => bytes[1] === 64).map(({ at, bytes }) => [at, bytes[2]]).slice(0, 2), [[0, 127], [1920, 0]]);
   assert.equal(held!.aboutTheSong, false);
+  assert.deepEqual(logic.imports.tempo, ['No'], 'Logic asks even about a file without a tempo');
   assert.ok(logic.clock.now() - began < 20_000);
   await hangUp();
 });
@@ -87,6 +88,21 @@ test('nothing is pressed while Logic plays, without the right name, or without a
 test('a song in another metre is told apart by where the region ends', async () => {
   const { write, hangUp } = await studio();
   assert.match(await write({ part: 'time 3/4\n9-12 | C3 E3 G3 |' }), /^They should end where bar 13 begins\. Perhaps the song is in another time signature than the notes\. The notes are in the song: on track 2, bars 9-11\. Edit > Undo in Logic takes them back\.$/);
+  await hangUp();
+});
+
+test('bars of rest at the end belong to the part', async () => {
+  const { write, hangUp, scores } = await studio();
+  assert.match(await write({ part: '9 | . C3 |\n10-12 | . |' }), /^1 note is on track 2 "Piano", bars 9-12: /);
+  assert.equal(scores()[1], 'Piano: bars 9-12 on Piano, 1 notes');
+  await hangUp();
+});
+
+test('a question we don\'t know stays open, and the answer has its words', async () => {
+  const { write, hangUp, logic, scores } = await studio();
+  logic.imports.asksAbout = ['Piano bars 5-6.mid'];
+  assert.match(await write(), /^A dialog is open in Logic: "Change Project Sample Rate\?"\. It isn't clear whether anything has changed in the song\.$/);
+  assert.deepEqual([logic.imports.tempo, scores().length], [[], 1]);
   await hangUp();
 });
 

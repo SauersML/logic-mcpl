@@ -53,7 +53,7 @@ export function takeTrack(bytes: Uint8Array, wanted: string): Taken {
 
   const behind = track.messages.length - moving.length;
   return {
-    file: (name) => fileOf({ name, events: eventsOf(notes, kept, { pad: true }), end }), from: first + 1, bars, notes: notes.length,
+    file: (name) => fileOf({ name, events: eventsOf(notes, kept, end), end }), from: first + 1, bars, notes: notes.length,
     moves: [...new Set(kept.map(whatOf))],
     remarks: [
       ...(times.length ? [] : ['The file names no time signature, so its bars were counted as 4/4.']),
