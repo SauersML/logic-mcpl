@@ -224,6 +224,12 @@ export class MackieSurface {
     for (const message of say.press(BUTTON[button])) this.wire.send(message);
   }
 
+  /** The first one is held down while the second is pressed. */
+  hold(button: keyof typeof BUTTON, second: keyof typeof BUTTON): void {
+    const [down, up] = say.press(BUTTON[button]) as [Uint8Array, Uint8Array];
+    for (const message of [down, ...say.press(BUTTON[second]), up]) this.wire.send(message);
+  }
+
   pressStrip(button: keyof typeof STRIP_BUTTON, strip: number): void {
     const id = STRIP_BUTTON[button] + check('strip', strip, 0, STRIPS - 1);
     if (button === 'select') this.shift(); // Logic can bring another bank with the selected track

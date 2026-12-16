@@ -32,6 +32,8 @@ export interface Front {
   dialog?: string | null;
   /** True if a plug-in's window is in front of the song's. Then the Edit menu is another one, without Select, and Undo is the plug-in's (seen in Logic 13). */
   plugIn?: boolean;
+  /** True if another program is in front. Then Logic greys out Save, Save As… and more, and it isn't brought to the front for them. */
+  background?: boolean;
 }
 
 /** Logic's menus and windows, through macOS Accessibility. */
@@ -50,15 +52,14 @@ export interface UiWire {
    * not what the caller saw or can't be read. "unknown" means pressed, but
    * Logic did not answer: it may have happened, so never press again. And
    * "pressed" only means that Logic took it: look for what it should do.
-   * Logic comes to the front only if the item is greyed out behind another
-   * program, and only if nobody has touched this Mac for a while. back()
-   * undoes that. With `stay` it never does: then a grey item is rejected.
+   * Logic is never brought to the front. In the background it greys out some
+   * items, such as Save, and then this rejects.
    */
-  menu(path: string[], seen: Front, how?: { stay?: boolean }): Promise<'pressed' | 'unknown'>;
+  menu(path: string[], seen: Front): Promise<'pressed' | 'unknown'>;
   /**
-   * Once an edit is over: if Logic was brought to the front for it, the program
-   * that was there before comes back. If it doesn't, or if someone has used the
-   * Mac since, it says so in a sentence for the answer.
+   * Once an edit is over: if Logic was in the background and has come to the
+   * front by itself, the program that was there before is put back at once. If
+   * Logic is still in front all the same, this is a sentence for the answer.
    */
   back?(): Promise<string | undefined>;
   /**
@@ -87,13 +88,17 @@ export interface UiWire {
    * Gives a track another name, on the terms of menu(). It has to be the one
    * selected track, and still to have this number and name. The track list
    * tells afterwards what it is called. For a moment a field has the keyboard,
-   * so Logic comes to the front for it, as with menu().
+   * and that only works while Logic is in front.
    */
   rename?(seen: Front, track: { number: number; name: string }, to: string): Promise<'pressed' | 'unknown'>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
-  /** Puts the playhead at the beginning of this bar, or at a beat, sixteenth and tick in it, each from 1, on the terms of menu(). On the Mac it takes a window of Logic's, and Logic never comes to the front for it: if that window may still be open, it rejects and says so. Look at the desk's position afterwards. */
+  /** Puts the playhead at the beginning of this bar, or at a beat, sixteenth and tick in it, each from 1, on the terms of menu(). On the Mac it takes a window of Logic's: if that may still be open, it rejects and says so. Look at the desk's position afterwards. */
   playhead?(seen: Front, bar: number, beat?: number, sixteenth?: number, tick?: number): Promise<'pressed' | 'unknown'>;
+  /** Sends the playhead to the beginning or the end of the cycle area, on the terms of menu(). Look at the desk's position afterwards. */
+  locator?(seen: Front, end: 'left' | 'right'): Promise<'pressed' | 'unknown'>;
+  /** Takes out what is between the locators, makes as much room before it, or puts it there once more, on the terms of menu(). If regions are selected, only in those. Look at regions() afterwards. */
+  section?(seen: Front, what: 'cut' | 'insert' | 'repeat'): Promise<'pressed' | 'unknown'>;
   /**
    * Shows automation in the tracks area, and this parameter in the lane of the
    * one selected track, on the terms of menu(). Says which one the lane shows

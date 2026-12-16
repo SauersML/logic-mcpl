@@ -41,6 +41,8 @@ export const CHECKED = [
   'logic_session',
   'logic_listen',
   'logic_transport',
+  'logic_locators',
+  'logic_section',
   'logic_check',
   'logic_find',
   'logic_add_track',

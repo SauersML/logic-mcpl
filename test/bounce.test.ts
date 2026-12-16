@@ -149,6 +149,8 @@ test('the answer says where, how long and how loud, and warns', () => {
   const said = (sound: Partial<Sound> | string, also: string[] = []) => described({ path: '/B/Porch Light.wav', sound: typeof sound === 'string' ? sound : { ...SOUND, ...sound }, also });
   assert.equal(said({}), 'Bounced to "/B/Porch Light.wav": 1 min 8 s, stereo, 44.1 kHz. Peak -6.2 dB, loudness -19.4 LUFS.\nThe level from beginning to end: ▁▃▅▇▅▃▁');
   assert.match(said({ peakDb: 0 }), /Peak 0\.0 dB, .* probably distorted there\. Lower the tracks/);
+  assert.match(said({ peakDb: 2.44, float: true }), /Peak 2\.4 dB, loudness -19\.4 LUFS\. It goes over 0 dB, and in this file nothing is cut off there, because it is 32-bit float\. /);
+  assert.doesNotMatch(said({ peakDb: 0, float: true }), /distorted|cut off/);
   assert.match(said({ peakDb: -Infinity, lufs: undefined }), /But it is silent from beginning to end\.$/);
   assert.match(said({ seconds: 59.41, channels: 1 }), /: 59\.4 s, mono/);
   assert.equal(said('only WAVE files can be read', ['/B/Porch Light.mp3']), 'Bounced to "/B/Porch Light.wav". How long and how loud it is, nobody can tell from here: only WAVE files can be read. Nor whether it is complete, only that it has stayed the same for 10 s. With it came "/B/Porch Light.mp3".');

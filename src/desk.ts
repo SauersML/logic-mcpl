@@ -190,6 +190,21 @@ export class Desk {
     return this.change('cycle', () => this.surface.isLit('cycle'), on);
   }
 
+  /**
+   * Puts one end of the cycle area to where the playhead is: CYCLE is held, and REWIND or FAST FWD pressed. That switches cycle
+   * on, too [both manual]. Says whether cycle is on then. Where the end is, the desk doesn't show.
+   */
+  setLocator(end: 'left' | 'right'): Promise<boolean> {
+    return this.alone(async () => {
+      this.ready();
+      if (this.state !== 'stopped') throw refused('Logic is playing'); // the playhead would be somewhere else by then
+      this.refuseIfLate('cycle');
+      this.asked.set('cycle', { value: true, until: this.clock.now() + OURS_MS });
+      this.surface.hold('cycle', end === 'left' ? 'rewind' : 'forward');
+      return this.shown(() => this.surface.isLit('cycle') === true);
+    });
+  }
+
   setClick(on: boolean): Promise<Change<boolean>> {
     return this.change('click', () => this.surface.isLit('click'), on);
   }

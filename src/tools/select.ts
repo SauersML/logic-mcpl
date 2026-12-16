@@ -22,7 +22,6 @@ interface Asked { track?: number; name: string; at: string }
 /**
  * Selects exactly one region. The next command may be Delete, and that takes
  * every selected region, seen or not. So whatever isn't certain is an error.
- * Logic stays where it is: behind other windows if it is there.
  */
 export function selectTool(ui: Selecting, clock: Clock): Tool {
   return {
@@ -69,7 +68,7 @@ export function selectTool(ui: Selecting, clock: Clock): Tool {
         let unseen: string | undefined;
         const before = await front(home);
         left = "Perhaps nothing is selected any more; the song is as it was";
-        await ui.menu(DESELECT, before, { stay: true }).catch((error) => { unseen = reasonOf(error); });
+        await ui.menu(DESELECT, before).catch((error) => { unseen = reasonOf(error); });
         if (unseen === undefined && !await wait((regions) => regions.every(({ selected }) => selected === false))) {
           throw new Error(`Unknown: Logic was asked to select nothing, and it can't be seen that it did. ${selectedIn(last)}`);
         }

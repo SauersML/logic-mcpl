@@ -31,6 +31,7 @@ import { SimSongs } from './songs.js';
 import { plain, squeeze } from './squeeze.js';
 
 const QUARTER = 960; // Logic's ticks
+const BEHIND = "while Logic is in the background, and it isn't brought to the front for that";
 
 export interface SimNote {
   /** Ticks from bar 1. */
@@ -131,6 +132,8 @@ export class SimLogic {
   click = false;
   /** In ticks. Bars 1 to 4 are a [guess] at a new song's own setting. */
   cycle = { on: false, from: 0, to: 16 * QUARTER };
+  /** The desk's buttons that are held down. */
+  private readonly down = new Set<number>();
   /** Which half of an answer comes first. Nobody has measured it, so a test should try both. */
   drawsFirst: Part = 'display';
   front: Front = { typing: false, project: null, title: 'Untitled - Tracks', dialog: null };
@@ -181,12 +184,10 @@ export class SimLogic {
   /** Menu items that are greyed out, such as "File > Save". */
   readonly grey = new Set<string>();
 
-  /** Another program is in front, and somebody is at the Mac or not. Then Logic greys out what saves [measured]. */
-  behind?: 'quiet' | 'busy';
-  /** Logic was brought to the front, and the other program hasn't come back yet. */
-  brought = false;
-  /** The other program doesn't come back. */
-  shy = false;
+  /** Another program is in front. Then Logic greys out what saves [measured]. */
+  behind = false;
+  /** Logic has come to the front by itself, and the other program doesn't come back. */
+  stays = false;
 
   /** Which parts of the window are open. Only one of them at a time [guess]. */
   readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'List Editors': false, 'Smart Controls': false };
@@ -292,14 +293,8 @@ export class SimLogic {
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
       ui: {
-        front: async () => this.look(), menu: (path, seen, how) => this.menu(path, seen, how?.stay),
-        back: async () => {
-          if (!this.brought) return undefined;
-          this.brought = false;
-          if (this.shy) return "Logic was brought to the front for this and is still there: the program that was in front before doesn't come back by itself.";
-          this.behind = 'quiet';
-          return undefined;
-        },
+        front: async () => this.look(), menu: (path, seen) => this.menu(path, seen),
+        back: async () => (this.stays ? "Logic came to the front by itself and is still there: the program that was there before doesn't come back." : undefined),
         tracks: async (seen) => {
           if (this.front.dialog) throw new Error('A dialog is open in Logic');
           return this.list(seen);
@@ -320,7 +315,7 @@ export class SimLogic {
           this.mustBeInFront(seen);
           const track = this.selected, { name: old, unnamed } = track;
           if (this.tracks.indexOf(track) + 1 !== number || old !== name) throw new Error(`Track ${number} "${name}" isn't the selected one. Nothing was changed.`);
-          if (this.behind) this.comeForward("A track's name can't be written", 'Nothing was changed.');
+          if (this.behind) throw new Error(`A track's name can't be written ${BEHIND}. Nothing was changed.`);
           this.clock.after(200, () => {
             if (this.deaf.has('rename')) return;
             Object.assign(track, { name: to, unnamed: false }); // that a sound leaves such a name alone is a [guess]
@@ -368,6 +363,20 @@ export class SimLogic {
             this.timeShown = true; // as after any move [guess]
             this.show();
           });
+          return 'pressed';
+        },
+        locator: async (seen, end) => {
+          this.mustBeInFront(seen);
+          this.clock.after(100, () => {
+            this.timeShown = true;
+            this.locate(end === 'left' ? this.cycle.from : this.cycle.to);
+          });
+          return 'pressed';
+        },
+        section: async (seen, what) => {
+          this.mustBeInFront(seen);
+          if (this.panes.Editors) throw new Error('The menu item is greyed out. Nothing was pressed.'); // [guess]
+          this.clock.after(300, () => { if (!this.deaf.has('section')) this.section(what); });
           return 'pressed';
         },
         strip: this.slots,
@@ -725,6 +734,8 @@ export class SimLogic {
       else this.touched.delete(a - 0x68);
       return this.show();
     }
+    if (status === 0x90 && b > 0) this.down.add(a);
+    else if (status === 0x90) this.down.delete(a);
     if (status === 0x90) return b > 0 ? this.press(a) : undefined;
     if (status >= 0xe0 && status <= 0xe8) return this.moveFader(status - 0xe0, a | (b << 7));
     if (status === 0xb0 && a >= 0x10 && a <= 0x17) return this.turn(a - 0x10, (b & 0x40 ? -1 : 1) * (b & 0x3f));
@@ -758,6 +769,10 @@ export class SimLogic {
       case 0x35: this.beats = !this.beats; this.timeShown = true; break;
       case 0x56: return this.setCycle(!this.cycle.on);
       case 0x59: this.click = !this.click; break;
+      case 0x5b: case 0x5c: // with CYCLE held [manual]
+        if (!this.down.has(0x56)) throw new Error('The simulator does not know how far Logic winds.');
+        this.cycle[button === 0x5b ? 'from' : 'to'] = this.position;
+        return this.setCycle(true);
       case 0x5d: return this.stop();
       case 0x5e: return this.play();
       case 0x5f: return this.record();
@@ -884,7 +899,7 @@ export class SimLogic {
 
   private look(): Front {
     if (this.gone) throw new Error('Logic is not running.');
-    return this.front.typing ? { typing: true } : { ...this.front };
+    return this.front.typing ? { typing: true } : { ...this.front, ...this.behind && { background: true } };
   }
 
   private mustBeInFront(seen: Front): void {
@@ -895,18 +910,14 @@ export class SimLogic {
     }
   }
 
-  private async menu(path: string[], seen: Front, stay = false): Promise<'pressed'> {
+  private async menu(path: string[], seen: Front): Promise<'pressed'> {
     this.mustBeInFront(seen);
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic, so its menus are greyed out. Nothing was pressed.'); // [guess]
     if (this.front.title === '') throw new Error('No song is open, so the menu item is greyed out. Nothing was pressed.');
     const name = path.join(' > ');
     const item = this.items().find((one) => one.path.join(' > ') === name);
     if (!item) throw new Error(`Logic has no menu item ${name}. Nothing was pressed.`);
-    if (this.behind && this.isGrey(name)) {
-      if (stay) throw new Error(`The menu item ${name} is greyed out while another program is in front. Nothing was pressed.`);
-      this.comeForward(`The menu item ${name} is greyed out`, 'Nothing was pressed.');
-    }
-    if (!item.on || this.isGrey(name)) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
+    if (!item.on || this.isGrey(name)) throw new Error(`The menu item ${name} is greyed out${this.behind ? ` ${BEHIND}` : ''}. Nothing was pressed.`);
     const does: Record<string, () => void> = {
       'Track > New Software Instrument Track': () => this.addTrack(),
       'Track > New Audio Track': () => this.addTrack('audio'),
@@ -1020,16 +1031,9 @@ export class SimLogic {
     this.did('Transpose', () => by(-1));
   }
 
-  /** Behind another program some things can't be done. If nobody is at the Mac, Logic comes to the front for them. */
-  private comeForward(why: string, nothing: string): void {
-    if (this.behind === 'busy') throw new Error(`${why} while another program is in front, and Logic only comes to the front when nobody has touched this Mac for 10 seconds. ${nothing}`);
-    this.behind = undefined;
-    this.brought = true;
-  }
-
   /** Without a selected track everything under Track is grey, and without an audio track the import of audio [both measured]. */
   private isGrey(name: string): boolean {
-    return this.grey.has(name) || (this.behind !== undefined && name.startsWith('File > Save')) || (name === 'File > Import > Audio File…' && !this.tracks.some(({ kind }) => kind === 'audio'))
+    return this.grey.has(name) || (this.behind && name.startsWith('File > Save')) || (name === 'File > Import > Audio File…' && !this.tracks.some(({ kind }) => kind === 'audio'))
       || (name.startsWith('Track > ') && this.tracks.length > 0 && !this.tracks.includes(this.selected));
   }
 
@@ -1152,6 +1156,41 @@ export class SimLogic {
     this.scores = this.scores.filter((one) => !this.cutOut.includes(one));
     this.regions.pick([]);
     if (this.cutOut.length) this.did('Cut', undo);
+  }
+
+  /**
+   * What lies between the locators goes, gets as much room before it, or comes once more [manual]. If regions are selected, only
+   * those change [manual]. That both pieces of a region keep its name, and that a repeat moves what comes next, are each a [guess].
+   */
+  private section(what: 'cut' | 'insert' | 'repeat'): void {
+    const { from, to } = this.cycle, long = to - from, undo = this.content(), chosen = this.regions.picked.length > 0;
+    const parts: [from: number, to: number, by: number][] = what === 'cut' ? [[-Infinity, from, 0], [to, Infinity, -long]]
+      : what === 'insert' ? [[-Infinity, from, 0], [from, Infinity, long]] : [[-Infinity, to, 0], [from, to, long], [to, Infinity, long]];
+    const events = <T extends { at: number }>(list: T[], [start, end, by]: typeof parts[number]) => list.filter(({ at }) => at >= start && at < end).map((one) => ({ ...one, at: one.at + by }));
+    /** What becomes of a region, and of what is in it. */
+    const pieces = <T extends SimRegion>(one: T) => parts.flatMap((part) => {
+      const [start, end, by] = part.map((ticks) => ticks / this.bar) as typeof part;
+      const [first, last] = [Math.max(one.bar - 1, start), Math.min(one.bar - 1 + one.bars, end)];
+      return first < last ? [{ part, piece: { ...one, bar: first + by + 1, bars: last - first } }] : [];
+    });
+    const goes = (one: object) => !chosen || this.regions.isPicked(one);
+    const going = this.scores.filter(goes), laid = new Set(going.flatMap((one) => one.laid ?? []));
+    const inside = new Map(this.tracks.map((on) => [on, { notes: on.notes.filter((one) => laid.has(one)), controls: on.controls.filter((one) => laid.has(one)) }]));
+    for (const on of this.tracks) {
+      const [notes, controls] = [on.notes.filter((one) => !laid.has(one)), on.controls.filter((one) => !laid.has(one))]; // played live
+      Object.assign(on, chosen ? { notes, controls } : { notes: parts.flatMap((part) => events(notes, part)), controls: parts.flatMap((part) => events(controls, part)) });
+      if (on.regions && !chosen) on.regions = on.regions.flatMap((one) => pieces(one).map(({ piece }) => piece));
+    }
+    this.scores = this.scores.flatMap((one) => (!going.includes(one) ? [one] : pieces(one).map(({ part, piece }) => {
+      const { notes, controls } = inside.get(one.on)!, mine = <T extends object>(list: T[]) => list.filter((it) => one.laid?.includes(it));
+      const [fresh, turns] = [events(mine(notes), part), events(mine(controls), part)];
+      one.on.notes.push(...fresh);
+      one.on.controls.push(...turns);
+      return { ...piece, laid: [...fresh, ...turns] };
+    })));
+    this.audio.splice(0, Infinity, ...this.audio.flatMap((one) => (goes(one) ? pieces(one).map(({ piece }) => piece) : [one])));
+    this.regions.pick([]);
+    this.did({ cut: 'Cut Section', insert: 'Insert Silence', repeat: 'Repeat Section' }[what], undo); // its names are a [guess]
   }
 
   /** Every selected region goes, seen or not. */

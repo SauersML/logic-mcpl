@@ -255,15 +255,12 @@ class Slots(unittest.TestCase):
         self.assertEqual(self.mac.pressed, ["Rename Track", "AXValue = Melody", "AXConfirm"])
         self.assertEqual(self.names(), ["Nylon", "Melody"])
 
-    def test_for_a_name_logic_comes_to_the_front_unless_somebody_is_here(self):
+    def test_for_a_name_logic_is_never_brought_to_the_front(self):
         self.with_tracks("Nylon", "Nylon", selected=1)
-        self.mac.logic["AXFrontmost"], self.mac.other["AXFrontmost"], self.mac.quiet = False, True, 9
-        with self.assertRaisesRegex(Refused, "^A track's name can't be written while another program is in front, and Logic only comes to the front when nobody has"):
+        self.mac.logic["AXFrontmost"], self.mac.other["AXFrontmost"], self.mac.quiet = False, True, 3600
+        with self.assertRaisesRegex(Refused, "^A track's name can't be written while Logic is in the background, and it isn't brought to the front for that$"):
             self.rename("Melody")
         self.assertEqual(self.mac.pressed, [])
-        self.mac.quiet = 10
-        self.assertEqual(self.rename("Melody"), "pressed")
-        self.assertEqual(self.mac.pressed, ["to the front", "Rename Track", "AXValue = Melody", "AXConfirm"])
 
     def test_a_name_that_does_not_arrive_leaves_no_field_open(self):
         self.with_tracks("Nylon", "Nylon", selected=1)

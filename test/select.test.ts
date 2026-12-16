@@ -15,7 +15,7 @@ async function setUp() {
   ], tempo: 90 });
   const { logic, ask } = song, ui = logic.wires.ui!;
   const pressed: string[] = [], { menu, choose } = ui;
-  ui.menu = async (path, seen, how) => { pressed.push(path.at(-1)! + (how?.stay ? ' where it is' : '')); return menu(path, seen, how); };
+  ui.menu = async (path, seen) => { pressed.push(path.at(-1)!); return menu(path, seen); };
   ui.choose = async (seen, region) => { pressed.push(region.name); return choose!(seen, region); };
   return {
     ...song, ui, pressed,
@@ -29,7 +29,7 @@ test('one region is selected, and what was selected before is not', async () => 
   logic.regions.withTrack(logic.tracks[1]!);
   assert.equal(await select('3'), 'Selected: "Next" (3 1 1 1 to 5 1 1 1) on track 1 "Keys". No other region is.');
   assert.deepEqual(picked(), ['Next 1']);
-  assert.deepEqual(pressed, ['Deselect All where it is', 'Next']);
+  assert.deepEqual(pressed, ['Deselect All', 'Next']);
   assert.match(await select('1 1 1 1', 2, 'Bass'), /^Selected: "Part" \(1 1 1 1 to 3 1 1 1\) on track 2 "Bass"\./);
   assert.deepEqual(picked(), ['Part 2'], 'the one of the same name on the other track is left alone');
   await hangUp();
@@ -75,10 +75,10 @@ test('whatever isn\'t certain is unknown, because the next command may be Delete
 
 test('behind another program Logic stays there, also if the menu item is grey', async () => {
   const { logic, select, picked, hangUp } = await setUp();
-  logic.behind = 'quiet'; // nobody is at the Mac, so Logic could come to the front
+  logic.behind = true;
   logic.grey.add('Edit > Select > Deselect All');
-  assert.match(await select('5'), /^Unknown: "End" .* Deselect All is greyed out while another program is in front\. /);
-  assert.deepEqual([logic.behind, logic.brought, picked()], ['quiet', false, ['End 1']]);
+  assert.match(await select('5'), /^Unknown: "End" .* Deselect All is greyed out while Logic is in the background, and it isn't brought to the front for that\. /);
+  assert.deepEqual([logic.behind, picked()], [true, ['End 1']]);
   await hangUp();
 });
 

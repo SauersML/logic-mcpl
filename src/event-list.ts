@@ -227,7 +227,8 @@ export function placeOf(words: string): number[] {
   return at;
 }
 
-function tickOf([bar = 1, beat = 1, division = 1, tick = 1]: number[], time: string): number {
+/** A tick of the song, from 0. */
+export function tickOf([bar = 1, beat = 1, division = 1, tick = 1]: number[], time: string): number {
   return ticksIn([bar - 1, beat - 1, division - 1, tick - 1], time);
 }
 

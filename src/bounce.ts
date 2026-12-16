@@ -110,6 +110,8 @@ export async function finished({ folder, name }: Target, clock: Clock, cancelled
   }
 }
 
+const OVER = ' It goes over 0 dB, and in this file nothing is cut off there, because it is 32-bit float. In a 24-bit file, and on the speakers, it would be: lower the tracks before you make one of those.';
+
 /** For the agent, who can't hear it. */
 export function described({ path, sound, also }: Bounced): string {
   const more = also.length ? ` With it came ${also.map((one) => quoted(one, 300)).join(' and ')}.` : '';
@@ -118,7 +120,7 @@ export function described({ path, sound, also }: Bounced): string {
   const kind = kindOf(sound);
   if (peakDb === -Infinity) return `Bounced to ${quoted(path, 300)}: ${kind}. But it is silent from beginning to end.${more}`;
   // At full scale there was most likely more than fits.
-  const clips = peakDb > -0.05 ? ' It reaches the very top, so it is probably distorted there. Lower the tracks and bounce again under another name.' : '';
+  const clips = sound.float ? (peakDb > 0 ? OVER : '') : peakDb > -0.05 ? ' It reaches the very top, so it is probably distorted there. Lower the tracks and bounce again under another name.' : '';
   return `Bounced to ${quoted(path, 300)}: ${kind}. ${loudnessOf(sound)}.${clips}${more}\nThe level from beginning to end: ${picture}`;
 }
 
