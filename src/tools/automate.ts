@@ -3,11 +3,12 @@ import type { Desk } from '../desk.js';
 import { notAtRest } from '../logic.js';
 import type { Mixer } from '../mixer.js';
 import { near, onTheStrip, theKnob, type Knobs, type Mover, type Seen } from '../movers.js';
+import { automationAside, type Aside } from '../panes.js';
 import type { Known, LookAt } from '../picture.js';
 import type { Tool } from '../server.js';
 import { songName } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
-import type { Clock, Front, UiWire } from '../wires.js';
+import type { Clock, Front, Region, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
 
 /**
@@ -57,6 +58,7 @@ export interface Drawing {
 interface Asked { track?: number; name: string; what: string; plugin?: string; slot?: number; curve: string; canWait?: boolean }
 
 export function automateTool(drawing: Drawing): Tool {
+  const aside = automationAside(drawing, () => notAtRest(drawing.desk.transport));
   return {
     name: 'logic_automate',
     description: `Make a track's volume${drawing.knobs ? ', its pan or a knob of its plug-ins' : ' or pan'} move during the song. It draws Logic's own track automation, which the person sees and can go on editing. `
@@ -78,21 +80,26 @@ export function automateTool(drawing: Drawing): Tool {
       canWait: { type: 'boolean', description: `true draws a line with more than ${MOST_POINTS} corners too, up to ${MOST_WAITED_FOR}. Logic is busy with it all that time` },
     },
     required: ['name', 'what', 'curve'],
-    async run(asked: Asked, cancelled) {
-      const { said, which, lines } = await drawLine(asked, drawing, cancelled);
-      return `${said}\n\n${await drawing.lookAt(which, { lines })}`;
-    },
+    run: (asked: Asked, cancelled) => aside.during(async () => {
+      const { said, which, ...known } = await drawLine(asked, { ...drawing, aside }, cancelled);
+      return `${said}\n\n${await drawing.lookAt(which, known)}`;
+    }),
   };
 }
 
 /** Some points of the line are in the song, but not all, or not as they should be. */
 export class HalfALine extends Error {}
 
+/** Something moves there already, so nothing was drawn. `agrees`: whether that line is the one that was asked for, and where, for "It is as in ... at 5 of the 10 corners". */
+export class MovesAlready extends Error {
+  constructor(said: string, readonly agrees: { whole: boolean; where: string }) { super(said); }
+}
+
 /**
  * Draws one line, for the tool above and for whoever puts a whole song together. If it rejects with a HalfALine, something
  * was drawn. With any other error nothing was, and the song can go on without this line. The message says what isn't as before.
  */
-export async function drawLine({ track, name, what: called, plugin, slot, curve, canWait }: Asked, { ui, desk, mixer, knobs, clock, time, drew }: Omit<Drawing, 'lookAt'>, cancelled: AbortSignal): Promise<{ said: string; which: { number: number; name: string }; lines: NonNullable<Known['lines']> }> {
+export async function drawLine({ track, name, what: called, plugin, slot, curve, canWait }: Asked, { ui, desk, mixer, knobs, clock, time, drew, aside }: Omit<Drawing, 'lookAt'> & { aside?: Pick<Aside, 'hide'> }, cancelled: AbortSignal): Promise<{ said: string; which: { number: number; name: string }; lines: NonNullable<Known['lines']>; regions?: Region[] }> {
   const strip = movingOf(called, plugin ?? slot, knobs !== undefined);
   let mover = strip && onTheStrip(strip, mixer, ui);
   const song = time();
@@ -184,7 +191,10 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
     let span = 0; // from the line's lowest value to its highest, once we know them
     const move = async (value: number): Promise<Seen> => ours = await thing.put(which, value, span);
 
-    const end = await songEnd(ui, home, line);
+    // An older line may be in sight, and then Logic doesn't tell where the song ends. Ours shows automation again.
+    await aside?.hide().catch(() => {});
+    const regions = await ui.regions?.(await front(home)).catch(() => undefined);
+    const end = songEnd(regions ?? [], line);
     const before = new Map<number, Seen>();
     const old = (at: number) => before.get(at)!.value;
     let seenTo: number | undefined; // how far we looked, if nobody can tell where the song ends
@@ -203,9 +213,9 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
       const moves = inside.find((at) => !same(before.get(at)!, before.get(from)!));
       if (moves !== undefined) {
         const stop = (Math.floor(last / line.bar) + 1) * line.bar;
-        throw new Error(`The ${what} of ${title} moves already where you want to draw: ${say(old(from))} at ${placeText(from, line)}, ${say(old(moves))} at ${placeText(moves, line)}. ${until === undefined && moves > stop
+        throw new MovesAlready(`The ${what} of ${title} moves already where you want to draw: ${say(old(from))} at ${placeText(from, line)}, ${say(old(moves))} at ${placeText(moves, line)}. ${until === undefined && moves > stop
           ? `Your line goes to the end of the song. To leave what comes later as it is, end yours before that: ${curve.includes('|') ? 'write the bars it is for, like 9-12 |, not 9- |' : `add ", ${placeText(stop, line).replace(/\.1$/, '')} as before"`}`
-          : "Its old points would stay between the new ones, and we can't take them out yet. The person can, in Logic's Mix menu, or by hand on the track"}`);
+          : "Its old points would stay between the new ones, and we can't take them out yet. The person can, in Logic's Mix menu, or by hand on the track"}`, agreement(points, before, thing, line));
       }
     }
     const marks = line.stretches.map((stretch) => marksOf(stretch, old));
@@ -276,12 +286,26 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
       seenTo === undefined ? '' : `We can't see where the song ends, and have looked for older points only up to ${placeText(seenTo, line)}: any that come later are still there.`,
       back,
     ].filter(Boolean).join(' ');
-    return { said, which: { number: which.number, name: which.name }, lines: there.map((stretch) => spanOf(thing, stretch, line)) };
+    return {
+      said, which: { number: which.number, name: which.name }, lines: there.map((stretch) => spanOf(thing, stretch, line)),
+      ...(regions?.every(({ track: on }) => on !== undefined) && { regions: regions.filter(({ track: on }) => on === which.number) }),
+    };
   } catch (error) {
     tidying = true;
     const said = [`${reasonOf(error)}. ${left}.`, await putBack?.()].filter(Boolean).join(' ');
+    if (error instanceof MovesAlready) throw new MovesAlready(said, error.agrees);
     throw drawn ? new HalfALine(said) : new Error(said);
   }
+}
+
+/** How far the line that is there is the one that was asked for. `seen`: what Logic showed, at some of the corners or at all. */
+function agreement(points: Written['stretches'][number]['points'], seen: Map<number, Seen>, { room, scale: { say } }: Mover, line: Written): MovesAlready['agrees'] {
+  const values = points.map(({ value }) => value).filter(Number.isFinite), span = values.length ? Math.max(...values) - Math.min(...values) : 0;
+  const looked = points.filter(({ at }) => seen.has(at));
+  const off = looked.filter(({ at, value }) => !near(seen.get(at)!.value, value, Math.max(seen.get(at)!.within, room(value, span))));
+  const corners = `${looked.length} corners${looked.length < points.length ? ` that were looked at, of ${points.length}` : ''}`, [first] = off;
+  return first ? { whole: false, where: `at ${looked.length - off.length} of the ${corners}. The first that isn't is at ${placeText(first.at, line)}: ${say(seen.get(first.at)!.value)}, not ${say(first.value)}` }
+    : { whole: true, where: `at all ${corners}` };
 }
 
 /** From which bar to which it moves, and between which values. */
@@ -309,8 +333,7 @@ function chosen({ tracks, all }: Awaited<ReturnType<UiWire['tracks']>>, asked: {
 }
 
 /** Where the song's last region ends, in ticks. Undefined if nobody can tell. */
-async function songEnd(ui: UiWire, front: Front, { bar }: Written): Promise<number | undefined> {
-  const regions = await ui.regions?.(front).catch(() => undefined) ?? [];
+function songEnd(regions: Region[], { bar }: Written): number | undefined {
   const ends = regions.map(({ end }) => Number(/^\s*(\d+) bars?\b/.exec(end)?.[1])).filter((n) => n > 0);
   return ends.length ? Math.max(...ends) * bar : undefined; // perhaps it ends within that bar
 }
