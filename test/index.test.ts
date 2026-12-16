@@ -55,7 +55,7 @@ test('the program offers every tool, and logic_check asks this Mac', async (t) =
     'logic_write_part',
   ]) assert.ok(offered.includes(name), name);
   const answer = await client.sendRequest('tools/call', { name: 'logic_check', arguments: {} }) as any;
-  assert.match(answer.content[0].text, /^Logic Pro is running\.\nPlay, record and faders: closed\..*\nTrack names and menus: open\.\nSlow: something on this Mac has put Logic Pro behind/);
+  assert.match(answer.content[0].text, /^Logic Pro is running\.\nPlay, record and faders: closed\..*\nTrack names and menus: open\.\nOn the screen: one window of Logic's, .*\nSlow: something on this Mac has put Logic Pro behind/);
   program.stdin.end();
   assert.deepEqual(await exit, [0, null]);
 });
