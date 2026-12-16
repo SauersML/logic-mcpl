@@ -1,7 +1,7 @@
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
-import { called, canTurnKnobs, pick, printed, same, says, slotsOf, withPlugIn } from '../plug-in.js';
+import { alike, called, canTurnKnobs, pick, printed, same, says, slotsOf, withPlugIn } from '../plug-in.js';
 import type { OpenPlugIn, Readable, Turned } from '../plug-in.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
@@ -88,9 +88,8 @@ function theKnob(whose: string, knobs: PlugInKnob[], said: string): PlugInKnob {
   const found = pick(knobs, said);
   if (found.length === 1) return found[0]!;
   if (found.length) throw new Error(`${whose} has ${found.length} knobs of that name: ${found.map((knob) => `"${called(knobs, knob)}" (${says(knob)})`).join(', ')}. Nothing was changed.`);
-  const words = said.toLowerCase().split(/\s+/).filter((word) => word.length > 2);
-  const near = knobs.filter(({ name }) => words.some((word) => name.toLowerCase().includes(word))).slice(0, 8);
-  throw new Error(`${whose} has no knob ${quoted(said, 80)}.${near.length ? ` It has ${near.map((knob) => `"${called(knobs, knob)}"`).join(', ')}.` : ' Call without `set` to see all.'} Nothing was changed.`);
+  const near = alike(knobs, said).slice(0, 8);
+  throw new Error(`${whose} has no knob ${quoted(said, 80)}.${near.length ? ` It has ${near.join(', ')}.` : ' Call without `set` to see all.'} Nothing was changed.`);
 }
 
 async function granted(whose: string, { knobs, turn }: OpenPlugIn, set: Wish[], cancelled: AbortSignal): Promise<string> {

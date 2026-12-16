@@ -92,7 +92,10 @@ export function knobsInWindows(ui: Turnable, front: () => Promise<Front>): Knobs
         found.push({ track, plugin: holds, ...twin && effect !== undefined && { slot: effect + 1 }, name: called(known.get(holds)!, knob), shows: says(knob) });
       }
       if (found.length > 1) throw new Error(`Several plug-ins have a knob called ${quoted(name, 60)}: ${found.map((one) => quoted(one.plugin, 60) + (one.slot ? ` in slot ${one.slot}` : '')).join(', ')}`);
-      if (!found.length) throw new Error(`No knob is called ${quoted(name, 60)}${plugin === undefined ? ' on this track' : ` in ${quoted(plugin, 60)}`}. logic_plugin lists them`);
+      if (!found.length) {
+        const near = slotsOf(strip, plugin, slot).flatMap(({ holds }) => alike(known.get(holds) ?? [], name)).slice(0, 8);
+        throw new Error(`No knob is called ${quoted(name, 60)}${plugin === undefined ? ' on this track' : ` in ${quoted(plugin, 60)}`}. ${near.length ? `There is ${near.join(', ')}` : 'logic_plugin lists them'}`);
+      }
       return found[0]!;
     },
     async set({ track, plugin, slot, name }, wish, cancelled) {
@@ -130,6 +133,12 @@ export function slotsOf({ instrument, effects }: Strip, plugin?: string, slot?: 
 export function pick(knobs: PlugInKnob[], name: string): PlugInKnob[] {
   const one = knobs.filter((knob) => same(called(knobs, knob), name));
   return one.length ? one : knobs.filter((knob) => same(printed(knob.name, 80), name));
+}
+
+/** The names that share a word with this one, in quotes. */
+export function alike(knobs: PlugInKnob[], name: string): string[] {
+  const words = plain(name).split(' ').filter((word) => word.length > 2);
+  return knobs.filter((knob) => words.some((word) => plain(knob.name).includes(word))).map((knob) => `"${called(knobs, knob)}"`);
 }
 
 /** A knob's name, with its number in the list if another has the same. */

@@ -84,6 +84,7 @@ test('find and set, as logic_automate needs them', async () => {
   assert.equal((await knobs.find('Lead', 'Oscillator 1 Shape (knob 2)')).shows, '0.400');
   await assert.rejects(knobs.find('Lead', 'Oscillator 1 Shape'), /several knobs called "Oscillator 1 Shape": "Oscillator 1 Shape \(knob 1\)"/);
   await assert.rejects(knobs.find('Lead', 'Wobble'), /No knob is called "Wobble" on this track\. logic_plugin lists them/);
+  await assert.rejects(knobs.find('Lead', 'Filter Cutoff'), /No knob is called "Filter Cutoff" on this track\. There is "Cutoff", "Filter Type", "Filter State"$/);
   await assert.rejects(knobs.find('Bass', 'Cutoff'), /inspector shows "Lead", not "Bass"/);
   assert.equal(logic.slots.window, undefined);
 });
