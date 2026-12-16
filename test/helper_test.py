@@ -1,5 +1,6 @@
 """What helper.py works out by itself. mac.test.ts runs this; it needs no Mac."""
-import ctypes, os, struct, sys, threading, unittest
+import ctypes, os, struct, sys, tempfile, threading, unittest
+from pathlib import Path
 
 sys.dont_write_bytecode = True
 from cardboard import CardboardMac, area, control_bar, header, helper, rail, region, song
@@ -19,6 +20,28 @@ class Pieces(unittest.TestCase):
         for message in ("903c40", "904040", "903c00", "b0407f", "914040", "814000", "e00000"):
             held.saw(bytes.fromhex(message))
         self.assertEqual([m.hex() for m in held.releases()], ["b04000", "904000"])
+
+    def test_fingers_come_off_all_knobs_and_their_places_stay(self):
+        held = helper.Held(fingers=True)
+        for message in ("b0407f", "b1417f", "b04000", "b7057f", "b7257f", "b75f7f"):
+            held.saw(bytes.fromhex(message))
+        self.assertEqual([m.hex() for m in held.releases()], ["b75f00", "b14100"])
+
+    def test_the_knobs_have_ports_only_where_the_script_is_in_logics_folder(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertFalse(helper.has_script(Path(home)))
+            script = Path(home) / helper.SCRIPT_FOLDERS[1] / helper.KNOBS_SCRIPT
+            script.parent.mkdir(parents=True)
+            script.touch()
+            self.assertTrue(helper.has_script(Path(home)))
+
+    def test_the_script_says_the_same_names_and_bytes_as_we_do(self):
+        lua = (Path(helper.__file__).parent / "knobs/config.lua").read_text()
+        self.assertIn(f"NAME = '{helper.KNOBS[0]}'", lua)
+        self.assertIn("device_inquiry = { " + ", ".join(f"0x{byte:02X}" for byte in helper.OURS) + " }", lua)
+        self.assertTrue(helper.ANY_DEVICE.fullmatch(bytes.fromhex("f07e7f0601f7")))
+        numbers = [number for _, pair in (*helper.PORTS.values(), helper.KNOBS) for number in pair]
+        self.assertEqual(len(set(numbers)), 6)
 
     def test_a_late_note_says_when_it_was_meant_for(self):
         # This clock ticks 24 times in a microsecond, as on Apple silicon, and has slept: the two are far apart.

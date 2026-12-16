@@ -1,6 +1,6 @@
 /**
  * The ways into Logic. The real ones talk to macOS; the simulator offers the
- * same three. Everything above this file runs unchanged on either.
+ * same ones. Everything above this file runs unchanged on either.
  */
 
 import type { Track } from './logic.js';
@@ -160,6 +160,8 @@ export interface Wires {
   surface: MidiWire;
   /** A keyboard: notes played into the selected track. */
   keys: MidiWire;
+  /** Our script inside Logic, for every knob of a plug-in (panel.ts). Missing where nobody has put it in. */
+  knobs?: MidiWire;
   /** Missing when the user has not allowed Accessibility. */
   ui?: UiWire;
   clock: Clock;

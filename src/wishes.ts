@@ -1,0 +1,139 @@
+/**
+ * From a wish ("1.2 kHz", "Square", "40 %") to the place of a knob. Logic
+ * never says how a knob's places and its words belong together, so we turn it
+ * and read, as a person does: closer from both sides, until the words fit.
+ */
+import type { LiveKnob, Panel, Panels } from './panel.js';
+
+/** A value as Logic writes it, in the unit's own basic size: "1.2 kHz" is 1200 in "hz". */
+export interface Reading {
+  value: number;
+  unit: string;
+  /** Half of the last digit that is shown: nothing closer can be told from the words. */
+  within: number;
+}
+
+const SIZES: Record<string, [unit: string, times: number]> = { khz: ['hz', 1000], ms: ['s', 0.001], sec: ['s', 1], msec: ['s', 0.001] };
+
+/** Undefined if it isn't a number with perhaps a unit behind it: "Square", "1/8", "2:1 Soft". */
+export function read(shows: string): Reading | undefined {
+  const text = shows.trim().replace(/[−–]/g, '-');
+  if (/^-\s*(oo|∞|inf)\b|^-∞/i.test(text)) return { value: -Infinity, unit: 'db', within: 0 };
+  const [, number, rest] = /^([+-]?\s*\d+(?:[.,]\d+)?)\s*(%|[a-zµ°]*(?:\s?\/\s?[a-z]+)?)$/i.exec(text) ?? [];
+  if (number === undefined || rest === undefined) return undefined;
+  const digits = number.replace(/\s/g, '').replace(',', '.');
+  const [unit, times] = SIZES[rest.toLowerCase()] ?? [rest.toLowerCase(), 1];
+  const decimals = digits.split('.')[1]?.length ?? 0;
+  return { value: Number(digits) * times, unit, within: 0.5 * 10 ** -decimals * times };
+}
+
+/** Whether these words are what was wished for, as far as words can tell. A wish without a unit fits any. */
+export function fits(shows: string, wish: string): boolean {
+  if (plain(shows) === plain(wish)) return true;
+  const [now, then] = [read(shows), read(wish)];
+  if (!now || !then || (then.unit && now.unit && then.unit !== now.unit)) return false;
+  // Without a unit the wish is in the size that Logic writes.
+  const size = then.unit ? 1 : (SIZES[/[a-z%]+$/i.exec(shows.trim())?.[0].toLowerCase() ?? '']?.[1] ?? 1);
+  return now.value === then.value * size || Math.abs(now.value - then.value * size) <= now.within * 1.001;
+}
+
+const plain = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
+
+export interface Fulfilled {
+  before: LiveKnob;
+  after?: LiveKnob;
+  /** Logic shows what was wished for. */
+  done: boolean;
+  /** Logic didn't answer a move, so where the knob is now is unknown. */
+  unknown?: true;
+  /** Words that Logic showed on the way, for a wish it doesn't have. */
+  saw: string[];
+}
+
+/** More than enough to halve 16384 places down to one. */
+const TRIES = 18;
+
+/**
+ * Moves the knob until Logic shows what was wished for. If it never does, the
+ * knob goes to the closest number there is; for a wish in words, which has no
+ * closest one, it goes back to where it was. The finger stays on all the
+ * while, so that Logic takes it for one move.
+ */
+export async function fulfil(panels: Panels, panel: Panel, index: number, wish: string, cancelled?: AbortSignal): Promise<Fulfilled> {
+  const before = panel.knobs.find((knob) => knob.index === index)!;
+  const saw: string[] = [];
+  if (fits(before.shows, wish)) return { before, after: before, done: true, saw };
+  return panels.holding(panel, index, async () => {
+    let after: LiveKnob | undefined = before;
+    /** False: Logic said nothing. */
+    const turn = async (place: number): Promise<boolean> => {
+      const moved = await panels.turn(panel, index, place);
+      after = moved.after;
+      if (after && !saw.includes(after.shows)) saw.push(after.shows);
+      return moved.confirmed;
+    };
+    const lost = (): Fulfilled => ({ before, after, done: false, unknown: true, saw });
+    const done = () => after !== undefined && fits(after.shows, wish);
+    const back = async (): Promise<Fulfilled> => (await turn(before.place) ? { before, after, done: false, saw } : lost());
+
+    const percent = /^\s*(\d+(?:\.\d+)?)\s*%\s+of\s+(?:its|the)\s+(?:way|range)\s*$/i.exec(wish)?.[1];
+    if (percent !== undefined) return await turn(Number(percent) / 100) ? { before, after, done: true, saw } : lost();
+
+    const goal = read(wish);
+    if (!goal || !read(before.shows)) { // words: look at each place it has. Without steps there is nothing to go through
+      const steps = before.steps ?? 0;
+      for (let i = 0; i < steps; i++) {
+        if (cancelled?.aborted) return back();
+        if (!await turn(i / Math.max(1, steps - 1))) return lost();
+        if (done()) return { before, after, done: true, saw };
+      }
+      return back();
+    }
+    const value = () => read(after?.shows ?? '')?.value;
+    const size = goal.unit ? 1 : (SIZES[/[a-z%]+$/i.exec(before.shows.trim())?.[0].toLowerCase() ?? '']?.[1] ?? 1);
+    const target = goal.value * size;
+
+    // Out from where it is, in steps that double, until the goal lies between two places. Never straight to an end:
+    // that could be very loud. The first step that changes the words also tells which way the numbers run.
+    let [here, at] = [value()!, before.place];
+    let closest = { place: at, off: Math.abs(here - target) };
+    let way = at > 0.5 ? -1 : 1; // which way to go
+    let sure = false;
+    let other: number | undefined; // a place on the far side of the goal
+    for (let step = 1 / 128; other === undefined; step *= 2) {
+      if (cancelled?.aborted) return back();
+      const next = Math.min(1, Math.max(0, at + way * step));
+      if (next === at) return back(); // it doesn't go that far
+      if (!await turn(next)) return lost();
+      if (done()) return { before, after, done: true, saw };
+      const there = value();
+      if (there === undefined) return back();
+      if (!sure && there !== here) {
+        sure = true;
+        if (Math.abs(there - target) > Math.abs(here - target)) {
+          way = -way;
+          step = 1 / 256; // begins again, the other way
+          if (there < target !== here < target) other = next;
+          continue;
+        }
+      }
+      if (there < target !== here < target) other = next;
+      else [here, at] = [there, next];
+      if (Math.abs(there - target) < closest.off) closest = { place: next, off: Math.abs(there - target) };
+    }
+    const rises = here < target === at < other;
+    let [low, high] = [Math.min(at, other), Math.max(at, other)];
+    for (let i = 0; i < TRIES && high - low > 1 / 16384; i++) {
+      if (cancelled?.aborted) return back();
+      const middle = (low + high) / 2;
+      if (!await turn(middle)) return lost();
+      if (done()) return { before, after, done: true, saw };
+      const now = value();
+      if (now === undefined) return back();
+      if (Math.abs(now - target) < closest.off) closest = { place: middle, off: Math.abs(now - target) };
+      if (now < target === rises) low = middle;
+      else high = middle;
+    }
+    return await turn(closest.place) ? { before, after, done: false, saw } : lost();
+  });
+}

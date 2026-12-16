@@ -16,6 +16,7 @@ import type { Front, Wires } from '../wires.js';
 import { SimBounce } from './bounce.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
+import { SimKnobs, type SimPlugin, type Written } from './panel.js';
 import { SimSongs } from './songs.js';
 import { plain, squeeze } from './squeeze.js';
 
@@ -42,6 +43,13 @@ export interface Strip {
   notes: SimNote[];
   /** Controllers and bends that were recorded, in the order they came. That they are kept as notes are is a [guess]. */
   controls: { at: number; bytes: number[] }[];
+  instrument?: SimPlugin;
+  /** By slot, from the top. */
+  effects: (SimPlugin | undefined)[];
+  /** By Logic's number: 0 off, 1 read, 2 touch, 3 latch, 4 write. */
+  automation: number;
+  /** Automation that our knobs wrote. */
+  written: Written[];
 }
 
 export interface SimOptions {
@@ -64,7 +72,7 @@ export interface SimOptions {
 export type Fate = 'arrives' | 'lost' | 'twice' | { late: number };
 
 const strip = (from: Partial<Strip> & { name: string }): Strip => ({
-  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], controls: [], ...from,
+  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], controls: [], effects: [], automation: 1, written: [], ...from,
 });
 
 export class SimLogic {
@@ -94,6 +102,8 @@ export class SimLogic {
 
   /** Its bounce windows. */
   readonly bounce: SimBounce;
+  /** Our script for the knobs, inside it. */
+  readonly knobs: SimKnobs;
   /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
   readonly songs: SimSongs;
 
@@ -150,6 +160,7 @@ export class SimLogic {
       this.place = 0;
       this.show();
     });
+    this.knobs = new SimKnobs(this.clock, () => [this.strips.indexOf(this.selected) + 1, this.selected], () => ({ running: this.running !== 'stopped', position: this.position }));
     const window = () => (this.songs.open ? this.songs : this.bounce);
     this.wires = {
       surface: {
@@ -160,6 +171,7 @@ export class SimLogic {
         },
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
+      knobs: this.knobs.wire,
       ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen),
         dialog: { controls: () => window().controls(), set: (seen, which, to) => window().set(seen, which, to), press: (seen, which) => window().press(seen, which) },
         open: async (path, seen) => {
@@ -241,6 +253,7 @@ export class SimLogic {
   select(target: Strip): void {
     if (target === this.selected) return; // no message for the same track again [measured]
     this.selected = target;
+    this.knobs.show();
     const index = this.strips.indexOf(target);
     if (!this.shown.includes(target)) this.first = Math.min(index - (index % 8), this.lastBank);
     this.say(target, 'Selected', target.name); // [manual]

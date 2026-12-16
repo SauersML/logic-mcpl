@@ -16,7 +16,8 @@ const BARE = ['-E', '-s', '-S', '-B'];
 /** setTimeout takes no more. */
 const LONGEST_MS = 2 ** 31 - 1;
 
-type FromHelper = { ready: true; windows: boolean } | { failed: string } | { from: 'surface' | 'keys'; bytes: string; at: number }
+type PortName = 'surface' | 'keys' | 'knobs';
+type FromHelper = { ready: true; windows: boolean; knobs?: boolean } | { failed: string } | { from: PortName; bytes: string; at: number }
   | { id: number; result: unknown } | { id: number; error: string };
 /** What the caller of front(), menu() and so on waits for. `lost`: the helper went before it answered. */
 interface Asked { answer(result: unknown): void; refuse(why: string): void; lost(why: string): void }
@@ -41,7 +42,7 @@ export async function reachLogic(): Promise<Wires | { problem: string }> {
 export async function macWires(helper: string[] = [fileURLToPath(new URL('./helper.py', import.meta.url))]): Promise<Wires> {
   const program = spawn('python3', [...BARE, ...helper], { stdio: ['pipe', 'pipe', 'inherit'] });
   const { clock, stop } = realClock();
-  const heard = { surface: new Inbox(), keys: new Inbox() };
+  const heard: Record<PortName, Inbox> = { surface: new Inbox(), keys: new Inbox(), knobs: new Inbox() };
   const listeners: ((why: string) => void)[] = [];
   let failed: string | undefined;
   let gone: string | undefined;
@@ -61,7 +62,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
   });
   program.stdin.on('error', () => {}); // it has ended, and `ended` says so
 
-  const canLook = await new Promise<boolean>((resolve, reject) => {
+  const has = await new Promise<{ windows: boolean; knobs?: boolean }>((resolve, reject) => {
     const late = setTimeout(() => {
       failed = `The helper program didn't get ready within ${START_MS / 1000} s.`;
       program.kill('SIGKILL');
@@ -88,7 +89,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       if ('failed' in told) failed = told.failed;
       else {
         clearTimeout(late);
-        resolve(told.windows);
+        resolve(told);
       }
     });
   });
@@ -106,7 +107,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     if (closing) throw new Error('The wires to Logic are closed.');
   };
   const tell = (what: object) => program.stdin.write(`${JSON.stringify(what)}\n`);
-  const port = (name: 'surface' | 'keys'): MidiWire => ({
+  const port = (name: PortName): MidiWire => ({
     send(message, at) {
       check();
       tell({ to: name, bytes: Buffer.from(message).toString('hex'), at });
@@ -142,7 +143,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
   return {
     surface: port('surface'),
     keys: port('keys'),
-    ...(canLook && { ui }),
+    ...(has.knobs && { knobs: port('knobs') }),
+    ...(has.windows && { ui }),
     clock,
     check: () => ask<Condition>({ do: 'check' }),
     onGone: (listener) => void listeners.push(listener),

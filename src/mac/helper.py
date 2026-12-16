@@ -12,15 +12,17 @@ One JSON object on each line.
           {"id": 4, "do": "check"}
           {"id": 5, "do": "tempo", "seen": {what front answered}}
           {"id": 6, "do": "regions", "seen": {what front answered}}
-    out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
+    out   {"ready": true, "windows": true, "knobs": false}, or {"failed": "why"} and the end; windows: whether
+              Accessibility is allowed; knobs: whether there is a port "knobs" too
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
           {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
 `at` is in milliseconds on the clock that Node's process.hrtime() reads too. Going in it may be missing. It is the
 moment a note was meant for: the note leaves at once, and says that it was played then.
 When the input ends, whatever is still held is let go, and the ports close.
 """
-import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, traceback
+import ctypes, json, os, platform, queue, re, signal, struct, sys, threading, time, traceback
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
+from pathlib import Path
 
 sys.dont_write_bytecode = True  # this program writes no files, not even beside itself
 import dialog
@@ -33,6 +35,12 @@ PORTS = {
     "keys": ("logic-mcpl keys", (0x4C4D4352, 0x4C4D4353)),
 }
 WHO_ARE_YOU = bytes.fromhex("f00000661400f7")  # with this Logic begins its greeting
+# For our script that runs inside Logic, knobs/config.lua. Only where somebody has put it in: no other Logic gets to see these ports.
+KNOBS = ("logic-mcpl knobs", (0x4C4D4354, 0x4C4D4355))
+KNOBS_SCRIPT = "logic-mcpl/Knobs.device/config.lua"
+SCRIPT_FOLDERS = ("Music/Audio Music Apps/MIDI Device Profiles", "Music/Audio Music Apps/MIDI Device Scripts")
+ANY_DEVICE = re.compile(rb"\xf0\x7e.\x06\x01\xf7", re.S)  # Logic asks a new device who it is
+OURS = bytes.fromhex("f07e7f06027d4c4d020000000001f7")  # device_inquiry in config.lua
 TAKEN = "Another program has our MIDI ports, perhaps a second logic-mcpl or check_logic.py. Only one at a time can talk to Logic."
 
 
@@ -61,16 +69,16 @@ class Splitter:
 
 
 class Held:
-    """What would stay down if we went away now: keys, buttons, touched faders, the pedal."""
-    def __init__(self):
-        self.down = {}
+    """What would stay down if we went away now: keys, buttons, touched faders, the pedal. `fingers`: also touched knobs."""
+    def __init__(self, fingers=False):
+        self.down, self.fingers = {}, fingers
 
     def saw(self, message):
         kind, channel = message[0] & 0xF0, message[0] & 0x0F
         if kind in (0x80, 0x90):
             self.set(bytes([0x90 | channel, message[1], 0]), kind == 0x90 and message[2] > 0)
-        elif kind == 0xB0 and message[1] == 64:
-            self.set(bytes([0xB0 | channel, 64, 0]), message[2] >= 64)
+        elif kind == 0xB0 and (message[1] == 64 or self.fingers and message[1] > 64):
+            self.set(bytes([0xB0 | channel, message[1], 0]), message[2] >= 64)
 
     def set(self, release, down):
         self.down.pop(release, None)
@@ -162,10 +170,10 @@ class Ports:
             out, into, hear = c_uint32(), c_uint32(), callback(self.hearer(port))
             self.kept.append(hear)  # CoreMIDI goes on calling it, so Python must not throw it away
             must(midi.MIDISourceCreate(self.client, text(name), byref(out)), "make a MIDI port")
+            self.outs[port] = out  # now, because Logic may ask something as soon as it can
             must(midi.MIDIDestinationCreate(self.client, text(name), hear, None, byref(into)), "make a MIDI port")
             for end, number in zip((out, into), numbers):
                 must(midi.MIDIObjectSetIntegerProperty(end, key, number), "give a MIDI port its number")
-            self.outs[port] = out
 
     def hearer(self, port):
         splitter = Splitter()
@@ -237,7 +245,11 @@ def knock(ports, logic_runs, greeted, patience=1.0, sleep=time.sleep):
         greeted.wait(patience)  # so that the first look already knows the song
 
 
-def main(make_ports=Ports, make_mac=Mac, patience=1.0):
+def has_script(home):
+    return any((home / folder / KNOBS_SCRIPT).is_file() for folder in SCRIPT_FOLDERS)
+
+
+def main(make_ports=Ports, make_mac=Mac, patience=1.0, home=Path.home()):
     writing = threading.Lock()  # CoreMIDI calls from a thread of its own
 
     def tell(**what):
@@ -258,15 +270,19 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
         if port == "surface" and message == WHO_ARE_YOU:
             greeters[:] = mac.logics()
             greeted.set()
+        if port == "knobs" and ANY_DEVICE.fullmatch(message):
+            ports.send(port, OURS)
         tell(**{"from": port, "bytes": message.hex(), "at": at})
 
+    if has_script(home):
+        PORTS["knobs"] = KNOBS
     ports = make_ports(heard)
     try:
         knock(ports, mac.logics, greeted, patience)
     except Failed as why:
         tell(failed=str(why))
         return 1
-    held = {port: Held() for port in PORTS}
+    held = {port: Held(fingers=port == "knobs") for port in PORTS}
     orders, leaving = queue.SimpleQueue(), threading.Event()
 
     def look():  # beside the MIDI, because Logic may take seconds to answer
@@ -277,7 +293,7 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
 
     threading.Thread(target=look, daemon=True).start()
     try:
-        tell(ready=True, windows=bool(mac.allowed()))
+        tell(ready=True, windows=bool(mac.allowed()), knobs="knobs" in PORTS)
         for line in iter(sys.stdin.buffer.readline, b""):
             order = json.loads(line)
             if "do" in order:
