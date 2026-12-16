@@ -51,7 +51,7 @@ Chords go by name, `1-8 | {Dm7} _ _ . {Dm7}' . . . |`, and swells, bends and vib
 
 > Track 2 "Deluxe Classic": volume -8.0 dB (was about 0.0), pan L15 (was C).
 
-`ChromaVerb > ?` reads the menu without ordering: it lists that reverb's settings, or their folders.
+`ChromaVerb > ?` reads the menu without ordering: it lists that reverb's settings, or their folders. Once it is on a track, `logic_plugin` tells what each knob says, and how far it is turned.
 
 ## Where it stands
 

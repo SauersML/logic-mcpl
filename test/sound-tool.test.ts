@@ -73,8 +73,9 @@ test('a sound is known by the line of logic_find, or by its name if there is onl
   assert.doesNotMatch(JSON.stringify(ask('Big Harp')), /Secret/);
   assert.deepEqual(ask('Studio Bass > Upright'), { instrument: instrumentCalled('Studio Bass'), path: ['Upright'] });
   assert.deepEqual(ask('Studio Bass > Fretless'), { instrument: instrumentCalled('Studio Bass'), path: ['Fretless'] }, 'with recordings, the menu may have more than we see');
-  assert.equal(ask(' > '), 'No sound was named.');
-  assert.match((ask('?') as There).there, /^Logic's instruments are: Alchemy, .*Sculpture, .*"Sculpture > \?" tells the settings of one/);
+  for (const said of ['Sculpture >', 'Sculpture>', '3. Sculpture > ']) assert.deepEqual(ask(said), ask('Sculpture > ?'), said);
+  for (const said of ['AU Instruments', 'AU Instruments > ?', 'AU Instruments > Sauers >']) assert.match((ask(said) as There).there, /^Which Audio Units there are can't be listed from here/, said);
+  for (const said of ['?', '', ' > ']) assert.match((ask(said) as There).there, /^Logic's instruments are: Alchemy, .*Sculpture, .*"Sculpture > \?" tells the settings of one/);
   for (const said of ['Drums', 'drums > ?']) assert.match((ask(said) as There).there, /is a kind of instrument\. In it are: Drum Synth, Drum Kit Designer, Ultrabeat\. Say which\.$/, said);
   assert.match((ask('Studio Bass > ?') as There).there, /^Studio Bass has 1 setting\. Its settings: Upright\.$/, 'and "?" is not looked for in its menu');
 

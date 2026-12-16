@@ -162,11 +162,17 @@ export function called(knobs: PlugInKnob[], knob: PlugInKnob): string {
 
 export const printed = (text: string, width: number) => quoted(text, width).slice(1, -1);
 
+/** How far a slider has come from the low end of its range to the high one, "48 %". What it would say at the ends, Logic doesn't tell before it is turned there. */
+export function placeOf({ value, low, high }: PlugInKnob): string | undefined {
+  return typeof value === 'number' && low !== undefined && high !== undefined && high > low ? `${Math.round(((value - low) / (high - low)) * 100)} %` : undefined;
+}
+
 /** What it says, in Logic's words as far as it has any. */
-export function says({ kind, value, shows, low, high }: PlugInKnob): string {
+export function says(knob: PlugInKnob): string {
+  const { kind, value, shows } = knob, place = placeOf(knob);
   if (shows !== undefined) return printed(shows, 40);
   if (typeof value === 'boolean') return value ? 'on' : 'off';
-  if (typeof value === 'number' && low !== undefined && high !== undefined && high > low) return `at ${Math.round(((value - low) / (high - low)) * 100)} % of its range`;
+  if (place !== undefined) return `at ${place} of its range`;
   return value === undefined ? `Logic doesn't say (${kind})` : printed(String(value), 40);
 }
 

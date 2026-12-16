@@ -86,7 +86,7 @@ test('to ask what there is, is no mistake', async () => {
     assert.equal(isError || undefined, failed, effect);
   }
   const asked = async (effect: string) => (await raw('logic_effect', { ...WALTZ, effect })).content[0]!.text!;
-  assert.equal(await asked('Tape Delay > ?'), 'Tape Delay has 2 settings. Its settings: 1/8 Note Dotted, Slap. Once it is on a track, logic_plugin lists the knobs of Tape Delay and what each says. Nothing was added.');
+  assert.equal(await asked('Tape Delay > ?'), 'Tape Delay has 2 settings. Its settings: 1/8 Note Dotted, Slap. Once it is on a track, logic_plugin lists the knobs of Tape Delay, what each says and where in its range it stands. Nothing was added.');
   for (const effect of ['reverb', 'ChromaVerb > Halls', '?']) assert.doesNotMatch(await asked(effect), /logic_plugin/, effect);
   assert.deepEqual([logic.slots.chosen, logic.tracks[1]!.effects], [[], []]);
   await hangUp();
@@ -116,6 +116,20 @@ test('what nobody has seen is unknown, and half of it is told as half', async ()
   assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Space Designer > Church' }), /^Only in part: .*"Space Designer" now, number 2 of its 2 effects\. It is as Logic starts it: the setting was not loaded\. The settings menu offers no 'Church'\.$/);
   logic.slots.asksAfterSetting = 'Additional content is available. Download?';
   assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Tape Delay > 1/8 Note Dotted' }), /Its setting is "1\/8 Note Dotted"\. But now a dialog is open in Logic, and only the person can answer it: "Additional content is available\. Download\?"\. Leave that to the person\.$/);
+  await hangUp();
+});
+
+test('a question that is not finished is a question, and puts nothing on the track', async () => {
+  const ask = (said: string) => effectCalled(said, settings);
+  for (const said of ['', ' ', '>']) assert.deepEqual(ask(said), ask('?'), said);
+  for (const said of ['ChromaVerb >', 'ChromaVerb > ', 'ChromaVerb>', 'Reverb > ChromaVerb >']) assert.deepEqual(ask(said), ask('ChromaVerb > ?'), said);
+  assert.deepEqual(ask('ChromaVerb > Ambiences >'), ask('ChromaVerb > Ambiences > ?'));
+  for (const said of ['Audio Units >', 'Audio Units > ?', 'Audio Units > Apple > ?']) assert.match((ask(said) as There).there, /^Which Audio Units there are can't be listed from here/, said);
+  const { logic, raw, hangUp } = await start();
+  const { content, isError } = await raw('logic_effect', { ...WALTZ, effect: 'ChromaVerb >' });
+  assert.ok(!isError, content[0]!.text);
+  assert.match(content[0]!.text!, /^ChromaVerb has 3 settings\. Its folders: Ambiences, Halls\. .*Nothing was added\.$/);
+  assert.deepEqual([logic.tracks[1]!.effects, logic.slots.chosen], [[], []]);
   await hangUp();
 });
 

@@ -132,7 +132,7 @@ export function soundTool(
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check' },
-      sound: { type: 'string', minLength: 1, maxLength: 200, description: '"Sculpture > 08 Plucked Instruments > Nylon Fingered Guitar". "Nylon Fingered Guitar" is enough if there is only one. "Sculpture" alone chooses just the instrument' },
+      sound: { type: 'string', maxLength: 200, description: '"Sculpture > 08 Plucked Instruments > Nylon Fingered Guitar". "Nylon Fingered Guitar" is enough if there is only one. "Sculpture" alone chooses just the instrument' },
       replaces: { type: 'string', minLength: 1, description: 'What the slot says now. Needed only if you did not put that there yourself: it goes, and so does what is set in it' },
     },
     required: ['track', 'name', 'sound'],

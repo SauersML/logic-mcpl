@@ -86,7 +86,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
       + 'It selects the tracks one after the other. Only while Logic is stopped. Nobody has listened: whether it is too much or too little, the person hears.',
     effect: 'edits',
     args: {
-      to: { type: 'string', minLength: 1, maxLength: 200, description: 'The room: an effect, best with one of its settings, "ChromaVerb > Ambiences > Small Ambience". Or the bus of one that is there, "Bus 1"' },
+      to: { type: 'string', maxLength: 200, description: 'The room: an effect, best with one of its settings, "ChromaVerb > Ambiences > Small Ambience". Or the bus of one that is there, "Bus 1"' },
       tracks: {
         type: 'array', minItems: 1, maxItems: 24, description: 'The tracks that go into it, all in one call',
         items: {

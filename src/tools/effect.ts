@@ -1,5 +1,5 @@
 import { EFFECTS } from '../effects.js';
-import { isThere, letters, like, pathOf, parts, saysSo, settingInMenu, whatThere } from '../instruments.js';
+import { finished, isThere, letters, like, pathOf, parts, saysSo, settingInMenu, unitsThere, whatThere } from '../instruments.js';
 import type { Chosen, Instrument, Setting, There } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
@@ -24,10 +24,10 @@ const KINDS = [...new Set(EFFECTS.map(({ menu }) => parts(menu!)[0]))].join(', '
  * if a kind of effect is named, a folder or "?". Or a sentence about why not.
  */
 export function effectCalled(asked: string, settings: (effect: Instrument) => Setting[]): Omit<Chosen, 'nearest'> | There | string {
-  const said = parts(asked), name = said.at(said.at(-1) === '?' ? -2 : -1);
-  if (!said.length) return 'No effect was named.';
+  const said = parts(finished(asked)), name = said.at(said.at(-1) === '?' ? -2 : -1);
   if (name === undefined) return { there: `The kinds of effects are: ${KINDS}. Name one of them to see what is in it.` };
   if (letters(said[0]) === 'audiounits') {
+    if (said.slice(1, 3).includes('?')) return unitsThere('Audio Units');
     return said.length < 3 ? 'An Audio Unit needs its maker, too: "Audio Units > its maker > its name".' : settingInMenu({ name: said[2]!, menu: `Audio Units > ${said[1]}` }, said.slice(3), settings);
   }
   // Each effect goes by its name with as much of its place before it as was said. The one that takes up most of the words is meant: "Distortion > Grit" is a pedal.
@@ -139,7 +139,7 @@ export function effectTool(
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check' },
-      effect: { type: 'string', minLength: 1, maxLength: 200, description: '"ChromaVerb > Ambiences > Small Ambience", or "ChromaVerb" as Logic starts it. An Audio Unit is "Audio Units > its maker > its name"' },
+      effect: { type: 'string', maxLength: 200, description: '"ChromaVerb > Ambiences > Small Ambience", or "ChromaVerb" as Logic starts it. An Audio Unit is "Audio Units > its maker > its name"' },
       another: { enum: [true], description: 'Only if the track has this effect already and shall have a second one' },
       ...canRemove && { remove: { enum: [true], description: 'Takes this effect out again, and with it all that is set in it. Of two with this name the lower one goes' } },
     },

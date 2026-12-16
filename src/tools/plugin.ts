@@ -2,7 +2,7 @@ import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
-import { alike, called, canTurnKnobs, pick, printed, same, says, slotsOf, withPlugIn } from '../plug-in.js';
+import { alike, called, canTurnKnobs, pick, placeOf, printed, same, says, slotsOf, withPlugIn } from '../plug-in.js';
 import type { OpenPlugIn, Readable, Turned } from '../plug-in.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
@@ -16,7 +16,7 @@ export function pluginTool(ui: Readable, mixer: Pick<Mixer, 'select'>, session: 
   const turns = canTurnKnobs(ui);
   return {
     name: 'logic_plugin',
-    description: "What is on a track already: its instrument and its effects. To choose another sound, take logic_sound. With `plugin`, all knobs of that one by name, and what each says now, in Logic's words. "
+    description: "What is on a track already: its instrument and its effects. To choose another sound, take logic_sound. With `plugin`, all knobs of that one by name, and what each says now, in Logic's words, and where in its range a slider stands. "
       + (turns ? 'With `set` it turns knobs until Logic shows what you asked for, and answers with the old and the new value of each. ' : '')
       + 'It selects the track, and for the knobs it opens the plug-in\'s window and closes it again, and with it any other that was open under this track\'s name. Only while Logic is stopped.'
       + (turns ? " Logic's Undo doesn't bring a knob back: set it to its old value." : ' It changes no knob.'),
@@ -38,7 +38,9 @@ export function pluginTool(ui: Readable, mixer: Pick<Mixer, 'select'>, session: 
       } },
     },
     required: ['track', 'name'],
-    run: async ({ track: number, name, plugin, slot, set }: Asked, cancelled) => {
+    run: async ({ track: number, name, plugin: said, slot, set }: Asked, cancelled) => {
+      // As in logic_effect: "?" asks what there is, and "ChromaVerb > ?" what is in that one.
+      const plugin = said?.replace(/\s*(?:>\s*)?\??\s*$/, '') || undefined;
       const nothing = set ? 'Nothing was changed.' : 'Nothing was read.';
       if (set && plugin === undefined && slot === undefined) throw new Error(`Say with \`plugin\` whose knobs these are. ${nothing}`);
       const running = notAtRest(session().transport);
@@ -81,7 +83,8 @@ function knobsOf(whose: string, { knobs, missing, why }: PlugInKnobs): string {
   const lines = knobs.flatMap((knob, i) => {
     const title = knob.under !== undefined && knob.under !== knobs[i - 1]?.under ? [`${printed(knob.under, 60)}:`] : [];
     const choices = knob.choices ? ` (of ${knob.choices.map((one) => printed(one, 40)).join(', ')})` : '';
-    return [...title, `"${called(knobs, knob)}": ${says(knob)}${choices}${knob.enabled === false ? ' (greyed out)' : ''}`];
+    const place = knob.shows === undefined ? undefined : placeOf(knob), range = place === undefined || same(place, knob.shows!) ? '' : ` (${place} of its range)`;
+    return [...title, `"${called(knobs, knob)}": ${says(knob)}${range}${choices}${knob.enabled === false ? ' (greyed out)' : ''}`];
   });
   return [`${whose}, ${knobs.length} knob${knobs.length === 1 ? '' : 's'}.${lost}`, ...lines].join('\n');
 }
