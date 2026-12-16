@@ -15,6 +15,7 @@ export interface MidiEvent { at: number; bytes: number[] }
  * `pad` puts a controller that means nothing (110) at the very start of a part that begins with silence, and at the
  * very end of one that ends with it. Logic's menu import drops the silence before the first event, so the part would
  * start too early. And it lets a region end with the bar of its last event, wherever the file says that the track ends [measured].
+ * A controller right on the last bar line might be in the next bar then [guess], so it comes one tick earlier.
  */
 export function writeMidi(part: Part, { name, pad }: { name: string; pad: boolean }): Uint8Array {
   checkPart(part);
@@ -32,7 +33,7 @@ export function eventsOf(notes: Note[], messages: MidiEvent[], padTo?: number): 
     events.push({ at: start + length, order: 0, bytes: [0x80, pitch, 0] });
   }
   // A bend or a pedal belongs to the note that starts with it, not to the one that ends.
-  for (const { at, bytes } of messages) events.push({ at, order: 1, bytes });
+  for (const { at, bytes } of messages) events.push({ at: padTo === undefined ? at : Math.min(at, padTo - 1), order: 1, bytes });
   events.sort((a, b) => a.at - b.at || a.order - b.order);
   if (padTo === undefined) return events;
   const hold = (at: number) => ({ at, order: 0, bytes: [0xb0, 110, 0] });

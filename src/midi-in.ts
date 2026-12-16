@@ -52,12 +52,14 @@ export function takeTrack(bytes: Uint8Array, wanted: string): Taken {
   if (down) kept.push({ at: end, bytes: [0xb0, 64, 0] });
 
   const behind = track.messages.length - moving.length;
+  const owns = ['volume', 'pan'].filter((one) => kept.some((message) => whatOf(message) === one)); // the fader: [measured]
   return {
     file: (name) => fileOf({ name, events: eventsOf(notes, kept, end), end }), from: first + 1, bars, notes: notes.length,
     moves: [...new Set(kept.map(whatOf))],
     remarks: [
       ...(times.length ? [] : ['The file names no time signature, so its bars were counted as 4/4.']),
       ...(exact ? [] : ["The file counts finer than Logic does, so some times were rounded to Logic's ticks."]),
+      ...(owns.length ? [`It brings its own ${owns.join(' and ')}: while Logic plays it, that moves the track's ${owns.map((one) => (one === 'pan' ? 'pan knob' : 'fader')).join(' and ')}.`] : []),
       ...(down ? ['The pedal was still down at the end, so it is lifted there.'] : []),
       ...(behind ? [`${behind === 1 ? '1 event' : `${behind} events`} that would choose a sound or talk to a device stayed behind.`] : []),
     ],

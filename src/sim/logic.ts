@@ -658,7 +658,7 @@ export class SimLogic {
     if (this.midiGoes === 'a track of its own') this.tracks.push(on = strip({ name: 'GM Device 1' })); // a second one is called the same [measured]
     this.show();
     this.place = Math.round(this.place / this.bar) * this.bar; // [manual]
-    const score: Score = { name: held.name, bar: this.place / this.bar + 1, bars: Math.max(1, Math.ceil(held.last / this.bar)), on, held };
+    const score: Score = { name: held.name, bar: this.place / this.bar + 1, bars: Math.floor(held.last / this.bar) + 1, on, held };
     this.lay(score);
     this.picked = [score, ...this.alsoPicked];
   }

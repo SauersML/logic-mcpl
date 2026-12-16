@@ -193,11 +193,13 @@ test('notes from a file come as they are, and its tempo and markers stay behind'
   assert.deepEqual(held!.notes, [{ at: 200, length: 3720, pitch: 40, velocity: 70 }]); // twice the ticks, because Logic has 960
   assert.deepEqual(held!.controls, [
     { at: 0, bytes: [0xb0, 11, 22] }, // set long before, and still true
-    { at: 320, bytes: [0xe0, 5, 70] }, { at: 320, bytes: [0xb0, 11, 50] }, { at: 3920, bytes: [0xb0, 64, 127] }, { at: 7680, bytes: [0xb0, 64, 0] },
+    { at: 320, bytes: [0xe0, 5, 70] }, { at: 320, bytes: [0xb0, 11, 50] }, { at: 3920, bytes: [0xb0, 64, 127] }, { at: 7679, bytes: [0xb0, 64, 0] }, // still in bar 10
   ]);
   assert.equal(held!.aboutTheSong, false);
   assert.match(await ask('logic_write_part', { from: '/Users/someone/waltz.mid', part: 'Flute', bar: 20 }), /^1 note is on track 4 "Inst 4", bar 20: one region, "Flute", /);
   assert.equal(scores().at(-1), 'Flute: bars 20-20 on Inst 4, 1 notes');
+  files.set('/loud.mid', midiFile(960, [[[0, 0xff, 0x03, 4, ...chars('Loud')], [0, 0xb0, 7, 100], [0, 0xb0, 10, 20], [0, 0x90, 60, 70], [960, 0x80, 60, 0]]]));
+  assert.match(await write({ from: '/loud.mid', part: 'Loud', bar: 30 }), /with volume and pan, .* It brings its own volume and pan: while Logic plays it, that moves the track's fader and pan knob\./);
   await hangUp();
 });
 

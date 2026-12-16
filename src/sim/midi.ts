@@ -3,7 +3,7 @@ export interface HeldMidi {
   name: string;
   notes: { at: number; length: number; pitch: number; velocity: number }[];
   controls: { at: number; bytes: number[] }[];
-  /** Where its last event is, in ticks. Logic doesn't care where the file says that the track ends [measured]. */
+  /** The last tick that something needs. Logic doesn't care where the file says that the track ends [measured]. An event right on a bar line needs the bar after it, a note that ends there doesn't [guess]. */
   last: number;
   /** Tempo, metre or key: Logic may take those into the song. */
   aboutTheSong: boolean;
@@ -36,8 +36,8 @@ export function readMidi(bytes: Uint8Array): HeldMidi {
       else if (kind !== 0x2f) read.aboutTheSong = true;
       continue;
     }
-    read.last = at;
     const [a, b] = [bytes[i++]!, bytes[i++]!];
+    read.last = Math.max(read.last, (status & 0xe0) === 0x80 && (status < 0x90 || b === 0) ? at - 1 : at);
     if (status === 0x90 && b > 0) {
       const note = { at, length: 0, pitch: a, velocity: b };
       held.set(a, note);
