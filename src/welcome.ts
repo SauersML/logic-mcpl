@@ -3,14 +3,14 @@
  * spent 12 of 20 calls on wishes that no tool here can grant.
  */
 
-/** What people ask for and can't have without a tool of its own. `by` is the tool that brings it, once there is one, or several that do. */
-const WISHES: { what: string; by?: string | string[] }[] = [
+/** What people ask for and can't have without a tool of its own. `by` is the tool that brings it, once there is one, or several that do. `but`: what is left of it where this tool takes this argument. */
+const WISHES: { what: string; by?: string | string[]; but?: [tool: string, arg: string, left: string] }[] = [
   { what: 'choosing the sound of a track', by: 'logic_sound' },
   { what: 'reading the knobs of instruments and effects', by: 'logic_plugin' },
   { what: 'setting the tempo of a song that is there' },
   { what: 'adding an effect', by: 'logic_effect' },
   { what: 'one room or echo for several tracks, with sends to a bus', by: 'logic_send' },
-  { what: "taking out an effect that you haven't put there" },
+  { what: 'taking out an effect', but: ['logic_effect', 'remove', "that you haven't put there"] },
   { what: 'a track volume that changes during the song', by: 'logic_automate' },
   { what: 'bringing in audio files', by: 'logic_import_audio' },
   { what: 'bouncing the song to a file', by: 'logic_bounce' },
@@ -67,10 +67,10 @@ export const CHECKED = [
   'patina_listen',
 ];
 
-/** `has` tells which tools this server offers. */
-export function welcome(has: (tool: string) => boolean): string {
+/** `has` tells which tools this server offers, and which arguments they take. */
+export function welcome(has: (tool: string, arg?: string) => boolean): string {
   if (!has('logic_transport')) return "Logic Pro can't be reached, so nothing in it can be changed from here. logic_session says why.";
-  const missing = WISHES.filter(({ by = [] }) => ![by].flat().some(has)).map(({ what }) => what);
+  const missing = WISHES.filter(({ by = [] }) => ![by].flat().some((tool) => has(tool))).map(({ what, but }) => (but && has(but[0], but[1]) ? `${what} ${but[2]}` : what));
   const way = WAY.filter(([tool]) => has(tool)).map((step) => step.join(' ')).join(', ');
   return "This is Logic Pro on somebody's Mac, and the song in it is theirs. Look with logic_session before you change anything. What it doesn't show, ask the person. "
     + (has('logic_new_song') ? `A song from nothing: ${way}. ` : '')

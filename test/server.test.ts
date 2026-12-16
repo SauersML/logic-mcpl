@@ -145,6 +145,7 @@ test('a plain MCP client gets the tools and is never sent an event', async () =>
   assert.deepEqual(hello.serverInfo, { name: 'logic-mcpl', version: '1.2.3' });
 
   const { tools } = await ask('tools/list');
+  assert.deepEqual([server.has('louder'), server.has('louder', 'db'), server.has('louder', 'remove'), server.has('softer', 'db')], [true, true, false, false]);
   assert.equal(tools[0].name, 'louder');
   assert.deepEqual(tools[0].annotations, { readOnlyHint: false });
   assert.deepEqual(await call('louder', { db: 3 }), { content: [{ type: 'text', text: 'Up 3 dB.' }] });
