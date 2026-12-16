@@ -9,7 +9,8 @@ The three examples are drawn in the pretended Logic each time our tests run. Nob
 ## Before you write
 
 - **Look where it stands.** A value is a place, not a change: `-6` puts the fader at -6 dB, wherever it was. `logic_session` tells you the fader, and `logic_plugin` the knob, in the words that your line needs too.
-- **Plan the whole line.** No tool can correct one yet, and bars where something moves already are refused. Several stretches fit into one call, each on a line of its own.
+- **Plan the whole line.** Several stretches fit into one call, each on a line of its own. Bars where something moves already are refused, unless this tool has drawn that itself.
+- **To correct your own line, write those bars anew.** The answer says how they were before, in words that you can draw again. Each old corner gets a new point, so a line with many corners takes long to correct, too. It only works while the server that has drawn it still runs, and as long as nobody has changed the line. If a person has put a point between the places where the tool looked, it is still there: the answer names those places.
 - **Use few corners.** Each takes about four seconds to draw. To stay on a level, write a slope between two equal values.
 - **Jump only where something new begins:** on the first beat of a section, or in silence. A comma jumps. Everywhere else let it glide with `~`, if only for a beat.
 - **You can't hear it.** Tell the person what moves and in which bars, and ask how it sounds.
