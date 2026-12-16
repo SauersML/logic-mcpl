@@ -46,7 +46,7 @@ async function visit(options?: SimOptions, prepare?: (logic: SimLogic) => void) 
 
 const SOUND: Sound = { seconds: 11, channels: 2, sampleRate: 44_100, peakDb: -9, lufs: -20, picture: '▁▃▅▇' };
 const WHOLE = [
-  { name: 'GM Device 1', volumeDb: 0, pan: 0, notes: 0, lines: [], files: [] },
+  { name: 'GM Device 1', volumeDb: 0, pan: 0, notes: 0, lines: [], files: ['Notes, bar 1'] }, // our one silent note, which makes Logic open the file
   { name: 'Pad and Sub pad', volumeDb: -4.2, pan: -8, notes: 12, instrument: 'Patina Test', setting: 'Pad and Sub pad', lines: [{ knob: 'Filter Cutoff', points: [[0, '640 Hz'], [13440, '900 Hz'], [26880, '480 Hz']] }], files: [] },
   { name: 'Pad and Sub sub', volumeDb: -6, pan: 0, notes: 8, instrument: 'Patina Test', setting: 'Pad and Sub sub', lines: [], volume: [[13439, -6], [13440, -6], [20160, -12.5]], files: [] },
   { name: 'Audio 1', volumeDb: -12, pan: 20, notes: 0, lines: [], files: ['rain, bar 1'] },

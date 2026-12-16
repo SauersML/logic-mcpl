@@ -218,7 +218,8 @@ export class SimLogic {
       // No track is selected in a song that Logic has just made of a MIDI file [measured]. That it is the output then is a [guess].
       this.selected = (fresh ? undefined : this.tracks[0]) ?? this.stereoOut;
       if (song) [this.tempos, this.bar] = [song.tempos?.length ? song.tempos : [{ at: 0, bpm: song.tempo }], song.beats * 4 * QUARTER / song.unit];
-      this.audio.length = 0;
+      // Each has a region: the one of our own file is "Notes", from bar 1 to 2 [measured]. In a file from elsewhere it is another name [guess].
+      this.audio.splice(0, Infinity, ...song ? this.tracks.map((on) => ({ name: 'Notes', bar: 1, bars: 1, on })) : []);
       this.scores = [];
       this.place = 0;
       this.show();
