@@ -62,6 +62,8 @@ function onOrOff(wish: string): boolean {
 /** `Knobs` for logic_automate. A plug-in's names are remembered, so that only the first look reads all of them. `front` rejects while someone is typing or a dialog is open. */
 export function knobsInWindows(ui: Turnable, front: () => Promise<Front>): Knobs {
   const known = new Map<string, PlugInKnob[]>();
+  /** Why nobody could look at the knobs of these. */
+  const unseen = new Map<string, string>();
   const here = async (track: string) => {
     const seen = await front(), strip = await ui.strip.look(seen);
     if (strip.name !== track) throw new Error(`The inspector shows ${quoted(strip.name, 60)}, not ${quoted(track, 60)}`);
@@ -75,8 +77,9 @@ export function knobsInWindows(ui: Turnable, front: () => Promise<Front>): Knobs
       if (one && !more.length && one.row === before.row) return one;
       known.delete(slot.holds);
     }
-    const { knobs } = await ui.strip.knobs(seen, slot);
+    const { knobs, why } = await ui.strip.knobs(seen, slot);
     known.set(slot.holds, knobs);
+    if (why) unseen.set(slot.holds, why);
     return pick(knobs, name)[0];
   };
   return {
@@ -93,8 +96,10 @@ export function knobsInWindows(ui: Turnable, front: () => Promise<Front>): Knobs
       }
       if (found.length > 1) throw new Error(`Several plug-ins have a knob called ${quoted(name, 60)}: ${found.map((one) => quoted(one.plugin, 60) + (one.slot ? ` in slot ${one.slot}` : '')).join(', ')}`);
       if (!found.length) {
-        const near = slotsOf(strip, plugin, slot).flatMap(({ holds }) => alike(known.get(holds) ?? [], name)).slice(0, 8);
-        throw new Error(`No knob is called ${quoted(name, 60)}${plugin === undefined ? ' on this track' : ` in ${quoted(plugin, 60)}`}. ${near.length ? `There is ${near.join(', ')}` : 'logic_plugin lists them'}`);
+        const looked = slotsOf(strip, plugin, slot), near = looked.flatMap(({ holds }) => alike(known.get(holds) ?? [], name)).slice(0, 8);
+        const where = plugin === undefined ? ' on this track' : ` in ${quoted(plugin, 60)}`, why = looked.map(({ holds }) => unseen.get(holds)).find(Boolean);
+        if (why && !near.length) throw new Error(`Whether a knob is called ${quoted(name, 60)}${where}, nobody can say here. ${why}. That says nothing about the real Logic`);
+        throw new Error(`No knob is called ${quoted(name, 60)}${where}. ${near.length ? `There is ${near.join(', ')}` : 'logic_plugin lists them'}`);
       }
       return found[0]!;
     },
