@@ -30,6 +30,8 @@ from pathlib import Path
 PORT = "logic-mcpl"
 PORT_IDS = (0x4C4D4350, 0x4C4D4351)  # fixed, so that Logic knows our ports again after a restart
 
+MACKIE = b"\xf0\x00\x00\x66\x14"  # how every message of a Mackie Control begins, and of no other model
+
 TEXT_FIELDS = ("AXTextField", "AXTextArea", "AXComboBox")
 
 # The menus to print as Logic spells them. Others hold names of projects: Open Recent, Project Alternatives, Window.
@@ -312,6 +314,7 @@ class Surface:
     def __init__(self):
         self.lcd, self.lights, self.faders, self.rings = bytearray(b" " * 112), {}, {}, {}
         self.digits, self.meters, self.asked, self.other = [" "] * 12, 0, [], []
+        self.upper = []  # every write to the upper row, also of the same letters: (first column, how many)
 
     def feed(self, message):
         kind, rest = message[0], message[1:]
@@ -320,6 +323,8 @@ class Surface:
             if command == 0x12 and data:
                 self.lcd[data[0]:data[0] + len(data) - 1] = data[1:]
                 del self.lcd[112:]
+                if data[0] < 56:
+                    self.upper.append((data[0], len(data) - 1))
             elif command in (0x00, 0x13):
                 self.asked.append(f"{message[4]:02x}:{command:02x}")
             else:
@@ -374,7 +379,8 @@ class Line:
         self.count += 1
         self.note("logic", message)
         self.surface.feed(message)
-        if self.answer and message[:4] == b"\xf0\x00\x00\x66" and message[5:] in (b"\x00\xf7", b"\x13\x00\xf7"):
+        # Logic asks for other models too. Answering those as well might get Logic to add them all.
+        if self.answer and message[:5] == MACKIE and message[5:] in (b"\x00\xf7", b"\x13\x00\xf7"):
             body = b"\x01LMCPL01\x01\x02\x03\x04" if message[5] == 0 else b"\x14V3.0 "
             self.send(message[:5] + body + b"\xf7")
 
@@ -461,7 +467,42 @@ class Trial:
     def light(self, number):
         return self.surface.lights.get(number)
 
+    def lit_within(self, number, seconds=1.2):
+        """Was this light on at any time from now? The light of an armed track blinks, about 0.7 s dark."""
+        start = time.time()
+        while time.time() - start < seconds:
+            if self.light(number):
+                return True
+            time.sleep(0.01)
+        return False
+
+    def first_bank(self):
+        """BANK LEFT until the names stay as they are, so that strip 1 is the first track."""
+        for _ in range(6):
+            row = self.row()
+            self.button(0x2E)
+            time.sleep(0.8)
+            if self.row() == row:
+                return
+        say("?", "strip 1 is the first track: the names went on changing")
+
+    def let_go(self):
+        """What our server sends when it connects, in case an earlier run died with a finger on something."""
+        def state():
+            surface = self.surface
+            return {**{f"light {n:02x}": v for n, v in surface.lights.items()}, **{f"fader {n}": v for n, v in surface.faders.items()},
+                    **{f"ring {n}": v for n, v in surface.rings.items()}, "display": bytes(surface.lcd), "mode": self.digits(10, 12)}
+        before, count = state(), self.line.count
+        self.send(*(bytes([0x90, number, 0]) for number in (*range(0x46, 0x4A), *range(0x68, 0x71))))
+        time.sleep(2)
+        after = state()
+        different = [what for what in after if after[what] != before.get(what)]
+        say("?" if different else "YES", "letting go of modifiers and faders nobody holds changes nothing",
+            f"{self.line.count - count} messages, different: {', '.join(different) or 'nothing'}")
+
     def all(self):
+        self.first_bank()
+        self.let_go()
         for i, name in enumerate(TRACKS[:8]):
             say("SEEN", f"strip {i + 1} shows", f"{self.row()[i * 7:i * 7 + 7]!r} for {name[:30]!r}")
         count = self.line.count
@@ -482,16 +523,15 @@ class Trial:
 
     def switch(self, name, number):
         """Press twice: it must end as it began."""
-        before = self.light(number)
-        if before is None:
+        if self.light(number) is None:
             return say("?", f"{name}: Logic never told us about this light, so it was not pressed")
-        for wanted in (not before, bool(before)):
+        before = self.lit_within(number)
+        for wanted in (not before, before):
             self.changed[name] = "on" if not before else "off"
             self.button(number)
             if not self.expect(f"{name} button turns its light {'on' if wanted else 'off'}", lambda: bool(self.light(number)) == wanted):
                 return
-            time.sleep(1.2)  # a blinking light is dark half of the time
-            if not wanted and self.light(number):
+            if self.lit_within(number) and not wanted:
                 return say("NO", f"{name} light stays off")
         del self.changed[name]
 
@@ -545,10 +585,12 @@ class Trial:
                           ("with a touch held for 1 s", lambda: self.push(10240, held=1))):
             self.surface.faders.pop(0, None)
             say("SEEN", "upper row before the move", repr(self.row()))
+            self.surface.upper.clear()
             move()
             shown = self.upper_row(4)
             say("SEEN", f"fader 1 moved {how}: Logic answers", self.surface.faders.get(0, "nothing"))
             say("SEEN", f"fader 1 moved {how}: upper row", shown)
+            say("SEEN", f"fader 1 moved {how}: writes to the upper row, (column, letters)", f"{len(self.surface.upper)} {self.surface.upper}")
 
         self.page(0x28, "TR")
         scale = {}
@@ -585,13 +627,15 @@ class Trial:
             del self.changed[PAN]
 
     def banks(self):
-        rows = [self.row()]
+        rows, writes = [self.row()], [""]
         for number in (0x2F, 0x2F, 0x2F, 0x2E, 0x2E, 0x2E):
+            self.surface.upper.clear()
             self.button(number)
-            time.sleep(0.5)
+            time.sleep(0.8)
             rows.append(self.row())
-        for i, row in enumerate(rows):
-            say("SEEN", "bank " + ("at the start" if i == 0 else f"after {'RIGHT' if i < 4 else 'LEFT'}"), repr(row))
+            writes.append(f", written as (column, letters) {self.surface.upper}")
+        for i, (row, written) in enumerate(zip(rows, writes)):
+            say("SEEN", "bank " + ("at the start" if i == 0 else f"after {'RIGHT' if i < 4 else 'LEFT'}"), repr(row) + written)
         say("YES" if rows[0] == rows[-1] else "NO", "banks end where they began")
 
     def transport(self):
@@ -780,6 +824,14 @@ def self_test():
                                   ("Project", "", "title 'Project', no document"), (None, None, "no title, no document"),
                                   ("Untitled - for Anna", "file:///x", "a title that is not ours, a document that is not ours")):
         assert named({"title": title, "document": document}, "ab12") == said, title
+    line = Line.__new__(Line)
+    line.surface, line.answer, line.count, sent = Surface(), True, 0, []
+    line.note, line.send = (lambda *_: None), sent.append
+    for model in range(0x10, 0x18):
+        for question in (b"\x00\xf7", b"\x13\x00\xf7"):
+            line.heard(b"\xf0\x00\x00\x66" + bytes([model]) + question)
+    assert len(sent) == 2 and all(message.startswith(MACKIE) for message in sent), sent
+    assert surface.upper == [(0, 56)]
     song = midi_file(TRACKS)
     assert song.count(b"MTrk") == len(TRACKS) + 1 and b"\xff\x51" not in song
     at, chunks = 14, 0
