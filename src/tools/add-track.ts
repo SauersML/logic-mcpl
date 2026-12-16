@@ -24,6 +24,9 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
   if (seen.dialog) throw new Error(`A dialog is open in Logic: ${quoted(seen.dialog, 200)}. Nothing was done.`);
   const before = await ui.tracks(seen);
   if (!before.all) throw new Error("The track list couldn't be read to its end. Nothing was done.");
+  if (before.tracks.length > 0 && before.tracks.filter((track) => track.selected).length !== 1) {
+    throw new Error('A new track goes below the selected one, and not exactly one is selected. Nothing was done.');
+  }
   if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
 
   const pressed = await ui.menu(NEW_TRACK, seen);
@@ -31,7 +34,7 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
   for (const wait of LOOKS) {
     await pause(clock, wait);
     if (cancelled.aborted) break;
-    const look = await lookFor(ui, before.tracks, seen.project);
+    const look = await lookFor(ui, before.tracks, seen);
     if (typeof look !== 'string') return { track: look };
     why = look;
   }
@@ -39,12 +42,12 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
 }
 
 /** The new track, or why it can't be told. */
-async function lookFor(ui: UiWire, before: Track[], home: Front['project']): Promise<Track | string> {
+async function lookFor(ui: UiWire, before: Track[], home: Front): Promise<Track | string> {
   try {
     const now = await ui.front();
     if (now.typing) return 'someone is typing in Logic, so the track list was left alone';
     if (now.dialog) return `Logic has opened a dialog: ${quoted(now.dialog, 200)}`;
-    if (now.project !== home) return 'another project is in front now';
+    if (!sameProject(now, home)) return 'another project is in front now';
     const { tracks, all } = await ui.tracks(now);
     return all ? newcomer(before, tracks) : "the track list couldn't be read to its end";
   } catch (error) {
@@ -53,24 +56,26 @@ async function lookFor(ui: UiWire, before: Track[], home: Front['project']): Pro
 }
 
 /**
- * The one track in `after` without which the list is as it was. Next to a
- * track with the same name the list alone can't tell which of them is new, and
- * the wrong answer would be someone's own track. Then the new one must also be
- * where Logic puts it, right below the track that was selected, and selected
- * in its place.
+ * The new track, only if it is where Logic puts it: right below the track that
+ * was selected, and selected in its place, with everything else as it was. One
+ * more name in the list proves nothing: someone may have dragged in a file.
  */
 function newcomer(before: Track[], after: Track[]): Track | string {
   if (after.length === before.length) return 'no new track is in the list yet';
-  const fitting = after.filter((track) => {
-    const others = after.filter((other) => other !== track);
-    return others.length === before.length && others.every((other, i) => other.name === before[i]!.name);
-  });
-  if (fitting.length === 0) return 'the track list has changed in more than one way, so nobody can tell which track is new';
-  if (fitting.length === 1) return fitting[0]!;
-  const [was, ...more] = before.filter((track) => track.selected);
-  const [is, ...others] = after.filter((track) => track.selected);
-  if (was && is && !more.length && !others.length && is.number === was.number + 1 && fitting.includes(is)) return is;
-  return `tracks ${fitting.map((track) => track.number).join(' and ')} have the same name, so nobody can tell which one is new`;
+  const [track, ...more] = after.filter((one) => one.selected);
+  const rest = after.filter((one) => one !== track);
+  if (rest.length !== before.length || rest.some((one, i) => one.name !== before[i]!.name)) {
+    return 'the track list has changed in another way than by one new, selected track';
+  }
+  const below = before.find((one) => one.selected)?.number ?? 0;
+  if (!track || more.length || track.number !== below + 1) return 'the one selected track is not where a new one would be, so nobody can tell which is new';
+  return track;
+}
+
+/** Whether this is the same project. All songs that were never saved have `null`, so there the title has to tell. Not knowing is a no. */
+export function sameProject(one: Front, other: Front): boolean {
+  if (one.project === undefined || one.project !== other.project) return false;
+  return one.project !== null || (one.title !== undefined && one.title === other.title);
 }
 
 function pause(clock: Clock, ms: number): Promise<void> {
