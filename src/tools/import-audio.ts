@@ -76,7 +76,7 @@ async function lookAt({ files, tempo }: Args, listen: Listen): Promise<Look> {
 }
 
 /** Logic's windows, as far as this tool needs them. */
-type AudioUi = FilesUi & Required<Pick<UiWire, 'tempo' | 'regions'>>;
+type AudioUi = FilesUi<'file'> & Required<Pick<UiWire, 'tempo' | 'regions'>>;
 export const canImportAudio = (ui: UiWire | undefined): ui is AudioUi => ui?.tempo !== undefined && ui.regions !== undefined && ui.dialog?.file !== undefined;
 
 /** Where one file is now, and where it ends in Logic's own words. */
@@ -84,7 +84,7 @@ interface Placed { title: string; number: number; end: string }
 
 export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw = () => {}, listen: Listen = measureAll): Tool {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
-  const { opened, choose, letGo } = fileWindow(ui, clock);
+  const { opened, choose, letGo } = fileWindow(ui, clock, (...what) => ui.dialog.file(...what));
 
   /** Throws, with nothing pressed, if anything speaks against bringing in one more file now. */
   const mayGoOn = async ({ tempo }: Args, titles: string[]): Promise<Front> => {

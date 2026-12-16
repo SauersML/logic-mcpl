@@ -7,7 +7,8 @@
  */
 import type { Clock, Control, DialogUi } from '../wires.js';
 
-const PARTS = '/Music/Logic/logic-mcpl parts';
+/** Where the MIDI files go that we write ourselves. */
+export const PARTS = '/Music/Logic/logic-mcpl parts';
 
 export class SimImport implements DialogUi {
   /** Where it stands, which other folders it offers, and what is in each. A test may change it. */

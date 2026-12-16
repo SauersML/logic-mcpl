@@ -203,11 +203,13 @@ function notReady({ transport: { state, cycle, click } }: Session, soloed: boole
 }
 
 /** `soloed`: whether any track is, in sight or not. */
-export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: () => Session, soloed: () => boolean | undefined, news: NewsStand, { folder, left, disk = realDisk }: {
+export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: () => Session, soloed: () => boolean | undefined, news: NewsStand, { folder, left, disk = realDisk, about }: {
   folder: string;
   /** Aborted when the client has left. */
   left: AbortSignal;
   disk?: Disk;
+  /** What everybody has to know about every file here. */
+  about?: string;
 }): Tool {
   /** Ends the watch over the last bounce, if that is still to come. */
   let forget = new AbortController();
@@ -231,7 +233,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     });
     let notes: string[];
     try {
-      notes = await press(goal, bars, { dialog, clock, cancelled }, disk);
+      notes = [...(about ? [about] : []), ...await press(goal, bars, { dialog, clock, cancelled }, disk)];
     } catch (error) {
       if (!(error instanceof YourTurn)) throw error;
       if (cancelled.aborted) {

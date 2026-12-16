@@ -24,10 +24,10 @@ type Served = NonNullable<Parameters<typeof serve>[2]>;
 /** An agent and a person at the same simulated Logic. The agent has only what a client has. */
 export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { tracks: ['Drums', 'Bass'], tempo: 120 }, bounces?: Served['bounces'], prepare?: (logic: SimLogic) => void, more: Served = {}) {
   const logic = new SimLogic(options);
+  logic.imports.folder = '/Music/Logic';
   prepare?.(logic);
   const up = new PassThrough();
   const down = new PassThrough();
-  logic.imports.folder = '/Music/Logic';
   /** MIDI files of the person's. */
   const files = new Map<string, Uint8Array>();
   const read = async (path: string) => files.get(path) ?? Promise.reject(new Error('there is no such file'));

@@ -94,6 +94,15 @@ export class Server {
     return this.tools.has(tool);
   }
 
+  /** For a tool that is made of others: runs one of them within its own turn, on the terms that hold for everybody. */
+  async within(name: string, args: object, cancelled: AbortSignal): Promise<Answer> {
+    const tool = this.tools.get(name);
+    if (!tool) throw new Error(`There is no ${name} here. Nothing was done.`);
+    refuseIf(validateJson(schemaOf(tool), args));
+    refuseIf(cancelled.aborted ? 'Cancelled' : tool.effect === 'reads' || tool.checksItself ? undefined : this.about.whyNoEdits());
+    return tool.run(args, cancelled);
+  }
+
   /** An edit is running or waiting. It may be playing notes, and whatever takes long would make them late. */
   get isEditing(): boolean {
     return this.editing > 0;

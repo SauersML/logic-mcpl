@@ -22,11 +22,12 @@ test('what nobody has tried in the real Logic is there only for whoever tries it
     const { ui, close } = await cardboard();
     process.env.LOGIC_MCPL_UNTRIED = before;
     close();
-    return [ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.dialog?.file && 'import'].filter(Boolean).join();
+    return [ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.dialog?.file && 'import', ui!.dialog?.midi && 'notes'].filter(Boolean).join();
   };
   assert.equal(await there(''), '');
   assert.equal(await there('sound,import'), 'sound,import');
   assert.equal(await there('do'), 'do');
+  assert.equal(await there('notes'), 'notes');
 });
 
 test('the helper works out times, packets and pieces of SysEx', () => {
@@ -36,6 +37,11 @@ test('the helper works out times, packets and pieces of SysEx', () => {
 
 test('the helper reads a channel strip and chooses in its menus', () => {
   const { status, stderr } = spawnSync('python3', [here('./slots_test.py')], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+});
+
+test('sounds for Patina Test are put into one folder, and can all be taken back', () => {
+  const { status, stderr } = spawnSync('python3', [here('./presets_test.py')], { encoding: 'utf8' });
   assert.equal(status, 0, stderr);
 });
 

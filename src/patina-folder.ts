@@ -22,7 +22,7 @@ export interface PatinaSong {
   /** Tempos, time signature and markers. */
   frame: Frame;
   tracks: PatinaTrack[];
-  /** What Patina does to the whole song and Logic won't, in Patina's words. */
+  /** What Patina does to the whole song and Logic won't, in Patina's words. And its room, which nothing here can build yet. */
   leftOut: string[];
 }
 
@@ -54,20 +54,26 @@ export interface Printed {
 /** An Audio Unit, by its three codes of four letters, and by where it is in Logic's menu: under its maker's name, with its own. */
 export interface PlugIn { type: string; subtype: string; maker: string; makerName: string; name: string }
 
-/** A knob that moves. */
+/** A knob that moves, of the plug-in or of the track itself. */
 export interface Lane {
-  /** What the plug-in calls it. */
+  /** The track's fader or pan, and no knob of its plug-in. */
+  on?: 'strip';
+  /** What the plug-in calls it, "Filter Cutoff". On the strip: "volume", in dB, or "pan", from -64 to 63. */
   knob: string;
   id: string;
   unit?: string;
-  /** [tick from bar 1, value], one after the other. Between two of them it goes in a straight line, so a jump is two that are one tick apart. */
+  /**
+   * [tick from bar 1, value], one after the other. Between two of them it goes in a straight line, so a jump is two that are
+   * one tick apart. If the knob stands somewhere else before the first point, that is in here too, from tick 0 on.
+   */
   points: [at: number, value: number][];
 }
 
 export const isPlayed = (track: PatinaTrack): track is PatinaTrack & Played => 'notes' in track;
 
-/** As many as logic_automate draws in one line. */
+/** As many as logic_automate draws in one line. If it begins later than the song, one is for how it was before. */
 const MOST_POINTS = 48;
+const cornersOf = ({ points }: Lane) => points.length + Number(points[0]![0] > 0);
 const VERSION = 1;
 
 /** Reads all of it. Rejects, saying where, if a part is missing or not as agreed. */
@@ -75,7 +81,7 @@ export async function readPatina(folder: string): Promise<PatinaSong> {
   if (!isAbsolute(folder)) throw new Error('Its path has to begin with "/"');
   const all = await contentsOf(join(folder, 'song.json'));
   if (all.version !== VERSION) throw new Error(`song.json is written in version ${JSON.stringify(all.version)}, and only version ${VERSION} is known here`);
-  const song = new Fields(all, 'song.json', ['version', 'name', 'bars', 'midi', 'tracks', 'leftOut']);
+  const song = new Fields(all, 'song.json', ['version', 'name', 'bars', 'midi', 'tracks', 'room', 'leftOut']);
   const name = song.text('name'), bars = song.whole('bars', 1, 9999);
   const midi = await song.file('midi', folder);
   const { frame, parts } = await partsOf(midi);
@@ -89,7 +95,9 @@ export async function readPatina(folder: string): Promise<PatinaSong> {
   if (tracks.length === 0) throw new Error('song.json has no tracks');
   const nobodys = [...parts.keys()].filter((part) => !tracks.some((track) => isPlayed(track) && track.name === part));
   if (nobodys.length) throw new Error(`song.mid has notes for ${nobodys.map((part) => quoted(part, 60)).join(', ')}, and song.json has no such track with notes`);
-  return { name, bars, midi, frame, tracks, leftOut: song.leftOut() };
+  if (all.room !== undefined && (typeof all.room !== 'object' || all.room === null)) song.wrong('room', 'an object');
+  // the reverb, echo, tape and so on that all tracks share: in Logic it would take a bus of its own
+  return { name, bars, midi, frame, tracks, leftOut: [...song.leftOut(), ...(all.room ? ["the song's room"] : [])] };
 }
 
 async function trackOf(one: unknown, where: string, folder: string, parts: Map<string, MidiTrack>, end: number): Promise<PatinaTrack> {
@@ -107,14 +115,18 @@ async function trackOf(one: unknown, where: string, folder: string, parts: Map<s
     const four = plugIn.text(key);
     return /^[ -~]{4}$/.test(four) ? four : plugIn.wrong(key, 'four letters');
   };
-  const lanes = track.list('lanes', []).map((lane, i) => new Fields(lane, `${track.where}, lane ${i + 1}`, ['knob', 'id', 'unit', 'points']));
+  const lanes = track.list('lanes', []).map((lane, i) => new Fields(lane, `${track.where}, lane ${i + 1}`, ['on', 'knob', 'id', 'unit', 'start', 'points']));
+  const lines = lanes.map((lane) => laneOf(lane, end)), short = lines.filter((line) => cornersOf(line) <= MOST_POINTS);
   return {
     ...common,
-    leftOut: track.leftOut(plugIn, ...lanes),
+    leftOut: [
+      ...track.leftOut(plugIn, ...lanes),
+      ...lines.filter((line) => !short.includes(line)).map((line) => `how ${quoted(line.knob, 40)} moves (${cornersOf(line)} corners, and a line here has at most ${MOST_POINTS})`),
+    ],
     notes: part.notes.length,
     plugIn: { type: code('type'), subtype: code('subtype'), maker: code('maker'), makerName: plugIn.text('makerName'), name: plugIn.text('name') },
     sound: await track.file('sound', folder),
-    lanes: lanes.map((lane) => laneOf(lane, end)),
+    lanes: short,
   };
 }
 
@@ -126,9 +138,13 @@ function laneOf(lane: Fields, end: number): Lane {
     if ((at as number) <= before || (at as number) > end) return lane.wrong('points', `ticks from 0 to ${end} that go up, which point ${i + 1} doesn't`);
     return [at as number, value] as [number, number];
   });
-  if (points.length === 0 || points.length > MOST_POINTS) return lane.wrong('points', `1 to ${MOST_POINTS} of them, and there are ${points.length}`);
-  const unit = lane.values.unit === undefined ? undefined : lane.text('unit');
-  return { knob: lane.text('knob'), id: lane.text('id'), ...(unit !== undefined && { unit }), points };
+  if (!points.length) return lane.wrong('points', 'at least one');
+  const start = lane.values.start === undefined ? points[0]![1] : lane.number('start'), [first, value] = points[0]!;
+  if (first > 0 && start !== value) points.unshift([0, start], ...(first > 1 ? [[first - 1, start] as [number, number]] : []));
+  const { on, unit: asked } = lane.values, unit = asked === undefined ? undefined : lane.text('unit'), knob = lane.text('knob');
+  if (on !== undefined && on !== 'strip') return lane.wrong('on', '"strip", or left out');
+  if (on && knob !== 'volume' && knob !== 'pan') return lane.wrong('knob', '"volume" or "pan" on the strip');
+  return { ...(on && { on }), knob, id: lane.text('id'), ...(unit !== undefined && { unit }), points };
 }
 
 /** The tracks of the MIDI file that have notes, by name. */

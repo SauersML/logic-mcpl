@@ -23,8 +23,8 @@ const OURS: [RegExp, string][] = [
   [/^File > Import > Audio File$/, 'logic_import_audio'],
   [/^Track > (?:.* > )?New Software Instrument Track$/, 'logic_add_track'],
   [/^(?:View|Mix|Window) > (?:Show|Hide|Open) (?:Mixer|Piano Roll|Smart Controls|Automation)$/, 'logic_show'],
-  // Whatever begins or ends a take. "Play From Selected Region" and its like only set where playing begins.
-  [/> (?:Play|Stop|Pause|Record|Record Toggle|Record Repeat|Capture as Recording|Flashback Capture)$/, 'logic_transport'],
+  // Whatever begins or ends a take. But "Stop Button Options > Stop" and its like only set what a button does [measured].
+  [/^(?!.* Button Options >).*> (?:Play|Stop|Pause|Record|Record Toggle|Record Repeat|Capture as Recording|Flashback Capture)$/, 'logic_transport'],
 ];
 
 const NEVER: [RegExp, string][] = [
@@ -33,7 +33,7 @@ const NEVER: [RegExp, string][] = [
   [/^Logic Pro > (?:Quit|Services|Provide|Privacy|Hide|Show All)|My Info$|^File > Open Recent > Clear/, 'it is about more than this song'],
   [/\b(?:relocat|mov)\w* .*\blibrary\b|^Logic Pro > .*\breset\b/i, 'it is about the whole of Logic on this Mac, and no Undo brings it back'],
   [/Control Surfaces|Controller Assignments|Key Commands|EuControl|Rebuild Defaults|Automation Quick Access/, "it is about how the person's keys and controllers work, and we reach Logic through them ourselves"],
-  [/^Help >/, 'it opens pages for a person to read'],
+  [/^Help >|^Logic Pro > Learn About\b/, 'it opens pages for a person to read'],
   [/^(?!File).* > (?:Rename|Search and)\b/, 'it opens a field for typing, and until somebody types and presses Return, nothing else works'],
   [/> (?:Show Musical Typing|Start Dictation|Emoji & Symbols)$/, "the person's keyboard would do something else then"],
   [/^View > Hide Control Bar$/, 'we read there where the song is and whether it plays'],
@@ -44,9 +44,11 @@ const SPECIAL: [RegExp, string][] = [
   [/^File > Revert to\b/, 'everything since that saved version is gone for good, and no Undo brings it back'],
   [/^File > Open Recent >/, 'it opens another song, and the one that is open now may be closed for it'],
   [/^(?:View > (?:Enter|Exit) Full Screen|Window > (?:Full Screen Tile|Minimize)\b)/, "the song's window may be out of our sight afterwards"],
+  [/^Window > Cycle Through\b/, 'it brings another window to the front, perhaps another song'],
   [/^Mix > Move (?:Track )?Automation with Regions >/, 'it is a setting that stays, and it changes what later moves do'],
   [/^Record >/, 'it is a setting that stays, and it changes what later recordings do'],
   [/^Mix > Autoselect\b/, 'it is a setting that stays'],
+  [/^Navigate > (?:(?:Play|Stop) Button Options|Auto Set Locators) >/, 'it is a setting that stays, and it changes what Play, Stop or a selection do later'],
   // They change nothing by themselves. But nobody has tried yet whether our tools take such a window for a question, and then refuse everything.
   [/^(?:File > Project Settings|Logic Pro > Settings) > (?!Import)/, 'it opens a window with settings, and until that is closed again our tools may not work'],
 ];
@@ -61,7 +63,7 @@ const TAKES: [RegExp, string][] = [
   [/\bclose\b|\bquit\b/i, 'it closes something'],
 ];
 /** Then what is easily taken back, or only changes what one sees. Only the command's own name counts, not the menu it is in. */
-const EASY = /^(?:show|hide|unhide|open|zoom|scroll|select|deselect|invert|toggle hide|go to|new|create|copy|duplicate|repeat|split|move|nudge|rotate|slip|transpose|paste|mute|unmute|solo|enable|disable|set|insert|add|assign|color|quantize|loop|snap|configure|bring|cycle through)\b/i;
+const EASY = /^(?:show|hide|unhide|open|zoom|scroll|select|deselect|invert|toggle hide|go to|new|create|copy|duplicate|repeat|split|move|nudge|rotate|slip|transpose|paste|mute|unmute|solo|enable|disable|set|insert|add|assign|color|quantize|loop|snap|configure|bring)\b/i;
 /** Names that say nothing without their menu [measured, or from Logic's own list of its commands]. */
 const KNOWN = [
   /^Edit > Select(?: Tracks)? > (?:all|muted|overlapped|same|same-colored|empty|smpte-locked|similar|equal|next|previous|highest|lowest|folder|midi|instrument|audio|aux|drummer|frozen|soloed|sub|summing)\b/i,

@@ -14,10 +14,10 @@ const OPENS_MS = [500, 1000, 2000];
 /** Guess. How long the window needs to show another folder, or to go. */
 const SETTLE_MS = 500;
 
-export type FilesUi = UiWire & { dialog: DialogUi & Required<Pick<DialogUi, 'file'>> };
+export type FilesUi<K extends 'file' | 'midi'> = UiWire & { dialog: DialogUi & Required<Pick<DialogUi, K>> };
 
-/** Logic's window for bringing in one file, after our own press has opened it. */
-export function fileWindow(ui: FilesUi, clock: Clock) {
+/** Logic's window for bringing in one file, after our own press has opened it. `bring`: dialog.file for audio, dialog.midi for notes. */
+export function fileWindow(ui: UiWire & { dialog: DialogUi }, clock: Clock, bring: NonNullable<DialogUi['file']>) {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
 
   /** The window as it is now, and nothing if it isn't that. */
@@ -41,12 +41,12 @@ export function fileWindow(ui: FilesUi, clock: Clock) {
     async choose(shown: Control[], file: string): Promise<void> {
       const folder = basename(dirname(file));
       const where = one(shown, LOGIC.where)!;
-      if (plain(String(shown[where]!.value)) === plain(folder)) return void await ui.dialog.file(shown, file);
+      if (plain(String(shown[where]!.value)) === plain(folder)) return void await bring(shown, file);
       if (await ui.dialog.set(shown, where, folder).then(() => true, () => false)) {
         await pause(SETTLE_MS);
-        return void await ui.dialog.file(await look() ?? shown, file);
+        return void await bring(await look() ?? shown, file);
       }
-      await ui.dialog.file(shown, file); // it isn't offered, but it may lie in the folder that is shown
+      await bring(shown, file); // it isn't offered, but it may lie in the folder that is shown
     },
 
     /** Presses Cancel in it, once. Whether nothing is open any more. */

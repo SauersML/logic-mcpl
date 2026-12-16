@@ -40,6 +40,8 @@ export class SimSongs implements DialogUi, Shelf {
   /** Logic shows this instead of doing what it should: a question, or with `busy` a window that shows how far it is. */
   shows?: string;
   busy?: string;
+  /** The pictures of its window that Logic puts into a song. None here unless a test has some. */
+  picture?: Shelf['picture'];
   /** Every button that was pressed. */
   readonly pressed: string[] = [];
   open?: 'question' | 'busy' | 'save';

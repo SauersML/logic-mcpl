@@ -58,6 +58,7 @@ test('in the pretended Logic a newcomer writes, mixes and bounces, and the numbe
   assert.match(look, /^"Pretended song"[^]*No tracks/);
   assert.match(await ask('logic_write_part', { part: '1-2 | C3 . E3 . | [C3 E3 G3] {Am} _ . |' }), /^\d+ notes are on track 1/);
   const one = await ask('logic_bounce', { name: 'One', lastBar: 2 });
+  assert.match(one, /\nThese are plain, quiet tones and not the instruments\./);
   assert.match(one, /One\.wav": 4\.0 s, stereo, 44\.1 kHz\. Peak -/); // two bars at 120
   assert.match(await ask('logic_set_track', { track: 1, name: 'Inst 1', volumeDb: -12 }), /volume -12\.0 dB/);
   const two = await ask('logic_bounce', { name: 'Two', lastBar: 2 });
@@ -92,5 +93,13 @@ test('a new song there keeps its time signature and its tempos, also in the boun
   assert.match(await ask('logic_new_song', { name: 'Another' }), /^"Waltz" has something unsaved, so it stays open\. logic_save saves it/);
   assert.match(await ask('logic_save'), /^Saved "Waltz"/);
   assert.match(await ask('logic_new_song', { name: 'Another' }), /^Made "Another"/);
+  await leave();
+});
+
+test('a part can still be written after a Patina song has brought in its sound files', async (t) => {
+  const { ask, leave } = await visit(t);
+  const path = fileURLToPath(new URL('./pad-and-sub', import.meta.url));
+  assert.match(await ask('logic_open_patina_song', { path }), /\nAll 3 tracks of Patina's song are in it now/);
+  assert.match(await ask('logic_write_part', { part: 'time 7/4\n1 | C3 . E3 . G3 _ . |' }), /^3 notes are on track \d/); // the import window goes to another folder for that
   await leave();
 });

@@ -74,10 +74,11 @@ export interface UiWire {
    * one selected track, on the terms of menu(). Says which one the lane shows
    * afterwards, by the name it has there ("Volume"); undefined if that can't be
    * read. It stays shown: the person is to see it. For a knob, `plugin` is the
-   * plug-in it belongs to, because two on a track can each have a "Mix". It
+   * plug-in it belongs to, because two on a track can each have a "Mix", and
+   * `slot` is its place from the top if two have that name as well. It
    * rejects if it can't tell which of them it would show.
    */
-  lane?(seen: Front, parameter: string, plugin?: string): Promise<string | undefined>;
+  lane?(seen: Front, parameter: string, plugin?: string, slot?: number): Promise<string | undefined>;
   /**
    * The regions in the tracks area, on the same terms; with a number only those
    * on that track. It rejects if one of them can't be read, or if that track
@@ -121,6 +122,8 @@ export interface UiWire {
    */
   open?(path: string, seen: Front): Promise<'pressed' | 'unknown'>;
   more?: MoreUi;
+  /** Missing in the real Logic. */
+  understudy?: Understudy;
   /** Missing where the slots of a channel strip can't be reached yet. */
   strip?: StripUi;
 }
@@ -146,11 +149,13 @@ export interface PlugInKnob {
   name: string;
   /** The title above it in the list. */
   under?: string;
-  /** macOS's word for it, without the "AX": Slider, PopUpButton, CheckBox. */
+  /** macOS's word for it, without the "AX": Slider, PopUpButton, CheckBox, RadioButton. */
   kind: string;
   value?: string | number | boolean;
   /** The value in Logic's own words: "640 Hz". */
   shows?: string;
+  /** What a RadioButton can be, all of it: Bypass, Active. */
+  choices?: string[];
   low?: number;
   high?: number;
   enabled?: boolean;
@@ -211,6 +216,29 @@ export interface MenuItem {
   mark?: string;
   /** Its shortcut, such as "⌥⌘S". People can change them. */
   keys?: string;
+}
+
+/** What is written on the selected track. */
+export interface Marks {
+  /** In ticks from bar 1. */
+  notes: { at: number; pitch: number }[];
+  /** The knobs of its plug-in that move. */
+  lines: { knob: string; points: [at: number, value: number][] }[];
+}
+
+/**
+ * What only the pretended Logic can do so far, each on the terms of menu() and
+ * for the one selected track. A part goes from here once one of our tools can
+ * play it in the real Logic.
+ */
+export interface Understudy {
+  look(seen: Front): Promise<Marks>;
+  /** Puts a sound where the plug-in's own menu offers it, and says where in that menu it is. Nothing happens in the song. */
+  offer(sound: string, plugIn: { makerName: string; name: string }, song: string): Promise<string[]>;
+  /** Puts the part of this name out of a MIDI file onto it, as one region with that name, where it is in the file. */
+  notes(seen: Front, file: string, part: string): Promise<'pressed' | 'unknown'>;
+  /** Draws a line for a knob of its plug-in, straight from point to point. Rejects if there is one. */
+  line(seen: Front, knob: string, points: [at: number, value: number][]): Promise<'pressed' | 'unknown'>;
 }
 
 export interface Region {
@@ -295,6 +323,8 @@ export interface DialogUi {
    * folder than before. What else is in a folder is never told.
    */
   file?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
+  /** The same for a MIDI file. It stands apart because each of the two is only offered once it has been tried in the real Logic. */
+  midi?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
 }
 
 /** What may stand between us and Logic on this Mac. */
