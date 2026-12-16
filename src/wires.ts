@@ -3,6 +3,8 @@
  * same three. Everything above this file runs unchanged on either.
  */
 
+import type { Track } from './logic.js';
+
 /** A pair of virtual MIDI ports: whole messages, one Uint8Array each. */
 export interface MidiWire {
   send(message: Uint8Array): void;
@@ -38,6 +40,14 @@ export interface UiWire {
    * Logic did not answer: it may have happened, so never press again.
    */
   menu(path: string[], seen: Front): Promise<'pressed' | 'unknown'>;
+  /**
+   * The track headers in Logic's window, read once from the top: number, full
+   * name, and which are selected, armed, muted and soloed. With the same care
+   * as front(), never on a timer; it rejects as menu() does if something else
+   * is in front. `all` is false if there may be more, as when someone starts
+   * typing: then it stops there. What could not be read is left out.
+   */
+  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean }>;
 }
 
 /** Time, so that tests can step it by hand and never really wait. */
