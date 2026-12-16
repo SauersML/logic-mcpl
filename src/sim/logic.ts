@@ -736,6 +736,7 @@ export class SimLogic {
       'Track > Delete Track': () => this.deleteTrack(),
       'Track > Create Track Stack…': () => this.openDialog('Create a Track Stack:', ['Cancel', 'Create'], 'Alert', (button) => button === 'Create' && this.stack()),
       'Edit > Transpose > +1 Semitone': () => this.transpose(),
+      'Edit > Undo …': () => {},
       'Edit > Delete': () => {}, // it acts on regions, and which ones are selected here nobody has said
       'Edit > Select > All': () => {}, // which regions are selected, nobody sees from outside
       'Navigate > Go To > Position…': () => this.openDialog('Go to Position', ['Cancel', 'OK']),
@@ -775,6 +776,7 @@ export class SimLogic {
       { path: ['File', 'Bounce', 'Project or Section…'], on: true, keys: '⌘B' },
       { path: ['File', 'Share', 'Mail…'], on: true },
       { path: ['Edit', this.vague ? 'Undo' : this.step ? `Undo ${this.step.name}` : 'Can’t Undo'], on: this.vague || this.step !== undefined, keys: '⌘Z' },
+      { path: ['Edit', 'Undo …'], on: true, keys: '⌃⌥⌘Z' }, // so in Logic 13.0.1 [measured]; what it does, nobody knows
       { path: ['Edit', 'Delete'], on: true, keys: '⌫' },
       { path: ['Edit', 'Select', 'All'], on: true, keys: '⌘A' },
       { path: ['Edit', 'Transpose', '+1 Semitone'], on: track },

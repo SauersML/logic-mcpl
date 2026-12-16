@@ -148,7 +148,10 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
       if (care.kind === 'ours' && server.has(care.tool)) throw new Error(`${name} has a tool of its own here: ${care.tool}. Nothing was pressed.`);
       if (care.kind === 'never') throw new Error(`${name} is for the person alone: ${care.because}. Tell them where it is. Nothing was pressed.`);
       if (!item.on) throw new Error(`${name} is greyed out in Logic now. That often means that nothing it could work on is selected, or that another part of the window has the keyboard. Nothing was pressed.`);
-      if (/^Edit > (?:Undo|Redo)$/.test(name)) throw new Error(`Logic's Edit menu doesn't say at the moment what ${item.path[1]} would act on, so nobody could agree to it. Nothing was pressed.`);
+      if (/^Edit > (?:Undo|Redo)(?: ?…)?$/.test(name)) { // "Undo …" stands below "Undo" [measured], and what it does nobody knows
+        const step = lastStep(before);
+        throw new Error(`Logic's Edit menu doesn't say at the moment what ${quoted(item.path[1]!, 20)} would act on, so nobody could agree to it.${step ? ` For the last step it has ${quoted(`Edit > Undo ${step}`, 100)}.` : ''} Nothing was pressed.`);
+      }
       if (care.kind !== 'free') {
         const target = `${name}${hits(item.path, before)}`;
         const because = care.kind === 'yes' ? care.because : 'it needs care';
@@ -200,7 +203,11 @@ function findItem(items: MenuItem[], asked: string, commands: () => Command[]): 
   const wanted = asked.split(/\s+>\s+/).map(plain);
   const ends = (path: string[], names: string[]) => names.length <= path.length && names.every((name, i) => plain(path[path.length - names.length + i]!) === name);
   const fits = items.filter(({ path }) => ends(path, wanted));
-  const found = fits.length > 1 ? fits.filter(({ path }) => path.length === wanted.length) : fits;
+  const whole = fits.length > 1 ? fits.filter(({ path }) => path.length === wanted.length) : fits;
+  // "Undo" and "Undo …" stand in the same menu [measured]. There, and only there, every letter counts.
+  const menuOf = ({ path }: MenuItem) => path.slice(0, -1).join(' > '), last = (name: string) => straight(name).toLowerCase().trim();
+  const twins = fits.length > 1 && fits.every((one) => menuOf(one) === menuOf(fits[0]!));
+  const found = twins ? fits.filter(({ path }) => last(path.at(-1)!) === last(asked.split(/\s+>\s+/).at(-1)!)) : whole;
   if (found.length === 1) return { item: found[0]! };
   if (fits.length) throw new Error(`Logic has that in more than one menu: ${fits.slice(0, 8).map(({ path }) => path.join(' > ')).join('; ')}. Say which. Nothing was pressed.`);
   // "Show Mixer" is called "Hide Mixer" while it is shown.

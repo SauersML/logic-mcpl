@@ -159,7 +159,11 @@ test('nothing is said to have happened when nothing is seen', async () => {
   assert.match(await ask({ command: '+1 Semitone' }), /^ERROR Unknown: .*still begins with "Undo Transpose"/); // twice the same step has the same name
   logic.vague = true;
   assert.match(await ask({ command: '+1 Semitone' }), /^ERROR Unknown: .*still begins with "Undo", and/);
-  assert.match(await ask({ command: 'Undo' }), /^ERROR Logic's Edit menu doesn't say at the moment what Undo would act on, so nobody could agree to it\. Nothing was pressed\.$/);
+  for (const command of ['Undo', 'Edit > Undo', 'Undo …']) {
+    assert.equal(await ask({ command }), `ERROR Logic's Edit menu doesn't say at the moment what "${command.replace('Edit > ', '')}" would act on, so nobody could agree to it. Nothing was pressed.`);
+  }
+  logic.vague = false;
+  assert.match(await ask({ command: 'Undo' }), /so nobody could agree to it\. For the last step it has "Edit > Undo Transpose"\. Nothing was pressed\.$/);
   song.transport.state = 'playing';
   assert.equal(await ask({ command: 'Show Tempo Track' }), 'ERROR Logic is playing; stop it first. Nothing was pressed.');
   assert.match(await ask({}), /^ERROR Give either a command/);
@@ -191,14 +195,14 @@ test('how careful to be with a command', () => {
   for (const title of ['Night Bus.logicx - Tracks', '']) assert.equal(careFor(['Window', 'Lid Closed.logicx - Tracks'], title).kind, 'yes', 'perhaps another song');
   const free = ['Edit > Select > All Following of Same Track', 'Edit > Select > Muted Regions', 'Edit > Select > Deselect All', 'Edit > Move > To Playhead', 'Track > New Tracks…', 'Track > Other > New Track With Same Channel',
     'Track > Global Tracks > Show Tempo Track', 'Track > Create Track Stack…', 'Track > Hide Selected Track', 'Track > Sort Tracks by > Track Name', 'Track > Assign Track Color…', 
-    'Mix > Create Automation > Create 1 Automation Point at Region Borders', 'View > Show Inspector', 'Window > Open Event List', 'Window > Open Audio File Editor', 'Edit > Transpose > -12 Semitones', 'Navigate > Go To > Next Marker', 'Navigate > Set Locators by Selection and Enable Cycle'];
-  const yes = ['Edit > Undo Move', 'Edit > Redo', 'Edit > Delete', 'Edit > Cut', 'Edit > Paste Replace', 'Edit > Join Regions/Notes', 'Edit > Delete Undo History', 'Track > Delete Unused Tracks', 'Track > Flatten Stack',
+    'Mix > Create Automation > Create 1 Automation Point at Region Borders', 'View > Show Inspector', 'Window > Open Event List', 'Window > Open Audio File Editor', 'Edit > Transpose > -12 Semitones', 'Navigate > Go To > Next Marker', 'Navigate > Set Locators by Selection and Enable Cycle', 'Navigate > Go To > Selection Start', 'Navigate > Create Marker'];
+  const yes = ['Record > Record Button Options > Record', 'Navigate > Stop Button Options > Stop', 'Navigate > Play Button Options > Play from Cycle Start', 'Navigate > Auto Set Locators > Enable Auto Set Locators', 'Edit > Undo …', 'Edit > Undo Move', 'Edit > Redo', 'Edit > Delete', 'Edit > Cut', 'Edit > Paste Replace', 'Edit > Join Regions/Notes', 'Edit > Delete Undo History', 'Track > Delete Unused Tracks', 'Track > Flatten Stack',
     'Track > Convert Folder Stack to Summing Stack', 'Track > Replace or Double Drum Track…', 'Mix > Delete Automation > Delete All Track Automation', 'Mix > Mastering Assistant…', 'Navigate > Delete Marker at Playhead Position',
     'File > Close Project', 'File > Save As…', 'File > Revert to > Saved\t\t12/15/26, 10:19:53 PM', 'File > Project Management > Clean Up…', 'File > Project Settings > Import Project Settings…', 'File > Import > MIDI File…',
     'File > Export > Selection as MIDI File…', 'File > Bounce > Track in Place…', 'File > Movie > Remove Movie', 'File > Project Management > Rename…', 'File > Something New', 'Logic Pro > Sound Library > Download All Available Sounds', 'Jam > Summon the Horns', 'File > Project Settings > Metronome…', 'Mix > Autoselect Automation Parameter in Read Mode',
     'Window > Summon the Horns', 'Mix > Create Track Automation > Summon the Horns', 'Edit > Select > Summon the Horns', 'View > Enter Full Screen', 'Window > Minimize All', 'Window > Cycle Through Windows', 'Window > Full Screen Tile > Left of Screen',
     'Mix > Move Track Automation with Regions > Always', 'Record > Overlapping Audio Recordings > Create Tracks', 'File > Open Recent > Night Bus.logicx', 'File > Export > Project as Final Cut Pro XML…'];
-  const never = ['File > Share > AirDrop…', 'File > Share > Song to Music…', 'File > Share > Anything Else', 'Logic Pro > Quit Logic Pro', 'Logic Pro > Settings > My Info…', 'Logic Pro > Control Surfaces > Bypass All Control Surfaces',
+  const never = ['Logic Pro > Learn About Apple Creator Studio…', 'File > Share > AirDrop…', 'File > Share > Song to Music…', 'File > Share > Anything Else', 'Logic Pro > Quit Logic Pro', 'Logic Pro > Settings > My Info…', 'Logic Pro > Control Surfaces > Bypass All Control Surfaces',
     'Logic Pro > Key Commands > Edit Assignments…', 'Help > Provide Feedback', 'Track > Rename Track', 'Navigate > Rename Marker',
     'Window > Show Musical Typing', 'View > Hide Control Bar', 'Mix > Enable Automation Quick Access', 'Mix > Search and Add Plug-in…', 'Track > Search and Select Track…', 'Logic Pro > Hide Others', 'File > Open Recent > Clear Menu',
     'Logic Pro > Sound Library > Relocate Sound Library…', 'Logic Pro > Settings > Reset All Settings Except Key Commands…', 'Edit > AutoFill > Passwords…', 'Edit > Start Dictation…'];
