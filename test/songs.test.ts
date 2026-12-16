@@ -4,13 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { SimLogic } from '../src/sim/logic.js';
-import { closeSong, openFile, saveSong, songDisk } from '../src/songs.js';
+import { closeSong, openFile, saveByClosing, saveSong, songDisk } from '../src/songs.js';
 import type { Front } from '../src/wires.js';
 
 const NIGHT_BUS = '/Music/Logic/Night Bus.logicx';
 const SONG = { tempo: 90, beats: 4, unit: 4, markers: [], tracks: 1 };
 
-/** A simulated Logic with "Night Bus" open, or no song, and the three steps. `lights`: what the SAVE light shows each time it is looked at, and then the last of them. */
+/** A simulated Logic with "Night Bus" open, or no song, and the steps. `lights`: what the SAVE light shows each time it is looked at, and then the last of them. */
 async function studio(open = true, lights: readonly (boolean | undefined)[] = []) {
   const left = [...lights];
   const logic = new SimLogic();
@@ -20,11 +20,14 @@ async function studio(open = true, lights: readonly (boolean | undefined)[] = []
   else songs.show(undefined, null, '');
   await clock.pass(1000);
   const stage = { ui: logic.wires.ui!, clock, disk: songs, unsaved: () => (left.length > 1 ? left.shift() : left[0]) };
-  const { signal } = new AbortController();
+  const caller = new AbortController(), { signal } = caller;
   const step = <T>(work: (seen: Front) => Promise<T>) => clock.finish(stage.ui.front().then(work), 120_000);
   return {
     logic, songs,
+    leave: () => caller.abort(),
     save: () => step((seen) => saveSong(stage, seen, signal)),
+    /** With Logic behind another program. */
+    saveBehind: () => { logic.behind = true; return step((seen) => saveByClosing(stage, seen, signal)); },
     close: () => step((seen) => closeSong(stage, seen, signal)),
     open: (path: string) => step((seen) => openFile(stage, path, seen, signal)),
   };
@@ -87,6 +90,58 @@ test('a saved song closes, and an unsaved one stays: its question gets Cancel an
   const calm = await studio();
   assert.deepEqual(await calm.close(), { typing: false, project: null, title: '', dialog: null });
   assert.deepEqual(calm.songs.pressed, []);
+});
+
+test('behind another program a song is saved by closing it, and it is open again afterwards', async () => {
+  const { logic, songs, leave, saveBehind } = await studio();
+  songs.edited = true;
+  logic.clock.after(600, leave); // whoever asked for it has gone, and it goes on to its end all the same
+  const { before, written } = await saveBehind();
+  assert.deepEqual([before, written, songs.pressed], [0, songs.files.get(NIGHT_BUS)!.written, ['Save']]);
+  assert.ok(written! > 1000);
+  assert.deepEqual([logic.front.project, songs.edited, logic.behind], [`${NIGHT_BUS}/`, false, true]);
+  await assert.rejects(saveBehind(), /^Error: Cancelled\. Nothing was done\.$/);
+
+  const calm = await studio(); // Logic asks nothing, so there was nothing to save
+  assert.deepEqual((({ before, written }) => [before, written])(await calm.saveBehind()), [0, undefined]);
+  assert.deepEqual([calm.songs.pressed, calm.logic.front.project], [[], `${NIGHT_BUS}/`]);
+});
+
+test('"Save" is pressed only in the one question about this song, and only where it can be opened again', async () => {
+  const { logic, songs, saveBehind } = await studio();
+  songs.edited = true;
+  for (const question of ['Do you want to save the changes made to the document “Porch.logicx“?', 'Night Bus is on a disk that is full. Save?']) {
+    songs.shows = question;
+    await assert.rejects(saveBehind(), /^Error: "Night Bus" is still open, because Logic asked: ".*" We answered Cancel, .*Nothing was done\.$/, question);
+  }
+  songs.shows = undefined;
+  assert.deepEqual([songs.pressed, songs.edited, songs.files.get(NIGHT_BUS)!.written], [['Cancel', 'Cancel'], true, 0]);
+  Object.assign(logic.wires.ui!, { open: undefined });
+  await assert.rejects(saveBehind(), /^Error: Logic is in the background, .* So "Night Bus" was not saved\. Nothing was done\.$/);
+
+  songs.put('/Music/Logic/Untitled.logicx', { song: SONG });
+  songs.show(SONG, '/Music/Logic/Untitled.logicx');
+  songs.edited = true;
+  await assert.rejects(saveBehind(), /^Error: "Untitled" has never been saved under a name of its own, .*Nothing was done\.$/);
+  assert.deepEqual([songs.pressed.length, logic.front.dialog, logic.front.project], [2, null, '/Music/Logic/Untitled.logicx/']);
+});
+
+test('if saving by closing stops half way, it is said what is saved and what is open', async () => {
+  const cases: [string, (all: Awaited<ReturnType<typeof studio>>) => void, RegExp][] = [
+    ['the disk shows nothing', ({ songs }) => { songs.savesMs = Infinity; }, /^Error: Unknown: "Night Bus" was asked to close, and "Save" was pressed once in Logic's question, but its file is from \d+ s ago, as before\. So it wasn't opened again\./],
+    ['the question stays', ({ songs }) => { songs.stubborn = 'Save'; }, /^Error: Unknown: "Night Bus" was asked to close, .* Now Logic shows a window: "Do you want to save .*" We pressed nothing in it\. The person has to look\.$/],
+    ['it doesn\'t come back', ({ songs }) => { songs.opensMs = Infinity; }, /^Error: Unknown: Logic was asked once to open .* Before that: "Night Bus" is saved and closed\.$/],
+    ['macOS doesn\'t open it', ({ logic }) => { logic.wires.ui!.open = async () => { throw new Error('macOS would not open it. Nothing was done.'); }; },
+      /^Error: Only in part: "Night Bus" is saved and closed, but it isn't open again: macOS would not open it\. logic_open_song opens it\.$/],
+  ];
+  for (const [what, spoil, why] of cases) {
+    const all = await studio();
+    all.songs.put(NIGHT_BUS, { song: SONG }); // now, because one that was written at 0 is empty
+    all.songs.edited = true;
+    spoil(all);
+    await assert.rejects(all.saveBehind(), why, what);
+    assert.deepEqual(all.songs.pressed, ['Save'], what);
+  }
 });
 
 test('a song that may still be open is not called closed', async () => {

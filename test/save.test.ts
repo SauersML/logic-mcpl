@@ -87,6 +87,35 @@ test('a grey Save is never taken for a saved song', async () => {
   await hangUp();
 });
 
+test('behind another program the song is closed with "Save" and opened again, and what was ours in it still is', async () => {
+  const { ask, hangUp, logic, songs, written } = await studio();
+  const waltz = '/Music/Logic/Waltz.logicx';
+  assert.match(await ask('logic_new_song', { name: 'Waltz', time: '3/4' }), /^Made "Waltz"/);
+  assert.match(await ask('logic_write_part', { part: 'time 3/4\n1-2 | C3 E3 G3 |' }), /^6 notes are on track 2/);
+  const before = written(waltz);
+  logic.behind = true;
+  assert.match(await ask('logic_save'), /^Saved "Waltz" where it was, "\/Music\/Logic\/Waltz\.logicx"\. Its file was written \d+ s ago, and the time before that \d+ s ago\.\nLogic is behind another program, and there it saves a song only when it closes\. So the song was closed with "Save" and opened again\. Another track may be selected now, the playhead may stand somewhere else, and Undo may not reach back to before that\.$/);
+  assert.ok(written(waltz) > before);
+  assert.deepEqual([logic.front.project, logic.behind, songs.edited, songs.pressed], [`${waltz}/`, true, false, ['Save', 'Save']]);
+  assert.match(await ask('logic_save'), /^There was nothing to save in "Waltz"\. Its file, .*, and the song closed without a question\.\nLogic is behind another program, .* So the song was closed and opened again\./);
+
+  logic.behind = false;
+  const { name } = logic.tracks[1]!;
+  assert.match(await ask('logic_remove_part', { track: 2, name }), /^Took back track 2 /);
+  await hangUp();
+});
+
+test('behind another program, too, somebody else\'s song is saved only with its name', async () => {
+  const { ask, hangUp, logic, songs, written } = await studio();
+  Object.assign(songs, { edited: true });
+  logic.behind = true;
+  const before = written(NIGHT_BUS);
+  assert.match(await ask('logic_save'), /^The open song is "Night Bus", and it wasn't made from here\. .*Nothing was done\.$/);
+  assert.deepEqual([written(NIGHT_BUS), songs.pressed, songs.edited], [before, [], true]);
+  assert.match(await ask('logic_save', { name: 'Night Bus' }), /^Saved "Night Bus" [^]* closed with "Save" and opened again\./);
+  await hangUp();
+});
+
 test('a save that the disk doesn\'t show is an unknown one', async () => {
   const { ask, hangUp, logic, songs } = await studio();
   songs.edited = true;

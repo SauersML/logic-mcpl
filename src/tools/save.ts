@@ -1,16 +1,17 @@
 import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { Answer, Tool } from '../server.js';
-import { neverSaved, saveSong, songIn, until } from '../songs.js';
+import { neverSaved, saveByClosing, saveSong, songIn, tracksOf, until } from '../songs.js';
 import type { OurSongs, Stage } from '../songs.js';
 import { duration, quoted } from '../view.js';
+import type { Saw } from './add-track.js';
 import { reasonOf } from './bounce.js';
 
 /** Guess: how long after the song itself its picture may come. */
 const PICTURE_MS = 3000;
 
 /** Saves the open song into its own file, and nowhere else. */
-export function saveTool(stage: Stage, session: () => Session, ours: OurSongs): Tool {
+export function saveTool(stage: Stage, session: () => Session, ours: OurSongs, saw: Saw): Tool {
   const { disk, clock } = stage;
   /** The words are right without a picture, too, so a missing one is no error. */
   const withPicture = async (said: string, path: string, since: number, cancelled: AbortSignal): Promise<Answer> => {
@@ -29,7 +30,8 @@ export function saveTool(stage: Stage, session: () => Session, ours: OurSongs): 
     name: 'logic_save',
     description: 'Save the open song where it already is. A song made with logic_new_song since this server started needs nothing more. '
       + "Any other is somebody's own, and this writes over what they saved last: only if they have asked for it, and with the song's name. "
-      + "Logic must be stopped. A song that has never been saved can't be saved from here yet.",
+      + 'Logic must be stopped. While the person works in another program, Logic saves a song only when it closes: then the song is closed with "Save" and opened again, and the answer says so. '
+      + "A song that has never been saved can't be saved from here yet.",
     effect: 'edits',
     args: {
       name: { type: 'string', minLength: 1, description: 'The name of the open song, as a check. Only for one that was not made from here' },
@@ -47,11 +49,17 @@ export function saveTool(stage: Stage, session: () => Session, ours: OurSongs): 
           throw new Error(`The open song is ${called}, and it wasn't made from here. If the person wants it saved, call again with name: ${called}. Nothing was done.`);
         }
       }
-      const { path, before, written, asked } = await saveSong(stage, seen, cancelled);
+      const behind = seen.background === true;
+      const { path, before, written, asked } = await (behind ? saveByClosing : saveSong)(stage, seen, cancelled);
+      const list = behind ? await tracksOf(stage, path, saw, true, cancelled) : undefined;
       const ago = (at: number) => `${duration(Math.max(0, disk.now() - at))} ago`;
-      const said = written === undefined
-        ? `There was nothing to save in ${quoted(open!, 100)}. Its file, ${quoted(path, 300)}, was written ${ago(before)}, and Logic's SAVE light was dark before Save was pressed and ever since.`
-        : `Saved ${quoted(open!, 100)} where it was, ${quoted(path, 300)}. Its file was written ${ago(written)}, and the time before that ${ago(before)}.`;
+      const said = [
+        written === undefined
+          ? `There was nothing to save in ${quoted(open!, 100)}. Its file, ${quoted(path, 300)}, was written ${ago(before)}, and ${behind ? 'the song closed without a question' : "Logic's SAVE light was dark before Save was pressed and ever since"}.`
+          : `Saved ${quoted(open!, 100)} where it was, ${quoted(path, 300)}. Its file was written ${ago(written)}, and the time before that ${ago(before)}.`,
+        ...(behind ? [`Logic is behind another program, and there it saves a song only when it closes. So the song was closed${written === undefined ? '' : ' with "Save"'} and opened again. `
+          + `Another track may be selected now, the playhead may stand somewhere else, and Undo may not reach back to before that.${list ? '' : " Its tracks couldn't be read yet; logic_session shows them."}`] : []),
+      ].join('\n');
       return picture ? withPicture(said, path, asked, cancelled) : said;
     },
   };

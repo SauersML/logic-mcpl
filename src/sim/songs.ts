@@ -3,9 +3,9 @@
  * lie on. [measured] in Logic 13.0.1: a MIDI file brings its tempo, time
  * signature and markers; Logic makes a song "Untitled" of it, with a file of
  * its own, and a track "GM Device 1" of a track with notes; a saved song
- * closes without a question; what the save window is made of. The texts of its
- * questions are from Logic's own files. Their buttons, and all times, are a
- * [guess].
+ * closes without a question, and one with changes asks, and "Save" then writes
+ * and closes it; what the save window is made of. The texts of its questions
+ * are from Logic's own files. All times are a [guess].
  */
 import type { Times } from '../songs.js';
 import type { TimeLine } from '../timeline.js';
@@ -185,7 +185,14 @@ export class SimSongs implements DialogUi, Shelf {
     const { open } = this;
     this.clock.after(300, () => {
       this.to(undefined, null);
-      if (name !== 'Save' || open !== 'save') return; // only a person may answer a question in another way than by Cancel
+      if (name !== 'Save') return;
+      if (open === 'question') {
+        // What "Save" does in any other question, and with a song that has no name yet, nobody has seen.
+        if (this.shows || !this.edited || /^Untitled/.test(this.front.title!)) return;
+        this.save();
+        this.clock.after(Number.isFinite(this.savesMs) ? this.savesMs : 0, () => this.show(undefined, null, ''));
+        return;
+      }
       const { song } = this.files.get(this.front.project!.replace(/\/$/, ''))!;
       const path = `/Music/${this.where}/${this.name}.logicx`;
       this.front.project = `${path}/`;

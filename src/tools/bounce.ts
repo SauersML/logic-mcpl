@@ -49,7 +49,7 @@ const LOGIC = {
     { kind: 'CheckBox', name: 'Add to Project', to: false },
     { kind: 'CheckBox', name: 'Add to Apple Music Library', to: false },
   ],
-  /** Instead of 24-bit, if it was asked for. Others have seen it in Logic on the Mac; these exact words are a [guess]. */
+  /** Instead of 24-bit, if it was asked for [measured: the pop-up has 8-bit, 16-bit, 24-bit and this]. */
   float: { name: 'Bit Depth:', to: '32-bit float' },
   /**
    * The pop-up has no name and comes right after this text [measured]. In real

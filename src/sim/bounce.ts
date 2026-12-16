@@ -10,7 +10,7 @@ export interface SimBounced { name: string; where: string; settings: Record<stri
 
 const ITEMS: Record<string, string[]> = {
   'File Type:': ['AIFF', 'WAVE', 'CAF'],
-  'Bit Depth:': ['16-bit', '24-bit', '32-bit float'],
+  'Bit Depth:': ['8-bit', '16-bit', '24-bit', '32-bit float'],
   'Sample Rate:': ['44.1 kHz', '48 kHz', '96 kHz'],
   'Format:': ['Split', 'Interleaved'],
   'Dithering:': ['None', 'POW-r #1 (Dithering)'],

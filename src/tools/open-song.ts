@@ -2,16 +2,13 @@ import { basename, isAbsolute, join } from 'node:path';
 import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { Tool } from '../server.js';
-import { isSong, makeWay, openFile, openNow, until } from '../songs.js';
+import { isSong, makeWay, openFile, openNow, tracksOf } from '../songs.js';
 import type { OurSongs } from '../songs.js';
 import { duration, quoted } from '../view.js';
 import type { Clock, UiWire } from '../wires.js';
 import type { Saw } from './add-track.js';
 import { reasonOf } from './bounce.js';
 import type { Saved, Shelf } from './new-song.js';
-
-/** Guess. How long after a song is open its tracks may still be missing. */
-const LISTS_MS = 5000;
 
 type List = Awaited<ReturnType<UiWire['tracks']>>;
 
@@ -76,12 +73,7 @@ export function openSongTool({ ui, clock }: { ui: UiWire; clock: Clock }, sessio
         throw new Error(/^Unknown: /.test(message) ? `${message}${closed}` : `Only in part:${closed} But ${called} isn't open: ${reasonOf(message)}.`);
       });
 
-      const list = await until(clock, LISTS_MS, cancelled, async () => {
-        const front = await ui.front(), now = isSong(front, path) ? await ui.tracks(front) : undefined;
-        if (!now?.all || !now.tracks.length) return undefined;
-        saw(front, now, false);
-        return now;
-      });
+      const list = await tracksOf(stage, path, saw, false, cancelled);
       // Logic never tells us a song's tempo. Its file does.
       const saved = await shelf.read(path, []).catch(() => undefined), moves = (saved?.tempos?.length ?? 1) > 1;
       if (saved) told(moves ? { ...saved, tempo: undefined } : saved); // no single tempo is right for the song then
