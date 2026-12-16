@@ -143,6 +143,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     roll: (seen) => ask<Roll | null>({ do: 'roll', seen }),
     // logic_remove_part.
     ...(untried.has('remove') && { tracksBehind: (seen: Front) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen, behind: true }) }),
+    // logic_set_track's newName, and the name of a new part's track. runs/names/try_name.py asks the real Logic whether the field takes one.
+    ...(untried.has('rename') && { rename: (seen: Front, track: { number: number; name: string }, to: string) => ask<'pressed' | 'unknown'>({ do: 'rename', seen, track, to }, 'unknown') }),
     // logic_read_part.
     ...(untried.has('read') && {
       events: (seen: Front, piece?: EventPiece) => ask<EventList | null>({ do: 'events', seen, piece }),
@@ -151,6 +153,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     }),
     panes: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['panes']>>>>({ do: 'panes', seen }),
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
+    // For replace and onTop. Whoever believes a wrong "Overlap" could lose a region, so this opens only once somebody has compared it with the screen in two modes.
+    ...(untried.has('drag') && { drag: async (seen: Front) => (await ask<string | null>({ do: 'drag', seen })) ?? undefined }),
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
     photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
     // slots.py and logic_sound.
@@ -160,6 +164,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       load: (seen, slot, item) => ask<Loaded>({ do: 'load', seen, slot, item }, { took: 'unknown' }),
       // logic_effect.
       ...(untried.has('effects') && { add: (seen: Front, slot: { track: string; effects: string[] }, item: string[]) => ask<'pressed' | 'unknown'>({ do: 'add', seen, slot, item }, 'unknown') }),
+      // Its remove: true, which needs `effects` as well. The word `remove` is logic_remove_part's.
+      ...(untried.has('out') && { remove: (seen: Front, slot: { track: string; effects: string[]; at: number }) => ask<'pressed' | 'unknown'>({ do: 'remove', seen, slot }, 'unknown') }),
       // plug_in.py and logic_plugin.
       ...((untried.has('knobs') || untried.has('turn')) && { knobs: (seen: Front, slot: PlugInSlot, how?: PlugInLook) => ask<PlugInKnobs>({ do: 'knobs', seen, slot, ...how }) }),
       ...(untried.has('turn') && {

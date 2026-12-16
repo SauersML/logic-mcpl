@@ -17,6 +17,7 @@ import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
+import { canDraw } from './automate.js';
 import { fromTheTop, notYet, placeScore, scoreOf } from './place-part.js';
 import type { Placing, Score } from './place-part.js';
 import { canRemove } from './remove-part.js';
@@ -210,9 +211,11 @@ export function placePartTool(means: Placing): Tool {
   return {
     name: 'logic_write_part',
     description: 'Write notes into the song, as a region that the person can open in the Piano Roll. They go onto an instrument track that is there, with its sound; '
-      + "without `track` they get a new one below the selected track, with the sound Logic gives new tracks. Nothing is played, so a long part doesn't take longer. "
+      + "without `track` they get a new one below the selected track, with the sound Logic gives new tracks" + (ui.strip ? '; logic_sound gives it another' : '') + ". Nothing is played, so a long part doesn't take longer. "
       + 'Logic must be stopped. If something lies in those bars already, nothing happens unless you say onTop. One part is for one track. '
       + (swapping ? 'To change some bars of what is there, say which with `replace`: all else in that region stays as it was, to the tick. ' : '')
+      + (canDraw(ui) ? 'For a level that moves over the whole track, take logic_automate; the expression line is for a swell inside this part. ' : '')
+      + (ui.playhead ? '' : "Nothing here can move Logic's playhead yet, so each new region begins at bar 1, with silence before the notes: write all that a track is to play as one part. ")
       + 'Write the notes yourself, or take them from a MIDI file with `from`: its tempo and markers stay out of the song.\n\n'
       + NOTATION,
     effect: 'edits',

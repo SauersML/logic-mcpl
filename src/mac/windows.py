@@ -25,6 +25,10 @@ PANES = ("Mixer", "Editors", "List Editors", "Smart Controls")
 # The piano roll has a switch of this name [measured]. That the tracks area has one too is a guess, so it only counts if exactly one is left outside the editors.
 AUTOMATION = "Show/Hide Automation"
 
+# The Drag menu in the bar above the tracks, and all that it can say [manual]. That it is a pop-up which says its name itself,
+# and has the mode as its value, like "Display Mode" in the control bar, is a [guess]: nobody has read it yet.
+DRAG, DRAG_MODES = re.compile(r"Drag(?: Mode| Menu)?:?", re.IGNORECASE), ("Overlap", "No Overlap", "X-Fade", "Shuffle L", "Shuffle R")
+
 # What a channel strip says about its meter [measured in 13.0.1]. "mixed" stood on the stereo output at +3.9 dB: one side of the two went over, we take it.
 METER, PEAK, CLIPS = "peak level meter", re.compile(r"peak level meter(?:, ([+-]?\d+(?:\.\d+)?) dB)?"), {"signal clipping on": True, "mixed": True, "signal clipping off": False}
 
@@ -481,6 +485,18 @@ class Windows:
                     raise Unread(f"Logic's window doesn't say whether {name} is showing")
                 found[name] = switch, bool(shown)
         return found
+
+    def drag(self, seen):
+        """The Drag mode above the tracks, or None if it isn't plain: a wrong "Overlap" could cost somebody a region. So only a
+        menu that says itself that it is this one counts, only if there is no second, and only with a word that we know."""
+        get = self.mac.get
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            menus = [part for role, part, _ in self.parts(pid) if role in ("AXPopUpButton", "AXMenuButton")
+                     and any(DRAG.fullmatch((get(part, name) or "").strip()) for name in ("AXDescription", "AXTitle", "AXHelp"))]
+            mode = get(menus[0], "AXValue") if len(menus) == 1 else None
+            return mode if mode in DRAG_MODES else None
 
     def called(self, part):
         return self.mac.get(part, "AXDescription") or self.mac.get(part, "AXTitle") or ""

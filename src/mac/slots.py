@@ -7,7 +7,7 @@ is open, without opening what is inside it [measured].
 """
 import re
 from contextlib import contextmanager
-from dialog import choose
+from dialog import choose, pressed
 from windows import METER, NOT_PRESSED, Refused, Unread
 
 # How Logic's help begins for each part. It comes from Apple's own list of these texts, so it is English only.
@@ -58,6 +58,42 @@ def add(windows, seen, slot, item):
         if not strip.free:
             raise Refused("The channel strip shows no free effect slot")
         return from_menu(windows, strip, strip.free, "The effect slot's menu", item)
+
+
+def remove(windows, seen, slot):
+    """Takes the effect at `at` out, 0 for the one at the top: No Plug-in, in the menu of its own slot. The others stay [guess].
+
+    That this menu has it at the top, as those of the instrument's slot and of a free one have, is a [guess] too. If it isn't
+    there, the menu is closed again, and nothing was changed."""
+    with windows.mac.asking():
+        strip = as_seen(windows, seen, slot)
+        if not 0 <= slot["at"] < len(strip.effects):
+            raise Refused(f"There is no effect {slot['at'] + 1}")
+        took = choose(windows, strip.effect_menus[slot["at"]], "The effect slot's menu", "No Plug-in")
+        try:
+            windows.sleep(1)
+            windows.wait_until_steady(strip.pid)
+        except Unread:  # it is chosen all the same
+            pass
+        return took
+
+
+def rename(windows, seen, track, to):
+    """Writes another name into the name field of the selected track's strip. Nothing opens for it, and the keyboard stays where
+    it is. That the field takes one this way, and the track with it, is a [guess]: the track list tells afterwards."""
+    chosen = [(one["number"], one["name"]) for one in windows.tracks(seen)["tracks"] if one.get("selected")]
+    if chosen != [(track["number"], track["name"])]:
+        raise Refused(f"Track {track['number']} {track['name']!r} isn't the one selected track")
+    with windows.mac.asking():
+        get, (pid, app) = windows.mac.get, in_front(windows, seen)
+        fields = [part for part in get(find_strip(windows, app), "AXChildren") or [] if get(part, "AXRole") == "AXTextField" and called(get, part) == "name"]
+        shows = [get(field, "AXValue") for field in fields]
+        if shows != [track["name"]]:
+            raise Refused(f"The inspector shows {', '.join(map(repr, shows)) or 'no name'}, not {track['name']!r}")
+        windows.must_be_in_front(pid, seen)  # reading the strip took a while
+        if windows.leaving():
+            raise Refused("The client has left")
+        return pressed(windows.mac.put(fields[0], "AXValue", to), "the strip's name field")
 
 
 def from_menu(windows, strip, button, called, item):
@@ -192,6 +228,7 @@ class Strip:
             raise Unread("Logic didn't say which track the strip belongs to")
         self.effects = [what for what, *_ in reversed(filled)]
         self.open_buttons = [button for *_, button in reversed(filled)]  # of the effects, in the same order
+        self.effect_menus = [button for _, button, _ in reversed(filled)]
 
 
 def find_strip(windows, app, which=STRIP):

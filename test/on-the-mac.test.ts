@@ -64,6 +64,26 @@ for (const untried of ['', 'sound,notes', 'sound,notes,patina']) {
   });
 }
 
+test('what logic_write_part says of itself is so where it is said', async () => {
+  const says = async (asThere?: (logic: SimLogic) => void) => {
+    const { about, hangUp } = await together('mcpl', undefined, undefined, asThere);
+    const text = await about('logic_write_part');
+    await hangUp();
+    return [/new tracks; logic_sound gives it another\. /, / take logic_automate; the expression line /, / each new region begins at bar 1, with silence before the notes: /].map((one) => one.test(text));
+  };
+  assert.deepEqual(await says(), [true, true, false]);
+  assert.deepEqual(await says(await onTheMac('notes')), [false, false, true]);
+  assert.deepEqual(await says(await onTheMac('sound,notes')), [true, false, true]);
+});
+
+test('on the Mac, bars are only written anew where the Drag mode can be read', async () => {
+  for (const [untried, there] of [['notes,read', false], ['notes,read,drag', true]] as const) {
+    const { about, hangUp } = await together('mcpl', undefined, undefined, await onTheMac(untried));
+    assert.equal(/say which with `replace`/.test(await about('logic_write_part')), there, untried);
+    await hangUp();
+  }
+});
+
 /** The same file, but this track of it comes in later: its first event waits. */
 function later(file: Uint8Array, name: string, ticks: number): Uint8Array {
   const bytes = Buffer.from(file), title = Buffer.from([0, 0xff, 3, name.length, ...Buffer.from(name)]);

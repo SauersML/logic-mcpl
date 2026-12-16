@@ -26,6 +26,7 @@ async function setUp({ looked = true, mac }: { looked?: boolean; mac?: string } 
     /** Somebody plays so many bars from bar 1, as loud as this. What the agent hears of it. */
     async plays(db: number, bars = 2, then: (logic: SimLogic) => void = (one) => one.stop()) {
       logic.locate(0);
+      await logic.clock.pass(1000); // the time is on the surface before the person presses Play
       loud(logic, db);
       logic.play();
       await logic.clock.pass(bars * BAR_MS);
