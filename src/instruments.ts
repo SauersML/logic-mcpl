@@ -51,8 +51,8 @@ export function instrumentCalled(asked: string): Instrument {
 
 export const pathOf = ({ name, menu }: Instrument): string[] => [...menu ? parts(menu) : [], name];
 
-/** "Synthesizer > Sculpture" in its parts. */
-export const parts = (path: string): string[] => path.split('>').map((part) => part.trim()).filter(Boolean);
+/** "Synthesizer > Sculpture" in its parts. A ">" without spaces belongs to a name: Sculpture has "0002 LFO>pick pad". */
+export const parts = (path: string): string[] => path.split(/(?:^|\s)>(?:\s|$)/).map((part) => part.trim()).filter(Boolean);
 
 /** Whether what a slot says can be this one: "Sculpt" for Sculpture, "RetroSyn" for Retro Synth, "Tape Dly" for Tape Delay. */
 export function saysSo(label: string | null | undefined, { name, label: known }: Instrument): boolean {

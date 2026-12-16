@@ -21,8 +21,9 @@ export class SimSlots implements StripUi {
   readonly chosen: string[] = [];
   /** This doesn't happen, although it was pressed. */
   stubborn?: 'insert' | 'load';
-  /** Logic asks this after an instrument was chosen, such as whether to download its sounds. */
+  /** Logic asks this after an instrument was chosen, such as whether to download its sounds; or after a setting. */
   asks?: string;
+  asksAfterSetting?: string;
 
   /** `check` rejects unless what was seen is still in front. `ask` opens a dialog, `show` tells the surface of a new name. */
   constructor(private readonly clock: Clock, private readonly check: (seen: Front) => void, private readonly selected: () => SimStrip, private readonly ask: (text: string) => void, private readonly show: () => void) {}
@@ -52,6 +53,7 @@ export class SimSlots implements StripUi {
       const name = path.split(' > ').at(-1)!;
       Object.assign(track, { setting: name, ...track.unnamed && { name } });
       this.show();
+      if (this.asksAfterSetting) this.ask(this.asksAfterSetting);
     }
     return { took: 'pressed', shows: track.setting ?? 'Default Preset' };
   }
