@@ -52,6 +52,14 @@ test('the agent plays, the person presses stop, and the agent hears it', async (
   assert.match(await ask('logic_session'), /■ Stopped at 9 1 /);
 });
 
+test('the session has the full names, and says when it could not look', async () => {
+  const { logic, ask } = await together('mcpl', { tracks: ['Deluxe Classic', 'Deluxe Classic', 'Vocals'] });
+  assert.match(await ask('logic_session'), /^"Untitled"[^]*1  "Deluxe Classic"[^]*2  "Deluxe Classic"[^]*3  "Vocals"/);
+  logic.front.typing = true;
+  await logic.clock.pass(5000);
+  assert.match(await ask('logic_session'), /3  "Vocals"[^]*Someone is typing in Logic, so the list of tracks is from 5 s ago\.$/);
+});
+
 test('what the agent stops itself, and what the person plays alone, wakes nobody', async () => {
   const { logic, ask, heard } = await together('mcpl');
   await ask('logic_transport', { action: 'play' });
