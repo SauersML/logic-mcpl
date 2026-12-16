@@ -27,10 +27,18 @@ AREA, REGION = "Tracks contents", re.compile(r"Region starts at (.+?)\s+and ends
 # With these errors macOS never handed the press to Logic: a bad argument, Accessibility not allowed. No other error says
 # so for sure: a pop-up button answered -25205, "no such attribute", and opened [measured].
 NOT_PRESSED = (-25201, -25211)
+# "It went wrong", without a reason. Logic 13.0.1 says so about its keyboard after a region was cut, until somebody clicks [measured].
+FAILED = -25200
+# In seconds. Who types, touches a key more often than this [guess].
+QUIET = 10
+UNSEEN = f"It can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for {QUIET} seconds"
 
 
 class Unread(Exception):
-    """Why something could not be read, without a full stop."""
+    """Why something could not be read, without a full stop. `error` is the one from macOS, if there was one."""
+    def __init__(self, why, error=None):
+        super().__init__(why)
+        self.error = error
 
 
 class Refused(Exception):
@@ -61,6 +69,7 @@ class Mac:
             (ax, "AXUIElementSetMessagingTimeout", c_int32, c_void_p, c_float),
             (ax, "CGSessionCopyCurrentDictionary", c_void_p), (ax, "CGPreflightScreenCaptureAccess", c_bool),
             (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32),
+            (ax, "CGEventSourceSecondsSinceLastEventType", c_double, c_int32, c_uint32),
         ):
             function = getattr(lib, name)
             function.restype, function.argtypes = result, arguments
@@ -115,7 +124,7 @@ class Mac:
         if error in (-25205, -25212):
             return None
         if error:
-            raise Unread(f"Logic did not say what {attribute} is (error {error})")
+            raise Unread(f"Logic did not say what {attribute} is (error {error})", error)
         return self.value(self.own(out.value))
 
     def same(self, one, other):
@@ -160,6 +169,10 @@ class Mac:
         locked = session and self.cf.CFDictionaryGetValue(session, self.name("CGSSessionScreenIsLocked"))
         return bool(locked and self.value(locked))
 
+    def quiet_for(self):
+        """Seconds since anybody touched the keyboard, the mouse or the trackpad. What we press ourselves doesn't count."""
+        return self.ax.CGEventSourceSecondsSinceLastEventType(1, 0xFFFFFFFF)  # 1: the devices themselves; and any kind of event
+
     def logics(self):
         """The process numbers of every running Logic Pro."""
         numbers = (c_int32 * 16384)()
@@ -201,6 +214,24 @@ class Mac:
         entry = self.cf.CFDictionaryGetValue
         owner, number = self.name("kCGWindowOwnerPID"), self.name("kCGWindowNumber")
         return sorted(self.value(entry(w, number)) for w in self.value(found) if self.value(entry(w, owner)) == pid)
+
+
+def has_keyboard(mac, app):
+    """What has the keyboard in Logic, and its role. (None, None) if nothing has it and nobody can be typing. Or Unread."""
+    try:
+        focused = mac.get(app, "AXFocusedUIElement")
+        role = mac.get(focused, "AXRole") if focused else None
+        if role is not None:
+            return focused, role
+        # Behind another program, Logic often says that nothing has the keyboard [measured]. Then nobody types in it.
+        if not focused and mac.get(app, "AXFrontmost") is False:
+            return None, None
+    except Unread as unread:
+        if unread.error != FAILED:
+            raise
+    if mac.quiet_for() >= QUIET:
+        return None, None
+    raise Unread(UNSEEN)
 
 
 class Windows:
@@ -486,21 +517,15 @@ class Windows:
 
     def keyboard(self, app):
         """Whether someone may be typing. Always read this before anything else."""
-        get = self.mac.get
         try:
-            focused = get(app, "AXFocusedUIElement")
-            if focused:
-                role = get(focused, "AXRole")
-                return {} if role is None else {"typing": role in TEXT_FIELDS}
-            # Behind another program, Logic often says that nothing has the keyboard [measured]. Then nobody types in it.
-            return {"typing": False} if get(app, "AXFrontmost") is False else {}
+            return {"typing": has_keyboard(self.mac, app)[1] in TEXT_FIELDS}
         except Unread:
             return {}
 
     def must_be_in_front(self, pid, seen):
         now = self.look(pid)
         if now.get("typing") is not False:
-            raise Refused("Someone is typing in Logic" if now.get("typing") else "It can't be seen whether someone is typing in Logic")
+            raise Refused("Someone is typing in Logic" if now.get("typing") else UNSEEN)
         for key in ("project", "title", "dialog"):
             if key not in now or key not in seen or now[key] != seen[key]:
                 raise Refused(f"What is in front in Logic is not what was seen before ({key})")

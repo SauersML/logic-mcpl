@@ -231,6 +231,30 @@ class Looking(unittest.TestCase):
         self.assertEqual(self.windows.front(), {})
         self.refused("can't be seen whether someone is typing")
 
+    def test_when_logic_does_not_know_who_has_the_keyboard_the_keyboard_itself_tells(self):
+        for answer in (None, {"AXHelp": "Logic doesn't say what it is"}, Unread("no", -25200)):
+            self.mac.logic.update(AXFocusedUIElement=answer)
+            self.mac.quiet, self.mac.asked = 9.9, []  # somebody was here a moment ago
+            self.assertEqual(self.windows.front(), {})
+            self.assertNotIn("AXWindows", self.mac.asked)
+            self.refused("can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for 10 seconds")
+            with self.assertRaisesRegex(Unread, "can't be seen whether"):
+                dialog.controls(self.windows)
+            self.mac.quiet = 10
+            self.assertEqual(self.windows.front(), HOME)
+            self.assertIsNone(dialog.controls(self.windows))
+
+    def test_a_quiet_keyboard_does_not_outvote_what_logic_says(self):
+        self.mac.quiet = 3600
+        self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField"}  # a name left half typed
+        self.refused("Someone is typing")
+        for slow in (Unread("no", -25204), Unread("no")):  # Logic didn't answer in time, or we don't know why
+            self.mac.logic["AXFocusedUIElement"] = slow
+            self.assertEqual(self.windows.front(), {})
+        self.mac.logic.update(AXFocusedUIElement=Unread("no", -25200), AXFrontmost=False)  # an error says nothing about who types
+        self.mac.quiet = 0
+        self.assertEqual(self.windows.front(), {})
+
     def test_behind_another_program_nobody_types_in_logic(self):
         self.mac.logic.update(AXFocusedUIElement=None, AXFrontmost=False)
         self.assertEqual(self.windows.front(), HOME)
