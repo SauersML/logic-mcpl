@@ -19,6 +19,8 @@ test('the letters we have seen fit the names they stood for', () => {
   assert.ok(!fits('', 'Drums'));
   assert.ok(fits('Pad', '弦'), 'nobody knows how Logic writes this');
   assert.ok(fits('Pad', undefined));
+  assert.ok(fits('Master', 'Master') && fits('St Out', 'Stereo Out'));
+  assert.ok(!fits('Master', 'Master Keys') && !fits('St Out', 'Stereo Outro'), 'that is an output');
 });
 
 test('with names of their own, all but the outermost strips are certain at once', () => {
@@ -84,10 +86,45 @@ test('one name in two spellings means that something is not as it seems', () => 
   assert.deepEqual(numbersOf(strips, listOf(song), true), [_, _, _, _]);
 });
 
+test('an output is never taken for a track, whatever its letters fit', () => {
+  const outputs: SeenStrip[] = [{ label: 'St Out', selected: false }, { label: 'Master', selected: false }];
+  // Here the two outputs stand as far apart as the two tracks.
+  const twice = ['Keys 2', 'Keys 2', 'Keys 2', 'Stereo Outro', 'Master Keys'];
+  assert.deepEqual(numbersOf([...stripsOf(twice, 2), ...outputs, { label: '' }], listOf(twice, 2), true), [1, 2, 3, 4, 5, _, _, _]);
+  // Here the tracks' own letters fit two names each, so only the outputs seem to be sure.
+  const own = [['StrOut', 'Stereo Outro'], ['StrOut', 'Stormy Trout'], ['Mstr', 'Master Keys'], ['Mstr', 'Mustard']] as const;
+  const strips = [...own.map(([label]) => ({ label, selected: false })), ...outputs];
+  const numbers = numbersOf(strips, listOf(own.map(([, name]) => name)), true);
+  assert.deepEqual(numbers.slice(4), [_, _]);
+});
+
+test('a track called like an output is certain only by its light', () => {
+  const song = ['Keys', 'Keys', 'Bass', 'Master'];
+  const strips = (selected: number): SeenStrip[] => [...stripsOf(song, selected), { label: 'Master', selected: false }, { label: '' }];
+  assert.deepEqual(numbersOf(strips(0), listOf(song, 0), true), [1, 2, _, _, _, _]);
+  assert.deepEqual(numbersOf(strips(3), listOf(song, 3), true), [1, 2, 3, 4, _, _]);
+});
+
+test('a hidden group with the names of a visible one is not taken for it', () => {
+  const song = ['Kick', DC, 'Bass', 'Kick', DC, 'Bass', 'Vocals'];
+  const list = listOf(song).filter(({ number }) => number < 4 || number > 6);
+  assert.deepEqual(numbersOf([...stripsOf(song), { label: 'Master', selected: false }], list, true), [_, _, _, _, _, _, _, _]);
+});
+
+test('if there are as many tracks as strips, the last strip is the last track', () => {
+  const song = Array<string>(8).fill(DC);
+  assert.deepEqual(numbersOf(stripsOf(song, 2), listOf(song, 2), true), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(numbersOf(stripsOf(song, 2), listOf(song, 2), false), [_, _, 3, _, _, _, _, _]);
+  // Two tracks share a strip, so an output is in view. It must not pass for the last track.
+  const shared = [...song.slice(1), 'Master Keys'];
+  const strips: SeenStrip[] = [...stripsOf(song.slice(1), 2), { label: 'Master', selected: false }];
+  assert.deepEqual(numbersOf(strips, listOf(shared, 2), true).slice(3), [_, _, _, _, _]);
+});
+
 test('a track that the window does not show takes nothing with it but its neighbours', () => {
   const song = ['Kick', DC, 'Violin', 'Cello', DC, 'Bass', 'Vocals', 'Choir'];
   const list = listOf(song).filter(({ number }) => number !== 3 && number !== 4);
-  assert.deepEqual(numbersOf(stripsOf(song), list, true), [_, _, _, _, _, _, 7, _]);
+  assert.deepEqual(numbersOf(stripsOf(song), list, true), [_, _, _, _, _, _, 7, 8]);
   const gone = song.filter((name) => name !== 'Violin' && name !== 'Cello');
   assert.deepEqual(numbersOf(stripsOf(gone), list, true), [_, _, _, _, 7, _]);
 });
@@ -95,7 +132,7 @@ test('a track that the window does not show takes nothing with it but its neighb
 test('ten thousand songs: a strip is never given the number of another track', () => {
   let seed = 7;
   const random = (below: number) => { seed = (seed * 48271) % 2147483647; return seed % below; };
-  const NAMES = [DC, DC, DC, 'Keys', 'Keys', 'Keys 2', 'Bass', 'Bass Synth', 'Kick', 'Snare', 'Studio Grand', 'Audio 1', 'Audio 2', 'Vocals', 'Lead Vocals'];
+  const NAMES = [DC, DC, DC, 'Keys', 'Keys', 'Keys 2', 'Bass', 'Bass Synth', 'Kick', 'Snare', 'Studio Grand', 'Audio 1', 'Audio 2', 'Vocals', 'Lead Vocals', 'Master Keys', 'Stereo Outro'];
   const counts = { said: 0, all: 0 };
   for (let song = 0; song < 10_000; song++) {
     const names = Array.from({ length: 1 + random(20) }, () => NAMES[random(NAMES.length)]!);
