@@ -441,7 +441,7 @@ test('a stop on the way to bar 1 that Logic answers late bars play until the clo
   logic.clock(' 12 1 1  1'); // the person has moved the playhead: no answer
   await pass(200);
   for (const press of [() => desk.play(), () => desk.toStart(), () => desk.readyToRecord()]) {
-    await assert.rejects(finish(press()), /last press of stop yet/);
+    await assert.rejects(finish<unknown>(press()), /last press of stop yet/);
   }
   logic.clock('  1 1 1  1');
   await pass(200);
