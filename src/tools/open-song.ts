@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
-import { absentText } from '../song-files.js';
+import { absentText, microphoneText } from '../song-files.js';
 import type { SongFiles } from '../song-files.js';
 import type { Tool } from '../server.js';
 import { isSong, makeWay, openFile, openNow, songPath, tracksOf } from '../songs.js';
@@ -78,11 +78,12 @@ export function openSongTool({ ui, clock }: { ui: UiWire; clock: Clock }, sessio
       if (saved) told(moves ? { ...saved, tempo: undefined } : saved); // no single tempo is right for the song then
       const frame = [moves ? 'its tempo changes on the way' : saved?.tempo !== undefined && `${Math.round(saved.tempo * 100) / 100} bpm`, saved?.time].filter(Boolean).join(', ');
       const { line, track } = list ? knows(list) : {};
-      const lacks = missing || absentText(inFile?.absent ?? []);
+      const lacks = missing || absentText(inFile?.absent ?? []), hears = microphoneText((inFile?.tracks ?? []).flatMap(({ track, monitoring }) => (monitoring && track ? [track] : [])));
       return [
         `${called} is open${file.written ? `, as it was saved ${duration(Math.max(0, shelf.now() - file.written))} ago` : ''}${frame && `: ${frame}`}.${closed}`,
         list ? `Logic shows ${list.tracks.length === 1 ? 'one track' : `${list.tracks.length} tracks`} in it${list.more ? ', and there may be more below' : ''}.` : "Its tracks couldn't be read yet; logic_session shows them.",
         ...(lacks ? [lacks] : []),
+        ...(hears ? [hears] : []),
         ...(line === false ? ['No line in it is known here as one of yours. So logic_automate draws nothing where something moves already, also if you have drawn that before this server started.'] : []),
         ...(track === false ? ['None of its tracks is known here as one of yours, so logic_remove_track takes none of them away.'] : []),
       ].join('\n');

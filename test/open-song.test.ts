@@ -84,7 +84,7 @@ test('a song that is there already: its tempo and time come from its file, and n
 });
 
 test('a song that would lose tracks isn\'t opened unless that is wanted, and plug-ins that aren\'t here are told', async () => {
-  let said: Pick<SavedSong, 'wrong' | 'absent'> | Error = { wrong: 'The song has 4 tracks, but says that it has 3. Logic would lose some of them', absent: [] };
+  let said: Pick<SavedSong, 'wrong' | 'absent'> & Partial<SavedSong> | Error = { wrong: 'The song has 4 tracks, but says that it has 3. Logic would lose some of them', absent: [] };
   const files = { read: async () => { if (said instanceof Error) throw said; return { savedBy: 'Logic 13', tracks: [], others: [], unknown: [], ...said }; } } as unknown as SongFiles;
   const more: Parameters<typeof together>[4] = {};
   const { ask, hangUp, logic: { songs, clock, front } } = await together('mcpl', {}, undefined, (logic) => { more.songs = { folder: '/Music/Logic', shelf: logic.songs, files }; }, more);
@@ -101,8 +101,11 @@ test('a song that would lose tracks isn\'t opened unless that is wanted, and plu
 
   said = { wrong: null, absent: [{ name: 'Far Away', maker: 'Some' }] };
   assert.match(await ask('logic_open_song', { song: 'Night Bus' }), /^"Night Bus" is open, [^]*\nNot found among this Mac's plug-ins: "Far Away" by "Some"\. The song may sound different without it\./);
+  said = { wrong: null, absent: [], tracks: [{ track: 1 }, { track: 2, monitoring: true }, { track: 5, monitoring: true }] };
+  assert.match(await ask('logic_open_song', { song: 'Waltz' }), /^"Waltz" is open, [^]*\nTracks 2, 5 have Input Monitoring on: while the song is open in Logic, a microphone that is connected may be heard\./);
+  songs.put('/Music/Logic/Third.logicx', { song: OLD });
   said = new Error('This song was saved by a version of Logic whose files nobody here has read yet');
-  assert.match(await ask('logic_open_song', { song: 'Waltz' }), /^"Waltz" is open, /);
+  assert.match(await ask('logic_open_song', { song: 'Third' }), /^"Third" is open, /);
   await hangUp();
 });
 

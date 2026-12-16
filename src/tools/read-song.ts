@@ -7,7 +7,7 @@ import { rangeOf } from '../bars.js';
 import type { MidiTrack } from '../midiread.js';
 import { heardIn, textOf } from '../print.js';
 import type { Tool } from '../server.js';
-import { absentText, differenceText, placer, stretches, trackLine, trackText } from '../song-files.js';
+import { absentText, differenceText, microphoneText, placer, stretches, trackLine, trackText } from '../song-files.js';
 import type { SavedSong, SavedTrack, SongFiles } from '../song-files.js';
 import { songPath } from '../songs.js';
 import { timeLineText } from '../timeline.js';
@@ -100,7 +100,7 @@ function copyTool({ folder, files, shelf }: Around): Tool {
   return {
     name: 'logic_copy',
     description: 'Make a copy of a saved song, beside it, to try things in. The song itself stays as it is, and so does all else that is there. '
-      + 'The copy has what was saved: what was changed since then isn\'t in it. It isn\'t opened; logic_open_song does that. Before that, logic_set_track, logic_automate and logic_region can change it with song, without Logic.',
+      + 'The copy has what was saved: what was changed since then isn\'t in it, nor an autosave of Logic. Input Monitoring is switched off on all its tracks, so that no microphone is heard, or the answer says why not. It isn\'t opened; logic_open_song does that. Before that, logic_set_track, logic_automate and logic_region can change it with song, without Logic.',
     effect: 'reads', // nothing in Logic, so it need not wait for it
     args: {
       song: SONG(folder),
@@ -110,8 +110,10 @@ function copyTool({ folder, files, shelf }: Around): Tool {
     run: async ({ song, name }: { song: string; name?: string }) => {
       const path = songPath(folder, song);
       const times = await shelf.times(path).catch(nothing);
-      const { copy, tracks, savedBy, canChange } = await files.copy(path, name?.trim()).catch((error: unknown) => { throw new Error(`${reasonOf(error)}.`); });
+      const { copy, tracks, savedBy, canChange, monitoring, autosave } = await files.copy(path, name?.trim()).catch((error: unknown) => { throw new Error(`${reasonOf(error)}.`); });
       return `${quoted(basename(copy, '.logicx'), 100)} is a copy of ${quoted(basename(path, '.logicx'), 100)}${times?.written ? `, as it was saved ${duration(Math.max(0, shelf.now() - times.written))} ago` : ''}. It lies at ${copy} and has ${tracks} tracks.`
+        + (autosave ? ' Logic has left an autosave in the song. It stays there, and isn\'t in the copy.' : '')
+        + (!monitoring.length ? '' : canChange ? ` ${monitoring.length === 1 ? '1 track' : `${monitoring.length} tracks`} of the song ${monitoring.length === 1 ? 'has' : 'have'} Input Monitoring on. In the copy it is off.` : ` ${microphoneText(monitoring)}`)
         + (canChange ? '' : ` It can be opened in Logic and read here. It can't be changed without Logic, because ${savedBy} has saved it, and nobody has seen that work yet.`);
     },
   };

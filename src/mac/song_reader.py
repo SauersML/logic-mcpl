@@ -155,6 +155,8 @@ class Reading:
             return out
         strip, which = self.all[desk][2], number(self.all[desk][1], 10)
         fine = number(strip, 116) / 2 ** 24
+        if strip[84] & 8:
+            out["monitoring"] = True
         out.update(kind=STRIPS.get(strip[4]), strip=strip[60:76].split(b"\0")[0].decode("latin1").strip(" \xa5"),
                    faderDb=loud(fine if int(fine) == strip[85] else strip[85]), pan=strip[89] - 64, muted=bool(strip[90] & 1), midiEffects=[], effects=[], sends=[])
         for slot, raw in sorted(self.slots[which].items()):
@@ -249,7 +251,7 @@ def compare(old, new):
             out.append({**who, "what": "track" if one.get("track") else "strip", "was": None if key not in a else one.get("name"), "now": None if key not in b else one.get("name")})
             continue
         x, y = a[key], b[key]
-        for what in ("track", "name", "strip", "faderDb", "pan", "muted", "instrument"):
+        for what in ("track", "name", "strip", "faderDb", "pan", "muted", "monitoring", "instrument"):
             if x.get(what) != y.get(what):
                 out.append({**who, "what": what, "was": x.get(what), "now": y.get(what)})
         for what, by in (("midiEffects", "slot"), ("effects", "slot"), ("sends", "send")):
@@ -267,6 +269,15 @@ def compare(old, new):
 
 
 # The check of a change
+
+def only_without_microphone(old, new):
+    """Whether the new file is the old one with Input Monitoring off in all strips, and nothing else."""
+    a, b = Reading(old), Reading(new)
+    for i in a.desk.values():
+        kind, head, body = a.all[i]
+        a.all[i] = kind, head, body[:84] + bytes([body[84] & 0xF7]) + body[85:]
+    return a.all == b.all and old[:24] == new[:24]
+
 
 class Kind(namedtuple("Kind", "stays says brings", defaults=(lambda old, change: (),))):
     """What the check has to know about a kind of change. `old` is the Reading of the old file, and `change` says what was asked for, with `was` and `now`.

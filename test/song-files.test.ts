@@ -84,8 +84,15 @@ test('a copy is made beside the song, and what differs is told', async (t) => {
   lay({ title: 'Louder', faders: [85.456, 90, 0, 90] });
   assert.match(await ask('logic_compare', { song: 'Night Bus', with: 'Louder' }), /^2 things differ between .*:\n- Track 2 "Bass": fader -4\.4 dB → 0\.0 dB\n- Track 3 "Voice": fader 0\.0 dB → -∞ dB\nNot compared: /);
 
+  lay({ title: 'Take', monitoring: [1, 3] });
+  assert.match(await ask('logic_read_song', { song: 'Take' }), /\n1 "Keys" \| instrument \| -0\.9 dB L10, Input Monitoring \|/);
+  assert.match(await ask('logic_copy', { song: 'Take' }), / has 3 tracks\. 2 tracks of the song have Input Monitoring on\. In the copy it is off\.$/);
+  assert.match(await ask('logic_compare', { song: 'Take', with: 'Take (copy)' }), /^2 things differ .*\n- Track 1 "Keys": Input Monitoring on → off\n- Track 3 "Voice": Input Monitoring on → off\nNot/);
+  lay({ title: 'New take', version: 2514, monitoring: [3] });
+  assert.match(await ask('logic_copy', { song: 'New take' }), / Track 3 has Input Monitoring on: while the song is open in Logic, a microphone that is connected may be heard\. It can be opened in Logic/);
+
   lay({ title: 'New', version: 2514 });
-  assert.match(await ask('logic_copy', { song: 'New' }), /It can't be changed without Logic, because Logic 13 has saved it, and nobody has seen that work yet\.$/);
+  assert.match(await ask('logic_copy', { song: 'New' }), /has 3 tracks\. It can be opened in Logic and read here\. It can't be changed without Logic, because Logic 13 has saved it, and nobody has seen that work yet\.$/);
 });
 
 test('logic_set_track changes a closed copy, and only what was asked for', async (t) => {

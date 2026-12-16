@@ -42,7 +42,7 @@ class Copying(OnDisk):
     def test_a_copy_lies_beside_the_song_and_has_the_same_in_it(self):
         song = lay(self.songs)
         said = song_copy.copy(str(song), str(self.keep))
-        self.assertEqual(said, {"copy": str(self.songs / "Made up (copy).logicx"), "of": str(song), "savedBy": "an older Logic", "tracks": 3, "canChange": True})
+        self.assertEqual(said, {"copy": str(self.songs / "Made up (copy).logicx"), "of": str(song), "savedBy": "an older Logic", "tracks": 3, "canChange": True, "monitoring": [], "autosave": False})
         self.assertEqual(everything(Path(said["copy"])), everything(song))
         self.assertEqual(sorted(p.name for p in self.songs.iterdir()), ["Made up (copy).logicx", "Made up.logicx"])
 
@@ -57,6 +57,61 @@ class Copying(OnDisk):
             if name:
                 self.refused("can't be the name", song_copy.copy, str(song), str(self.keep), name)
         self.assertEqual(everything(self.songs), before)
+
+    def test_no_microphone_is_heard_in_a_copy(self):
+        band = [BAND[0]._replace(monitoring=True), BAND[1], BAND[2]._replace(monitoring=True), BAND[3]]
+        song = lay(self.songs, band=band)
+        before = everything(song)
+        said = song_copy.copy(str(song), str(self.keep))
+        self.assertEqual((said["monitoring"], said["canChange"]), ([1, 3], True))
+        self.assertEqual(everything(song), before)
+        self.assertEqual(self.data(Path(said["copy"])).read_bytes(), paper())  # all other bits of that byte are as they were
+        self.assertEqual(sorted(p.name for p in Path(said["copy"]).rglob("*.new")), [])
+        differs = song_copy.run({"do": "compare", "song": str(song), "with": said["copy"]})["differs"]
+        self.assertEqual([(d["track"], d["what"], d["was"], d["now"]) for d in differs], [(1, "monitoring", True, None), (3, "monitoring", True, None)])
+        self.change(Path(said["copy"]), {"set": "fader", "track": 1, "to": 0})
+
+    def test_in_a_file_of_logic_13_it_stays_on_and_is_told(self):
+        band = [*BAND[:2], BAND[2]._replace(monitoring=True), BAND[3]]
+        song = lay(self.songs, version=LOGIC_13, band=band)
+        said = song_copy.copy(str(song), str(self.keep))
+        self.assertEqual((said["monitoring"], said["canChange"]), ([3], False))
+        self.assertEqual(everything(Path(said["copy"])), everything(song))
+
+    def test_the_check_of_that(self):
+        with_it = paper(band=[BAND[0]._replace(monitoring=True), *BAND[1:]])
+        self.assertTrue(song_reader.only_without_microphone(with_it, paper()))
+        self.assertFalse(song_reader.only_without_microphone(with_it, with_it))
+        for at in range(24, len(with_it), 7):
+            spoiled = bytearray(paper())
+            spoiled[at] ^= 1
+            try:
+                self.assertFalse(song_reader.only_without_microphone(with_it, bytes(spoiled)), at)
+            except Unread:
+                pass
+
+    def test_an_autosave_stays_with_the_song(self):
+        song = lay(self.songs)
+        kept = song / "Alternatives/000/Autosave"
+        kept.mkdir()
+        (kept / ".dummy").write_bytes(b"")
+        said = song_copy.copy(str(song), str(self.keep), "First")
+        self.assertEqual((said["autosave"], everything(Path(said["copy"]))), (False, everything(song)))  # there is none in the folder
+        (kept / "2026-01-01 00:00:00Z.songData").write_bytes(b"a later state")
+        before = everything(song)
+        said = song_copy.copy(str(song), str(self.keep), "Try")
+        self.assertTrue(said["autosave"])
+        self.assertEqual(everything(song), before)
+        self.assertEqual(everything(Path(said["copy"])), {name: data for name, data in before.items() if "Autosave" not in name})
+        self.assertFalse((Path(said["copy"]) / "Alternatives/000/Autosave").exists())
+        # Logic has had our copy open, too, and left one.
+        ours = Path(said["copy"]) / "Alternatives/000/Autosave"
+        ours.mkdir()
+        (ours / "2026-01-01 00:00:01Z.songData").write_bytes(b"another state")
+        before = everything(self.songs)
+        self.refused("left an autosave in it", self.change, Path(said["copy"]), {"set": "fader", "track": 1, "to": 0})
+        self.assertEqual(everything(self.songs), before)
+        self.change(Path(song_copy.copy(said["copy"], str(self.keep), "Try 2")["copy"]), {"set": "fader", "track": 1, "to": 0})
 
     def test_a_song_that_would_lose_tracks_isnt_copied(self):
         song = lay(self.songs, says=2)

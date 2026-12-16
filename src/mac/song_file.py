@@ -11,6 +11,7 @@ number is at 6 in the head, for some kinds with a second one at 10 and a third o
           which strip in the mixer is its own, counted from 1. Bit 0 at 45: somebody has given it this name.
     AuCO  a strip in the mixer. Fader at 85, pan at 89, 64 in the middle, and mute in bit 0 at 90. 90 on the fader is 0 dB.
           The fader stands there a second time, finer, at 116, times 2 ** 24. If the two don't agree, Logic takes the coarse one.
+          Bit 3 at 84 is Input Monitoring. The other bits there nobody has read yet, nor where a track is armed for recording.
     Trak  with the number 4 in group 23: a track, in the order of the window. Which channel it plays is at 8.
     MSeq  begins a list, a Trak without a body or with rows comes next, and an EvSq with the same number has its events; song_reader.py
           tells more about them. At 8, and at 10 in the head of the EvSq, stands a number that no other list has. Its name is
@@ -52,7 +53,7 @@ BEGIN, LAST = 38400, 0x3FFFFFFF  # the first tick of a list, and that of the row
 START = 34560  # the first tick of the arrangement
 NOTES, RECORDING, INSTRUMENT = 0x20, 0x24, 0x43  # what a region is, and at 4 of a strip what plays there
 LINES = {"volume": (0x50, 7)}  # what can move along a line so far. Nobody has read yet which numbers pan, sends and plug-ins have
-FADER, PAN, MUTE, FINE, NAMED, NAME = 85, 89, 90, 116, 45, 158
+MONITORING, FADER, PAN, MUTE, FINE, NAMED, NAME = 84, 85, 89, 90, 116, 45, 158
 
 
 def u16(body, at): return struct.unpack_from("<H", body, at)[0]
@@ -232,6 +233,12 @@ class SongFile:
         strip = self.strip(channel).body
         was, strip[MUTE] = bool(strip[MUTE] & 1), strip[MUTE] & 0xFE | on
         return was, on
+
+    def no_microphone(self):
+        """Switches Input Monitoring off in all strips, also in those without a track."""
+        for piece in self.pieces:
+            if piece.kind == "AuCO" and piece.number == MIXER and len(piece.body) > FINE + 4:
+                piece.body[MONITORING] &= ~8
 
     def name(self, channel, to):
         if not isinstance(to, str) or not to.strip() or not to.isprintable() or len(to) > 100:

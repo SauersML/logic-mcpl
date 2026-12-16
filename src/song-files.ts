@@ -40,6 +40,8 @@ export interface SavedTrack {
   faderDb?: number | null;
   pan?: number;
   muted?: boolean;
+  /** Input Monitoring: what comes in at its input is heard. */
+  monitoring?: true;
   instrument?: PlugIn;
   midiEffects?: PlugIn[];
   effects?: PlugIn[];
@@ -65,7 +67,8 @@ export interface LineChange { set: 'line'; track: number; called: string; to: { 
 export interface LineChanged extends LineChange { was: PointAt[]; now: PointAt[]; also?: number[] }
 /** Moves the region that begins at `from`, gives it another length, or lays it on another `track`, whose name is `called`. Places are ticks from bar 1. What isn't given stays. */
 export interface RegionChange { set: 'region'; track: number; called: string; to: { from: number; at?: number; ticks?: number; track?: number; called?: string } }
-export interface Copied { copy: string; savedBy: string; tracks: number; canChange: boolean }
+/** `monitoring`: the tracks of the song that have Input Monitoring on. In a copy that can be changed it is off. `autosave`: the song had one, and it was left out. */
+export interface Copied { copy: string; savedBy: string; tracks: number; canChange: boolean; monitoring: number[]; autosave: boolean }
 
 /** All reject with a reason in words. */
 export interface SongFiles {
@@ -109,13 +112,19 @@ export function absentText(absent: SavedSong['absent']): string | undefined {
   return `Not found among this Mac's plug-ins: ${names}. The song may sound different without ${absent.length === 1 ? 'it' : 'them'}.`;
 }
 
+/** Undefined if no microphone is heard. */
+export function microphoneText(tracks: number[]): string | undefined {
+  if (!tracks.length) return undefined;
+  return `${tracks.length === 1 ? 'Track' : 'Tracks'} ${tracks.join(', ')} ${tracks.length === 1 ? 'has' : 'have'} Input Monitoring on: while the song is open in Logic, a microphone that is connected may be heard.`;
+}
+
 /** One line of the overview. */
-export function trackLine({ track, name, kind, faderDb, pan, muted, instrument, midiEffects = [], effects = [], sends = [], lines = [], regions = [] }: SavedTrack, place: (at: number) => string): string {
+export function trackLine({ track, name, kind, faderDb, pan, muted, monitoring, instrument, midiEffects = [], effects = [], sends = [], lines = [], regions = [] }: SavedTrack, place: (at: number) => string): string {
   const ends = regions.map((region) => region.at + (region.ticks ?? 0));
   return [
     `${track ?? '-'} ${quoted(name ?? '?', 60)}`,
     kind ?? 'a kind of track that nobody can read',
-    ...(faderDb === undefined ? [] : [`${levelOf(faderDb)} ${panned(pan ?? 0)}${muted ? ', muted' : ''}`]),
+    ...(faderDb === undefined ? [] : [`${levelOf(faderDb)} ${panned(pan ?? 0)}${muted ? ', muted' : ''}${monitoring ? ', Input Monitoring' : ''}`]),
     ...(instrument ? [`plays ${plugInText(instrument)}`] : []),
     ...(midiEffects.length + effects.length ? [[...midiEffects, ...effects].map((one) => plugInText(one)).join(', ')] : []),
     ...(sends.length ? [sends.map(sendText).join(', ')] : []),
@@ -157,6 +166,7 @@ export function differenceText({ track, called, what, was, now }: Difference, pl
   if ((what === 'track' || what === 'strip') && (was === null || now === null)) return `${who}: ${was === null ? 'new' : 'gone'}`;
   if (what === 'region') return `${who}: ${was === null ? 'new' : 'gone'}: ${regionText((was ?? now) as SavedRegion, place)}`;
   const say = (value: unknown): string => {
+    if (what === 'monitoring') return value ? 'on' : 'off';
     if (value === null || value === undefined) return what === 'faderDb' ? levelOf(null) : 'nothing';
     if (what === 'faderDb') return levelOf(value as number);
     if (what === 'pan') return panned(value as number);
@@ -165,7 +175,7 @@ export function differenceText({ track, called, what, was, now }: Difference, pl
     if (what.startsWith('send')) return sendText(value as { bus: number; db: number | null });
     return typeof value === 'object' ? plugInText(value as PlugIn) : typeof value === 'string' ? quoted(value, 60) : String(value);
   };
-  const thing = { faderDb: 'fader', muted: 'mute', track: 'place' }[what] ?? what;
+  const thing = { faderDb: 'fader', muted: 'mute', monitoring: 'Input Monitoring', track: 'place' }[what] ?? what;
   if (isPlugIn(was) && isPlugIn(now) && was.name === now.name && was.off === now.off) return `${who}: ${thing}, ${plugInText(now)}: ${settingsText(was, now)}`;
   if (what === 'automation' && was && now && (was as Line).points.length === (now as Line).points.length) return `${who}: ${thing} of ${say(now)}, some of them at another place or value`;
   return `${who}: ${thing} ${say(was)} → ${say(now)}`;
