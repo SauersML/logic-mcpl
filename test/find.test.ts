@@ -100,7 +100,8 @@ test('says where a command is, puts the same ones together, and sends nobody to 
   assert.match(lines[1]!, /^Not sure\. Rather read the area "bounce, export and share"/); // "stems" was only a guess
   assert.equal(lines[2], '1. All Tracks as Audio Files… - menu File > Export');
   assert.equal(lines[3], '   or: Export All Tracks as Audio Files… - key command (Global)');
-  assert.match(lines[4]!, /^Nothing was pressed\./);
+  assert.match(lines[4]!, /^Nothing was pressed, and no tool here can press a command of Logic yet: .* ask the person to do it\.$/);
+  assert.match(ask('export stems', 'logic_do'), /\nNothing was pressed\.\n/);
   for (const said of ['toggle track freeze', 'all tracks as audio files', 'flatten take']) assert.doesNotMatch(ask(said), /Not sure/, said);
   assert.match(ask('freeze this track'), /1\. Toggle Track Freeze - key command \(Tracks\)[^]*we know no menu that has it\./);
   assert.match(ask('insert a reverb'), /1\. an effect\n {3}Not a command:/);
@@ -120,6 +121,12 @@ test('our own tools come first when they are meant, and only then', () => {
 test('two that say the opposite with the same words stay apart', () => {
   const [a, b] = [{ name: 'Name Track by Region Name' }, { name: 'Name Regions by Track Name' }];
   assert.notEqual(meaning(a), meaning(b));
+  for (const [one, other] of [['Fade-In', 'Fade-Out'], ['Page Up', 'Page Down'], ['Set Punch In Locator by Playhead', 'Set Punch Out Locator by Playhead'], ['Note Off', 'Note On'],
+    ['Go Into Folder or Region', 'Go Out of Folder or Region'], ['Play/Stop Region from Anchor', 'Play/Stop Region to Anchor'], ['Note “A”', 'Note “A#”']]) {
+    assert.notEqual(meaning({ name: one! }), meaning({ name: other! }), one);
+  }
+  assert.equal(meaning({ name: 'New Tracks with Duplicate Settings' }), meaning({ name: 'New Track With Duplicate Settings', menus: ['Track > New Track'] }));
+  assert.equal(meaning({ name: 'Open Audio File Editor…' }), meaning({ name: 'Open in Audio File Editor' }));
   assert.equal(meaning({ name: 'Export Regions/Cells as Audio Files…' }), meaning({ name: 'Regions as Audio Files…', menus: ['File > Export'] }));
 });
 
@@ -177,6 +184,16 @@ test('it says what does not fit, and which menus are inside a window', () => {
   assert.match(answer('move region to new track'), / - menu Edit > Move \(inside the Tracks area\)$/m);
   assert.match(answer('quantize notes'), / - menu Functions \(inside the Piano Roll\)$/m);
   assert.match(answer('print'), / - menu File$/m);
+});
+
+test('what changes the recording itself says so, and what only looks at it does not', () => {
+  const menus = ['Audio File Editor: Functions'];
+  const tool = findTool(() => ({ commands: ['Fade-In', 'Fade-Out', 'Search Silence', 'Zoom', 'Zoom Horizontal In'].map((name) => ({ name, keys: [], menus: name.startsWith('Zoom') ? ['View'] : menus })) }), offers());
+  const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
+  assert.match(answer('fade in'), /\n2\. Fade-In - menu Functions \(inside the Audio File Editor\)\. It changes the audio file itself, and so every region that uses it\n3\. Fade-Out - /);
+  assert.doesNotMatch(answer('search silence'), /changes the audio file/);
+  assert.match(answer('zoom in'), /Not sure\./, '"in" is half of what was asked');
+  assert.doesNotMatch(answer('zoom'), /Not sure\./);
 });
 
 test('a search never holds up the rest', () => {

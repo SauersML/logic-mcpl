@@ -93,6 +93,8 @@ test('a sound is found by name, by folder and by character', () => {
   assert.equal(first('drums'), 'Tough Kit');
   assert.notEqual(first('grand piano'), 'Grand Organ', 'the last word is the thing itself');
   assert.equal(first('bagpipe'), undefined);
+  const pads = [sound('Warm Arp Pad', 'Synthesizer > Arpeggiated', 'cold, mellow'), sound('Warm Synth Pad', 'Synthesizer > Pad', 'warm, pad')];
+  assert.deepEqual(findSounds(pads, 'warm pad', 2).map(({ sound: { name } }) => name), ['Warm Synth Pad', 'Warm Arp Pad'], 'not warm by its name only');
 });
 
 test('the answer says what is missing, and what would need a download', () => {

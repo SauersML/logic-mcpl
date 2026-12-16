@@ -7,7 +7,9 @@ import type { Server, Tool } from '../server.js';
 import { findSounds } from '../sounds.js';
 import type { Hit, Sound } from '../sounds.js';
 
-const NOT_SEEN = "Nothing was pressed. The names come from Logic's own files; whether one can be chosen at this moment, only Logic's menus show.";
+const NOT_SEEN = "The names come from Logic's own files; whether one can be chosen at this moment, only Logic's menus show.";
+/** Said once for all of them, or whoever asks goes on searching for one that can be called. */
+const NOBODY_PRESSES = 'Nothing was pressed, and no tool here can press a command of Logic yet: if none of our own is named above, ask the person to do it.';
 const NO_MENU = 'Where only a key command is named, we know no menu that has it. The person can look up or set its key in Logic Pro > Key Commands > Edit Assignments.';
 
 /** Commands and sounds are each read once, at the first search in them. The server tells which of our own tools it offers, and whether an edit is under way. */
@@ -15,6 +17,7 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
   let sounds: Sound[] | undefined;
   /** `aside`: what is no command. If it fits about as well, it comes first, so that nobody goes around our own tools. */
   let ready: { finder: Finder<Findable>; aside: Set<Findable>; commands: Command[]; source: string; translated: string[] } | undefined;
+  const end = () => [server.has('logic_do') ? 'Nothing was pressed.' : NOBODY_PRESSES, NOT_SEEN];
   const open = () => {
     const { version, language, commands } = read();
     const ours = Object.entries(TOOLS).filter(([name]) => server.has(name)).map(([name, also]) => ({ name, also, help: 'A tool of this server: call it directly.' }));
@@ -43,7 +46,7 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
         return soundsFor(sounds ??= readSounds(), wish, count);
       }
       const { finder, aside, commands, source, translated } = ready ??= open();
-      if (area) return shelf(area, commands, [...aside], source, translated, wish ? finder.find(wish, 40) : []);
+      if (area) return shelf(area, commands, [...aside], source, [...end(), ...translated], wish ? finder.find(wish, 40) : []);
       if (!wish) throw new Error('Choose an area, or say with "for" what the command is called, or nearly.');
       const groups = new Map<string, Findable[]>();
       // A hint in the wrong direction is worse than none, above all to a tool that records.
@@ -62,7 +65,7 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
       const keysOnly = found.some((same) => same.some(({ keys }) => keys?.length) && !same.some(({ menus }) => menus?.length));
       return [
         `From ${source}:`, ...sure(wish, ranked) ? [] : [`Not sure. Rather read the area ${nearest(wish, ranked).map((name) => `"${name}"`).join(' or ')}.`], ...missing.length ? [`Only part of it fits: the first one says nothing about "${missing.join('", "')}".`] : [], ...found.map((same, i) => `${i + 1}. ${same.map(line).join('\n   or: ')}${explained(same)}`),
-        NOT_SEEN, ...translated, ...keysOnly ? [NO_MENU] : [],
+        ...end(), ...translated, ...keysOnly ? [NO_MENU] : [],
       ].join('\n');
     },
   };
@@ -70,8 +73,11 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
 
 /** Either all of its name was said and nothing else, or just this stands in the names of one or two and no more: "tuner". */
 function sure(wish: string, [first, ...others]: Found<Findable>[]): boolean {
-  if (first!.whole && !first!.unmet.length) return true;
   const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9+-]+/g, ' ').trim();
+  // The search passes over these small words, but in "zoom in" it is half of what was asked.
+  const way = / (?:in|out|up|down)$/.exec(plain(wish))?.[0];
+  if (way && !new RegExp(`[ -]${way.trim()}\\b`).test(plain(first!.thing.name))) return false;
+  if (first!.whole && !first!.unmet.length) return true;
   const says = ({ thing }: Found<Findable>) => plain(thing.name).includes(plain(wish));
   return says(first!) && new Set(others.filter(says).map(({ thing }) => meaning(thing)).filter((one) => one !== meaning(first!.thing))).size < 2;
 }
@@ -92,7 +98,7 @@ function nearest(wish: string, found: Found<Findable>[]): string[] {
 }
 
 /** All names of an area, by the menu they are in; at the end those that are in none. */
-function shelf(area: string, all: Command[], aside: Findable[], source: string, translated: string[], hits: Found<Findable>[]): string {
+function shelf(area: string, all: Command[], aside: Findable[], source: string, end: string[], hits: Found<Findable>[]): string {
   const here = all.filter((command) => areasOf(command).includes(area)), beside = aside.filter(({ name }) => BESIDE[area]?.includes(name));
   const others = here.filter(({ menus }) => !menus.length), menus = new Map<string, Command[]>();
   for (const command of here) if (command.menus[0]) menus.set(command.menus[0], [...menus.get(command.menus[0]) ?? [], command]);
@@ -103,7 +109,7 @@ function shelf(area: string, all: Command[], aside: Findable[], source: string, 
     ...first.length ? ['Nearest to what you said:', ...first.map((one) => `${line(one)}${explained([one])}`)] : [],
     ...menus.size ? ['In menus:', ...[...menus].map(([menu, inside]) => `${inWindow(menu)}: ${names(inside)}`)] : [],
     ...others.length ? [`Key commands, in no menu we know: ${names(others)}`] : [],
-    'To see what one of them does, ask with "for" and its name.', NOT_SEEN, ...translated,
+    'To see what one of them does, ask with "for" and its name.', ...end,
   ].join('\n');
 }
 
@@ -142,8 +148,11 @@ function translated(language: string | undefined): string[] {
 
 function line({ name, menus = [], keys = [] }: Findable): string {
   const where = [...menus.length ? [`menu ${menus.map(inWindow).join(', or ')}`] : [], ...keys.length ? [`key command (${keys.join(', ')})`] : []];
-  return where.length ? `${name} - ${where.join('; ')}` : name;
+  return (where.length ? `${name} - ${where.join('; ')}` : name) + (CHANGES_FILE.test(`${menus[0]} > ${name}`) ? '. It changes the audio file itself, and so every region that uses it' : '');
 }
+
+/** Apple's manual calls these destructive. The rest of that menu only searches, or sets something. */
+const CHANGES_FILE = /^Audio File Editor: Functions > (?!search|adjust|function settings)/i;
 
 /** "Piano Roll: Functions" is no menu at the top of the screen, but one inside that part of the window. */
 function inWindow(menu: string): string {

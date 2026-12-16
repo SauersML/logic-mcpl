@@ -52,7 +52,7 @@ const TOPICS: [area: string, about: RegExp][] = [
   ['bounce, export and share', /\b(?:bounce|export|share|burn)/i],
   ['import and add files', /\b(?:import|add|open)\b.*\b(?:file|audio|midi|data|loop)|\bimport/i],
   ['save, projects and versions', /\b(?:save|project|alternatives?|template|backup|revert|consolidate|clean up)\b/i],
-  ['Drummer and Session Players', /\b(?:drummer|session player|bass player|keyboard player|session|follow)/i],
+  ['Drummer and Session Players', /\b(?:drummer|session player|bass player|keyboard player|session|follow (?:global|region))/i],
   ['Library, loops and browsers', /\b(?:library|browsers?|loop browser|apple loops|patch(?:es)?|sound library|instrument)\b/i],
   ['show, hide and open windows', /\b(?:show|hide|open|close|window|screensets?|full screen|float|toggle (?:editor|fader|inspector|mixer|view|collapse)|inspector|toolbar|control bar|list editors|assistant|global tracks|view mode)|^mixer$/i],
   ['zoom and scroll', /\b(?:zoom|scroll|catch|page|waveform)/i],
