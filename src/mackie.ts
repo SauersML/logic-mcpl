@@ -20,15 +20,15 @@ export const FADER_TOP = 0x3fff;
 
 /**
  * Buttons we may press. Left out on purpose: SAVE, WRITE and OPTION, which act
- * on the whole project, and ENTER, CANCEL and pushing a knob, which answer a
- * dialog if one is open.
+ * on the whole project; ENTER, CANCEL and pushing a knob, which answer a dialog
+ * if one is open; and the cursor keys, which type arrows into whatever has the
+ * keyboard.
  */
 export const BUTTON = {
   track: 0x28, send: 0x29, pan: 0x2a, plugin: 0x2b, eq: 0x2c, instrument: 0x2d,
   bankLeft: 0x2e, bankRight: 0x2f, channelLeft: 0x30, channelRight: 0x31,
   nameValue: 0x34, smpteBeats: 0x35,
   cycle: 0x56, click: 0x59, rewind: 0x5b, forward: 0x5c, stop: 0x5d, play: 0x5e, record: 0x5f,
-  up: 0x60, down: 0x61, left: 0x62, right: 0x63,
 } as const;
 
 /** Buttons every strip has: add the strip, 0 to 7. */
@@ -175,7 +175,8 @@ export class MackieSurface {
   private readonly letters: string[] = new Array(112).fill(' ');
   private readonly digits: string[] = new Array(12).fill(' ');
   private readonly faders = new Map<number, number>();
-  private readonly lights = new Map<number, { light: Light; litAt: number }>();
+  /** `since`: how long it has been so. `seenLit`: it was lit at some time since the strips last changed. */
+  private readonly lights = new Map<number, { light: Light; since: number; seenLit: boolean }>();
   private readonly sent = new Map<number, { value: number; until: number }>();
   private readonly listeners: ((heard: Heard, ours: boolean) => void)[] = [];
 
@@ -263,7 +264,7 @@ export class MackieSurface {
     const muted = this.lit(STRIP_BUTTON.mute + strip);
     return {
       ...shown,
-      armed: this.lit(STRIP_BUTTON.arm + strip, BLINK_MS),
+      armed: this.armed(strip),
       solo: this.lit(STRIP_BUTTON.solo + strip),
       // A solo lights the mute light of every strip it silences (seen in Logic 12.3).
       muted: muted && this.lit(LIGHT.anySolo) !== false ? undefined : muted,
@@ -279,10 +280,25 @@ export class MackieSurface {
     return this.digits.slice(0, 10).reverse().join('');
   }
 
-  /** Still counts as lit for `linger` ms after it went out, for lights that blink. */
-  private lit(id: number, linger = 0): boolean | undefined {
+  private lit(id: number): boolean | undefined {
     const known = this.lights.get(id);
-    return known && (known.light !== 'off' || this.now() - known.litAt < linger);
+    return known && known.light !== 'off';
+  }
+
+  /** The light blinks, so a dark one proves nothing until it has been dark for longer than a blink. */
+  private armed(strip: number): boolean | undefined {
+    const known = this.lights.get(STRIP_BUTTON.arm + strip);
+    if (!known) return undefined;
+    if (this.now() - known.since >= BLINK_MS) return known.light !== 'off';
+    return known.seenLit || undefined;
+  }
+
+  /** The strips may show other tracks now: what their arm lights said before counts no more. */
+  private forgetArmed(): void {
+    for (let strip = 0; strip < STRIPS; strip++) {
+      const known = this.lights.get(STRIP_BUTTON.arm + strip);
+      if (known) Object.assign(known, { since: this.now(), seenLit: false });
+    }
   }
 
   private hear(heard: Heard): void {
@@ -297,21 +313,28 @@ export class MackieSurface {
       }
       case 'light': {
         const before = this.lights.get(heard.id);
-        const wasLit = before !== undefined && before.light !== 'off';
-        const litAt = wasLit || heard.light !== 'off' ? this.now() : before?.litAt ?? -Infinity;
-        this.lights.set(heard.id, { light: heard.light, litAt });
+        this.lights.set(heard.id, {
+          light: heard.light,
+          since: before?.light === heard.light ? before.since : this.now(),
+          seenLit: heard.light !== 'off' || before?.seenLit === true,
+        });
         break;
       }
       case 'text':
         [...heard.text].forEach((letter, i) => {
           if (heard.offset + i < this.letters.length) this.letters[heard.offset + i] = letter;
         });
+        // Even the same letters: the next eight tracks can have the same labels.
+        if (heard.offset < 56) this.forgetArmed();
         break;
-      case 'digits':
+      case 'digits': {
+        const dialog = this.alert !== undefined;
         heard.digits.forEach((shown, i) => {
           if (heard.from + i < this.digits.length) this.digits[heard.from + i] = shown;
         });
+        if (dialog && this.alert === undefined) this.forgetArmed(); // the dialog had put the lights out
         break;
+      }
       case 'who are you':
         this.wire.send(say.hello());
         break;
