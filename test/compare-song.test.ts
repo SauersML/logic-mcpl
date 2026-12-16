@@ -14,9 +14,9 @@ const PATH = '/Music/Logic/Clocks.logicx';
 
 interface Part { notes: Note[]; messages: Message[] }
 const notes = (count: number, pitch: number): Note[] => Array.from({ length: count }, (_, i) => ({ start: (i * BAR * BARS) / count, length: 960, pitch: pitch + (i % 7), velocity: 80 + i }));
-/** The pad has a few notes and hundreds of bends, the others the other way round. */
+/** The pad has a few notes and hundreds of bends, the others the other way round. All have a note in the last bar, because a region here ends with its last note. */
 const PARTS = (): Record<string, Part> => ({
-  pad: { notes: notes(4, 48), messages: Array.from({ length: 300 }, (_, i) => ({ at: i * 100, bytes: [0xe0, (i * 7) % 128, 60 + (i % 9)] })) },
+  pad: { notes: notes(8, 48), messages: Array.from({ length: 300 }, (_, i) => ({ at: i * 100, bytes: [0xe0, (i * 7) % 128, 60 + (i % 9)] })) },
   sub: { notes: notes(8, 36), messages: [{ at: 0, bytes: [0xb0, 64, 127] }, { at: BAR * 2, bytes: [0xb0, 64, 0] }] },
   lead: { notes: notes(16, 72), messages: [] },
 });
@@ -37,7 +37,7 @@ async function finished(parts = PARTS()) {
   const all = await together('mcpl', {
     tracks: [
       ...Object.entries(parts).map(([name, part]) => ({ name: `Clocks ${name}`, notes: part.notes.map(({ start: at, ...rest }) => ({ at, ...rest })), controls: part.messages.map(({ at, bytes }) => ({ at, bytes: [...bytes] })) })),
-      { name: 'Audio 1', kind: 'audio', regions: [{ name: 'cut', bar: 1, bars: BARS }] },
+      { name: 'Audio 1', kind: 'audio', regions: [{ name: 'Clocks cut', bar: 1, bars: BARS }] },
     ],
   });
   const { logic } = all, ui = logic.wires.ui;
@@ -57,7 +57,7 @@ async function finished(parts = PARTS()) {
   const common = { volumeDb: 0, pan: 0, leftOut: [] }, plugIn = { type: 'aumu', subtype: 'Ptst', maker: 'Saur', makerName: 'Sauers', name: 'Patina Test' };
   const tracks: PatinaSong['tracks'] = [
     ...Object.keys(parts).map((name) => ({ ...common, name, notes: parts[name]!.notes.length, plugIn, sound: `/clocks/sounds/Clocks ${name}.aupreset`, lanes: [] })),
-    { ...common, name: 'cut', audio: '/clocks/audio/cut.wav', why: 'sliced' },
+    { ...common, name: 'cut', audio: '/clocks/audio/cut.wav', title: 'Clocks cut', why: 'sliced' },
   ];
   const song: PatinaSong = { name: 'Clocks', bars: BARS, midi: '/clocks/song.mid', frame: { tempos: [{ at: 0, bpm: 120 }], time: '4/4', markers: [] }, tracks, leftOut: [] };
   const seats = tracks.map((track, i): Seated => ({ track, number: i + 1, name: logic.tracks[i]!.name }));
@@ -78,7 +78,7 @@ test('a finished song is as Patina meant it, with a line for each track, and sta
   const before = inside(logic);
   assert.equal(await look(), [
     '"Clocks" in Logic, compared with what Patina meant: 4 of 4 tracks as meant.', '',
-    '"pad": notes the same (4, with their lengths and velocities); pitch wheel the same (300).',
+    '"pad": notes the same (8, with their lengths and velocities); pitch wheel the same (300).',
     '"sub": notes the same (8, with their lengths and velocities); pedal the same (2).',
     '"lead": notes the same (16, with their lengths and velocities).', UNTOLD, SOUND,
   ].join('\n') + END);
@@ -103,6 +103,20 @@ test('what is different is named, and left as it is', async () => {
   assert.deepEqual(inside(logic), before);
   cut!.regions = [];
   assert.match(await look(), /\n"cut": its sound file isn't on track 4\.\n/);
+  await hangUp();
+});
+
+test('a region that was drawn shorter is the reason why its end is missing', async () => {
+  const { logic, look, hangUp } = await finished();
+  logic.tracks[0]!.regions = [{ name: 'Clocks pad', bar: 1, bars: 7 }];
+  assert.match(await look(), /\n"pad": notes different \(1 difference in 8 notes: bar 8 C2 is missing\); pitch wheel different \(in \d+ places: [^)]*\); region different \(32 events lie beyond its borders, where Logic doesn't play them\)\.\n/);
+  await hangUp();
+});
+
+test('a sound file that a person has brought in has only its own name, and counts', async () => {
+  const { logic, look, hangUp } = await finished();
+  logic.tracks[3]!.regions![0]!.name = 'cut';
+  assert.match(await look(), /: 4 of 4 tracks as meant\.\n/);
   await hangUp();
 });
 

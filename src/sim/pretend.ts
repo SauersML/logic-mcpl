@@ -7,17 +7,19 @@
  * changes is heard only there: what is played goes on at the first one.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { disk } from '../bounce.js';
 import type { Disk } from '../bounce.js';
 import { readSettings } from '../mac/settings.js';
 import { meter } from '../notes.js';
 import { readPatina } from '../patina-folder.js';
 import { midiAt } from '../songs.js';
+import { measureAll } from '../sound.js';
+import type { Listen } from '../tools/import-audio.js';
 import type { Shelf } from '../tools/new-song.js';
+import type { Near } from '../nearby.js';
 import type { Keep } from '../tools/place-part.js';
 import type { Wires } from '../wires.js';
-import { PARTS } from './import.js';
 import { SimLogic } from './logic.js';
 import type { SimNote } from './logic.js';
 import { secondsAt } from './tempos.js';
@@ -38,7 +40,7 @@ export const PRETENDED = 'This Logic is only pretended: nobody\'s song is here, 
   + 'Don\'t tell anybody that something is in their Logic now. ';
 
 /** `folder` gets a folder "Bounces". `settings`: which ones an instrument has; those of the Logic on this Mac, as for the tools. */
-export function pretendLogic(folder: string, settings = readSettings): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk; about: string }; songs: { folder: string; shelf: Shelf }; parts: { keep: Keep } } {
+export function pretendLogic(folder: string, settings = readSettings): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk; about: string }; songs: { folder: string; shelf: Shelf }; parts: { keep: Keep; near: Near }; listen: Listen } {
   const logic = new SimLogic({ newInstrument: 'Deluxe Classic' });
   logic.slots.settings = (instrument) => settings(instrument);
   const first = { tempo: 120, beats: 4, unit: 4, markers: [], tracks: 0 };
@@ -58,11 +60,18 @@ export function pretendLogic(folder: string, settings = readSettings): { logic: 
   };
   void run();
 
-  /** Logic's import window stands in the folder with the song's sound files then, as if somebody had been there before, and offers the one for our parts [guess]. */
   const laid = async (path: string) => {
-    const song = await readPatina(path), folder = join(path, 'audio');
-    Object.assign(logic.imports, { folder, offers: [folder, PARTS], bars: song.bars, disk: { ...logic.imports.disk, [folder]: song.tracks.flatMap((track) => ('audio' in track ? [basename(track.audio)] : [])) } });
+    const song = await readPatina(path);
+    logic.imports.bars = song.bars;
     return song;
+  };
+
+  /** The files that copies were made of. There are no real copies here, so whoever wants to hear one gets the file itself. */
+  const originals = new Map<string, string>();
+  const near: Near = async (file, name) => {
+    const path = await logic.imports.near(file, name);
+    originals.set(path, file);
+    return path;
   };
 
   let written = 0;
@@ -70,7 +79,8 @@ export function pretendLogic(folder: string, settings = readSettings): { logic: 
   return {
     logic,
     songs: { folder: '/Music/Logic', shelf: Object.assign(logic.songs, { midi: midiAt, patina: laid }) },
-    parts: { keep: logic.imports.keep }, // nothing of this goes to the person's disk
+    parts: { keep: logic.imports.keep, near }, // nothing of this goes to the person's disk
+    listen: (files) => measureAll(files.map((file) => originals.get(file) ?? file)),
     wires: {
       ...wires,
       ui: {
