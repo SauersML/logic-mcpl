@@ -25,8 +25,8 @@ PANES = ("Mixer", "Editors", "List Editors", "Smart Controls")
 # The piano roll has a switch of this name [measured]. That the tracks area has one too is a guess, so it only counts if exactly one is left outside the editors.
 AUTOMATION = "Show/Hide Automation"
 
-# What a channel strip says about its meter [measured in 13.0.1]. That the clip light says "on" is a guess.
-METER, PEAK, CLIPS = "peak level meter", re.compile(r"peak level meter(?:, ([+-]?\d+(?:\.\d+)?) dB)?"), {"signal clipping on": True, "signal clipping off": False}
+# What a channel strip says about its meter [measured in 13.0.1]. "mixed" stood on the stereo output at +3.9 dB: one side of the two went over, we take it.
+METER, PEAK, CLIPS = "peak level meter", re.compile(r"peak level meter(?:, ([+-]?\d+(?:\.\d+)?) dB)?"), {"signal clipping on": True, "mixed": True, "signal clipping off": False}
 
 # A note in the piano roll, as in "Note at 1 bar 2 beats 3 ticks , B1" [measured in 13.0.1]. Below C0 Logic slips: "C18,446,744,073,709,551,614" is C-2.
 NOTE, STEPS = re.compile(r"Note at (.+?)\s*, ([A-G])([♯♭]?)(-?\d[\d,]*)", re.DOTALL), {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11, "♯": 1, "♭": -1, "": 0}
