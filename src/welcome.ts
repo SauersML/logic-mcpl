@@ -9,7 +9,8 @@ const WISHES: { what: string; by?: string | string[] }[] = [
   { what: 'reading the knobs of instruments and effects', by: 'logic_plugin' },
   { what: 'setting the tempo of a song that is there' },
   { what: 'adding an effect', by: 'logic_effect' },
-  { what: 'sends, and changing or removing an effect' },
+  { what: 'one room or echo for several tracks, with sends to a bus', by: 'logic_send' },
+  { what: 'changing or removing an effect' },
   { what: 'a track volume that changes during the song', by: 'logic_automate' },
   { what: 'bringing in audio files', by: 'logic_import_audio' },
   { what: 'bouncing the song to a file', by: 'logic_bounce' },
@@ -48,6 +49,7 @@ export const CHECKED = [
   'logic_read_part',
   'logic_remove_part',
   'logic_effect',
+  'logic_send',
   'logic_open_patina_song',
   // For Patina's own songs, so nothing about Logic changes.
   'patina_sounds',

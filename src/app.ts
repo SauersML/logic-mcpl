@@ -48,6 +48,7 @@ import { canRead, readPartTool } from './tools/read-part.js';
 import { renamer } from './tools/rename.js';
 import { canRemove, removePartTool } from './tools/remove-part.js';
 import { saveTool } from './tools/save.js';
+import { canSend, sendTool } from './tools/send.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { canShow, showTool } from './tools/show.js';
@@ -196,7 +197,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
       cameWith: canRemove(wires.ui) ? (...came) => tracks.cameWith(...came) : undefined,
     }));
     const { patina } = songs.shelf;
-    if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, clock, session, refresh: lookNow, folder, disk: songs.shelf, read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
+    if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), clock, session, refresh: lookNow, folder, disk: songs.shelf, read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
   }
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen));
   if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, knobs, clock, time: () => session().timeSignature,
@@ -214,7 +215,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   if (canRemove(wires.ui)) server.add(removePartTool(wires.ui, clock, desk, mixer, tracks, saw));
   if (canReadKnobs(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
-  if (canAddEffects(wires.ui)) server.add(effectTool({ ui: wires.ui, clock }, settings, mixer, session, lookAt));
+  if (canAddEffects(wires.ui)) server.add(effectTool({ ui: wires.ui, clock }, settings, mixer, session, lookAt, canSend(wires.ui)));
+  if (canSend(wires.ui)) server.add(sendTool({ ui: wires.ui, clock }, settings, mixer, session));
   try {
     surface.hello();
     await server.serve(conn);

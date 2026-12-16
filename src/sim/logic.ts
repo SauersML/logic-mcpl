@@ -14,7 +14,7 @@
 import { basename } from 'node:path';
 import { GIVEN } from '../instruments.js';
 import type { Track } from '../logic.js';
-import type { Control, DialogUi, Front, MenuBar, MenuItem, Pane, Peak, Wires } from '../wires.js';
+import type { Control, DialogUi, Front, MenuBar, MenuItem, Pane, Peak, Send, Wires } from '../wires.js';
 import { laneOf, SimAutomation, type SimKnob } from './automation.js';
 import { SimBounce } from './bounce.js';
 import { SimImport, TEMPO } from './import.js';
@@ -23,6 +23,7 @@ import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
 import { SimList, listWires } from './list.js';
 import type { SimRegion } from './list.js';
+import { SimSends } from './sends.js';
 import { SimSlots } from './slots.js';
 import { onwards, secondsAt, tempoAt } from './tempos.js';
 import type { Tempo } from './tempos.js';
@@ -41,7 +42,7 @@ export interface SimNote {
 
 export interface Strip {
   name: string;
-  kind: 'instrument' | 'audio' | 'external' | 'stereo-out' | 'master';
+  kind: 'instrument' | 'audio' | 'external' | 'aux' | 'stereo-out' | 'master';
   volumeDb: number;
   pan: number;
   mute: boolean;
@@ -56,6 +57,9 @@ export interface Strip {
   /** Its name is still the one that Logic gave it. A setting then brings another [measured]. */
   unnamed?: boolean;
   effects: string[];
+  sends?: Send[];
+  /** The bus that an aux gets its sound from. */
+  input?: string;
   /** Of its instrument and its effects. Only those that a test needs. */
   knobs?: SimKnob[];
   /** Controllers and bends that were recorded, in the order they came. That they are kept as notes are is a [guess]. */
@@ -147,6 +151,7 @@ export class SimLogic {
 
   /** The slot of its instrument. */
   readonly slots: SimSlots;
+  readonly sends: SimSends;
   /** Its automation lines. */
   readonly automation = new SimAutomation<Strip>((db) => toFader(db), (height) => toDb(height));
 
@@ -218,6 +223,7 @@ export class SimLogic {
       this.front.typing = open === 'save'; // the cursor stands in the name [guess]
     });
     this.songs = new SimSongs(this.clock, () => this.front, (song, fresh) => {
+      this.sends.auxes.length = 0;
       this.tracks.splice(0, Infinity, ...Array.from({ length: song?.tracks ?? 0 }, (_, i) => strip({ name: `GM Device ${i + 1}`, kind: 'external' })));
       // No track is selected in a song that Logic has just made of a MIDI file [measured]. That it is the output then is a [guess].
       this.selected = (fresh ? undefined : this.tracks[0]) ?? this.stereoOut;
@@ -230,6 +236,7 @@ export class SimLogic {
     });
     this.regions = new SimList(this.clock, () => this.tracks, () => ({ bar: this.bar, division: (QUARTER * 4) / this.division }), () => this.audio, () => this.scores);
     this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show());
+    this.sends = new SimSends(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (one) => this.select(one), (name) => strip({ name, kind: 'aux' }));
     this.imports = new SimImport(this.clock, () => {
       const { open } = this.imports;
       this.front.dialog = open ? { files: this.imports.title, question: 'Change Project Sample Rate?', tempo: TEMPO.join(' '), working: 'Importing…' }[open] : null;
@@ -304,6 +311,7 @@ export class SimLogic {
           return 'pressed';
         },
         strip: this.slots,
+        sends: this.sends,
         offer: async (sound, { name }, song) => {
           const place = ['logic-mcpl', song, basename(sound, '.aupreset')];
           this.slots.offer(name, place.join(' > '));
@@ -472,9 +480,9 @@ export class SimLogic {
 
   // --- The surface --------------------------------------------------------
 
-  /** Logic's strips are the tracks and then the outputs, so they are not the same as tracks [measured]. */
+  /** Logic's strips are the tracks and then the outputs, so they are not the same as tracks [measured]. That those of the buses come between them is a [guess]. */
   private get strips(): Strip[] {
-    return [...this.tracks, this.stereoOut, this.master];
+    return [...this.tracks, ...this.sends.auxes, this.stereoOut, this.master];
   }
 
   /** The last bank is pushed back so that it is full [manual, measured]. */
@@ -930,7 +938,7 @@ export class SimLogic {
   private levels(seen: Front): Peak[] {
     this.mustBeInFront(seen);
     if (!this.panes.Mixer) return [];
-    return [...this.tracks, this.stereoOut].map((one) => ({ name: one.name, db: this.peaks.get(one), clipped: (this.peaks.get(one) ?? 0) > 0 }));
+    return [...this.tracks, ...this.sends.auxes, this.stereoOut].map((one) => ({ name: one.name, db: this.peaks.get(one), clipped: (this.peaks.get(one) ?? 0) > 0 }));
   }
 
   /** Below the selected track [manual], and then selected. "Audio 3" is the third audio track [measured]; for the others see `newInstrument`. */
