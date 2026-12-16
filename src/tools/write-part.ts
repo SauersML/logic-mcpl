@@ -185,7 +185,7 @@ export function placePartTool(means: Placing): Tool {
   const inReach = (score: Score) => (placing.ui.playhead ? score : fromTheTop(score));
   const read = async ({ part, from, bar }: Wish): Promise<Score> => {
     if (from === undefined) {
-      return inReach({ ...scoreOf(parsePart(part)), ...(bar !== undefined && { from: bar }) });
+      return inReach({ ...scoreOf(parsePart(part, placing.time?.())), ...(bar !== undefined && { from: bar }) });
     }
     if (!isAbsolute(from)) throw new Error(`${quoted(from, 200)} needs its whole path, from the first slash on`);
     const bytes = await placing.read(from).catch((error) => { throw new Error(`${quoted(from, 200)} can't be read: ${reasonOf(error)}`); });
@@ -289,7 +289,7 @@ export function writePartTool(wires: Wires, desk: Desk, session: () => Session, 
     },
     required: ['part'],
     run: ({ part: text, canWait }: { part: string; canWait?: boolean }, cancelled) => {
-      const part = parsePart(text);
+      const part = parsePart(text, session().timeSignature);
       const last = part.from + part.bars - 1;
       if (last > SOON && !canWait) throw new Error(`This would record from bar 1 to the end of bar ${last}${duration(last, part.time, session().tempo)}. If that is fine, call again with canWait: true. Nothing was done.`);
       return writePart(part, wires, desk, cancelled, saw, timed, mixer, ours);
