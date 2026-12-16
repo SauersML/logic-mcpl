@@ -13,6 +13,9 @@ const ANSWER_MS = 2000;
 /** Guess. How long a result must last before we believe it: a dialog puts all lights out, and may say only after that that it is there. */
 const LASTS_MS = 150;
 
+/** Guess. Logic can send the clock digit by digit; after this long without one, the place is whole. */
+const DIGITS_MS = 5;
+
 /** Guess. A fader that moved this recently may still be in somebody's hand. */
 const RESTING_MS = 500;
 /** Guess. After this long, what we pressed for may as well be somebody else's doing. */
@@ -40,6 +43,9 @@ export class Desk {
 
   private readonly listeners: ((seen: Partial<Transport>, ours: boolean) => void)[] = [];
   private readonly timers = new Set<(shown: Time, at: number) => void>();
+  private lastTime?: string;
+  /** Stops the timer that waits for the clock's last digit. */
+  private whole = () => {};
   private seen: Transport = {};
   private told: Transport = {};
   /** Stops the timer that waits for a field to be still. */
@@ -69,7 +75,7 @@ export class Desk {
    * Called with each thing that changed in the transport, once it has been
    * still for a moment: Logic sends its lights one by one. `undefined` means
    * that we no longer know. The position is unknown while it moves; ask
-   * `transport` for it then. `ours` means that we pressed for exactly this. If
+   * `transport` for it then. `ours` means that this is what we pressed for. If
    * not, it need not be a person: a song also stops at its end.
    */
   onTransport(listener: (seen: Partial<Transport>, ours: boolean) => void): void {
@@ -77,9 +83,9 @@ export class Desk {
   }
 
   /**
-   * Called for every message that moves the clock while it shows beats, with
-   * the moment the message came. Unsmoothed: if Logic changes the digits one
-   * by one, a place in between may never have been. Returns how to end it.
+   * Called once each time the clock shows another place in beats, with the
+   * moment its last digit came. The call itself comes a little later, once no
+   * more digits follow. Nothing is smoothed. Returns how to end it.
    */
   onTime(listener: (shown: Time, at: number) => void): () => void {
     this.timers.add(listener);
@@ -243,9 +249,15 @@ export class Desk {
   }
 
   private tellTime(): void {
-    const [bar, beat, sixteenth, tick] = this.surface.position?.split(' ').map(Number) ?? [];
-    if (bar === undefined || beat === undefined || sixteenth === undefined || tick === undefined) return;
-    for (const listener of [...this.timers]) listener({ bar, beat, sixteenth, tick }, this.clock.now());
+    this.whole();
+    const at = this.clock.now();
+    this.whole = this.clock.after(DIGITS_MS, () => {
+      const shown = this.surface.position;
+      const [bar, beat, sixteenth, tick] = shown?.split(' ').map(Number) ?? [];
+      if (bar === undefined || beat === undefined || sixteenth === undefined || tick === undefined || shown === this.lastTime) return;
+      this.lastTime = shown;
+      for (const listener of [...this.timers]) listener({ bar, beat, sixteenth, tick }, at);
+    });
   }
 
   private follow(): void {
@@ -261,11 +273,13 @@ export class Desk {
 
   private tell(field: Field, value: Transport[Field]): void {
     if (this.told[field] === value) return;
+    const asked = this.asked.get(field);
+    // A take may end by way of "playing".
+    const onTheWay = asked?.value === 'stopped' && this.told[field] === 'recording' && value === 'playing';
     const seen = { [field]: value } as Partial<Transport>;
     this.told = { ...this.told, ...seen };
-    const asked = this.asked.get(field);
-    const ours = asked !== undefined && asked.value === value && this.clock.now() <= asked.until;
-    if (value !== undefined) this.asked.delete(field);
+    const ours = asked !== undefined && (asked.value === value || onTheWay) && this.clock.now() <= asked.until;
+    if (value !== undefined && !onTheWay) this.asked.delete(field);
     for (const listener of this.listeners) listener(seen, ours);
   }
 

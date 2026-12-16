@@ -211,6 +211,9 @@ test('the time as it runs gives the tempo, count-in included', async () => {
   await clock.pass(1000);
   assert.equal(heard.length, count);
   assert.ok(heard[0]![0] < 0, 'the count-in comes before bar 1');
+  for (let i = 1; i < heard.length; i++) {
+    assert.ok(heard[i]![0] > heard[i - 1]![0] && heard[i]![1] > heard[i - 1]![1], 'only whole places, each once');
+  }
   const [[beat0, at0], [beat1, at1]] = [heard[0]!, heard.at(-1)!];
   assert.ok(Math.abs(((beat1 - beat0) * 60_000) / (at1 - at0) - 93) < 0.5);
 });

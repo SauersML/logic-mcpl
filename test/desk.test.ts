@@ -367,3 +367,39 @@ test('the position is told when it stands still, and unknown while it runs', asy
   await pass(100);
   assert.deepEqual(told.at(-1), [{ position: '9 4 1 1' }, 'not ours']);
 });
+
+test('digits that come one by one make one place, with the moment of the last', async () => {
+  const { desk, surface, logic, pass } = studio();
+  const heard: [string, number][] = [];
+  desk.onTime(({ bar, beat, sixteenth, tick }, at) => heard.push([[bar, beat, sixteenth, tick].join(' '), at]));
+  logic.say(0x90, LIGHT.beats, 0x7f);
+  logic.clock('  9 4 4240');
+  await pass(100);
+  assert.equal(surface.position, '9 4 4 240');
+  assert.deepEqual(heard, [['9 4 4 240', 0]]);
+
+  // On to 10 1 1 1, from the right, a digit each 2 ms.
+  const digits: [number, string][] = [[0, '1'], [1, ' '], [2, ' '], [3, '1'], [5, '1'], [7, '0'], [8, '1']];
+  for (const [place, digit] of digits) {
+    await pass(2);
+    logic.say(0xb0, 0x40 + place, digit.charCodeAt(0) & 0x3f);
+  }
+  await pass(5);
+  logic.clock(' 10 1 1  1'); // the same place again
+  await pass(100);
+  assert.deepEqual(heard.slice(1), [['10 1 1 1', 114]]);
+});
+
+test('a take of ours that ends by way of "playing" is still ended by us', async () => {
+  const { desk, logic, pass, finish } = studio({ ...STOPPED, stop: false, play: true, record: true });
+  await pass(200);
+  const told: [Partial<Transport>, boolean][] = [];
+  desk.onTransport((seen, ours) => told.push([seen, ours]));
+  logic.press = () => logic.show({ record: false });
+  const stopping = desk.stop({ endTake: true });
+  await pass(0);
+  await pass(300);
+  logic.show({ play: false, stop: true });
+  assert.deepEqual(await finish(stopping), { before: 'recording', after: 'stopped', confirmed: true });
+  assert.deepEqual(told, [[{ state: 'playing' }, true], [{ state: 'stopped' }, true]]);
+});
