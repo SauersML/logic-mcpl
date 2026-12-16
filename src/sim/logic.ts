@@ -121,6 +121,8 @@ export class SimLogic {
   inspected?: Strip;
   /** The other guess: an aux that is selected in the Mixer takes the selection away from the track. */
   auxTakesOver = false;
+  /** So many ms after a track is selected, the inspector still shows what it did before. */
+  inspectorLate = 0;
   /** All tempos of the song. */
   private tempos: Tempo[] = [];
   private readonly division: number;
@@ -450,8 +452,10 @@ export class SimLogic {
 
   /** The inspector goes with it. */
   set selected(target: Strip) {
+    const before = this.inspected ?? this.picked;
     this.picked = target;
-    this.inspected = undefined;
+    this.inspected = this.inspectorLate ? before : undefined;
+    if (this.inspectorLate) this.clock.after(this.inspectorLate, () => { if (this.picked === target && this.inspected === before) this.inspected = undefined; });
   }
 
   /** The surface follows to the bank that has the track [measured]. The inspector stays as it is if the track was selected already [guess]. */

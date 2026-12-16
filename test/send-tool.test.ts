@@ -45,6 +45,13 @@ test('it comes back to its track from the strip of the bus, whichever of them Lo
   }
 });
 
+test('an inspector that follows a moment later is waited for, on the way there and on the way back', async () => {
+  const { logic, ask, hangUp } = await start(undefined, (one) => { one.inspectorLate = 700; });
+  assert.match(await ask('logic_send', { to: ROOM, tracks: [{ ...PIANO, db: -15 }, { ...CELLO, db: -9 }] }), /so only the room comes out\. Track 2 "Piano" sends -15\.0 dB to Bus 1, track 3 "Cello" -9\.0 dB\. Nobody has listened\.$/);
+  assert.deepEqual([sends(logic), logic.selected.name, logic.inspected], [['', 'Bus 1 -15', 'Bus 1 -9', ''], 'Cello', undefined]);
+  await hangUp();
+});
+
 test('nor does it matter what somebody has clicked in the Mixer before', async () => {
   const { logic, ask, hangUp } = await start();
   logic.inspected = logic.stereoOut;
