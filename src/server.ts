@@ -82,7 +82,11 @@ export class Server {
     return this;
   }
 
-  /** Serve one connection until it closes and the edit under way, if any, has ended. */
+  /**
+   * Serve one connection until it closes. Then all its calls are cancelled, as
+   * nobody waits for them any more, and this ends when the edit under way has
+   * let go.
+   */
   async serve(conn: McplConnection): Promise<void> {
     this.conn = conn;
     this.grant = emptyGrantState();
@@ -97,6 +101,7 @@ export class Server {
       if (!(error instanceof ConnectionClosedError)) throw error;
     } finally {
       conn.close();
+      for (const call of this.open.values()) call.abort();
       await this.edits;
     }
   }

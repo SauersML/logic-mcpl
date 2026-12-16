@@ -7,10 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { McplConnection } from '@animalabs/mcpl-core';
 import { whyNoEdits } from '../src/logic.js';
 
+const start = () => spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/index.ts', import.meta.url))], {
+  stdio: ['pipe', 'pipe', 'inherit'],
+});
+
 test('the program starts, shows a session it knows nothing about, and leaves when the client does', async () => {
-  const program = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/index.ts', import.meta.url))], {
-    stdio: ['pipe', 'pipe', 'inherit'],
-  });
+  const program = start();
   const exit = once(program, 'exit');
   const client = McplConnection.fromStreams(program.stdout, program.stdin);
 
@@ -21,6 +23,15 @@ test('the program starts, shows a session it knows nothing about, and leaves whe
   assert.match(answer.content[0].text, /No tracks seen yet\./);
 
   program.stdin.end();
+  assert.deepEqual(await exit, [0, null]);
+});
+
+test('a signal ends the program as if the client had left', async () => {
+  const program = start();
+  const exit = once(program, 'exit');
+  const client = McplConnection.fromStreams(program.stdout, program.stdin);
+  await client.sendRequest('ping', {});
+  program.kill('SIGTERM');
   assert.deepEqual(await exit, [0, null]);
 });
 

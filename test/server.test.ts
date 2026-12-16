@@ -227,7 +227,7 @@ test('edits take turns, looking and stopping do not wait, and a take that starts
   await hangUp();
 });
 
-test('after a hang-up, the edit under way ends and the next one never starts', async () => {
+test('after a hang-up, the edit under way lets go and the next one never starts', async () => {
   const { log, finish, tools } = desk();
   const { call, hangUp } = await connect('mcp', ...tools);
   const slow = call('slow');
@@ -242,7 +242,7 @@ test('after a hang-up, the edit under way ends and the next one never starts', a
 
   finish();
   await gone;
-  assert.deepEqual(log, ['slow starts', 'session', 'slow ends']);
+  assert.deepEqual(log, ['slow starts', 'session', 'slow lets go']);
 });
 
 test('a tool that fails says why, and the server carries on', async () => {

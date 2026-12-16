@@ -117,6 +117,15 @@ test('when the client leaves, nothing is held and the wires are closed', async (
   assert.throws(() => send(Uint8Array.of(0x90, 0x5e, 0x7f)), /after the wires were closed/);
 });
 
+test('the wires are closed even if letting go fails', async () => {
+  const { logic, hangUp } = await together('mcpl');
+  const { surface } = logic.wires;
+  const { send } = surface;
+  surface.send = () => { throw new Error('The port is gone'); };
+  await assert.rejects(hangUp(), /The port is gone/);
+  assert.throws(() => send(Uint8Array.of(0x90, 0x5e, 0x7f)), /after the wires were closed/);
+});
+
 test('without push the same tools work, and nothing is sent', async () => {
   const { logic, ask, heard } = await together('mcp');
   await ask('logic_transport', { action: 'play' });
