@@ -170,7 +170,9 @@ export function placePartTool(placing: Placing): Tool {
     }
     if (!isAbsolute(from)) throw new Error(`${quoted(from, 200)} needs its whole path, from the first slash on`);
     const bytes = await placing.read(from).catch((error) => { throw new Error(`${quoted(from, 200)} can't be read: ${reasonOf(error)}`); });
-    return { ...takeTrack(bytes, part), ...(bar !== undefined && { from: bar }) };
+    // Where nothing can move the playhead, only bar 1 can be reached. Then the region begins there, with silence before the first note.
+    const fromBar1 = bar === undefined && !placing.ui.playhead;
+    return { ...takeTrack(bytes, part, { fromBar1 }), ...(bar !== undefined && { from: bar }) };
   };
   const running = () => {
     const { state } = placing.desk.transport;

@@ -311,10 +311,11 @@ function arrival(before: Song, now: Song): { now: Song; track?: Track } | string
     if (!sameNames(before.tracks, now.tracks)) return 'the track list has changed in another way';
     return newcomers(before.regions, now.regions).length ? { now } : now.list.more ? `${MAY_GO_ON} now, and the notes are probably on one of them` : 'no new region can be seen';
   }
-  // Several can look new, because Logic calls each of them "GM Device 1". Ours has the region.
+  // Several can look new, because Logic calls each of them "GM Device 1". Ours has the region. If an older one has the
+  // same, from a try that stopped, ours is the last: Logic puts it at the end [measured].
   const made = now.tracks.filter(({ name }, i) => name !== undefined && sameNames(before.tracks, now.tracks.filter((_, k) => k !== i), false));
   if (!made.length) return 'the track list has changed in another way than by one new track';
-  const track = made.find(({ number }) => {
+  const track = made.findLast(({ number }) => {
     const more = newcomers(shifted(before, number), now.regions);
     return more.length === 1 && more[0]!.track === number;
   });
