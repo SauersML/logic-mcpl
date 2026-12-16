@@ -5,7 +5,7 @@
  */
 
 import type { Change, Transport } from './logic.js';
-import { ECHO_STEP, type MackieSurface } from './mackie.js';
+import { ECHO_STEP, STRIPS, type MackieSurface } from './mackie.js';
 import type { Clock } from './wires.js';
 
 /** Guess. In recordings of Logic 12.3 the first answer took about 0.3 s. */
@@ -90,11 +90,13 @@ export class Desk {
   /**
    * Put the volume fader of a strip at `value`, 0 to FADER_TOP. `layout` is
    * the surface's, from the moment the strip was picked: if it has changed, the
-   * strip may be another track. We push once. If somebody else moves the fader
-   * after that, it stays where they put it. A track whose automation is on Read
-   * may still go back to its old volume at the next playback.
+   * strip may be another track. Refuses if a second strip in view has the same
+   * letters. Twins out of view can't be seen from here, so whoever picks the
+   * strip must know that there are none. We push once. If somebody else moves
+   * the fader after that, it stays where they put it. A track whose automation
+   * is on Read may still go back to its old volume at the next playback.
    */
-  moveFader(strip: number, value: number, layout: number): Promise<Change<number>> {
+  moveFader(strip: number, value: number, layout: number | undefined): Promise<Change<number>> {
     return this.alone(async () => {
       const before = this.surface.strip(strip).fader;
       this.ready();
@@ -102,7 +104,13 @@ export class Desk {
         throw refused("While Logic plays, a moved fader can write over the track's automation, and we can't see whether that is on. "
           + 'It works once playback has stopped');
       }
-      if (this.surface.layout !== layout) throw refused('The strips may show other tracks by now');
+      if (layout === undefined || this.surface.layout !== layout) throw refused('The strips may show other tracks by now');
+      const labels = Array.from({ length: STRIPS }, (_, other) => this.surface.strip(other).label);
+      const label = labels[strip];
+      if (!label) throw refused("Logic hasn't shown a name for this strip");
+      if (labels.indexOf(label) !== labels.lastIndexOf(label)) {
+        throw refused('Two strips show the same letters, and tracks like that can change places without the desk noticing');
+      }
       // On other pages, or with FLIP on, a fader can be a pan, a send or an EQ (manual, "Fader Behavior in Other Modes").
       if (this.surface.mode !== 'PN' || this.surface.isLit('flip') !== false) throw refused("The desk's faders may not be the volume now");
       if (before === undefined) throw refused("Logic hasn't shown where this fader is");
