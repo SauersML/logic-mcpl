@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compare, lineOf, lineThere, notesThere, placesOf, soundFound, type Line } from '../src/all-there.js';
+import { compare, lineOf, lineThere, notesThere, placesOf, soundFound } from '../src/all-there.js';
+import type { Lane } from '../src/automation.js';
 import { messagesOf } from '../src/curves.js';
 import { canList } from '../src/event-list.js';
 import type { Note } from '../src/logic.js';
+import { takeTrack } from '../src/midi-in.js';
+import { eventsOf, fileOf } from '../src/midifile.js';
 import type { Message } from '../src/midiread.js';
+import { onTheStrip, theKnob } from '../src/movers.js';
 import { parsePart } from '../src/notes.js';
 import { together } from './together.js';
 
@@ -13,6 +17,8 @@ const TIME = '7/4';
 const riff = (): Note[] => [[0, 40], [960, 43], [2400, 40], [6720, 47], [7680, 40], [13440, 52]].map(([start, pitch]) => ({ start: start!, length: 480, pitch: pitch!, velocity: 90 }));
 const cc = (number: number, ...values: [at: number, value: number][]): Message[] => values.map(([at, value]) => ({ at, bytes: [0xb0, number, value] }));
 const bend = (at: number, value: number): Message => ({ at, bytes: [0xe0, (value + 8192) & 127, (value + 8192) >> 7] });
+/** So a file says how far its pitch wheel goes, and then that nothing is set any more. */
+const WHEEL_GOES_12 = [[101, 0], [100, 0], [6, 12], [38, 0], [101, 127], [100, 127]].flatMap(([number, value]) => cc(number!, [0, value!]));
 
 const against = (shown: Note[], meant: Note[] = riff(), { messages = [], wanted = [], others = {}, hidden = [] }: { messages?: Message[]; wanted?: Message[]; others?: Record<string, number>; hidden?: string[] } = {}) => compare({ track: { notes: shown, messages, channels: [1] }, others, hidden }, { notes: meant, messages: wanted }, TIME);
 const notes = (shown: Note[], meant?: Note[]) => against(shown, meant)[0]!;
@@ -48,6 +54,20 @@ test('a pedal is the same if it is down and up at the same places, however often
   assert.deepEqual(of(cc(7, [0, 100]), []), { what: 'volume (controller 7)', is: 'different', says: 'in 1 place: bar 1 100, not anything' });
 });
 
+test('before the first note only what holds then counts, and not when it was said', () => {
+  const late = riff().map((one) => ({ ...one, start: one.start + 6720 }));
+  const of = (messages: Message[], wanted: Message[]) => against(late, late, { messages, wanted })[1]!;
+  assert.deepEqual(of(cc(11, [6720, 40]), cc(11, [0, 90], [960, 40])), { what: 'expression', is: 'the same', says: '2' });
+  assert.deepEqual(of(cc(11, [6720, 41]), cc(11, [0, 90], [960, 40])), { what: 'expression', is: 'different', says: 'in 1 place: bar 2 41, not 40' });
+});
+
+test('settings of the instrument count as a whole, and our silent marks mean nothing', () => {
+  const of = (messages: Message[]) => against(riff(), riff(), { messages, wanted: WHEEL_GOES_12 })[1]!;
+  assert.deepEqual(of([...WHEEL_GOES_12].reverse()), { what: 'settings of the instrument', is: 'the same', says: '6' });
+  assert.deepEqual([of([]).says, of([...WHEEL_GOES_12.slice(0, 5), ...cc(100, [0, 1])]).says], ['0 in Logic, 6 meant', '6, but not those that were meant']);
+  assert.equal(against(riff(), riff(), { messages: cc(110, [0, 0], [6719, 0]) }).length, 1);
+});
+
 test('what cannot be read is unknown, and never the same', () => {
   const wanted = [bend(0, 0), bend(960, 300)];
   assert.deepEqual(against(riff(), riff(), { wanted, others: { 'Pitch Bend': 2 } })[1], { what: 'pitch wheel', is: 'unknown', says: "Logic's list has 2 events that can't be read yet, 2 meant" });
@@ -57,17 +77,41 @@ test('what cannot be read is unknown, and never the same', () => {
   assert.equal(against(riff(), riff(), { wanted, messages: [bend(0, 0), bend(960, 300)] })[1]!.is, 'the same'); // once they can be read
 });
 
+/** A knob as logic_automate finds it. */
+const knob = (name: string, shows: string) => theKnob({ find: async (track, called) => ({ track, plugin: 'Patina', name: called, shows }), set: async () => ({ done: true, shows }) }, 'sub', name);
+
 test('a line is looked at before it moves, at each point and in the middle of a ramp', async () => {
-  const cutoff: Line = { knob: 'Cutoff', unit: 'Hz', start: 640, points: [[3840, 640], [13440, 2560], [13441, 500], [53760, 600]] };
-  assert.deepEqual(placesOf(cutoff).map(({ at, value, bent }) => [at, value, bent]), [[0, 640, undefined], [3840, 640, undefined], [8640, 1600, 1280], [13440, 2560, undefined], [13441, 500, undefined], [53760, 600, undefined]]);
-  const drawn = (middle: number, more: Record<number, number> = {}) => lineThere(cutoff, TIME, async (at) => ({ value: more[at] ?? (at === 8640 ? middle : placesOf(cutoff).find((one) => one.at === at)!.value), within: 0.5 }));
+  const points: Lane['points'] = [[0, 640], [3840, 640], [13440, 2560], [13441, 500], [53760, 600]];
+  const cutoff: Lane = { knob: 'Cutoff', unit: 'Hz', points }, thing = await knob('Cutoff', '640 Hz'), places = placesOf(points);
+  assert.deepEqual(places.map(({ at, value, bent }) => [at, value, bent]), [[0, 640, undefined], [3840, 640, undefined], [8640, 1600, 1280], [13440, 2560, undefined], [13441, 500, undefined], [53760, 600, undefined]]);
+  assert.deepEqual(placesOf([[3840, 640]]).map(({ at, value }) => [at, value]), [[0, 640], [3840, 640]]); // it stands there from the beginning
+  const drawn = (middle: number, more: Record<number, number> = {}) => lineThere(cutoff, TIME, thing, async (at) => ({ value: more[at] ?? (at === 8640 ? middle : places.find((one) => one.at === at)!.value), within: 0.5 }));
   assert.deepEqual(await drawn(1600), { what: '"Cutoff"', is: 'the same', says: 'at 6 places, and straight between them' });
   assert.deepEqual(await drawn(1281), { what: '"Cutoff"', is: 'different', says: 'in 1 of 6 places: bar 2 beat 3 1281 Hz, not 1600 Hz: Logic bends the line between its points' });
   assert.deepEqual(await drawn(1600, { 0: 20, 53760: 700 }), { what: '"Cutoff"', is: 'different', says: 'in 2 of 6 places: bar 1 20 Hz, not 640 Hz, bar 9 700 Hz, not 600 Hz' });
-  assert.deepEqual(await lineThere(cutoff, TIME, async (at) => (at ? undefined : { value: 640, within: 0.5 })), { what: '"Cutoff"', is: 'unknown', says: "Logic doesn't show it at bar 1 beat 5" });
-  assert.deepEqual(await lineThere(cutoff, TIME, async () => { throw new Error('Someone is typing.'); }), { what: '"Cutoff"', is: 'unknown', says: 'Someone is typing' });
+  assert.deepEqual(await lineThere(cutoff, TIME, thing, async (at) => (at ? undefined : { value: 640, within: 0.5 })), { what: '"Cutoff"', is: 'unknown', says: "Logic doesn't show it at bar 1 beat 5" });
+  assert.deepEqual(await lineThere(cutoff, TIME, thing, async () => { throw new Error('Someone is typing.'); }), { what: '"Cutoff"', is: 'unknown', says: 'Someone is typing' });
   // Too flat to tell a straight line from a bent one: then that isn't claimed.
-  assert.equal((await lineThere({ knob: 'Mix', points: [[0, 50], [960, 51]] }, TIME, async (at) => ({ value: 50 + at / 960, within: 0.5 }))).says, 'at 3 places');
+  assert.equal((await lineThere({ knob: 'Mix', unit: '%', points: [[0, 50], [960, 51]] }, TIME, await knob('Mix', '50 %'), async (at) => ({ value: 50 + at / 960, within: 0.5 }))).says, 'at 3 places');
+});
+
+test('a jump is looked at on both sides, and the answer tells them apart', async () => {
+  const points: Lane['points'] = [[0, 640], [3839, 640], [3840, 1200], [13440, 2560]]; // it stands at 640 until bar 1 beat 5
+  assert.deepEqual(placesOf(points).map(({ at }) => at), [0, 3839, 3840, 8640, 13440]);
+  // As if the point before the jump were missing.
+  const glides = async (at: number) => ({ value: Math.round(at < 3840 ? 640 + (560 * at) / 3840 : 1200 + (1360 * (at - 3840)) / 9600), within: 0.5 });
+  assert.deepEqual(await lineThere({ knob: 'Cutoff', unit: 'Hz', points }, TIME, await knob('Cutoff', '640 Hz'), glides), { what: '"Cutoff"', is: 'different', says: 'in 1 of 5 places: just before bar 1 beat 5 1200 Hz, not 640 Hz' });
+});
+
+test("a line is compared in the knob's own unit, and a fader's only at its points", async () => {
+  const attack: Lane = { knob: 'Attack', unit: 'ms', points: [[0, 120], [3840, 240]] }, thing = await knob('Attack', '120 ms');
+  const seconds = (first: number) => async (at: number) => ({ value: at ? 0.12 + (0.12 * at) / 3840 : first, within: 0.0005 }); // as it is read out of "120 ms"
+  assert.equal((await lineThere(attack, TIME, thing, seconds(0.12))).says, 'at 3 places, and straight between them');
+  assert.equal((await lineThere(attack, TIME, thing, seconds(0.1))).says, 'in 1 of 3 places: bar 1 100 ms, not 120 ms');
+  const other = await lineThere({ ...attack, unit: 'Hz' }, TIME, thing, seconds(0.12));
+  assert.deepEqual([other.is, /"120 Hz" has another unit/.test(other.says)], ['unknown', true]);
+  const fade: Lane = { knob: 'volume', on: 'strip', points: [[0, -80], [3840, -6]] };
+  assert.deepEqual(await lineThere(fade, TIME, onTheStrip('volume', {} as never, {} as never), async (at) => ({ value: at ? -6 : -Infinity, within: 0.5 })), { what: '"volume"', is: 'the same', says: 'at 2 places' });
 });
 
 test("a sound is the same if every knob says what it should, in the plug-in's own words", () => {
@@ -98,5 +142,21 @@ test('read out of the pretended Logic, one line for a track', async () => {
   assert.equal(lineOf('pad', (await pass(look(2))).slice(0, 1)), '"pad": notes different (0 notes in Logic, 5 meant).');
   assert.match(lineOf('sub', await pass(look(1, '4/4'))), /^"sub": notes unknown \(.*4\/4.*\); pedal unknown\.$/);
   assert.equal(logic.panes['List Editors'], false);
+  await hangUp();
+});
+
+test('a part out of a MIDI file is the same in Logic, although it begins later there and its pedal is lifted', async () => {
+  const notes: Note[] = [{ start: 3849, length: 480, pitch: 69, velocity: 101 }, { start: 4800, length: 960, pitch: 71, velocity: 80 }];
+  const messages = [...WHEEL_GOES_12, bend(0, 0), ...cc(11, [0, 22], [4000, 50]), bend(4800, 2048), ...cc(64, [5000, 127]), bend(5280, 0)];
+  const song = fileOf({ name: 'lead', events: eventsOf(notes, messages), end: 7680 });
+  const { logic, files, ask, hangUp } = await together('mcpl', { tracks: ['pad', 'lead'] });
+  logic.show();
+  await logic.clock.pass(5000);
+  files.set('/clocks/song.mid', song);
+  assert.match(await ask('logic_write_part', { from: '/clocks/song.mid', part: 'lead', track: 2, name: 'lead' }), /^2 notes, .* are on track 2 "lead", bar 2: one region/);
+  const { ui } = logic.wires;
+  assert.ok(canList(ui));
+  const found = await logic.clock.finish(notesThere({ ui, clock: logic.clock }, await ui.front(), 2, takeTrack(song, 'lead').track, '4/4', () => undefined, new AbortController().signal), 600_000);
+  assert.equal(lineOf('lead', found), '"lead": notes the same (2, with their lengths and velocities); settings of the instrument the same (6); pitch wheel the same (3); expression the same (2); pedal the same (2).');
   await hangUp();
 });

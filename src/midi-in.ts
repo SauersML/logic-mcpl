@@ -5,12 +5,14 @@
  */
 import { eventsOf, fileOf } from './midifile.js';
 import { readMidi } from './midiread.js';
-import type { Message } from './midiread.js';
+import type { Message, MidiTrack } from './midiread.js';
 import { quoted } from './view.js';
 
 export interface Taken {
   /** It as a file of its own, with this name. */
   file(name: string): Uint8Array;
+  /** The same in ticks from the beginning of the song, as Logic should have it then. */
+  track: Pick<MidiTrack, 'notes' | 'messages'>;
   /** The bars it covers in the file, from the one with its first note. */
   from: number;
   bars: number;
@@ -59,7 +61,9 @@ export function takeTrack(bytes: Uint8Array, wanted: string, { fromBar1 = false 
   const wheel = wheelIn(kept);
   const owns = ['volume', 'pan'].filter((one) => kept.some((message) => whatOf(message) === one)); // the fader: [measured]
   return {
-    file: (name) => fileOf({ name, events: eventsOf(notes, kept, end), end }), from: first + 1, bars, notes: notes.length,
+    file: (name) => fileOf({ name, events: eventsOf(notes, kept, end), end }),
+    track: { notes: track.notes, messages: kept.map((message) => ({ ...message, at: Math.min(message.at, end - 1) + start })) },
+    from: first + 1, bars, notes: notes.length,
     moves: [...new Set(kept.filter((one) => wheel === undefined || !isSetting(one)).map(whatOf))],
     remarks: [
       ...(times.length ? [] : ['The file names no time signature, so its bars were counted as 4/4.']),

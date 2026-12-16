@@ -3,12 +3,18 @@
  * its pedal and pitch wheel, the lines of its knobs, and its sound. Each is the
  * same, different or unknown, and never "the same" because nobody has looked.
  */
+import { wordsOf } from './automation.js';
+import type { Lane } from './automation.js';
 import { lyingOn, notesOn } from './event-list.js';
 import type { Listed, Listing } from './event-list.js';
 import type { Note } from './logic.js';
+import { isSetting } from './midi-in.js';
 import type { Message, MidiTrack } from './midiread.js';
+import { near } from './movers.js';
+import type { Mover, Seen } from './movers.js';
 import { meter, pitchName } from './notes.js';
 import { quoted } from './view.js';
+import { isPlaceholder } from './weave.js';
 import type { Clock, Front } from './wires.js';
 
 export interface Found {
@@ -19,14 +25,14 @@ export interface Found {
   says: string;
 }
 
+/** In ticks from the beginning of the song. For a track that came out of a MIDI file, that is `track` of takeTrack(), and not all that the file has. */
 type Meant = Pick<MidiTrack, 'notes' | 'messages'>;
+type Shown = Pick<Listed, 'track' | 'others' | 'hidden'>;
 
 /** So many differences are named. */
 const FEW = 3;
 /** A note of the same pitch no further away than this is the same one, moved. */
 const NEARBY = 120;
-/** A knob has only so many places: a value may be off by this part of it. */
-const CLOSE = 0.01;
 
 /** One line for a track. */
 export const lineOf = (track: string, found: Found[]): string => `${quoted(track, 60)}: ${found.map(({ what, is, says }) => `${what} ${is}${says && ` (${says})`}`).join('; ') || 'nothing was compared'}.`;
@@ -37,15 +43,15 @@ export async function notesThere(logic: { ui: Listing; clock: Clock }, home: Fro
   try {
     shown = await notesOn(logic, home, await lyingOn(logic.ui, home, track, time), time, busy, cancelled);
   } catch (error) {
-    const why = (error as Error).message.replace(/\.$/, '');
-    return [{ what: 'notes', is: 'unknown', says: why }, ...kindsOf(meant.messages).map((kind) => ({ what: kind.name, is: 'unknown' as const, says: '' }))];
+    return [{ what: 'notes', is: 'unknown', says: reasonOf(error) }, ...kindsOf(meant.messages).map((kind) => ({ what: kind.name, is: 'unknown' as const, says: '' }))];
   }
   return compare(shown, meant, time);
 }
 
-export function compare(shown: Pick<Listed, 'track' | 'others' | 'hidden'>, meant: Meant, time: string): Found[] {
+export function compare({ track, others, hidden }: Shown, meant: Meant, time: string): Found[] {
+  const shown: Shown = { track: { ...track, messages: track.messages.filter((message) => !isPlaceholder(message)) }, others, hidden };
   const kinds = new Map([...kindsOf(meant.messages), ...kindsOf(shown.track.messages)].map((kind) => [kind.name, kind]));
-  const wheel = Object.keys(shown.others).some((kind) => /bend/i.test(kind));
+  const wheel = Object.keys(others).some((kind) => /bend/i.test(kind));
   if (wheel) kinds.set(WHEEL.name, WHEEL);
   return [notesFound(shown.track.notes, meant.notes, time), ...[...kinds.values()].map((kind) => movesFound(kind, shown, meant, time))];
 }
@@ -83,7 +89,7 @@ function notesFound(shown: Note[], meant: Note[], time: string): Found {
 
   const moved = shift ? `all ${ticks(Math.abs(shift))} too ${shift > 0 ? 'late' : 'early'}` : '';
   if (!wrong.length) return moved ? { what, is: 'different', says: `${moved}, otherwise right` } : { what, is: 'the same', says: `${meant.length}, with their lengths and velocities` };
-  return { what, is: 'different', says: [moved, `${wrong.length} differences in ${many(meant.length)}`.replace(/^1 differences/, '1 difference'), firstOf(wrong, time)].filter(Boolean).join(', ').replace(/, (?=bar )/, ': ') };
+  return { what, is: 'different', says: [moved, `${wrong.length} ${wrong.length === 1 ? 'difference' : 'differences'} in ${many(meant.length)}: ${firstOf(wrong, time)}`].filter(Boolean).join(', ') };
 }
 
 /** Which note is which: first those in the very place, then the nearest of the same pitch. */
@@ -114,15 +120,21 @@ interface Kind {
   rest?: number;
   /** The Event List tells its values in a way we know. */
   known?: true;
+  /** Several messages that only mean something together. */
+  together?: true;
 }
 
 const WHEEL: Kind = { name: 'pitch wheel', is: ([status]) => status === 0xe0, value: ([, low = 0, high = 0]) => low + high * 128 - 8192, rest: 0 };
+/** How far the pitch wheel goes, and the like. */
+const SETTINGS: Kind = { name: 'settings of the instrument', is: (bytes) => isSetting({ at: 0, bytes }), value: ([, , value = 0]) => value, known: true, together: true };
 const NAMES: Record<number, [name: string, rest?: number]> = { 1: ['modulation', 0], 7: ['volume (controller 7)'], 10: ['pan (controller 10)'], 11: ['expression', 127], 64: ['pedal', 0] };
 
 function kindsOf(messages: Message[]): Kind[] {
   const kinds = new Map<string, Kind>();
-  for (const { bytes: [status = 0, number = 0] } of messages) {
+  for (const message of messages) {
+    const { bytes: [status = 0, number = 0] } = message;
     if (status === 0xe0) kinds.set(WHEEL.name, WHEEL);
+    else if (isSetting(message)) kinds.set(SETTINGS.name, SETTINGS);
     else if (status === 0xb0) {
       const [name, rest] = NAMES[number] ?? [`controller ${number}`];
       kinds.set(name, { name, rest, known: true, is: ([kind, which]) => kind === 0xb0 && which === number, value: ([, , value = 0]) => value });
@@ -134,8 +146,8 @@ function kindsOf(messages: Message[]): Kind[] {
   return [...kinds.values()];
 }
 
-/** Compares what holds from each change to the next: whether a value was sent twice makes no difference. */
-function movesFound(kind: Kind, { track, others, hidden }: Pick<Listed, 'track' | 'others' | 'hidden'>, meant: Meant, time: string): Found {
+/** Compares what holds from each change to the next, from the first note on: whether a value was sent twice, or when before that, makes no difference. */
+function movesFound(kind: Kind, { track, others, hidden }: Shown, meant: Meant, time: string): Found {
   const what = kind.name;
   const [there, wanted] = [track.messages, meant.messages].map((all) => all.filter(({ bytes }) => kind.is(bytes)).sort((a, b) => a.at - b.at)) as [Message[], Message[]];
   if (!there.length) {
@@ -144,11 +156,18 @@ function movesFound(kind: Kind, { track, others, hidden }: Pick<Listed, 'track' 
     if (!kind.known && unread) return { what, is: wanted.length ? 'unknown' : 'different', says: `Logic's list has ${unread} events that can't be read yet, ${wanted.length} meant` };
     if (!kind.known) return { what, is: 'different', says: `none in Logic, ${wanted.length} meant` };
   }
+  if (kind.together) {
+    // Logic's list may show what was sent at the same tick in another order [guess], so the order isn't compared.
+    const [sent, asked] = [there, wanted].map((all) => all.map(({ bytes: [, number, value] }) => `${number} ${value}`).sort().join());
+    if (sent === asked) return { what, is: 'the same', says: `${wanted.length}` };
+    return { what, is: 'different', says: there.length === wanted.length ? `${there.length}, but not those that were meant` : `${there.length} in Logic, ${wanted.length} meant` };
+  }
   const at = (list: Message[], tick: number) => {
     const last = list.filter((one) => one.at <= tick).at(-1);
     return last ? kind.value(last.bytes) : kind.rest;
   };
-  const places = [...new Set([...there, ...wanted].map((one) => one.at))].sort((a, b) => a - b);
+  const begins = [...track.notes, ...meant.notes].reduce((first, { start }) => Math.min(first, start), Infinity);
+  const places = [...new Set([...there, ...wanted].map((one) => (begins < Infinity ? Math.max(one.at, begins) : one.at)))].sort((a, b) => a - b);
   const wrong: { at: number; says: string }[] = [];
   let before = '';
   for (const tick of places) {
@@ -161,58 +180,68 @@ function movesFound(kind: Kind, { track, others, hidden }: Pick<Listed, 'track' 
   return { what, is: 'different', says: `in ${wrong.length} ${wrong.length === 1 ? 'place' : 'places'}: ${firstOf(wrong, time)}` };
 }
 
-export interface Line { knob: string; unit?: string; start?: number; points: [at: number, value: number][] }
-/** A value as Logic shows it, and how far the real one may be from it. */
-export interface Seen { value: number; within: number }
-
 /**
- * Compares a line that Logic should draw straight from point to point. `read`
- * tells what the knob shows with the playhead at this tick of the song.
+ * Compares a line that was on the track already with the one that was meant.
+ * One that logic_automate has just drawn doesn't need this: it looks at its own.
+ * `thing` is what moves, as theKnob() or onTheStrip() finds it, and `read` tells
+ * where Logic shows it with the playhead at this tick of the song.
  */
-export async function lineThere(line: Line, time: string, read: (tick: number) => Promise<Seen | undefined>): Promise<Found> {
-  const what = quoted(line.knob, 60);
-  const say = (value: number) => `${Number(value.toFixed(2))}${line.unit ? ` ${line.unit}` : ''}`;
+export async function lineThere(lane: Lane, time: string, thing: Pick<Mover, 'scale' | 'room'>, read: (tick: number) => Promise<Seen | undefined>): Promise<Found> {
+  const what = quoted(lane.knob, 60), { scale } = thing;
+  const unknown = (...why: string[]): Found => ({ what, is: 'unknown', says: why.filter(Boolean).join('; ') });
+  let points: [at: number, value: number][];
+  try {
+    const say = wordsOf(lane);
+    points = lane.points.map(([at, value]) => [at, scale.read(say(value))]); // "120 ms" may be 0.12 there
+  } catch (error) {
+    return unknown(reasonOf(error));
+  }
+  const heights = points.map(([, value]) => value).filter(Number.isFinite);
+  const span = heights.length ? Math.max(...heights) - Math.min(...heights) : 0;
   const wrong: { at: number; says: string }[] = [];
-  const places = placesOf(line);
+  const places = placesOf(points, lane.on !== 'strip'); // a fader's line isn't straight in dB
   let straight = '';
   for (const { at, value, bent } of places) {
     let seen: Seen | undefined, why = `Logic doesn't show it at ${placeOf(at, time)}`;
     try {
       seen = await read(at);
     } catch (error) {
-      why = (error as Error).message.replace(/\.$/, '');
+      why = reasonOf(error);
     }
-    if (!seen) return { what, is: 'unknown', says: [wrong.length ? firstOf(wrong, time) : '', why].filter(Boolean).join('; ') };
-    if (bent !== undefined && Math.abs(bent - value) > 2 * seen.within) {
-      const curved = Math.abs(seen.value - bent) < Math.abs(seen.value - value);
-      if (curved) wrong.push({ at, says: `${say(seen.value)}, not ${say(value)}: Logic bends the line between its points` });
-      else straight = ', and straight between them';
-      if (curved) continue;
+    if (!seen) return unknown(wrong.length ? firstOf(wrong, time) : '', why);
+    const most = Math.max(seen.within, thing.room(value, span));
+    if (bent !== undefined && Math.abs(bent - value) > 2 * most) {
+      if (Math.abs(seen.value - bent) < Math.abs(seen.value - value)) {
+        wrong.push({ at, says: `${scale.say(seen.value)}, not ${scale.say(value)}: Logic bends the line between its points` });
+        continue;
+      }
+      straight = ', and straight between them';
     }
-    if (Math.abs(seen.value - value) > Math.max(seen.within, Math.abs(value) * CLOSE)) wrong.push({ at, says: `${say(seen.value)}, not ${say(value)}` });
+    if (!near(seen.value, value, most)) wrong.push({ at, says: `${scale.say(seen.value)}, not ${scale.say(value)}` });
   }
   if (wrong.length) return { what, is: 'different', says: `in ${wrong.length} of ${places.length} places: ${firstOf(wrong, time)}` };
   return { what, is: 'the same', says: `at ${places.length} ${places.length === 1 ? 'place' : 'places'}${straight}` };
 }
 
 /**
- * Where to look: at bar 1, at each point, and in the middle of one ramp. That
- * is the one where a line that is straight in octaves, and not in Hz, would be
- * furthest off, or else the longest. `bent`: what such a line would have there.
+ * Where to look: at bar 1, at each point, and with `between` in the middle of
+ * one ramp. That is the one where a line that is straight in octaves, and not
+ * in Hz, would be furthest off, or else the longest. `bent`: what such a line
+ * would have there.
  */
-export function placesOf({ start, points }: Line): { at: number; value: number; bent?: number }[] {
+export function placesOf(points: Lane['points'], between = true): { at: number; value: number; bent?: number }[] {
   const all: { at: number; value: number; bent?: number }[] = points.map(([at, value]) => ({ at, value }));
-  if (start !== undefined && (points[0]?.[0] ?? 1) > 0) all.unshift({ at: 0, value: start });
-  const ramps = points.slice(1).flatMap(([to, end], i) => {
+  if (all[0] && all[0].at > 0) all.unshift({ at: 0, value: all[0].value }); // it stands there from the beginning
+  const ramps = !between ? [] : points.slice(1).flatMap(([to, end], i) => {
     const [from, begin] = points[i]!;
-    if (end === begin || to - from < 2) return [];
+    if (end === begin || to - from < 2 || !Number.isFinite(begin) || !Number.isFinite(end)) return [];
     const at = Math.round((from + to) / 2);
     const value = begin + ((end - begin) * (at - from)) / (to - from);
     const bent = begin * end > 0 ? Math.sign(begin) * Math.sqrt(begin * end) : undefined;
-    return [{ at, value, long: to - from, ...(bent !== undefined && { bent }), off: bent === undefined ? 0 : Math.abs(bent / value - 1) }];
+    return [{ at, value, long: to - from, bent, off: bent === undefined ? 0 : Math.abs(bent / value - 1) }];
   });
   const [best] = ramps.sort((a, b) => b.off - a.off || b.long - a.long);
-  if (best) all.push({ at: best.at, value: best.value, ...(best.bent !== undefined && { bent: best.bent }) });
+  if (best) all.push({ at: best.at, value: best.value, bent: best.bent });
   return all.sort((a, b) => a.at - b.at);
 }
 
@@ -238,8 +267,13 @@ const middle = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floo
 const some = (list: string[]) => [...list.slice(0, FEW), ...(list.length > FEW ? [`and ${list.length - FEW} more`] : [])].join(', ');
 const firstOf = (wrong: { at: number; says: string }[], time: string) => some([...wrong].sort((a, b) => a.at - b.at).map(({ at, says }) => `${placeOf(at, time)} ${says}`));
 
+/** "bar 2 beat 3.5". A tick or two beside a beat is said as such, because a line jumps there. */
 function placeOf(tick: number, time: string): string {
   const { beats, bar } = meter(time);
-  const beat = (((tick % bar) + bar) % bar) / (bar / beats) + 1;
-  return `bar ${Math.floor(tick / bar) + 1}${beat === 1 ? '' : ` beat ${Number(beat.toFixed(2))}`}`;
+  const beat = (((tick % bar) + bar) % bar) / (bar / beats) + 1, rounded = Number(beat.toFixed(2));
+  const beside = rounded === beat || !Number.isInteger(rounded) ? '' : beat < rounded ? 'just before ' : 'just after ';
+  const number = Math.floor(tick / bar) + 1 + (rounded > beats ? 1 : 0), inBar = rounded > beats ? 1 : rounded;
+  return `${beside}bar ${number}${inBar === 1 ? '' : ` beat ${inBar}`}`;
 }
+
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\.$/, '');

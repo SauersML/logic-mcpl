@@ -28,7 +28,7 @@ export interface Woven extends Load, Events {
 }
 
 /** What we put at both ends of a region so that Logic doesn't shorten it. It means nothing, and gets put there anew. */
-const isPlaceholder = ({ bytes: [status, number, value] }: Message) => status === 0xb0 && number === 110 && value === 0;
+export const isPlaceholder = ({ bytes: [status, number, value] }: Message) => status === 0xb0 && number === 110 && value === 0;
 const rests = new Map(RESTS.map((bytes) => [laneOf({ bytes }), bytes]));
 
 /** A part as it is written, where it stands in the song. A line that begins later than the part says nothing about the time before. */

@@ -22,7 +22,7 @@ export const canSend = (ui: UiWire | undefined): ui is Sending => !!ui?.sends &&
 interface Which { track: number; name: string; db: number }
 type Asked = { to: string; tracks: Which[]; another?: true };
 /** A room that we have made. It is silent until a track sends to it, so half of one harms nobody. */
-interface Room { bus: string; /** What it is, in words, once all of it is there. */ said?: string }
+interface Room { bus: string; /** All of it is there: the effect, its setting, and its Dry. */ ready?: true }
 
 /** `settings`: which ones an effect has. */
 export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings: (effect: Instrument) => Setting[], mixer: Pick<Mixer, 'select'>, session: () => Session): Tool {
@@ -50,10 +50,10 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
   }
 
   /** The bus for this effect: that of the room we have made of it, or else the first that leads nowhere yet. */
-  async function busFor({ track, name }: Which, { now, sends }: { now: Front; sends: Send[] }, { instrument, path = [] }: Omit<Chosen, 'nearest'>, another?: true): Promise<Room> {
+  async function busFor({ track, name }: Which, { now, sends }: { now: Front; sends: Send[] }, { instrument, path = [] }: Omit<Chosen, 'nearest'>, another?: true): Promise<{ room: Room; made?: true }> {
     const key = [now.project ?? now.title, ...[...pathOf(instrument), ...path].map(letters)].join('\n'), known = rooms.get(key);
     const offered = await ui.sends.buses(now, name), leads = (bus: string) => offered.find((one) => one.bus === bus)?.to;
-    if (known && !another && leads(known.bus) !== undefined) return known;
+    if (known && !another && leads(known.bus) !== undefined) return { room: known };
     if (sends.length && !another) {
       const there = sends.map(({ bus }) => `${bus}${leads(bus) === undefined ? '' : ` (${quoted(leads(bus)!, 60)})`}`);
       throw new Error(`Track ${track} ${quoted(name, 60)} sends to ${there.join(' and ')} already. If that is the room, ask with to: ${quoted(sends[0]!.bus, 20)}. If it shall be in a second one, too, with another: true`);
@@ -62,7 +62,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
     if (!free) throw new Error('Every bus in the menu leads somewhere already');
     const room = { bus: free.bus };
     rooms.set(key, room);
-    return room;
+    return { room, made: true };
   }
 
   /** The effect on the strip that the bus leads to, its setting, and nothing but the room out of it. What is there already stays. */
@@ -112,7 +112,8 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
       if (session().transport.state !== 'stopped') no('A new send could interrupt what is playing. Stop first');
       await allThere(tracks).catch((error: unknown) => no(whyOf(error)));
 
-      let room: Room | undefined = number === undefined ? undefined : { bus: `Bus ${Number(number)}`, said: '' };
+      let room: Room | undefined = number === undefined ? undefined : { bus: `Bus ${Number(number)}`, ready: true };
+      let made: true | undefined, about = ''; // whether this call has made the room, and what it has put there
       const said: string[] = [];
       /** What has happened to the track that we are at, once something may have. */
       let begun = '';
@@ -122,7 +123,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
         const track = `track ${one.track} ${quoted(one.name, 60)}`;
         let { now, sends } = await open(one, cancelled);
         if (cancelled.aborted) throw new Error('Cancelled');
-        room ??= await busFor(one, { now, sends }, meant!, another);
+        if (!room) ({ room, made } = await busFor(one, { now, sends }, meant!, another));
         const { bus } = room, place = () => sends.findIndex((send) => send.bus === bus);
         if (place() < 0) {
           if (number !== undefined && !said.length) await mustLead(ui.sends, now, one.name, bus);
@@ -133,9 +134,10 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
           ({ now, strip: sends } = came);
           begun = `${big(track)} has a send to ${bus} now, but nothing goes there yet.`;
         }
-        if (room.said === undefined) {
+        if (!room.ready) {
           begun ||= `${big(track)} sends to ${bus}, as before.`;
-          room.said = await furnish(now, { track: one.name, at: place(), bus }, meant!, cancelled);
+          about = `${made ? 'New: ' : `${bus} was there already. `}${await furnish(now, { track: one.name, at: place(), bus }, meant!, cancelled)}`;
+          room.ready = true;
           ({ now, sends } = await open(one, cancelled));
           if (place() < 0) throw new Error(`Its send to ${bus} is gone`);
         }
@@ -149,6 +151,9 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
         return `${level}${typeof was === 'number' ? ` (was ${decibels(was)} dB)` : ''}`;
       };
 
+      /** The room, and every track that is in it as asked, with its level. */
+      const answer = () => [about, `${said.join(', ')}.`, !about && `${room!.bus} was there already.`].filter(Boolean).join(' ');
+
       for (const [i, one] of tracks.entries()) {
         begun = '';
         try {
@@ -157,10 +162,10 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
           const why = whyOf(error).replace(/\.?$/, '.');
           if (!said.length && !begun) return no(why);
           const left = tracks.slice(i).map(({ track, name }) => `${track} ${quoted(name, 60)}`).join(', ');
-          throw new Error([said.length && `Only in part: ${room?.said ? `${room.said} ` : ''}${said.join(', ')}.`, begun, why, `Not as asked: ${left}.`, !why.includes(AGAIN) && AGAIN].filter(Boolean).join(' '));
+          throw new Error([said.length && `Only in part: ${answer()}`, begun, why, `Not as asked: ${left}.`, !why.includes(AGAIN) && AGAIN].filter(Boolean).join(' '));
         }
       }
-      return [room!.said, `${said.join(', ')}.`, 'Nobody has listened.'].filter(Boolean).join(' ');
+      return `${answer()} Nobody has listened.`;
     },
   };
 }

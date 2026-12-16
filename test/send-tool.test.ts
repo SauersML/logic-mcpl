@@ -21,15 +21,15 @@ test('three tracks in the same room, and then the cello a bit further back', asy
   const { logic, ask, offered, hangUp } = await start();
   assert.ok((await offered()).includes('logic_send'));
   assert.equal(await ask('logic_send', { to: ROOM, tracks: [{ ...GUITAR, db: -15 }, { ...PIANO, db: -15 }, { ...CELLO, db: -10 }] }),
-    'Bus 1 ("Aux 1") has "ChromaVerb" now, its only effect. Its setting is "Small Ambience" (Ambiences). Its Dry is at 0 %, so only the room comes out. '
+    'New: Bus 1 ("Aux 1") has "ChromaVerb" now, its only effect. Its setting is "Small Ambience" (Ambiences). Its Dry is at 0 %, so only the room comes out. '
     + 'Track 1 "Guitar" sends -15.0 dB to Bus 1, track 2 "Piano" -15.0 dB, track 3 "Cello" -10.0 dB. Nobody has listened.');
   assert.deepEqual(sends(logic), ['Bus 1 -15', 'Bus 1 -15', 'Bus 1 -10', '']);
   assert.deepEqual([logic.sends.auxes.map(({ name, input, effects }) => ({ name, input, effects })), dry(logic)], [[{ name: 'Aux 1', input: 'Bus 1', effects: ['ChromaVerb'] }], 0]);
   assert.deepEqual(logic.tracks.map(({ effects, volumeDb }) => [effects, volumeDb]), logic.tracks.map(() => [[], 0]), 'the tracks themselves are as they were');
 
   // By its bus, or with the same words as before: it is the same room.
-  assert.equal(await ask('logic_send', { to: 'Bus 1', tracks: [{ ...CELLO, db: -6 }] }), 'Track 3 "Cello" sends -6.0 dB to Bus 1 (was -10.0 dB). Nobody has listened.');
-  assert.match(await ask('logic_send', { to: 'Small Ambience', tracks: [{ ...CELLO, db: -4 }, { track: 4, name: 'Drums', db: -24 }] }), /Track 3 "Cello" sends -4\.0 dB to Bus 1 \(was -6\.0 dB\), track 4 "Drums" -24\.0 dB\. Nobody has listened\.$/);
+  assert.equal(await ask('logic_send', { to: 'Bus 1', tracks: [{ ...CELLO, db: -6 }] }), 'Track 3 "Cello" sends -6.0 dB to Bus 1 (was -10.0 dB). Bus 1 was there already. Nobody has listened.');
+  assert.match(await ask('logic_send', { to: 'Small Ambience', tracks: [{ ...CELLO, db: -4 }, { track: 4, name: 'Drums', db: -24 }] }), /^Track 3 "Cello" sends -4\.0 dB to Bus 1 \(was -6\.0 dB\), track 4 "Drums" -24\.0 dB\. Bus 1 was there already\. Nobody has listened\.$/);
   assert.match(await ask('logic_send', { to: 'bus 1', tracks: [{ ...CELLO, db: -4 }] }), /^Track 3 "Cello" sends -4\.0 dB to Bus 1, as before\./);
   assert.deepEqual([sends(logic), logic.sends.auxes.length, logic.slots.chosen.length], [['Bus 1 -15', 'Bus 1 -15', 'Bus 1 -4', 'Bus 1 -24'], 1, 2]);
   await hangUp();
@@ -42,11 +42,11 @@ test('a second room takes the next bus, and one that somebody else uses is left 
   await logic.clock.pass(200);
   await logic.sends.add(seen, { track: 'Drums', sends: [] }, 'Bus 1'); // the person's own
   await logic.clock.pass(500);
-  assert.match(await ask('logic_send', { to: ROOM, tracks: [{ ...GUITAR, db: -12 }] }), /^Bus 2 \("Aux 2"\) has "ChromaVerb" now.*Track 1 "Guitar" sends -12\.0 dB to Bus 2\./);
+  assert.match(await ask('logic_send', { to: ROOM, tracks: [{ ...GUITAR, db: -12 }] }), /^New: Bus 2 \("Aux 2"\) has "ChromaVerb" now.*Track 1 "Guitar" sends -12\.0 dB to Bus 2\./);
   assert.match(await ask('logic_send', { to: 'Tape Delay > 1/8 Note Dotted', tracks: [{ ...GUITAR, db: -20 }] }),
     /^Track 1 "Guitar" sends to Bus 2 \("Aux 2"\) already\. If that is the room, ask with to: "Bus 2"\. If it shall be in a second one, too, with another: true\. Nothing was sent\.$/);
   const echo = await ask('logic_send', { to: 'Tape Delay > 1/8 Note Dotted', another: true, tracks: [{ ...GUITAR, db: -20 }] });
-  assert.match(echo, /^Bus 3 \("Aux 3"\) has "Tape Delay" \(its slot says "Tape Dly"\) now, its only effect\. Its setting is "1\/8 Note Dotted"\. Whether the dry sound comes out of it, too, isn't known \(it has no knob called Dry\)\. If so, the tracks get louder, and the person can turn Dry down in its window\. Track 1/);
+  assert.match(echo, /^New: Bus 3 \("Aux 3"\) has "Tape Delay" \(its slot says "Tape Dly"\) now, its only effect\. Its setting is "1\/8 Note Dotted"\. Whether the dry sound comes out of it, too, isn't known \(it has no knob called Dry\)\. If so, the tracks get louder, and the person can turn Dry down in its window\. Track 1/);
   assert.deepEqual([sends(logic), logic.sends.auxes.map(({ effects }) => effects)], [['Bus 2 -12,Bus 3 -20', '', '', 'Bus 1 null'], [[], ['ChromaVerb'], ['Tape Dly']]]);
   await hangUp();
 });
@@ -83,17 +83,19 @@ test('half a room is told as half, stays silent, and the same call finishes it',
   assert.match(await ask('logic_send', call), /^Track 1 "Guitar" sends to Bus 1, as before\. Only in part: Bus 1 \("Aux 1"\) has "ChromaVerb" now, its only effect\. Unknown: the setting "Small Ambience" was chosen once.*Not as asked: 1 "Guitar", 3 "Cello"\.$/);
   assert.deepEqual([sends(logic), logic.sends.auxes.length], [['Bus 1 null', '', '', ''], 1], 'nobody hears any of it yet');
   logic.slots.stubborn = undefined;
-  assert.match(await ask('logic_send', call), /^Bus 1 \("Aux 1"\) has "ChromaVerb"\. Its setting is "Small Ambience" \(Ambiences\)\. Its Dry is at 0 %, so only the room comes out\. Track 1 "Guitar" sends -12\.0 dB to Bus 1, track 3 "Cello" -9\.0 dB\. Nobody has listened\.$/);
+  assert.match(await ask('logic_send', call), /^Bus 1 was there already\. Bus 1 \("Aux 1"\) has "ChromaVerb"\. Its setting is "Small Ambience" \(Ambiences\)\. Its Dry is at 0 %, so only the room comes out\. Track 1 "Guitar" sends -12\.0 dB to Bus 1, track 3 "Cello" -9\.0 dB\. Nobody has listened\.$/);
   assert.deepEqual([sends(logic), logic.sends.auxes.map(({ effects }) => effects)], [['Bus 1 -12', '', 'Bus 1 -9', ''], [['ChromaVerb']]]);
   await hangUp();
 });
 
 test('a level that does not come is told, with what is right already', async () => {
-  const { logic, ask, hangUp } = await start();
+  const { logic, ask, raw, hangUp } = await start();
   await ask('logic_send', { to: ROOM, tracks: [{ ...GUITAR, db: -12 }, { ...PIANO, db: -12 }] });
   logic.sends.stubborn = 'turn';
-  assert.match(await ask('logic_send', { to: 'Bus 1', tracks: [{ ...GUITAR, db: -12 }, { ...PIANO, db: -6 }, { ...CELLO, db: -9 }] }),
-    /^Only in part: Track 1 "Guitar" sends -12\.0 dB to Bus 1, as before\. Track 2 "Piano" has a send to Bus 1\. It was turned, but it stands at -12\.0 dB, not -6\.0 dB\. Not as asked: 2 "Piano", 3 "Cello"\. The same call again/);
+  const part = await raw('logic_send', { to: 'Bus 1', tracks: [{ ...GUITAR, db: -12 }, { ...PIANO, db: -6 }, { ...CELLO, db: -9 }] });
+  assert.equal((part as { isError?: true }).isError, true, 'half of it is an error');
+  assert.match(part.content[0]!.text!,
+    /^Only in part: Track 1 "Guitar" sends -12\.0 dB to Bus 1, as before\. Bus 1 was there already\. Track 2 "Piano" has a send to Bus 1\. It was turned, but it stands at -12\.0 dB, not -6\.0 dB\. Not as asked: 2 "Piano", 3 "Cello"\. The same call again/);
   assert.deepEqual(sends(logic), ['Bus 1 -12', 'Bus 1 -12', '', '']);
   await hangUp();
 });

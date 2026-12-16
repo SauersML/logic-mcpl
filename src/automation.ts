@@ -79,7 +79,7 @@ export const ANY_KNOB: LineScale = {
   },
 };
 
-/** A knob's values in its plug-in's own words. If it shows "640 Hz" now, then "1.2 kHz" and "900" are fine, and "45 %" is a mistake. */
+/** A knob's values in its plug-in's own words. If it shows "640 Hz" now, then "1.2 kHz" and "900" are fine, and "45 %" is a mistake. So is "0.5" for a percent: it may be meant as half of it all. */
 export function knobScale(name: string, shows: string): LineScale {
   const now = read(shows);
   if (!now) throw new Error(`${quoted(name, 60)} shows ${quoted(shows, 60)}, and only a knob that shows a number can move with this tool yet`);
@@ -90,6 +90,7 @@ export function knobScale(name: string, shows: string): LineScale {
     read(text) {
       const reading = read(text);
       if (!reading) throw notNumber(text, like);
+      if (!reading.unit && now.unit === '%' && (Math.abs(reading.value) === 1 || !Number.isInteger(reading.value))) throw new Error(`${quoted(name, 60)} shows percent, ${quoted(shows, 60)} now, so write the % too: 0.5 could be half a percent or 50 %`);
       if (!reading.unit) return reading.value * size;
       if (reading.unit !== now.unit) throw new Error(`"${text}" has another unit. Write ${like}`);
       return reading.value;
@@ -174,7 +175,7 @@ function parsePlaces(what: LineScale, text: string, time: string): Written {
   }
   if (!wrong.length && mine?.points.at(-1)!.glides) wrong.push('the last ~ leads nowhere. Write a place after it');
   if (!wrong.length && !stretches.length) wrong.push('there is no place in it. Write one like 13.2 -6, or bars like 9 | -6 ~ 0 _ |');
-  if (wrong.length) throw new NotationError(wrong.join('\n'));
+  if (wrong.length) throw new NotationError([...new Set(wrong)].join('\n'));
   return { ...song, stretches };
 }
 
@@ -256,7 +257,7 @@ function parseBars(what: LineScale, text: string, time: string): Written {
       wrong.push((error as Error).message);
     }
   }
-  if (wrong.length) throw new NotationError(wrong.join('\n'));
+  if (wrong.length) throw new NotationError([...new Set(wrong)].join('\n'));
   return { bar, beat: bar / beats, stretches, again };
 }
 
@@ -324,9 +325,9 @@ export interface Lane {
 }
 
 /** The same line in the notation above. */
-export function lineText({ knob, on, unit, points }: Lane, time: string): string {
-  const { bar, beats } = meter(time);
-  const say = on === 'strip' ? onStrip(knob) : (value: number) => `${Number(value.toFixed(4))}${unit ? ` ${unit}` : ''}`;
+export function lineText(lane: Lane, time: string): string {
+  const { points } = lane, { bar, beats } = meter(time);
+  const say = wordsOf(lane);
   let text = '';
   for (const [i, [at, value]] of points.entries()) {
     const [before, after] = [points[i - 1], points[i + 1]];
@@ -335,6 +336,11 @@ export function lineText({ knob, on, unit, points }: Lane, time: string): string
     text += `${i === 0 ? '' : jumps ? ', ' : ' ~ '}${placeText(at, { bar, beat: bar / beats })} ${say(value)}`;
   }
   return `time ${time}\n${text}`;
+}
+
+/** How one of its values is written. */
+export function wordsOf({ knob, on, unit }: Pick<Lane, 'knob' | 'on' | 'unit'>): (value: number) => string {
+  return on === 'strip' ? onStrip(knob) : (value) => `${Number(value.toFixed(4))}${unit ? ` ${unit}` : ''}`;
 }
 
 /** Below what a fader shows is silence, and a pan has whole numbers only. */

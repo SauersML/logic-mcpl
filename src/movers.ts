@@ -24,6 +24,8 @@ export interface Mover {
   tries?: true;
   /** Where Logic shows it with the playhead where it is. Undefined if that can't be told. */
   read(which: Which, front: () => Promise<Front>): Promise<Seen | undefined>;
+  /** How far from what was asked for it may stand, because it has only so many places. `span`: as below. */
+  room(value: number, span?: number): number;
   /** Puts it there, and says where Logic shows it then. Throws if that isn't what was asked for. `span`: how far the whole line goes, from its lowest to its highest value. */
   put(which: Which, value: number, span?: number): Promise<Seen>;
 }
@@ -63,6 +65,7 @@ export function onTheStrip(what: Moving, mixer: Pick<Mixer, 'levels' | 'setVolum
   const within = NEAR[what];
   return {
     what, short: what, lane: { volume: 'Volume', pan: 'Pan' }[what], scale: SCALES[what],
+    room: () => within,
     async read({ number }, front) {
       const levels = mixer.levels();
       const level = (await levels(await ui.tracks(await front()))).find((one) => one.number === number);
@@ -90,10 +93,11 @@ export async function theKnob(knobs: Knobs, track: string, called: string, plugi
   let last = knob.shows; // each look may take seconds
   const scale = knobScale(knob.name, knob.shows);
   const straight = !BY_RATIO.includes(read(knob.shows)!.unit); // that it is a number, knobScale has made sure
+  const room = (value: number, span = 0) => (Number.isFinite(value) ? Math.max(Math.abs(value), straight ? span : 0) * CLOSE : 0);
   const place = knob.slot === undefined ? '' : `slot ${knob.slot}`;
   const what = `knob ${quoted(knob.name, 60)} (${[quoted(knob.plugin, 60), place].filter(Boolean).join(', ')})`;
   return {
-    what, short: `${quoted(knob.name, 60)}${place && ` (${place})`}`, lane: knob.name, plugin: knob.plugin, slot: knob.slot, scale, tries: true,
+    what, short: `${quoted(knob.name, 60)}${place && ` (${place})`}`, lane: knob.name, plugin: knob.plugin, slot: knob.slot, scale, room, tries: true,
     async read() {
       last = (await knobs.find(track, knob.name, knob.plugin, knob.slot)).shows;
       return read(last);
@@ -106,7 +110,7 @@ export async function theKnob(knobs: Knobs, track: string, called: string, plugi
       last = shows;
       if (now && done) return { value, within: now.within }; // as exactly as its words can tell
       if (now && nearest) return now; // it can't come any closer, and the answer says where it stands
-      if (now && near(now.value, value, Number.isFinite(value) ? Math.max(Math.abs(value), straight ? span : 0) * CLOSE : 0)) return now;
+      if (now && near(now.value, value, room(value, span))) return now;
       if (shows !== before) last = (await knobs.set(knob, before).catch(() => undefined))?.shows ?? before;
       if (cancelled?.aborted) throw new Error('Cancelled');
       throw new Error(shows === before
