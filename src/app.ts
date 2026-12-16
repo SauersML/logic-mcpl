@@ -61,7 +61,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const saw: Saw = (front, tracks, ours) => list.saw(front, tracks, ours);
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
-    transportTool(desk), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw),
+    transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw),
   );
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   try {

@@ -24,6 +24,53 @@ test('the session has the full names, and says when it could not look', async ()
   assert.match(await ask('logic_session'), /3  "Vocals"[^]*Someone is typing in Logic, so the list of tracks is from 5 s ago\.$/);
 });
 
+test('a take begins and ends only by those words, and says where it goes', async () => {
+  const { logic, ask, heard } = await together('mcpl');
+  assert.equal(await ask('logic_transport', { action: 'record' }), 'Recording on 1 "Drums". It goes on until someone stops it, or you do with endTake: true.');
+  assert.equal(logic.state, 'recording');
+  await logic.clock.pass(4000);
+  assert.equal(await ask('logic_transport', { action: 'stop' }), 'A take is running. To end it, stop with endTake: true. Nothing was done.');
+  assert.equal(await ask('logic_transport', { action: 'play', endTake: true }), 'A take is running. Nothing was done.');
+  assert.equal(logic.state, 'recording');
+  assert.equal(await ask('logic_transport', { action: 'stop', endTake: true }), 'Stopped at 2 1 2 145. The take has ended.');
+  assert.equal(logic.state, 'stopped');
+  await logic.clock.pass(60_000);
+  assert.deepEqual(heard(), [], 'the agent knows all that');
+});
+
+test('the person ends the take the agent began, and the agent hears it', async () => {
+  const { logic, ask, heard } = await together('mcpl');
+  await ask('logic_transport', { action: 'record' });
+  await logic.clock.pass(6000);
+  logic.stop();
+  await logic.clock.pass(1000);
+  const [[tags, text] = [], ...more] = heard();
+  assert.deepEqual([tags, more.length], [['logic:take'], 0]);
+  assert.match(String(text), /^Recording stopped: (probably )?1 "Drums", /);
+});
+
+test('no take if one track too many would be recorded, even far out of the desk\'s view, or if nobody can tell', async () => {
+  const { logic, ask } = await together('mcp', { tracks: Array.from({ length: 12 }, (_, i) => `Take ${i + 1}`) });
+  logic.arm(logic.tracks[11]!, true);
+  assert.match(await ask('logic_transport', { action: 'record' }), /would be recorded too: 12 "Take 12"\. Nothing was done/);
+  logic.arm(logic.tracks[11]!, false);
+  logic.front.typing = true;
+  assert.match(await ask('logic_transport', { action: 'record' }), /Someone is typing in Logic.*Another track may be armed.*Nothing was done/);
+  assert.equal(logic.state, 'stopped');
+  logic.front.typing = false;
+
+  const ui = logic.wires.ui!;
+  const read = ui.tracks.bind(ui);
+  ui.tracks = async (seen) => {
+    const { tracks, all } = await read(seen);
+    return { tracks: tracks.filter(({ number }) => number !== 7), all };
+  };
+  assert.match(await ask('logic_transport', { action: 'record' }), /doesn't show these tracks: 7\..*Another track may be armed.*Nothing was done/);
+  assert.equal(logic.state, 'stopped');
+  ui.tracks = read;
+  assert.match(await ask('logic_transport', { action: 'record' }), /^Recording on 1 "Take 1"/);
+});
+
 test('without push the news waits for the next look, once', async () => {
   const { logic, ask } = await together('mcp');
   await ask('logic_session');
@@ -162,4 +209,22 @@ test('a press Logic never answers is unknown, not done', async () => {
   assert.match(await ask('logic_transport', { action: 'play' }), /^Unknown: "play" was pressed once.*logic_session/);
   assert.match(await ask('logic_transport', { action: 'stop' }), /last press of play.*Nothing was done/);
   assert.equal(logic.state, 'stopped');
+});
+
+test('a track armed out of the desk\'s view while we get ready is never recorded onto', async () => {
+  let refused = 0;
+  for (let at = 0; at <= 2000; at += 40) {
+    const { logic, ask } = await together('mcp', { tracks: Array.from({ length: 12 }, (_, i) => `Take ${i + 1}`) });
+    logic.show(); // all lights have just been drawn, so the desk has to wait
+    const far = logic.tracks[11]!;
+    logic.clock.after(at, () => { if (logic.state === 'stopped') logic.arm(far, true); });
+    const answer = await ask('logic_transport', { action: 'record' });
+    if (/^Recording on 1 /.test(answer)) assert.equal(far.armed, false, `armed after ${at} ms`);
+    else {
+      assert.match(answer, /12 "Take 12"\. Nothing was done/);
+      assert.equal(logic.state, 'stopped');
+      refused++;
+    }
+  }
+  assert.ok(refused > 5, `${refused}`);
 });
