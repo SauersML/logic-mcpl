@@ -44,7 +44,7 @@ test('settings come from the disk, and what the person saved is found but never 
   assert.equal(ask('Bowed Instruments > Tiny Plucks'), `"Tiny Plucks" isn't in Bowed Instruments. It is in: ${PLUCKED} > Tiny Plucks; 14 Surround Synth > Tiny Plucks.`);
   assert.equal(ask('Slow Cello'), 'Sculpture has no setting called "Slow Cello". Nearest: 09 Bowed Instruments > Solo Cello.');
   assert.equal(ask('Kazoo'), `Sculpture has no setting called "Kazoo". Its folders: ${PLUCKED}, 09 Bowed Instruments, 14 Surround Synth.`);
-  assert.deepEqual(ask('?'), { there: `Sculpture has 4 settings. Its folders: ${PLUCKED}, 09 Bowed Instruments, 14 Surround Synth.` });
+  assert.deepEqual(ask('?'), { there: `Sculpture has 4 settings. Its folders: ${PLUCKED}, 09 Bowed Instruments, 14 Surround Synth.`, of: 'Sculpture' });
   for (const said of ['Bowed Instruments', '09 Bowed Instruments > ?']) assert.match((ask(said) as There).there, /is a folder of Sculpture\. In it are: Solo Cello\. Say which\.$/, said);
   assert.doesNotMatch(ask('Big Harp') as string, /Secret/);
   assert.deepEqual(ask('Secret Harp'), { name: 'Secret Harp', place: [], own: true });

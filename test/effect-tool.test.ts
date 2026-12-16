@@ -33,7 +33,7 @@ test('an effect is known by its name, by its place in the menu, and by a setting
 
 test('whoever asks for what is no effect hears what there is', () => {
   const says = (said: string, answer: string) => assert.equal(effectCalled(said, settings), answer);
-  const lists = (there: string, ...all: string[]) => all.forEach((said) => assert.deepEqual(effectCalled(said, settings), { there }, said));
+  const lists = (there: string, ...all: string[]) => all.forEach((said) => assert.equal((effectCalled(said, settings) as There).there, there, said));
   lists('"reverb" is a kind of effect. In it are: ChromaVerb, EnVerb, Quantec Room Simulator, SilverVerb, Space Designer. Say which.', 'reverb', 'reverb > ?');
   lists('ChromaVerb has 3 settings. Its folders: Ambiences, Halls.', 'ChromaVerb > ?', 'Reverb > ChromaVerb > ?');
   lists('"Ambiences" is a folder of ChromaVerb. In it are: Small Ambience, Large Ambience. Say which.', 'ChromaVerb > Ambiences', 'ChromaVerb > Ambiences > ?');
@@ -85,6 +85,9 @@ test('to ask what there is, is no mistake', async () => {
     assert.match(content[0]!.text!, /\. Nothing was added\.$/);
     assert.equal(isError || undefined, failed, effect);
   }
+  const asked = async (effect: string) => (await raw('logic_effect', { ...WALTZ, effect })).content[0]!.text!;
+  assert.equal(await asked('Tape Delay > ?'), 'Tape Delay has 2 settings. Its settings: 1/8 Note Dotted, Slap. Once it is on a track, logic_plugin lists the knobs of Tape Delay and what each says. Nothing was added.');
+  for (const effect of ['reverb', 'ChromaVerb > Halls', '?']) assert.doesNotMatch(await asked(effect), /logic_plugin/, effect);
   assert.deepEqual([logic.slots.chosen, logic.tracks[1]!.effects], [[], []]);
   await hangUp();
 });
