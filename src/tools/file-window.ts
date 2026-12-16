@@ -16,6 +16,8 @@ const SETTLE_MS = 500;
 
 export type FilesUi<K extends 'file' | 'midiFile'> = UiWire & { dialog: DialogUi & Required<Pick<DialogUi, K>> };
 
+export const isFileWindow = (list: Control[]) => one(list, LOGIC.open) !== undefined && one(list, LOGIC.where) !== undefined;
+
 /** Logic's window for bringing in one file, after our own press has opened it. `bring`: dialog.file for audio, dialog.midiFile for notes. */
 export function fileWindow(ui: UiWire & { dialog: DialogUi }, clock: Clock, bring: NonNullable<DialogUi['file']>) {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
@@ -23,7 +25,7 @@ export function fileWindow(ui: UiWire & { dialog: DialogUi }, clock: Clock, brin
   /** The window as it is now, and nothing if it isn't that. */
   const look = async (): Promise<Control[] | undefined> => {
     const list = await ui.dialog.controls().catch(() => undefined);
-    return list && one(list, LOGIC.open) !== undefined && one(list, LOGIC.where) !== undefined ? list : undefined;
+    return list && isFileWindow(list) ? list : undefined;
   };
 
   return {

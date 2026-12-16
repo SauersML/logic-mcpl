@@ -223,7 +223,7 @@ export async function until<T>(clock: Clock, ms: number, cancelled: AbortSignal 
 }
 
 /** What is in the dialog in front, if it waits for an answer. One with no button but Cancel shows how far Logic is [guess], and that Cancel would break it off. */
-async function question({ dialog }: UiWire, front: Front): Promise<Control[] | undefined> {
+export async function question({ dialog }: UiWire, front: Front): Promise<Control[] | undefined> {
   if (!front.dialog) return undefined;
   const list = await dialog?.controls();
   return list?.some((control) => isButton(control) && control.name !== LOGIC.cancel) ? list : undefined;

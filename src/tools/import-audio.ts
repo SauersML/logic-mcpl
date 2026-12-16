@@ -1,14 +1,16 @@
 import { basename, extname, isAbsolute } from 'node:path';
 import type { Desk } from '../desk.js';
 import { notAtRest } from '../logic.js';
+import { meter } from '../notes.js';
 import { automationAside } from '../panes.js';
+import { question } from '../songs.js';
 import { measureAll } from '../sound.js';
 import type { Tool } from '../server.js';
 import { duration, quoted } from '../view.js';
 import type { Clock, Front, UiWire } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
-import { fileWindow, plain } from './file-window.js';
+import { fileWindow, isFileWindow, plain } from './file-window.js';
 import type { FilesUi } from './file-window.js';
 
 /**
@@ -19,9 +21,11 @@ import type { FilesUi } from './file-window.js';
  * stays "Audio 3". The window shows only the last name of its folder.
  */
 const MENU = ['File', 'Import', 'Audio File…'];
-/** How often we look for the region, and for how long. A file of 35 MB took a few seconds. */
+/** How often we look for the region. */
 const LOOK_EVERY_MS = 500;
-const ARRIVES_MS = 15_000;
+/** And for how long: a file of 35 MB took a few seconds [measured], and how that grows with the size is a [guess]. So one of 70 MB gets 50 s. */
+const patience = (bytes = 0) => Math.min(60_000, 15_000 + (bytes / 1e6) * 500);
+const QUARTER = 960; // Logic's ticks
 /** After this long no other file is begun: clients give up on calls after a minute or so. */
 const ENOUGH_MS = 35_000;
 
@@ -36,12 +40,13 @@ interface Look {
   titles: string[];
   /** How many bars each of them has, if that is a whole number. */
   bars: (number | undefined)[];
+  bytes: (number | undefined)[];
   text: string;
   peakDb?: number;
 }
 
-/** Throws if they can't be brought in as they are. */
-async function lookAt({ files, tempo }: Args, listen: Listen): Promise<Look> {
+/** Throws if they can't be brought in as they are. `time`: the song's time signature, if anyone has said it. */
+async function lookAt({ files, tempo }: Args, listen: Listen, time?: string): Promise<Look> {
   const refuse = (why: string) => { throw new Error(`${why}. Nothing was done.`); };
   for (const file of files) {
     if (!isAbsolute(file)) refuse(`${quoted(file, 200)} needs its whole path, from the first slash on`);
@@ -57,7 +62,8 @@ async function lookAt({ files, tempo }: Args, listen: Listen): Promise<Look> {
 
   const longest = Math.max(...each.map(({ seconds }) => seconds));
   const kinds = new Set(each.map(({ channels, sampleRate }) => `${channels === 1 ? 'mono' : channels === 2 ? 'stereo' : `${channels} channels`}, ${sampleRate / 1000} kHz`));
-  const barsIn = (seconds: number) => (seconds * tempo) / 240;
+  const quarters = meter(time ?? '4/4').bar / QUARTER;
+  const barsIn = (seconds: number) => (seconds * tempo) / 60 / quarters;
   const isWhole = (bars: number) => Math.abs(bars - Math.round(bars)) < 0.01;
   const bars = barsIn(longest);
   const whole = isWhole(bars);
@@ -65,15 +71,17 @@ async function lookAt({ files, tempo }: Args, listen: Listen): Promise<Look> {
     ...(longest - seconds > 0.01 ? [`${quoted(names[i]!, 100)} is ${(longest - seconds).toFixed(2)} s shorter than the longest. It begins with the others all the same.`] : []),
     ...(own === -Infinity ? [`${quoted(names[i]!, 100)} is silent from beginning to end.`] : []),
   ]);
-  if (!whole) odd.push("That's no whole number of bars. The tempo may be another, or there is a tail at the end.");
+  if (!whole) {
+    odd.push(`That's no whole number of ${time ? '' : '4/4 '}bars. That's fine if ${time ? "the song's tempo changes" : 'the song is in another time, if its tempo changes'}, or if there is a tail at the end. Otherwise the tempo may be another.`);
+  }
   if (kinds.size > 1) odd.push("They aren't all of one kind, so Logic may convert some, and nobody can tell from here how loud they are together.");
   if (peakDb !== undefined && peakDb > 0) odd.push(`Together they go ${peakDb.toFixed(1)} dB over the top. Turn all of them down by the same amount, ${Math.ceil(peakDb + 0.5)} dB.`);
   const count = `${files.length} ${files.length === 1 ? 'file' : 'files'}, ${files.length === 1 ? '' : odd.some((line) => line.includes('shorter')) ? 'up to ' : 'each '}${duration(longest * 1000)}`;
   const level = peakDb === undefined || peakDb > 0 ? '' : ` ${files.length === 1 ? 'It reaches' : 'Together they reach'} ${peakDb.toFixed(1)} dB with ${files.length === 1 ? 'its fader' : 'every fader'} at 0 dB.`;
-  const text = [`${count}, ${[...kinds].join(' or ')}: ${whole ? Math.round(bars) : bars.toFixed(2)} bars of 4/4 at ${tempo} bpm.${level}`, ...odd.map((line) => `- ${line}`)].join('\n');
+  const text = [`${count}, ${[...kinds].join(' or ')}: ${whole ? Math.round(bars) : bars.toFixed(2)} bars of ${time ?? '4/4'} at ${tempo} bpm.${level}`, ...odd.map((line) => `- ${line}`)].join('\n');
   return {
     titles: names.map((name) => name.slice(0, -extname(name).length)),
-    bars: each.map(({ seconds }) => (isWhole(barsIn(seconds)) ? Math.round(barsIn(seconds)) : undefined)), text, peakDb,
+    bars: each.map(({ seconds }) => (isWhole(barsIn(seconds)) ? Math.round(barsIn(seconds)) : undefined)), bytes: each.map(({ bytes }) => bytes), text, peakDb,
   };
 }
 
@@ -81,10 +89,10 @@ async function lookAt({ files, tempo }: Args, listen: Listen): Promise<Look> {
 type AudioUi = FilesUi<'file'> & Required<Pick<UiWire, 'tempo' | 'regions'>>;
 export const canImportAudio = (ui: UiWire | undefined): ui is AudioUi => ui?.tempo !== undefined && ui.regions !== undefined && ui.dialog?.file !== undefined;
 
-/** Where one file is now, and where it ends in Logic's own words. */
-interface Placed { title: string; number: number; end: string }
+/** Where one file is now, where it ends in Logic's own words, and how long it took to appear. */
+interface Placed { title: string; number: number; end: string; tookMs: number }
 
-export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw = () => {}, listen: Listen = measureAll): Tool {
+export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw = () => {}, listen: Listen = measureAll, time: () => string | undefined = () => undefined): Tool {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
   const { opened, choose, letGo } = fileWindow(ui, clock, (...what) => ui.dialog.file(...what));
   const aside = automationAside({ ui, clock }, () => (desk.transport.state === 'stopped' ? undefined : "Logic isn't stopped"));
@@ -114,8 +122,14 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     }
   };
 
+  /** Whether Logic waits for an answer. It may also only show how far it is, or its file window is still on its way out. */
+  const asks = async (now: Front): Promise<boolean> => {
+    const list = await question(ui, now).catch(() => undefined);
+    return list !== undefined && !isFileWindow(list);
+  };
+
   /** A new track, and the file on it. Throws `Left` if something may have been done, and says what. */
-  const bringIn = async (file: string, title: string, args: Args, home: Front, cancelled: AbortSignal): Promise<Placed> => {
+  const bringIn = async ({ file, title, bytes }: { file: string; title: string; bytes?: number }, args: Args, home: Front, cancelled: AbortSignal): Promise<Placed> => {
     const { bar = 1 } = args;
     const added = await addTrack({ ui, clock }, cancelled, saw, undefined, 'audio');
     if ('unknown' in added) throw new Left(`a new audio track was asked for once, but ${added.unknown}`);
@@ -134,34 +148,54 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
         + 'The next time, the window should open in that folder, and the rest can be done from here');
     });
 
+    const chosen = clock.now(), until = chosen + patience(bytes);
     let why = 'nothing has come';
-    for (const end = clock.now() + ARRIVES_MS; clock.now() < end;) {
+    let over = false; // a person is needed, or is there already: then nobody waits any longer
+    /** The file in the song. If it isn't there, `why` says what is seen instead. */
+    const find = async (): Promise<Placed | undefined> => {
+      const now = await ui.front();
+      const not = notNow(now);
+      if (not) {
+        over = now.typing === true || (!!now.dialog && await asks(now));
+        why = now.dialog && !over ? `Logic still shows ${quoted(now.dialog, 200)}` : not;
+        return undefined;
+      }
+      if (!sameProject(now, home)) {
+        [why, over] = ['another project is in front', true];
+        return undefined;
+      }
+      const found = (await ui.regions(now)).filter(({ name }) => plain(name) === plain(title));
+      if (!found.length) {
+        why = 'no region with its name can be seen';
+        return undefined;
+      }
+      const at = found.map(({ start }) => barOf(start));
+      if (found.length > 1 || at[0] !== bar) throw new Left(`it is in the song, but ${found.length > 1 ? `${found.length} times` : `it begins at ${quoted(found[0]!.start, 40)}`}. Edit > Undo in Logic takes it back`);
+      const { track = number } = found[0]!;
+      if (track !== number) throw new Left(`it is in the song, but on track ${track} instead of ${number}. Edit > Undo in Logic takes it back`);
+      const tempo = await ui.tempo(now);
+      if (tempo !== args.tempo) throw new Left(`it is on track ${number}, but the song's tempo went from ${args.tempo} to ${tempo}. Edit > Undo in Logic takes it back, maybe in more than one step`);
+      return { title, number, end: found[0]!.end, tookMs: clock.now() - chosen };
+    };
+    while (!over && clock.now() < until) {
       await pause(LOOK_EVERY_MS);
       try {
-        const now = await ui.front();
-        why = notNow(now) ?? why;
-        if (notNow(now)) continue;
-        if (!sameProject(now, home)) { why = 'another project is in front'; break; }
-        const found = (await ui.regions(now)).filter(({ name }) => plain(name) === plain(title));
-        if (!found.length) { why = 'no region with its name can be seen'; continue; }
-        const at = found.map(({ start }) => barOf(start));
-        if (found.length > 1 || at[0] !== bar) throw new Left(`it is in the song, but ${found.length > 1 ? `${found.length} times` : `it begins at ${quoted(found[0]!.start, 40)}`}. Edit > Undo in Logic takes it back`);
-        const { track = number } = found[0]!;
-        if (track !== number) throw new Left(`it is in the song, but on track ${track} instead of ${number}. Edit > Undo in Logic takes it back`);
-        const tempo = await ui.tempo(now);
-        if (tempo !== args.tempo) throw new Left(`it is on track ${number}, but the song's tempo went from ${args.tempo} to ${tempo}. Edit > Undo in Logic takes it back, maybe in more than one step`);
-        return { title, number, end: found[0]!.end };
+        const there = await find();
+        if (there) return there;
       } catch (error) {
         if (error instanceof Left) throw error;
         why = `Logic's window can't be read (${reasonOf(error)})`;
       }
+      // Not being told whether it plays is no sign of a person.
+      const stop = cancelled.aborted ? 'the call was cancelled' : desk.transport.state && notAtRest(desk.transport);
+      if (stop) [why, over] = [stop, true];
     }
-    throw new Left(`it was chosen once for track ${number}, and after ${duration(ARRIVES_MS)} ${why}. It still may come`);
+    throw new Left(`it was chosen once for track ${number}, and after ${duration(clock.now() - chosen)}: ${why}. It still may come`);
   };
 
   const run = async (args: Args, cancelled: AbortSignal): Promise<string> => {
     const began = clock.now();
-    const look = await lookAt(args, listen);
+    const look = await lookAt(args, listen, time());
     if (args.check) return `${look.text}\nNothing was done.`;
     return aside.during(async () => {
       await aside.hide().catch((error) => { throw new Error(`${reasonOf(error)}. No file was brought in.`); });
@@ -169,7 +203,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     });
   };
 
-  const bringAll = async (args: Args, { titles, bars, text, peakDb }: Look, began: number, cancelled: AbortSignal): Promise<string> => {
+  const bringAll = async (args: Args, { titles, bars, bytes, text, peakDb }: Look, began: number, cancelled: AbortSignal): Promise<string> => {
     const done: Placed[] = [];
     /** What is in, and what isn't. */
     const soFar = () => {
@@ -178,16 +212,16 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     };
     let home: Front | undefined;
     for (const [i, title] of titles.entries()) {
-      if (i && clock.now() - began > ENOUGH_MS) return `Not finished, only because it takes long. ${soFar()} Nothing is wrong: call this again with just those.`;
+      if (i && clock.now() - began > ENOUGH_MS) return `Not finished, only because it takes long, up to ${longest(done)} a file. ${soFar()} Nothing is wrong: call this again with just those.`;
       try {
         if (cancelled.aborted) throw new Error('Cancelled');
         const seen = await mayGoOn(args, titles.slice(i));
         home ??= seen;
         if (!sameProject(seen, home)) throw new Error('Another project is in front now');
         await toBar(args.bar ?? 1);
-        done.push(await bringIn(args.files[i]!, title, args, home, cancelled));
+        done.push(await bringIn({ file: args.files[i]!, title, bytes: bytes[i] }, args, home, cancelled));
       } catch (error) {
-        if (error instanceof Left) throw new Error(`Stopped at ${quoted(title, 60)}: ${error.message}. ${soFar()} Look with logic_session before you try again.`);
+        if (error instanceof Left) throw new Error(`Stopped at ${quoted(title, 60)}: ${error.message}. ${soFar()} Look with logic_look before you try again: it shows what is on the tracks.`);
         if (!i) throw new Error(`${reasonOf(error)}. Nothing was done.`);
         throw new Error(`Stopped before ${quoted(title, 60)}: ${reasonOf(error)}. ${soFar()}`);
       }
@@ -197,10 +231,10 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
       const until = bars[i] === undefined ? undefined : (args.bar ?? 1) + bars[i]!;
       if (barOf(end) === until) return [];
       return [until === undefined ? `- Whether Logic has stretched ${quoted(title, 60)} can't be told: it ends at ${quoted(end.trim(), 40)}.`
-        : `- ${quoted(title, 60)} ends at ${quoted(end.trim(), 40)} instead of ${until}. If the song isn't in 4/4, that may be right; otherwise Logic has stretched it.`];
+        : `- ${quoted(title, 60)} ends at ${quoted(end.trim(), 40)} instead of ${until}. If ${time() ? "the song's" : "the song isn't in 4/4, or its"} tempo changes, that may be right; otherwise Logic has stretched it.`];
     });
     return [
-      `Added ${titles.length === 1 ? 'the file' : `all ${titles.length} files`}: ${placed(done, args.bar)}. Tracks below have moved down. Logic copies the files into the song, which isn't saved yet.`,
+      `Added ${titles.length === 1 ? 'the file' : `all ${titles.length} files`}: ${placed(done, args.bar)}. Tracks below have moved down. Logic copies the files into the song, which isn't saved yet. ${titles.length === 1 ? 'It' : 'Each'} took ${titles.length === 1 ? '' : 'at most '}${longest(done)}.`,
       ...long,
       text,
       ...(titles.length > 1 && peakDb !== undefined && peakDb <= 0 ? ['If they are the stems of a finished mix, leave all their faders at 0 dB.'] : []),
@@ -211,7 +245,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     name: 'logic_import_audio',
     description: 'Bring WAVE files into the open song, each on a new audio track of its own below the selected one, all beginning at the same bar. For stems: files that begin together and add up to the song. '
       + 'Say at which tempo they were made: if the song has another, nothing happens. If nobody knows it, ask the person. '
-      + 'Logic must be stopped. The files stay as they are. With many files it may stop after half a minute and say which are still to come. With check: true it only looks at them: length, bars, and how loud they are together.',
+      + 'Logic must be stopped. The files stay as they are. With many files it may stop after half a minute and say which are still to come, and a big one alone can take a minute. With check: true it only looks at them: length, bars, and how loud they are together.',
     effect: 'edits',
     busy: 'Logic is bringing in audio files',
     args: {
@@ -229,6 +263,9 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
 class Left extends Error {}
 
 const placed = (done: Placed[], bar = 1) => `${done.map(({ title, number }) => `${quoted(title, 60)} on track ${number}`).join(', ')}, from bar ${bar}`;
+
+/** What the slowest of them took to appear. */
+const longest = (done: Placed[]) => duration(Math.max(...done.map(({ tookMs }) => tookMs)));
 
 /** "1 bar" is 1. Anything after the bar means that it isn't at its beginning. */
 const barOf = (place: string) => Number(/^\s*(-?\d+) bars?\s*$/.exec(place)?.[1] ?? NaN);
