@@ -24,6 +24,10 @@ After a note or chord, in this order:
   '            short: half its length.  =470  exactly 470 ticks long (960 to a quarter)
   +80  -20     start and end 80 ticks later, or 20 earlier: x x+80 x x+80 swings. If that pushes a note into the next one of its pitch, the first ends as the second begins
   A1:110'+20   all three together
+A chord can be rolled, as on a guitar, a harp or a piano. Its notes begin one after the other in the order you write them, and end together:
+  (D2 A2 D3 F#3)~     upwards, 60 ticks from note to note. (F#3 D3 A2 D2)~ goes down
+  {Am7}:70~40         40 ticks from note to note
+  (D2 A2:36+90 D3)    only the A2 begins 90 ticks later, and is softer
 Repeat bars by giving a range. Two bars written for 9-16 play four times; a range they don't fill evenly is an error:
 
   9-16 | C2 _ G1 _ | C2 _ Bb1 G1 |
@@ -63,6 +67,8 @@ time is for counting the cells, 4/4 if not given. It doesn't change the song: if
 const QUARTER = 960;
 /** Of notes without one of their own. */
 export const VELOCITY = 90;
+/** From note to note in a rolled chord, in ticks, if nobody says how many. */
+export const ROLL = 60;
 /** Nobody means to be later than this, in ticks. More is a slip of the finger. */
 const LATEST = QUARTER;
 /** Waves of a vibrato in a quarter note. */
@@ -79,7 +85,9 @@ const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 const FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 
 const HEAD = /^(?:\([^()]*\)|\{[^{}]*\}|x|[A-G][#b]?-?\d)/;
-const MARKS = /^(?::(\d+))?(?:(')|=(\d+))?([+-]\d+)?$/;
+const MARKS = /^(?::(\d+))?(?:(')|=(\d+))?(~\d*)?([+-]\d+)?$/;
+/** A note inside ( ). */
+const INSIDE = /^([A-G][#b]?-?\d)(?::(\d+))?([+-]\d+)?$/;
 
 /** The text has mistakes. The message names each one: line, bar, cell, and what to write instead. */
 export class NotationError extends Error {}
@@ -218,8 +226,8 @@ interface Event {
   text: string;
   on: number;
   off: number;
-  /** `until` is where the same pitch comes again. */
-  pitches: Array<{ pitch: number; velocity: number; until?: number }>;
+  /** `after`: so much later than the chord it begins. `until` is where the same pitch comes again. */
+  pitches: Array<{ pitch: number; velocity: number; after?: number; until?: number }>;
   start: number;
   end: number;
   late: number;
@@ -230,12 +238,13 @@ interface Event {
 function eventOf(token: string, start: number, end: number, velocity: number, lane?: number): Omit<Event, 'on' | 'off'> {
   const what = HEAD.exec(token)?.[0];
   if (what === undefined) {
+    if (token.startsWith('~')) throw new Error('a ~ among notes stands right behind the chord that it rolls, without a space: (C3 E3 G3)~');
     pitchOf(token);
     throw new Error(`I can't read "${token}"`);
   }
   const m = MARKS.exec(token.slice(what.length));
-  if (!m) throw new Error(`I can't read "${token.slice(what.length)}" after ${what}. The order is velocity, length, timing: ${what}:110=470+12`);
-  const [, vel, short, exact, late] = m;
+  if (!m) throw new Error(`I can't read "${token.slice(what.length)}" after ${what}. The order is velocity, length, ${/^[({]/.test(what) ? 'roll, ' : ''}timing: ${what}:110=470${/^[({]/.test(what) ? '~40' : ''}+12`);
+  const [, vel, short, exact, roll, late] = m;
   const own = velocityOf(vel, velocity);
   let pitches: Event['pitches'];
   if (lane !== undefined) {
@@ -246,14 +255,23 @@ function eventOf(token: string, start: number, end: number, velocity: number, la
   } else if (what.startsWith('(')) {
     const names = what.slice(1, -1).trim().split(/\s+/);
     pitches = names.map((n) => {
-      const [name, v, ...rest] = n.split(':');
-      if (rest.length || v === '' || (v && !/^\d+$/.test(v))) throw new Error(`I can't read "${n}" in ${what}. Inside ( ) a note can only have a velocity`);
-      return { pitch: pitchOf(name!), velocity: velocityOf(v, own) };
+      const one = INSIDE.exec(n);
+      if (!one) {
+        pitchOf(n.replace(/[:+'=~].*$/, ''));
+        throw new Error(`I can't read "${n}" in ${what}. Inside ( ) a note can have a velocity and a timing: A2:36+60. Its length is the chord's`);
+      }
+      return { pitch: pitchOf(one[1]!), velocity: velocityOf(one[2], own), after: Number(one[3] ?? 0) };
     });
   } else if (what.startsWith('{')) {
     pitches = chordOf(what.slice(1, -1).trim()).map((pitch) => ({ pitch, velocity: own }));
   } else {
     pitches = [{ pitch: pitchOf(what), velocity: own }];
+  }
+  if (roll !== undefined) {
+    const step = roll === '~' ? ROLL : Number(roll.slice(1));
+    if (pitches.length < 2) throw new Error(`~ rolls the notes of a chord, and ${what} is only one`);
+    if (step < 1) throw new Error(`${roll} has no time between the notes. Leave it out, or write how many ticks: ~${ROLL}`);
+    pitches = pitches.map((p, i) => ({ ...p, after: (p.after ?? 0) + i * step }));
   }
   if (exact !== undefined && Number(exact) < 1) throw new Error(`"${token}" has no length`);
   return { text: token, pitches, start, end, late: Number(late ?? 0), short: short !== undefined, exact: exact === undefined ? undefined : Number(exact) };
@@ -396,21 +414,26 @@ export function parsePart(text: string): Part {
   const curves = [...moves].flatMap(([shape, points]): Curve[] => (shape === 'vibrato' ? [] : [{ shape, ...(shape === 'bend' && depth && { called }), points }]));
 
   // Cells that don't overlap as written must not do so because one was moved early or late: the note before gives way.
-  const next = new Map<number, Event>();
+  const next = new Map<number, { e: Event; begins: number }>();
   for (const e of [...events].sort((a, b) => b.start - a.start)) {
     for (const p of e.pitches) {
-      const after = next.get(p.pitch);
-      if (after && e.end <= after.start && e.on + e.late < after.on + after.late) p.until = after.on + after.late;
-      next.set(p.pitch, e);
+      const begins = e.on + e.late + (p.after ?? 0);
+      const then = next.get(p.pitch);
+      if (then && e.end <= then.e.start && begins < then.begins) p.until = then.begins;
+      next.set(p.pitch, { e, begins });
     }
   }
 
-  const notes = events.flatMap((e) => e.pitches.map(({ pitch, velocity, until = Infinity }) => ({
-    start: e.on - origin + e.late,
-    length: e.exact ?? Math.min(e.short ? Math.max(1, Math.floor((e.off - e.on) / 2)) : e.off - e.on, until - e.on - e.late),
-    pitch,
-    velocity,
-  })));
+  const notes = events.flatMap((e) => {
+    const begins = e.on - origin + e.late;
+    const whole = e.exact ?? (e.short ? Math.max(1, Math.floor((e.off - e.on) / 2)) : e.off - e.on);
+    return e.pitches.map(({ pitch, velocity, after = 0, until = Infinity }) => {
+      if (after > 0 && after >= whole) {
+        throw new NotationError(`${e.text} at ${place(begins, first, time)} is over after ${whole} ticks, and its ${pitchName(pitch)} would only begin ${after} ticks after the first. Roll it faster, or hold it longer`);
+      }
+      return { start: begins + after, length: Math.min(whole - after, e.exact === undefined ? until - origin - begins - after : Infinity), pitch, velocity };
+    });
+  });
   const part: Part = { from: first, bars: last - first + 1, time, notes: notes.sort(byTime), ...(curves.length && { curves }) };
   try {
     checkPart(part);
