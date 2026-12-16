@@ -256,7 +256,8 @@ test('an agent puts an instrument in and draws a line for its knob, where knobs 
 
 /** A pad with a synth, and how often the synth's window opens. `where` says which steps Logic refuses while it is open. */
 async function pad(where: { menu?: true; playhead?: true } = {}) {
-  const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', { name: 'Pad', instrument: null }] });
+  const logged: string[] = [];
+  const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', { name: 'Pad', instrument: null }] }, undefined, undefined, { log: (line) => { logged.push(line); } });
   await ask('logic_sound', { track: 2, name: 'Pad', sound: 'AU Instruments > Sauers > Patina Test' });
   const ui = logic.wires.ui!, { menu, playhead } = ui, look = ui.strip!.knobs!.bind(ui.strip), count = { opened: 0, refused: 0 };
   ui.strip!.knobs = (...what) => { count.opened++; return look(...what); };
@@ -264,14 +265,15 @@ async function pad(where: { menu?: true; playhead?: true } = {}) {
   if (where.menu) ui.menu = async (...what) => (logic.slots.window ? refuse() : menu(...what));
   if (where.playhead) ui.playhead = async (...what) => (logic.slots.window ? refuse() : playhead!(...what));
   const line = () => logic.automation.line(logic.tracks[1]!, 'Patina Test > Filter Cutoff').map(({ at, value }) => [at / BAR + 1, logic.tracks[1]!.knobs![0]!.shows(value)]);
-  return { logic, ui, ask, hangUp, count, line, draw: (curve: string) => ask('logic_automate', { name: 'Pad', what: 'Filter Cutoff', curve }) };
+  return { logic, ui, ask, hangUp, count, line, logged, draw: (curve: string) => ask('logic_automate', { name: 'Pad', what: 'Filter Cutoff', curve }) };
 }
 const FOUR = '1 420 Hz ~ 2 2 kHz ~ 3 420 Hz ~ 4 2 kHz', DRAWN = [[1, '420 Hz'], [2, '2.0 kHz'], [3, '420 Hz'], [4, '2.0 kHz']];
 
 test("the plug-in's window opens once for a whole line", async () => {
-  const { logic, count, line, draw, hangUp } = await pad();
+  const { logic, count, line, logged, draw, hangUp } = await pad();
   assert.match(await draw(FOUR), /^The knob "Filter Cutoff" .* moves now/);
   assert.deepEqual([line(), logic.slots.window, count.opened], [DRAWN, undefined, 1]);
+  assert.match(logged.join('\n'), /^a line: \d+ places looked at in \d+\.\d s; 4 points drawn in \d+\.\d s; 7 places checked in \d+\.\d s$/);
   assert.match(await draw('9 420 Hz ~ 10 1 kHz'), /moves now/);
   assert.deepEqual([logic.slots.window, count.opened], [undefined, 2]);
   await hangUp();
@@ -294,18 +296,20 @@ test('a knob may follow its line late, and an old point is seen all the same', a
 
 test("where Logic refuses a step while a plug-in's window is open, that one makes room for it", async () => {
   for (const where of [{ menu: true }, { playhead: true }] as const) {
-    const { logic, count, line, draw, hangUp } = await pad(where);
+    const { logic, count, line, logged, draw, hangUp } = await pad(where);
     assert.match(await draw(FOUR), /^The knob "Filter Cutoff" .* moves now/);
+    assert.match(logged.join('\n'), 'menu' in where ? /; only with the plug-in's window closed: point$/ : /; only with the plug-in's window closed: playhead$/);
     assert.deepEqual([line(), logic.slots.window, count.refused], [DRAWN, undefined, 1], 'asked once, and remembered');
     await hangUp();
   }
 });
 
 test("the person closes the plug-in's window in the middle of a line", async () => {
-  const { logic, ui, count, line, draw, hangUp } = await pad(), { menu } = ui;
+  const { logic, ui, count, line, logged, draw, hangUp } = await pad(), { menu } = ui;
   ui.menu = async (path, seen) => { if (line().length === 1) logic.slots.window = undefined; return menu(path, seen); };
   assert.match(await draw(FOUR), /window isn't open any more\. 2 of 4 points were asked for, .*Edit > Undo in Logic takes them back/);
   assert.deepEqual([line().length, logic.slots.window, count.opened], [2, undefined, 1]);
+  assert.match(logged.join('\n'), /; 2 points drawn, then it stopped in \d+\.\d s$/);
   await hangUp();
 });
 
