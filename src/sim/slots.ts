@@ -64,10 +64,8 @@ export class SimSlots implements StripUi {
   }
 
   /** One more, after those that are there [guess]. */
-  async add(seen: Front, { track: name, effects }: { track: string; effects: string[] }, item: string[]): Promise<'pressed'> {
-    this.check(seen);
-    const track = this.selected();
-    if (track.name !== name || track.effects.join() !== effects.join()) throw new Error(`The effects are ${track.effects.join(', ')}, not ${effects.join(', ')}. Nothing was chosen.`);
+  async add(seen: Front, slot: { track: string; effects: string[] }, item: string[]): Promise<'pressed'> {
+    const track = this.withEffects(seen, slot);
     const path = only("The effect slot's menu", EFFECT_MENU.map((one) => one.path), item);
     this.chosen.push(path);
     if (this.stubborn !== 'insert') {
@@ -77,6 +75,22 @@ export class SimSlots implements StripUi {
       });
     }
     return 'pressed';
+  }
+
+  /** Those below it move up [guess]. */
+  async remove(seen: Front, slot: { track: string; effects: string[]; at: number }): Promise<'pressed'> {
+    const track = this.withEffects(seen, slot);
+    if (track.effects[slot.at] === undefined) throw new Error(`There is no effect ${slot.at + 1}. Nothing was chosen.`);
+    this.chosen.push('No Plug-in');
+    if (this.stubborn !== 'insert') this.clock.after(800, () => { track.effects.splice(slot.at, 1); });
+    return 'pressed';
+  }
+
+  private withEffects(seen: Front, { track: name, effects }: { track: string; effects: string[] }): SimStrip {
+    this.check(seen);
+    const track = this.selected();
+    if (track.name !== name || track.effects.join() !== effects.join()) throw new Error(`The effects are ${track.effects.join(', ')}, not ${effects.join(', ')}. Nothing was chosen.`);
+    return track;
   }
 
   async load(seen: Front, slot: Slot & { effect?: number }, item: string[]): Promise<Loaded> {

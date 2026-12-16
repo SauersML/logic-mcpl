@@ -246,6 +246,12 @@ export interface StripUi {
    */
   add?(seen: Front, slot: { track: string; effects: string[] }, item: string[]): Promise<'pressed' | 'unknown'>;
   /**
+   * Takes the effect at this place, from 0 at the top, out again: No Plug-in,
+   * in the menu of its slot. Rejects and presses as add() does. Missing where
+   * this can't be done yet.
+   */
+  remove?(seen: Front, slot: { track: string; effects: string[]; at: number }): Promise<'pressed' | 'unknown'>;
+  /**
    * Every knob of the plug-in in this slot. Its window opens for it, and is
    * closed again, as are all plug-in windows of a track with this name. No
    * knob is touched. Missing where this can't be done yet.

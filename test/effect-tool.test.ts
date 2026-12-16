@@ -115,3 +115,70 @@ test('what nobody has seen is unknown, and half of it is told as half', async ()
   assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Tape Delay > 1/8 Note Dotted' }), /Its setting is "1\/8 Note Dotted"\. But now a dialog is open in Logic: "Additional content is available\. Download\?"\. Leave that to the person\.$/);
   await hangUp();
 });
+
+const DRUMS = { track: 1, name: 'Drums' };
+const GONE = { ...WALTZ, effect: 'AutoFilter', remove: true };
+
+test('an effect that does not fit goes again, and the others stay', async () => {
+  const { logic, ask, hangUp } = await start({ tracks: ['Drums', { name: 'Waltz', effects: ['Comp'] }] });
+  for (const effect of ['AutoFilter', 'ChromaVerb > Small Ambience', 'Tape Delay']) await ask('logic_effect', { ...WALTZ, effect });
+  const [said, picture] = (await ask('logic_effect', GONE)).split('\n\n');
+  assert.equal(said, 'Taken out of track 2 "Waltz": "AutoFilter", number 2 of its 4 effects, with all that was set in it. It has "Comp", "ChromaVerb", "Tape Dly" now. Nobody has listened.');
+  assert.match(picture!, /effects: "Comp"; "ChromaVerb"; "Tape Dly"/);
+  assert.equal(await ask('logic_effect', GONE), 'Track 2 "Waltz" has no "AutoFilter". It has "Comp", "ChromaVerb", "Tape Dly". Nothing was taken out.');
+  assert.match(await ask('logic_effect', { ...GONE, effect: 'ChromaVerb > Small Ambience' }), /^Taken out of track 2 "Waltz": "ChromaVerb", number 2 of its 3 effects.* It has "Comp", "Tape Dly" now\./, 'the words that put it there take it out');
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'AutoFilter' }), /number 3 of its 3 effects/, 'and it can come back');
+  assert.match(await ask('logic_effect', { ...GONE, effect: 'Tape Delay' }), /It has "Comp", "AutoFilter" now\./);
+  assert.deepEqual([logic.tracks.map(({ effects }) => effects), logic.slots.chosen.filter((one) => one === 'No Plug-in').length], [[[], ['Comp', 'AutoFilter']], 3]);
+  await hangUp();
+});
+
+test('what the person has put there stays, and so does everything once somebody else was at the slots', async () => {
+  const { logic, ask, hangUp } = await start({ tracks: [{ name: 'Drums', effects: ['AutoFilter'] }, 'Waltz'] });
+  const stays = /^"AutoFilter" stays on Track \d "\w+"\. This tool takes out only what it has put there itself, .* The person can take it out, with No Plug-in in the menu of its slot\. Nothing was taken out\.$/;
+  assert.match(await ask('logic_effect', { ...GONE, ...DRUMS }), stays);
+  await ask('logic_effect', { ...DRUMS, effect: 'AutoFilter', another: true });
+  assert.match(await ask('logic_effect', { ...GONE, ...DRUMS }), /: "AutoFilter", number 2 of its 2 effects, .* It has "AutoFilter" now\./, 'the lower one is ours');
+  assert.match(await ask('logic_effect', { ...GONE, ...DRUMS }), stays);
+
+  await ask('logic_effect', { ...WALTZ, effect: 'AutoFilter' });
+  logic.tracks[1]!.effects.unshift('AutoFilter'); // the person adds one of the same name, and now nobody can tell them apart
+  assert.match(await ask('logic_effect', GONE), stays);
+  assert.deepEqual(logic.tracks.map(({ effects }) => effects), [['AutoFilter'], ['AutoFilter', 'AutoFilter']]);
+  await hangUp();
+});
+
+test('it is still ours when the track has got another name from its sound', async () => {
+  const { logic, ask, hangUp } = await start({ tracks: ['Drums', { name: 'Waltz', unnamed: true }] });
+  await ask('logic_effect', { ...WALTZ, effect: 'AutoFilter' });
+  await ask('logic_sound', { ...WALTZ, sound: 'Sculpture > 08 Plucked Instruments > Nylon Fingered Guitar', replaces: 'E-Piano' });
+  assert.equal(logic.tracks[1]!.name, 'Nylon Fingered Guitar');
+  assert.match(await ask('logic_effect', { ...GONE, name: 'Nylon Fingered Guitar' }), /^Taken out of track 2 "Nylon Fingered Guitar": "AutoFilter", its only effect, .* It has no effects now\./);
+  await hangUp();
+});
+
+test('if anything speaks against taking it out, it stays, and what nobody has seen is unknown', async () => {
+  const { logic, ask, hangUp } = await start();
+  await ask('logic_effect', { ...WALTZ, effect: 'AutoFilter' });
+  assert.match(await ask('logic_effect', { ...GONE, another: true }), /say either another or remove\. Nothing was taken out\.$/);
+  assert.match(await ask('logic_effect', { ...GONE, effect: 'reverb' }), /is a kind of effect.*Nothing was taken out\.$/);
+  logic.front.typing = true;
+  assert.match(await ask('logic_effect', GONE), /typing in Logic.*Nothing was taken out\.$/);
+  logic.front.typing = false;
+  await ask('logic_transport', { action: 'play' });
+  assert.match(await ask('logic_effect', GONE), /^That could interrupt what is playing\. Stop first\. Nothing was taken out\.$/);
+  await ask('logic_transport', { action: 'stop' });
+  assert.ok(!logic.slots.chosen.includes('No Plug-in'));
+  logic.slots.stubborn = 'insert';
+  assert.match(await ask('logic_effect', GONE), /^Unknown: No Plug-in was chosen once for "AutoFilter" on Track 2 "Waltz", but the strip of "Waltz" shows "AutoFilter"\. It may still go\. Look before you try again\.$/);
+  await hangUp();
+});
+
+test('where Logic cannot be asked for it yet, nobody is told that it works', async () => {
+  const { logic, raw, hangUp } = await together('mcp', { tracks: ['Drums', 'Waltz'] }, undefined, (sim) => { Object.assign(sim.slots, { remove: undefined }); }, { settings, texts: () => ({ commands: [] }) });
+  await raw('logic_effect', { ...WALTZ, effect: 'AutoFilter' });
+  const { content, isError } = await raw('logic_effect', GONE);
+  assert.ok(isError, content[0]!.text);
+  assert.deepEqual(logic.tracks[1]!.effects, ['AutoFilter']);
+  await hangUp();
+});

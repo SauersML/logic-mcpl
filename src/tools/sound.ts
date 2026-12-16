@@ -13,9 +13,11 @@ import type { Saw } from './add-track.js';
 /** When to look what came of it, in ms, one after the other. A guess: a large instrument may take longer. */
 const LOOKS = [1000, 2000, 4000, 8000];
 
-/** What we have put into instrument slots ourselves, or had put there with a new track. That we may replace without a question. Forgotten when the server ends. */
+/** What we have put into slots ourselves, or had put there with a new track. That we may replace or take out without a question. Forgotten when the server ends. */
 export class Placed {
   private readonly known = new Map<string, { holds: string; what?: string }>();
+  /** All effects of a track as we left them, and which of them are ours. */
+  private readonly effects = new Map<string, { all: string[]; ours: boolean[] }>();
 
   /** `what`: the whole name of the instrument, for the slot may cut it short. */
   note(front: Front, { number, name }: { number: number; name?: string }, holds: string = GIVEN, what?: string): void {
@@ -24,8 +26,30 @@ export class Placed {
 
   /** What we have put there stays ours when the track gets another name. */
   renamed(front: Front, { number, name }: { number: number; name: string }, to: string): void {
-    const known = this.known.get(key(front, number, name));
-    if (known && this.known.delete(key(front, number, name))) this.known.set(key(front, number, to), known);
+    const move = <T>(all: Map<string, T>) => {
+      const known = all.get(key(front, number, name));
+      if (known && all.delete(key(front, number, name))) all.set(key(front, number, to), known);
+    };
+    move(this.known);
+    move(this.effects);
+  }
+
+  /** `effects`: all that are there now. The one at `at` is new, and ours. */
+  addedEffect(front: Front, { number, name }: { number: number; name: string }, effects: string[], at: number): void {
+    const before = effects.toSpliced(at, 1), ours = this.oursOf(front, { number, name }, before) ?? before.map(() => false);
+    this.effects.set(key(front, number, name), { all: effects, ours: ours.toSpliced(at, 0, true) });
+  }
+
+  /** `effects`: all that were there. The one at `at` is gone. */
+  tookEffect(front: Front, { number, name }: { number: number; name: string }, effects: string[], at: number): void {
+    const ours = this.oursOf(front, { number, name }, effects);
+    if (ours) this.effects.set(key(front, number, name), { all: effects.toSpliced(at, 1), ours: ours.toSpliced(at, 1) });
+  }
+
+  /** For each of these effects whether it is ours. Nothing if they aren't as we left them: then somebody else was there, and nobody knows any more which is which. */
+  oursOf(front: Front, { number, name }: { number: number; name: string }, effects: string[]): boolean[] | undefined {
+    const known = this.effects.get(key(front, number, name));
+    return known && known.all.join('\n') === effects.join('\n') ? known.ours : undefined;
   }
 
   isOurs(front: Front, { number, name }: { number: number; name?: string }, holds: string, what?: string): boolean {
@@ -77,13 +101,14 @@ export function soundTool(
    * After a setting: what the track is called now, for Logic gives a track that still has its name from Logic the name of the
    * setting [measured]. And what stands in the way, such as a question whether to download recordings.
    */
-  async function afterwards(number: number, holds: string, what: string): Promise<{ now?: Strip; asks?: string }> {
+  async function afterwards(number: number, name: string, holds: string, what: string): Promise<{ now?: Strip; asks?: string }> {
     try {
       const front = await ui.front(), asks = notNow(front);
       if (asks) return { asks };
       const now = await ui.strip.look(front);
       const list = await ui.tracks(front).catch(() => undefined);
       if (list) saw(front, list, true);
+      if (now.name !== name) placed.renamed(front, { number, name }, now.name);
       placed.note(front, { number, name: now.name }, holds, what);
       return { now };
     } catch {
@@ -156,7 +181,7 @@ export function soundTool(
       const name = path.at(-1)!;
       const { took, shows } = await ui.strip.load(now, { track: strip.name, holds: strip.instrument! }, path)
         .catch((error: unknown) => { throw new Error(`${begun}${renamed(strip.name)} The setting was not loaded: ${whyOf(error).replace(/ ?Nothing was chosen\.$/, '').replace(/\.?$/, '.')}`); });
-      const { now: after, asks } = await afterwards(asked.track, strip.instrument!, wanted.name), called = renamed(after?.name);
+      const { now: after, asks } = await afterwards(asked.track, strip.name, strip.instrument!, wanted.name), called = renamed(after?.name);
       if (letters(shows) !== letters(name)) {
         throw new Error(`${begun}${called} Unknown: the setting ${quoted(name, 60)} was chosen once, but ${shows ? `the instrument's window says ${quoted(shows, 60)}` : `nobody could read what came of it${took === 'unknown' ? ', and Logic didn\'t answer' : ''}`}. ${asks ? `And ${lowered(asks)}. Leave that to the person.` : 'Look before you try again.'}`);
       }
@@ -168,5 +193,5 @@ export function soundTool(
 }
 
 /** To go on in a sentence with what notNow() says. */
-export const lowered = (why: string) => why.replace(/^[AS]/, (letter) => letter.toLowerCase());
+export const lowered = (why: string) => why.replace(/^[AST]/, (letter) => letter.toLowerCase());
 const holding = (label: string | null | undefined) => (label ? quoted(label, 40) : 'nothing');
