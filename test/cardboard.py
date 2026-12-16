@@ -71,6 +71,12 @@ def area(*lanes):
     return {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXGroup", "AXDescription": "Tracks contents", "AXChildren": [*inside, {"AXRole": "AXLayoutArea"}]}]}
 
 
+def strip(name, peak=None, clips="off"):
+    """A channel strip, with the parts and texts seen in Logic 13.0.1. It calls itself by an old name."""
+    meter = {"AXRole": "AXButton", "AXTitle": "peak level meter" + (f", {peak} dB" if peak else ""), "AXDescription": "peak level meter", "AXValue": f"signal clipping {clips}"}
+    return {"AXRole": "AXLayoutItem", "AXDescription": "Deluxe Classic", "AXChildren": [{"AXRole": "AXTextField", "AXDescription": "name", "AXValue": name}, meter]}
+
+
 def control_bar(mode="Beats & Project", tempo=140.0):
     """Tempo is only in some display modes. The other bar of that name has no height, and presses there do nothing."""
     shown = [] if tempo is None else [{"AXRole": "AXStaticText", "AXDescription": "Tempo", "AXValue": "Tempo"}, {"AXRole": "AXSlider", "AXDescription": "Tempo", "AXValue": tempo}]
@@ -87,7 +93,8 @@ def menu(title, *items):
 class CardboardMac:
     """Elements are dicts. Whatever is an exception in them is raised when it is read."""
     def __init__(self):
-        self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow = [], 0, [1], [77], False, [], [77]
+        self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow, self.sees = [], 0, [1], [77], False, [], [77], True
+        self.quiet = 0.0
         self.logic = {
             "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [
                 *control_bar(), rail(header(1, "Drums"), header(2, "Bass", armed=1)), area(("Drums", [region("1 Drums")]), ("Bass", []))]}],
@@ -134,9 +141,18 @@ class CardboardMac:
     def allowed(self):
         return MOOD != "blind"
 
+    def may_see(self):
+        return self.sees
+
+    def window_number(self, window):
+        return window.get("number", 1)
+
     def hand_over(self, pid, path):
         self.pressed.append(f"{pid} gets {path}")
         return self.error == 0
+
+    def quiet_for(self):
+        return self.quiet
 
     def screen_locked(self):
         return self.locked

@@ -24,8 +24,8 @@ export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ou
  *
  * If no track is selected, Logic greys the menu item out, as in a song that it
  * has just made from a MIDI file [measured]. Then `mixer` selects the last one.
- * A track that is scrolled out of sight isn't in the list [measured], so the
- * answer speaks only of those in sight.
+ * Hidden tracks and those in a closed stack aren't in the list, so the answer
+ * speaks only of the tracks Logic shows.
  */
 export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}, mixer?: Pick<Mixer, 'select'>): Promise<Added> {
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. Nothing was done.");
@@ -47,11 +47,11 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
   if (mixer && last?.name !== undefined && !before.tracks.some((track) => track.selected)) {
     const called = `track ${last.number} ${quoted(last.name, 60)}`;
     const { confirmed } = await mixer.select({ number: last.number, name: last.name, cancelled }).catch((error: unknown) => {
-      throw new Error(`None of the tracks in sight is selected, so we tried to select ${called}: ${whyOf(error).replace(/\.$/, '')}. Nothing was done.`);
+      throw new Error(`None of the tracks that Logic shows is selected, so we tried to select ${called}: ${whyOf(error).replace(/\.$/, '')}. Nothing was done.`);
     });
-    if (!confirmed) throw new Error(`None of the tracks in sight is selected. The desk's button for ${called} was pressed once, and Logic doesn't show it as selected. No track was added.`);
+    if (!confirmed) throw new Error(`None of the tracks that Logic shows is selected. The desk's button for ${called} was pressed once, and Logic doesn't show it as selected. No track was added.`);
     first = last;
-    did = `Only ${called} was selected, because none in sight was`;
+    did = `Only ${called} was selected, because none that Logic shows was`;
     ({ seen, before } = await look());
   }
   if (before.tracks.length > 0 && before.tracks.filter((track) => track.selected).length !== 1) {
@@ -111,7 +111,7 @@ function newcomer(before: Track[], after: Track[]): Track | string {
 /** Why Logic must be left alone at this moment. Not being able to see it is a reason too. */
 export function notNow({ typing, dialog }: Front): string | undefined {
   if (typing) return 'Someone is typing in Logic';
-  if (typing === undefined) return "It can't be seen whether someone is typing in Logic";
+  if (typing === undefined) return "It can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for 10 seconds";
   if (dialog === undefined) return "It can't be seen whether a dialog is open in Logic";
   return dialog === null ? undefined : `A dialog is open in Logic: ${quoted(dialog, 200)}`;
 }
@@ -138,7 +138,7 @@ export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixe
       if ('unknown' in added) throw new Error(`Unknown: the menu item was pressed once, but ${added.unknown}. Look at the track list before you try again, or there may be two.`);
       const { track: { number, name, selected }, first } = added;
       return `Track ${number}${name === undefined ? '' : ` ${quoted(name, 60)}`} is new and empty${selected ? ', and selected' : ''}. `
-        + (first ? `None of the tracks in sight was selected, so track ${first.number} ${quoted(first.name ?? '?', 60)} was selected first, and the new one is below it. ` : '')
+        + (first ? `None of the tracks that Logic shows was selected, so track ${first.number} ${quoted(first.name ?? '?', 60)} was selected first, and the new one is below it. ` : '')
         + 'Its instrument was not chosen by us. Any track below it has moved down by one.';
     },
   };
