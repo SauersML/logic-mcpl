@@ -7,7 +7,7 @@ import type { Session, Track, Transport } from './logic.js';
 
 /** `from` and `count` choose the tracks. Selected, soloed and armed ones are always shown. */
 export function viewSession(session: Session, { from = 1, count = 32 }: { from?: number; count?: number } = {}): string {
-  const { project, tempo, timeSignature, key, transport, tracks, allTracks } = session;
+  const { project, tempo, timeSignature, key, transport, tracks, allTracksSeen } = session;
   const song = [
     project === undefined ? 'Project ?' : quoted(project, 60),
     tempo === undefined ? 'tempo ?' : `${tempo} bpm`,
@@ -15,22 +15,61 @@ export function viewSession(session: Session, { from = 1, count = 32 }: { from?:
     key === undefined ? 'key ?' : plain(key),
   ].join('  ');
   const lines = [song, transportLine(transport), ''];
-  if (tracks.length === 0) return [...lines, allTracks ? 'No tracks.' : 'No tracks seen yet.'].join('\n');
+  if (tracks.length === 0) return [...lines, allTracksSeen ? 'No tracks.' : 'No tracks seen yet.'].join('\n');
 
   const shown = tracks.filter((t) => (t.number >= from && t.number < from + count) || t.selected || t.solo || t.armed);
   lines.push(...table(shown));
   if (shown.some((t) => t.name === undefined && t.label !== undefined)) lines.push('', "~ is the mixer's short label, not the track's name.");
-  const unknown = notKnown(shown);
+  const unknown = notKnown(tracks); // the hidden ones too: one of them may be armed
   if (unknown) lines.push('', `Not known: ${unknown}.`);
   const hidden = tracks.filter((t) => !shown.includes(t)).map((t) => t.number);
   if (hidden.length) lines.push('', `Not shown: tracks ${ranges(hidden)}.`);
-  if (!allTracks) lines.push('', `Seen ${tracks.length} of at least ${Math.max(...tracks.map((t) => t.number))} tracks; there may be more.`);
+  const highest = Math.max(...tracks.map((t) => t.number));
+  if (!allTracksSeen) lines.push('', highest > tracks.length ? `Seen ${tracks.length} of at least ${highest} tracks.` : 'There may be more tracks.');
   return lines.join('\n');
 }
 
 /** Text from a project, safe to print: one line, no hidden characters, and nothing in it that could close the quotes. */
 export function quoted(text: string, width = 24): string {
   return `"${fit(clean(text), width)}"`;
+}
+
+/**
+ * The track an agent means. The number decides and the name is the
+ * cross-check: two tracks can share a name, and numbers move when tracks do.
+ * A name alone must be complete and fit one track for certain. Throws, saying
+ * what is there, whenever that isn't so. A label never counts as a name.
+ */
+export function findTrack({ tracks, allTracksSeen }: Session, { number, name }: { number?: number; name?: string }): Track {
+  if (number !== undefined) {
+    const track = tracks.find((t) => t.number === number);
+    if (!track) throw refused(`No track ${number} has been seen`);
+    if (name === undefined || isCalled(track, name)) return track;
+    throw refused(track.name === undefined
+      ? `Track ${number} can't be checked by name: Logic hasn't shown its full name`
+      : `Track ${number} is ${quoted(track.name, 60)}, not ${quoted(name, 60)}`);
+  }
+  if (name === undefined) throw refused('Which track? Give its number, and its name as a check');
+  const fitting = tracks.filter((t) => isCalled(t, name));
+  const onlyOne = fitting.length === 1 && allTracksSeen && tracks.every((t) => t.name !== undefined);
+  if (onlyOne && !CUT.test(clean(name))) return fitting[0]!;
+  throw refused(fitting.length === 0
+    ? `No track called ${quoted(name, 60)} has been seen`
+    : `${quoted(name, 60)} alone isn't certain. Give the number too: ${fitting.map((t) => `${t.number} ${nameOf(t)}`).join(', ')}`);
+}
+
+function refused(why: string): Error {
+  return new Error(`${why}. Nothing was done.`);
+}
+
+/** How a name ends that the view has shortened, or an agent typing it again. */
+const CUT = /(…|\.\.\.)$/u;
+
+function isCalled({ name }: Track, given: string): boolean {
+  if (name === undefined) return false;
+  const [real, said] = [clean(name), clean(given)];
+  const beginning = said.replace(CUT, '');
+  return real === said || (beginning !== said && beginning !== '' && real.startsWith(beginning));
 }
 
 function clean(text: string): string {

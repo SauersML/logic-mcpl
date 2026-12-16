@@ -45,7 +45,7 @@ export interface Session {
   /** The tracks we have seen, by number. Logic shows long lists only in part. */
   tracks: Track[];
   /** True only when `tracks` is known to be every track there is. */
-  allTracks?: boolean;
+  allTracksSeen?: boolean;
 }
 
 /** Why nothing may be edited now, or undefined if it may. Not knowing is a reason too. */
