@@ -135,6 +135,24 @@ test('wherever it stops, a second call goes on from there and doubles nothing', 
   }
 });
 
+test('an older sound of ours that had to make room is named, also if it stops after that', async () => {
+  const older = '/Library/older sounds/Pad and Sub pad 0485a6dc.aupreset';
+  const line = `The sound "Pad and Sub pad" was put there anew, and the older one of ours is kept as "${older}".`;
+  for (const stops of [false, true]) {
+    const { open, hangUp } = await visit(undefined, ({ wires }) => {
+      const ui = wires.ui!, offer = ui.offer!;
+      let first = true;
+      ui.offer = async (sound, ...more) => ({ ...await offer(sound, ...more), ...(first && { older }), ...(first = false, {}) });
+      if (stops) ui.strip!.insert = async () => { throw new Error('The menu item is greyed out. Nothing was pressed.'); };
+    });
+    const said = await open();
+    if (stops) assert.ok(said.startsWith('Only in part: ') && said.endsWith(`and it goes on from there. ${line}`), said);
+    else assert.ok(said.includes(`Nobody has listened to it.\n${line}\n\nTrack 2`), said);
+    assert.ok(!(await open()).includes('older'));
+    await hangUp();
+  }
+});
+
 test('it says which tracks are ready, where it stopped and what is left', async () => {
   const { understudy, open, hangUp } = await visit();
   const { notes } = understudy;
