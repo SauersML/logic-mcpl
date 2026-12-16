@@ -9,7 +9,8 @@ is described there and below [measured, if nothing else is said]. What isn't cer
     MSeq, Trak, EvSq with one number: a list. Its name is at 16 in the MSeq, and 62 bytes behind that text its length in
           ticks, 960 to a quarter. EvSq holds its events, in rows of 16 bytes. Further rows of an event have the top bit set at 7.
           An event has its MIDI status at 0, its tick at 4, its second number at 11 and its first one at 12. A note's length is
-          at 28; many have one to three rows more, and nobody has read yet what those say.
+          at 28; many have one to three rows more, and nobody has read yet what those say. The Trak pieces that have a body are
+          the list's rows.
     List 23/4 is the arrangement: a region has 80 bytes, 0x20 for notes and 0x24 for a recording, its place at 4, its track
           at 20, and at 32 the list with its notes, or at 44 its file and at 40 which part of it (AuRg, with first sample and length).
     List 23/8 holds, for each channel, at 16, the list with its automation, at 32. A point has at 0 what it moves, 0x50 the
@@ -18,7 +19,7 @@ is described there and below [measured, if nothing else is said]. What isn't cer
 Bar 1 begins at tick 38400 in every list, in every metre, but not in the arrangement: that begins with the song's start.
 """
 import hashlib, struct
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, namedtuple
 from math import isfinite, log10
 from windows import Unread
 
@@ -97,6 +98,22 @@ class Reading:
             else:
                 out.append(raw[i:i + 16])
         raise Unread("A list in its file has no end")
+
+    def astray(self):
+        """What the file says wrongly about its own rows, or None. In every song that Logic saved, all of it is right."""
+        rows = Counter((self.all[i][1][2], number(self.all[i][1], 6)) for i in self.at["Trak"] if self.all[i][2])
+        for key, body in self.names.items():
+            says = {number(body, behind(body, 16) + 10) / 60, *([(number(body, 0) - 0x10000 - 814) / 60] if self.version == 2502 else [])}
+            if says != {rows[key]}:
+                return f"list {key[0]}/{key[1]} has {rows[key]} rows, but says that it has {', or '.join(f'{n:g}' for n in sorted(says - {rows[key]}))}"
+        for event in self.rows(4) + (self.rows(8) if (23, 8) in self.events else []):
+            body = self.names.get((23, number(event, 32))) if event[0] == 0x20 and len(event) == 80 else None
+            if body and (number(body, behind(body, 16) + 212, 2) + number(event, 20, 3)) % 0x10000:
+                return f"list 23/{number(event, 32)} belongs to row {number(event, 20, 3)}, but names another one"
+
+    def serials(self):
+        """The number that each list has for itself, from both places where it stands."""
+        return sorted(number(self.all[i][2], 8) for i in self.at["MSeq"]), sorted(number(self.all[i][1], 10) for i in self.at["EvSq"])
 
     def strip_of(self, channel):
         """The place of the channel's strip among the pieces, or None."""
@@ -230,33 +247,71 @@ def compare(old, new):
 
 # The check of a change
 
-SETS = {"fader": "faderDb", "pan": "pan", "mute": "muted", "name": "name"}
-# The bytes of a strip that each change may touch.
-MAY = {"fader": (85, 116, 117, 118, 119), "pan": (89,), "mute": (90,)}
+class Kind(namedtuple("Kind", "stays says brings", defaults=(lambda old, change: (),))):
+    """What the check has to know about a kind of change. `old` is the Reading of the old file, and `change` says what was asked for, with `was` and `now`.
+
+    stays(old, change)   {place among the pieces: function}, for the pieces it may touch. The function gets the body and returns what of it has to stay as it was.
+    says(song, change)   makes the old song() say what the new one has to say.
+    brings(old, change)  the pieces it may add, each as (kind, group, number). There may have been none like them before."""
+
+
+def playing(song, change):
+    """All tracks that play the same channel as the one that was changed. They show the same strip."""
+    channel = song["tracks"][change["track"] - 1]["channel"]
+    return [t for t in song["tracks"] if t["channel"] == channel]
+
+
+def shown(what):
+    def says(song, change):
+        for track in playing(song, change):
+            track[what] = change["now"]
+    return says
+
+
+def in_strip(what, *places):
+    """A change of a few bytes in the strip."""
+    def rest(body): return bytes(0 if i in places else b for i, b in enumerate(body))
+    return Kind(lambda old, change: {old.strip_of(old.tracks[change["track"] - 1]): rest}, shown(what))
+
+
+def all_but_the_name(body):
+    """Without the bit, too, that says whether somebody has given it."""
+    return body[:45] + bytes([body[45] | 1]) + body[46:158] + body[behind(body, 158):]
+
+
+KINDS = {
+    "fader": in_strip("faderDb", 85, 116, 117, 118, 119),
+    "pan": in_strip("pan", 89),
+    "mute": in_strip("muted", 90),
+    "name": Kind(lambda old, change: {old.channels[old.tracks[change["track"] - 1]]: all_but_the_name}, shown("name")),
+}
 
 
 def why_not(old, new, changes):
     """None if the new file holds these changes and nothing else, or else why it doesn't."""
     a, b = Reading(old), Reading(new)
-    if len(a.all) != len(b.all) or old[:16] + old[20:24] != new[:16] + new[20:24]:
-        return "parts of the file came or went"
-    free, renamed = defaultdict(set), set()
+    stays, fresh = defaultdict(list), set()
     for c in changes:
-        channel = a.tracks[c["track"] - 1]
-        if c["set"] == "name":
-            renamed.add(a.channels[channel])
-        else:
-            free[a.strip_of(channel)].update(MAY[c["set"]])
-    for i, (x, y) in enumerate(zip(a.all, b.all)):
+        for place, rest in KINDS[c["set"]].stays(a, c).items():
+            if rest not in stays[place]:
+                stays[place].append(rest)
+        fresh.update(KINDS[c["set"]].brings(a, c))
+    def of(piece): return piece[0], piece[1][2], number(piece[1], 6)
+    kept = [piece for piece in b.all if of(piece) not in fresh]
+    if len(kept) != len(a.all) or fresh != {of(piece) for piece in b.all} - {of(piece) for piece in a.all} or old[:16] + old[20:24] != new[:16] + new[20:24]:
+        return "parts of the file came or went"
+    for i, (x, y) in enumerate(zip(a.all, kept)):
         p, q = x[2], y[2]
-        if i in renamed:  # all but the name itself, and the bit which says that somebody has given it
-            p, q = (r[:45] + bytes([r[45] | 1]) + r[46:158] + r[behind(r, 158):] for r in (p, q))
-        if x[:2] != y[:2] or len(p) != len(q) or p != q and any(m != n and k not in free[i] for k, (m, n) in enumerate(zip(p, q))):
+        for rest in stays.get(i, ()) if p != q else ():
+            p, q = rest(p), rest(q)
+        if x[:2] != y[:2] or p != q:
             return f"a part of the file differs that nobody wanted to change ({x[0]})"
-    # What the reader makes of both. The last change of the same thing counts, for every track that plays the same channel.
+    one, other = b.serials()
+    if fresh and (one != other or len(set(one)) != len(one)):
+        return "a new list has no number of its own"
+    # What the reader makes of both. The last change of the same thing counts.
     before, after = a.song(), b.song()
-    wanted = {(a.tracks[c["track"] - 1], SETS[c["set"]]): c["now"] for c in changes}
-    for t in before["tracks"] + before["others"]:
-        t.update({what: now for (channel, what), now in wanted.items() if channel == t["channel"]})
+    for c in changes:
+        KINDS[c["set"]].says(before, c)
     left = compare(before, after)
     return f"the song reads otherwise than it should: {left[0]['what']} of {left[0]['called']!r}" if left else None

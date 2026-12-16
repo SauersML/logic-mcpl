@@ -49,11 +49,13 @@ def identity(song):
     return [about.st_ino, round(getattr(about, "st_birthtime", 0), 3)]
 
 
-def fits(folder, tracks):
-    """Logic reads as many tracks as MetaData.plist says, all but the main output. It drops the rest without a word [measured]."""
-    said = plistlib.loads((folder / "MetaData.plist").read_bytes()).get("NumberOfTracks")
+def fits(folder, reading):
+    """How many tracks a song has stands in MetaData.plist, too, without the main output, and in further places of the file itself. Where they said less, Logic dropped the rest without a word [measured]."""
+    tracks, said = len(reading.tracks), plistlib.loads((folder / "MetaData.plist").read_bytes()).get("NumberOfTracks")
     if said != tracks - 1:
         raise Refused(f"The song has {tracks - 1} tracks, but says that it has {said}. Logic would lose some of them")
+    if wrong := reading.astray():
+        raise Refused(f"The song's file doesn't fit together: {wrong}. Logic would lose tracks, or put regions on others")
 
 
 def load(song):
@@ -83,7 +85,7 @@ def copy(song, keep, name=None):
         if not (folder / "ProjectData").read_bytes() == before == (there / "ProjectData").read_bytes():
             raise Refused("The song was saved while it was copied. Try again")
         reading = song_reader.Reading(before)
-        fits(there, len(reading.tracks))
+        fits(there, reading)
         if os.path.lexists(goal):
             raise Refused(f"There is a song called {goal.stem!r} beside it by now")
         note(keep, half, before, of=str(song), song=str(goal))  # first the list: a copy that isn't in it could never be changed
@@ -111,8 +113,9 @@ def change(song, keep, changes, writes=song_file.WRITES):
     wrong = song_reader.why_not(old, new, done)
     if wrong:
         raise Refused(f"The change didn't come out as it should: {wrong}")
-    fits(folder, len(file.tracks()))
-    beside(done, song_reader.Reading(new))
+    reading = song_reader.Reading(new)
+    fits(folder, reading)
+    beside(done, reading)
     if new == old:
         return {"song": str(song), "changed": done, "bytes": 0}
     before = Path(keep) / "before" / f"{fingerprint(old)}.ProjectData"

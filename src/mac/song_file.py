@@ -11,7 +11,15 @@ number is at 6 in the head, for some kinds with a second one at 10 and a third o
           which strip in the mixer is its own, counted from 1. Bit 0 at 45: somebody has given it this name.
     AuCO  a strip in the mixer. Fader at 85, pan at 89, 64 in the middle, and mute in bit 0 at 90. 90 on the fader is 0 dB.
           The fader stands there a second time, finer, at 116, times 2 ** 24. If the two don't agree, Logic takes the coarse one.
-    Trak  with the number 4 in list 23: a track, in the order of the window. Which channel it plays is at 8.
+    Trak  with the number 4 in group 23: a track, in the order of the window. Which channel it plays is at 8.
+    MSeq  begins a list, a Trak without a body or with rows comes next, and an EvSq with the same number has its events; song_reader.py
+          tells more about them. At 8, and at 10 in the head of the EvSq, stands a number that no other list has. Its name is
+          at 16. Counted from where that ends: at 10 the number of its rows, times 60, at 172 its own number, or 0 if it was
+          always empty, at 204 its channel, and at 212, as a negative number of 2 bytes, the row of the region or of the
+          channel's automation that it belongs to. An older Logic wrote the rows at 0, too: 0x10000 + 814, and 60 for each.
+          Logic 13 writes 0x10400 there. In a song where these numbers were too small, Logic dropped the last tracks as it
+          opened it, and put their regions on the first one. That it keeps all of them when the numbers are right is a [guess]:
+          they are right in every song that Logic saved.
 
 Logic 13 makes most bodies longer when it saves a song of an older Logic. The new bytes come at the end, and those named
 here stay where they were.
@@ -30,7 +38,8 @@ WITH_STRIP = {OLDER: 0x6A0, LOGIC_13: 0x520}
 ROW = {OLDER: 56, LOGIC_13: 58}  # bytes in the row of a track
 # Songs of these versions were changed like this, opened in Logic 13.0.1, and sounded as they should [measured].
 WRITES = (OLDER,)
-MIXER, TRACKS = 0x24, 4
+MIXER, TRACKS, FOLDER, LISTS = 0x24, 4, 8, 23
+LAST = 0x3FFFFFFF  # the tick of the row that ends a list
 FADER, PAN, MUTE, FINE, NAMED, NAME = 85, 89, 90, 116, 45, 158
 
 
@@ -84,7 +93,7 @@ class SongFile:
 
     def tracks(self):
         """The rows of the tracks, from the top. The last one is the main output."""
-        rows = [p for p in self.pieces if p.kind == "Trak" and p.group == 23 and p.number == TRACKS and len(p.body) == ROW[self.version]]
+        rows = [p for p in self.pieces if p.kind == "Trak" and p.group == LISTS and p.number == TRACKS and len(p.body) == ROW[self.version]]
         if not rows or [p.third for p in rows] != list(range(len(rows))):
             raise Refused("Its tracks aren't numbered in order")
         return rows
@@ -110,6 +119,65 @@ class SongFile:
         if len(found) != 1:
             raise Refused(f"{what} is in the file {len(found)} times")
         return found[0]
+
+    # Lists: regions, notes, automation. All of them are in group 23
+
+    def part(self, kind, number):
+        return self.only(f"The {kind} of list {number}", lambda p: p.kind == kind and p.group == LISTS and p.number == number)
+
+    def events(self, number):
+        """The events of a list, in their order, each with all rows that belong to it."""
+        return split(self.part("EvSq", number).body)[0]
+
+    def write(self, number, events):
+        """Puts these events into a list, in place of those it has. They get sorted by their tick; those on the same tick stay in the order given."""
+        for one in events:
+            if not one or len(one) % 16 or one[7] & 0x80 or any(not row & 0x80 for row in one[23::16]) or u32(one, 4) >= LAST:
+                raise Refused("An event isn't built as expected")
+        if number in (TRACKS, FOLDER):  # regions, or the automation of all channels: the lists they name have to know their row
+            heads = {p.number: p.body for p in self.pieces if p.kind == "MSeq" and p.group == LISTS}
+            for one in events:
+                if one[0] == 0x20 and len(one) == 80 and u32(one, 32) in heads:
+                    head = heads[u32(one, 32)]
+                    struct.pack_into("<h", head, after(head, 16) + 212, -int.from_bytes(one[20:23], "little"))
+        piece = self.part("EvSq", number)
+        piece.body[:] = b"".join(bytes(one) for one in sorted(events, key=lambda one: u32(one, 4))) + split(piece.body)[1]
+
+    def new_list(self, like, events, name=None, ticks=None, channel=None):
+        """A list built like the list `like`, with these events. What isn't given stays as it is there. Returns its number. Nothing in the song uses it yet."""
+        same = [p for p in self.pieces if p.group == LISTS and p.number == like and p.kind in ("MSeq", "Trak", "EvSq")]
+        if [(p.kind, bool(p.body)) for p in same] != [("MSeq", True), ("Trak", False), ("EvSq", True)]:
+            raise Refused(f"List {like} isn't one that can be built again")
+        every = [p for p in self.pieces if p.kind == "MSeq"]
+        number, serial = max(p.number for p in every if p.group == LISTS) + 4, max(u32(p.body, 8) for p in every) + 1
+        behind = [p for p in self.pieces if p.kind == "EvSq" and p.group == LISTS][-1]
+        for one in same:
+            piece = Piece(one.kind, one.head, one.body)
+            struct.pack_into("<I", piece.head, 6, number)
+            if piece.kind == "MSeq":
+                body = piece.body
+                if name is not None:
+                    body[16:after(body, 16)] = put(name)
+                at = after(body, 16)
+                for value, place in ((serial, 8), (number, at + 172), (channel, at + 204), (ticks, at + 60)):
+                    if value is not None:
+                        struct.pack_into("<I", body, place, value)
+            elif piece.kind == "EvSq":
+                struct.pack_into("<I", piece.head, 10, serial)
+            self.add(piece, behind)
+            behind = piece
+        self.write(number, events)
+        return number
+
+    def add(self, piece, behind):
+        """A new piece, right behind that one. If it is a row of a list, Logic is told to read one more."""
+        self.pieces.insert(next(i for i, p in enumerate(self.pieces) if p is behind) + 1, piece)
+        if piece.kind == "Trak" and piece.body:
+            rows = sum(p.kind == "Trak" and p.group == LISTS and p.number == piece.number and len(p.body) > 0 for p in self.pieces)
+            head = self.part("MSeq", piece.number).body
+            struct.pack_into("<I", head, after(head, 16) + 10, 60 * rows)
+            if self.version == OLDER:
+                struct.pack_into("<I", head, 0, 0x10000 + 814 + 60 * rows)
 
     # Changing
 
@@ -141,14 +209,37 @@ class SongFile:
     def name(self, channel, to):
         if not isinstance(to, str) or not to.strip() or not to.isprintable() or len(to) > 100:
             raise Refused("A name is one line of at most 100 letters")
-        body, new, was = channel.body, to.encode("utf-8"), text(channel.body, NAME)
-        body[NAME:after(body, NAME)] = struct.pack("<H", len(new)) + new + b"\0" * (len(new) & 1)
+        body, was = channel.body, text(channel.body, NAME)
+        body[NAME:after(body, NAME)] = put(to)
         body[NAMED] |= 1
         return was, to
 
 
 def text(body, at):
     return bytes(body[at + 2:at + 2 + u16(body, at)]).split(b"\0")[0].decode("utf-8", "replace")
+
+
+def put(text):
+    raw = text.encode("utf-8")
+    return struct.pack("<H", len(raw)) + raw + b"\0" * (len(raw) & 1)
+
+
+def split(body):
+    """The events of a list and the row that ends it."""
+    events = []
+    for at in range(0, len(body), 16):
+        row = bytes(body[at:at + 16])
+        if len(row) < 16 or row[7] & 0x80 and not events:
+            break
+        if u32(row, 4) == LAST:
+            if at + 16 == len(body):
+                return events, row
+            break
+        if row[7] & 0x80:
+            events[-1] += row
+        else:
+            events.append(row)
+    raise Refused("A list in its file doesn't end as expected")
 
 
 def after(body, at):

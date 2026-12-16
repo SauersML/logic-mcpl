@@ -41,16 +41,22 @@ def event(at, key, value, length=None):
     return struct.pack("<BxxxIHBBBBBBIIII", 0x90, BAR_1 + at, 0, 0x92, value, key, 0, 0, 1, 0x40, 0x89000000, 0, length) + further
 
 
-def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),)):
-    """The bytes of its ProjectData. `starts`: so many ticks before bar 1. `times`: tick from bar 1, beats and unit of each time signature."""
-    new, pieces = version == LOGIC_13, []
+def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),), lets=None):
+    """The bytes of its ProjectData. `starts`: so many ticks before bar 1. `times`: tick from bar 1, beats and unit of each time signature.
+    `lets`: how many of its tracks Logic gets told to read, if not all."""
+    new, pieces, serials = version == LOGIC_13, [], iter(range(7, 10_000, 3))
     def add(kind, body, group=0, number=0, second=0, third=0, more=0):
         head = put(24, (0, "H", VERSION[version][kind]), (2, "B", group), (6, "I", number), (10, "I", second), (14, "I", third))
         body = bytes(body) + bytes(range(1, more + 1)) * new
         pieces.append(kind.encode()[::-1] + bytes(head) + struct.pack("<Q", len(body)) + body)
-    def a_list(number, title, events, length=0):
-        add("MSeq", put(16) + name(title) + put(240, (60, "I", length)), 23, number, more=1)
-        add("EvSq", b"".join(events) + struct.pack("<IIII", 0xF1, LAST, 0, 0), 23, number)
+    def a_list(number, title, events, length=0, channel=0, row=0, group=23, rows=(), reads=None):
+        serial, reads = next(serials), len(rows) if reads is None else reads
+        first = 0x10400 if new else 0x10000 + 814 + 60 * reads
+        add("MSeq", put(16, (0, "I", first), (8, "I", serial)) + name(title) + put(278, (10, "I", 60 * reads), (60, "I", length), (172, "I", number if events else 0), (204, "I", channel), (212, "h", -row)), group, number, more=1)
+        add("Trak", b"", group, number)
+        for i, row in enumerate(rows):
+            add("Trak", row, group, number, third=i, more=2)
+        add("EvSq", b"".join(events) + struct.pack("<IIII", 0xF1, LAST, 0, 0), group, number, serial)
     long = 32 * BAR
     add("Song", put(1100, (384, "I", BAR_1 + long - starts)))
     arrangement, folder, lists = [], [], []
@@ -64,8 +70,8 @@ def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),)):
             chunk = struct.pack("<III8sI", 24 + 4 * len(values), 1, len(values), b"GAMETSPP", 7) + struct.pack(f"<{len(values)}f", *values)
             head = put(172, (0, "I", 0x1A8 if new else 0x100), (6, "H", k), (120, "12s", title.encode()), (132, "4s", b"GAME"), (151, "B", role), (152, "I", len(chunk)))
             add("AuCU", head + chunk, 14, MIXER, strip, k + 2, more=16)
-        folder.append(put(80, (0, "B", 0x20), (16, "I", channel), (23, "B", 0x89), (32, "I", moves), (39, "B", 0x88), (55, "B", 0x88), (71, "B", 0x88)))
-        lists.append((moves, "*Automation", [struct.pack("<BxxxIIHxB", 0x50, BAR_1 + at, round(value * 2 ** 24), 7, 0) for at, value in one.points], 0))
+        folder.append(put(80, (0, "B", 0x20), (16, "I", channel), (20, "H", i + 1), (23, "B", 0x89), (32, "I", moves), (39, "B", 0x88), (55, "B", 0x88), (71, "B", 0x88)))
+        lists.append((moves, "*Automation", [struct.pack("<BxxxIIHxB", 0x50, BAR_1 + at, round(value * 2 ** 24), 7, 0) for at, value in one.points], 0, channel, i + 1))
         for n, region in enumerate(one.regions):
             place = START + (region[0] - 1) * BAR + starts
             row = [(4, "I", place), (16, "I", channel), (20, "H", i + 1), (23, "B", 0x89), (39, "B", 0x88), (55, "B", 0x8A), (71, "B", 0x88)]
@@ -74,18 +80,15 @@ def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),)):
                 arrangement.append(put(80, (0, "B", 0x24), (40, "I", n), (44, "I", 4), *row))
             else:
                 its = 0x200 + 0x40 * i + 4 * n
-                lists.append((its, f"part {n + 1}", [event(*one) for one in region[1]], BAR))
+                lists.append((its, f"part {n + 1}", [event(*one) for one in region[1]], BAR, channel, i + 1))
                 arrangement.append(put(80, (0, "B", 0x20), (8, "I", its), (32, "I", its), *row))
-    add("MSeq", put(16) + name("") + put(240, (60, "I", long)), 23, 4, more=1)
-    for i in range(len(band)):
-        add("Trak", put(56, (8, "I", 4 * (i + 1))), 23, 4, third=i, more=2)
-    add("EvSq", b"".join(sorted(arrangement, key=lambda r: r[4:8][::-1])) + struct.pack("<IIII", 0xF1, LAST, 0, 0), 23, 4)
-    a_list(8, "Track Automation Root Folder", folder)
-    for one in lists:
+    rows = [put(56, (8, "I", 4 * (i + 1))) for i in range(len(band))]
+    a_list(0, "", [bytes(put(48, (0, "I", 0x30), (4, "I", BAR_1 + at), (11, "B", unit.bit_length() - 1), (12, "B", beats))) for at, beats, unit in times], group=1)
+    a_list(0, "", [bytes(put(32, (0, "I", 0x60), (4, "I", BAR_1), (16, "I", 1_200_000)))], group=3)
+    a_list(4, "", sorted(arrangement, key=lambda r: r[4:8][::-1]), long, rows=rows, reads=lets)
+    a_list(8, "Track Automation Root Folder", folder, rows=rows)
+    for one in sorted(lists):
         a_list(*one)
-    end = struct.pack("<IIII", 0xF1, LAST, 0, 0)
-    add("EvSq", b"".join(bytes(put(48, (0, "I", 0x30), (4, "I", BAR_1 + at), (11, "B", unit.bit_length() - 1), (12, "B", beats))) for at, beats, unit in times) + end, 1, 0)
-    add("EvSq", bytes(put(32, (0, "I", 0x60), (4, "I", BAR_1), (16, "I", 1_200_000))) + end, 3, 0)
     rest = b"".join(pieces)
     return bytes(put(24, (0, "I", 0xABC04723), (4, "H", version), (16, "I", len(rest)))) + rest
 

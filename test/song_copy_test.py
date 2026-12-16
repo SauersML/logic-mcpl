@@ -1,12 +1,13 @@
 """What src/mac/song_copy.py, song_file.py and song_reader.py do with saved songs. mac.test.ts runs this; it needs no Mac and no Logic. All songs are made up."""
-import json, os, plistlib, subprocess, sys, tempfile, unittest
+import json, os, plistlib, struct, subprocess, sys, tempfile, unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 SOURCE = Path(__file__).resolve().parent.parent / "src/mac"
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(SOURCE)]
 import song_copy, song_file, song_reader
-from paper_song import BAND, BAR, LOGIC_13, OLDER, lay, paper
+from paper_song import BAND, BAR, BAR_1, LOGIC_13, OLDER, event, lay, paper
 from windows import Refused, Unread
 
 
@@ -62,6 +63,11 @@ class Copying(OnDisk):
         self.assertIn("lies in", self.refused("Logic would lose some", song_copy.copy, str(song), str(self.keep)))
         self.assertFalse((self.songs / "Made up (copy).logicx").exists())
         self.assertFalse((self.keep / "copies.jsonl").exists())
+
+    def test_a_song_whose_file_lets_logic_read_too_few_tracks_isnt_copied(self):
+        song = lay(self.songs, lets=3)
+        self.refused("list 23/4 has 4 rows, but says that it has 3", song_copy.copy, str(song), str(self.keep))
+        self.assertFalse((self.songs / "Made up (copy).logicx").exists())
 
     def test_what_is_no_song_and_what_has_alternatives_is_refused(self):
         song = lay(self.songs)
@@ -166,7 +172,7 @@ class TheCheck(unittest.TestCase):
         self.assertIsNone(self.why(lambda f: None, {"set": "fader", "track": 1, "to": -4}, {"set": "name", "track": 1, "to": "Piano"}))
 
     def test_one_byte_too_many_anywhere(self):
-        sizes = [(p.kind, i, len(p.body)) for i, p in enumerate(song_file.SongFile(paper()).pieces)]
+        sizes = [(p.kind, i, len(p.body)) for i, p in enumerate(song_file.SongFile(paper()).pieces) if p.body]
         for kind, i, size in sizes:
             for at in {0, size // 2, size - 1}:
                 def spoil(file): file.pieces[i].body[at] ^= 1
@@ -183,6 +189,115 @@ class TheCheck(unittest.TestCase):
 
     def test_a_part_that_is_gone(self):
         self.assertIn("came or went", self.why(lambda f: f.pieces.pop(), {"set": "fader", "track": 1, "to": -4}))
+
+
+class Lists(unittest.TestCase):
+    """What changes of notes, regions and automation are made of."""
+    def test_what_is_read_and_written_back_is_the_same(self):
+        for version in (OLDER, LOGIC_13):
+            file = song_file.SongFile(paper(version), writes=(version,))
+            for number in [p.number for p in file.pieces if p.kind == "EvSq" and p.group == 23]:
+                file.write(number, file.events(number))
+            self.assertEqual(file.data(), paper(version))
+
+    def test_events_get_sorted_and_those_on_one_tick_stay_in_order(self):
+        file = song_file.SongFile(paper())
+        a, b, c = event(960, 67, 90, 480), event(0, 60, 100, 480), event(960, 64, 1)
+        file.write(0x200, [a, b, c])
+        self.assertEqual(file.events(0x200), [b, a, c])
+        self.assertEqual([len(one) for one in file.events(0x200)], [32, 48, 16])
+
+    def test_an_event_that_isnt_one(self):
+        file, note = song_file.SongFile(paper()), event(0, 60, 100, 480)
+        for bad in (b"", note[:20], note[16:], note[:16] + note[:16], struct.pack("<IIII", 0xF1, 0x3FFFFFFF, 0, 0)):
+            with self.assertRaises(Refused):
+                file.write(0x200, [note, bad])
+        self.assertEqual(file.data(), paper())
+
+    def test_a_new_list(self):
+        for version in (OLDER, LOGIC_13):
+            file = song_file.SongFile(paper(version), writes=(version,))
+            number = file.new_list(0x200, [event(0, 72, 80, 240)], name="Räume", ticks=2 * BAR, channel=8)
+            new = song_reader.Reading(file.data())
+            self.assertEqual((number, new.length(number), new.notes(number)["notes"]), (0x240 + 4, 2 * BAR, [[0, 72, 80, 240]]))
+            body = new.names[23, number]
+            end = song_reader.behind(body, 16)
+            self.assertEqual((song_reader.said(body, 16), song_reader.number(body, end + 172), song_reader.number(body, end + 204)), ("Räume", number, 8))
+            one, other = new.serials()
+            self.assertEqual((one, len(set(one)), new.astray()), (other, len(one), None))
+            self.assertEqual([p for p in new.all if song_reader.number(p[1], 6) != number], song_reader.Reading(paper(version)).all)
+
+    def test_a_list_with_rows_isnt_built_again(self):
+        with self.assertRaises(Refused):
+            song_file.SongFile(paper()).new_list(4, [])
+
+    def test_one_more_track_and_logic_reads_it(self):
+        self.assertEqual([song_reader.Reading(paper(version)).astray() for version in (OLDER, LOGIC_13)], [None, None])
+        for version, first in ((OLDER, 0x10000 + 814 + 5 * 60), (LOGIC_13, 0x10400)):
+            file = song_file.SongFile(paper(version), writes=(version,))
+            last = file.tracks()[-1]
+            more = song_file.Piece("Trak", last.head, last.body)
+            struct.pack_into("<I", more.head, 14, 4)
+            file.add(more, last)
+            new = song_reader.Reading(file.data())
+            self.assertEqual((len(file.tracks()), len(new.tracks), song_reader.number(new.names[23, 4], 0), new.astray()), (5, 5, first, None))
+
+    def test_each_place_that_says_how_many_rows_there_are(self):
+        for version in (OLDER, LOGIC_13):
+            for at in (0, 28) if version == OLDER else (28,):  # 28: 10 behind a name without letters
+                file = song_file.SongFile(paper(version), writes=(version,))
+                body = file.part("MSeq", 4).body
+                struct.pack_into("<I", body, at, song_file.u32(body, at) - 60)
+                self.assertEqual(song_reader.Reading(file.data()).astray(), "list 23/4 has 4 rows, but says that it has 3")
+
+    def test_a_region_on_another_track_takes_its_list_along(self):
+        for version in (OLDER, LOGIC_13):
+            file = song_file.SongFile(paper(version), writes=(version,))
+            events = [bytearray(e) for e in file.events(4)]
+            one = next(e for e in events if song_file.u32(e, 32) == 0x200)
+            one[20] = 2
+            with_old_row = song_file.SongFile(paper(version), writes=(version,))
+            with_old_row.part("EvSq", 4).body[:] = b"".join(map(bytes, events)) + song_file.split(file.part("EvSq", 4).body)[1]
+            self.assertEqual(song_reader.Reading(with_old_row.data()).astray(), f"list 23/{0x200} belongs to row 2, but names another one")
+            file.write(4, events)
+            self.assertIsNone(song_reader.Reading(file.data()).astray())
+
+
+class ANewKind(unittest.TestCase):
+    """How the check takes a kind of change that brings new pieces, here a region of notes."""
+    def region(self, spoil=lambda file: None, says_too=True):
+        file, old = song_file.SongFile(paper()), song_reader.Reading(paper())
+        its = file.new_list(0x200, [event(0, 72, 80, 240)], name="new", ticks=BAR)
+        like = bytearray(next(e for e in file.events(4) if song_file.u32(e, 32) == 0x200))
+        struct.pack_into("<I", like, 4, song_file.u32(like, 4) + 7 * BAR)
+        struct.pack_into("<I", like, 32, its)
+        file.write(4, [*file.events(4), like])
+        spoil(file)
+        place = next(i for i, p in enumerate(old.all) if p[0] == "EvSq" and p[1][2] == 23 and song_reader.number(p[1], 6) == 4)
+        def others(body): return b"".join(e for e in song_file.split(body)[0] if song_file.u32(e, 32) != its)
+        def says(song, change): song["tracks"][0]["regions"].append(change["now"])
+        kind = song_reader.Kind(lambda old, change: {place: others}, says if says_too else lambda song, change: None, lambda old, change: {(k, 23, its) for k in ("MSeq", "Trak", "EvSq")})
+        now = {"at": 7 * BAR, "kind": "notes", "name": "new", "ticks": BAR, "notes": [[0, 72, 80, 240]]}
+        with patch.dict(song_reader.KINDS, region=kind):
+            return song_reader.why_not(paper(), file.data(), [{"set": "region", "track": 1, "now": now}])
+
+    def test_as_it_should_be(self):
+        self.assertIsNone(self.region())
+
+    def test_what_is_new_has_to_be_told(self):
+        self.assertIn("region of 'Keys'", self.region(says_too=False))
+
+    def test_another_event_is_gone(self):
+        self.assertIn("nobody wanted to change", self.region(lambda f: f.write(4, f.events(4)[1:])))
+
+    def test_one_list_too_many(self):
+        self.assertIn("came or went", self.region(lambda f: f.new_list(0x200, [])))
+
+    def test_two_lists_with_one_number(self):
+        def spoil(file):
+            lists = [p for p in file.pieces if p.kind == "MSeq"]
+            lists[-1].body[8:12] = lists[0].body[8:12]
+        self.assertIn("no number of its own", self.region(spoil))
 
 
 class Reading(unittest.TestCase):
