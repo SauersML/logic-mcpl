@@ -418,7 +418,8 @@ export function curvesOf(messages: Message[], part: Pick<Part, 'from' | 'bars' |
     }
     // Somebody played or drew it. Then its rough shape on coarse cells says more than each of its points.
     const ways = (shape === 'pedal' ? [8] : [4, 8]).flatMap((cells) => LOOSE.map((loose) => {
-      const drawn = trace(shape, steps, loose * cent, cells, part).points.map((p) => ({ ...p, value: Number(p.value.toFixed(2)) }));
+      const round = trace(shape, steps, loose * cent, cells, part).points.map((p) => ({ ...p, value: Number(p.value.toFixed(2)) }));
+      const drawn = round.map((p, i) => (p.glides && round[i + 1]?.value === p.value ? { ...p, glides: false } : p));
       const points = standing(drawn, meter(part.time).bar / meter(part.time).beats / cells);
       return { points, off: off(points) };
     })).filter(({ points }) => shape === 'pedal' || points.length <= ENOUGH * part.bars);
