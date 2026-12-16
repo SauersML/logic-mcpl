@@ -73,11 +73,14 @@ export function findSounds(sounds: Sound[], wish: string, count: number): Hit[] 
     return { word, values, rare: Math.log(2 + pages.length / (1 + values.filter((value) => value > 0).length)) * (word === thing ? 2 : 1) };
   });
   const all = table.reduce((sum, { rare }) => sum + rare, 0);
-  return pages.map(({ sound }, i) => ({
-    sound,
+  /** In how many ways it is what was asked for. A "Warm Arp Pad" is warm and a pad by its name only, and its words say "cold". */
+  const ways = ({ name, place, rest }: (typeof pages)[number]) => asked.reduce((sum, word) => sum + [name, place, rest].filter((some) => some.includes(word)).length, 0);
+  return pages.map((page, i) => ({
+    sound: page.sound,
+    ways: ways(page),
     score: table.reduce((sum, { values, rare }) => sum + values[i]! * rare, 0) / (all || 1),
     unmet: table.filter(({ values }) => !values[i]).map(({ word }) => word),
-  })).filter(({ score }) => score > 0.25).sort((a, b) => b.score - a.score || a.sound.name.length - b.sound.name.length).slice(0, count);
+  })).filter(({ score }) => score > 0.25).sort((a, b) => b.score - a.score || b.ways - a.ways || a.sound.name.length - b.sound.name.length).slice(0, count);
 }
 
 /** Lower case, without the plural. */
