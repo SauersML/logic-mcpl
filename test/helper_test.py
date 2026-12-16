@@ -1027,9 +1027,27 @@ class Song(unittest.TestCase):
         self.assertEqual(self.windows.panes(HOME), {})
 
     def lines(self, value, *more):
-        """The bar above the tracks, with the switch for their automation."""
-        switch = {"AXRole": "AXCheckBox", "AXDescription": "Show/Hide Automation", "AXValue": value}
-        self.window(*control_bar(), {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXMenuButton", "AXDescription": "Edit"}, switch]}, area(("Keys", []))]}, *more)
+        """The bar above the tracks, with the switch for their automation. It has no name there, as in Logic 13.0.1, only a help text."""
+        segment = lambda help_, value: {"AXRole": "AXCheckBox", "AXSubrole": "AXSegment", "AXHelp": help_, "AXValue": value}
+        switches = {"AXRole": "AXGroup", "AXChildren": [segment("Show/Hide Automation   A", value), segment("Show/Hide Flex   F", 0.0)]}
+        tracks = area(("Keys", [region("one")]))
+        if value == 1.0:  # then Logic doesn't say what is in it [measured]
+            tracks["AXChildren"][0]["AXChildren"] = Unread("Logic did not say what AXChildren is (error -25200)")
+        self.window(*control_bar(), {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXMenuButton", "AXDescription": "Edit"}, switches]}, tracks]}, *more)
+
+    def test_regions_hidden_by_automation_are_not_taken_for_none(self):
+        self.lines(0.0)
+        self.assertEqual([found["name"] for found in self.windows.regions(HOME)], ["one"])
+        self.lines(1.0)
+        self.fails(self.windows.regions, "while it shows automation in the tracks area; hide that first$")
+        self.lines(0.0)
+        self.mac.logic["AXWindows"][1]["AXChildren"][-1]["AXChildren"][-1]["AXChildren"][0]["AXChildren"] = Unread("Logic did not say what AXChildren is (error -25204)")
+        self.fails(self.windows.regions, "error -25204")  # something else, in Logic's own words
+
+    def test_the_track_headers_are_found_behind_regions_that_cannot_be_read(self):
+        deeper = lambda *inside: {"AXRole": "AXGroup", "AXChildren": list(inside)}
+        self.lines(1.0, deeper(deeper(deeper({"AXRole": "AXGroup", "AXDescription": "Tracks header", "AXChildren": []}))))
+        self.assertEqual(self.windows.group(self.mac.logic, "Tracks header", "no track headers")["AXChildren"], [])
 
     def test_the_tracks_automation_is_told_from_the_piano_rolls(self):
         self.lines(0.0)
@@ -1049,7 +1067,7 @@ class Song(unittest.TestCase):
         self.lines(0.0, roll(shows="Score"))
         self.assertEqual([self.windows.pane(HOME, name, True) for name in ("Automation", "Piano Roll")], ["pressed"] * 2)
         self.assertEqual(self.windows.pane(HOME, "Automation", False), "pressed")  # it is so already
-        self.assertEqual(self.mac.pressed, ["Show/Hide Automation", "Piano Roll"])
+        self.assertEqual(self.mac.pressed, [None, "Piano Roll"])  # the first has no name
         self.window(roll())
         with self.assertRaisesRegex(Refused, "no switch for Automation"):
             self.windows.pane(HOME, "Automation", True)
