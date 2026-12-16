@@ -397,6 +397,19 @@ test('if anything about the tracks is different once the notes are cut, no track
   }
 });
 
+test('if the list breaks off right before the press, no track is deleted, and it says only how the empty one came in', async () => {
+  const { write, hangUp, logic, names, scores } = await studio();
+  const chosen = atThatMoment(logic, 'Cut', () => {}), { tracks } = logic.wires.ui!;
+  let looks = 0;
+  logic.wires.ui!.tracks = async (seen) => {
+    const list = await tracks(seen);
+    return chosen.includes('Cut') && !logic.tracks.some(({ notes }) => notes.length) && ++looks === 2 ? { ...list, all: false } : list;
+  };
+  assert.equal(await write(), `The empty track was left alone, because the track list can't be read to its end. ${CUT.slice(0, -1)}. Nothing was deleted: the empty track came in as track 4 "GM Device 1".`);
+  assert.deepEqual([names(), scores().length, chosen.includes('Delete Track')], [['Strings', 'Piano', 'Bass', 'GM Device 1'], 1, false]);
+  await hangUp();
+});
+
 const MEANT = 'Track 4 "GM Device 1" was meant to go, the empty one that Logic had made for the notes, but track 3 "Bass" went: somebody must have selected it at that very moment. ';
 
 test('if another track goes in its place, that one is brought back at once, and stays the person\'s', async () => {

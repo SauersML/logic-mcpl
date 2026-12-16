@@ -297,7 +297,8 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
         : theSelected(list)?.number !== own.number ? "it isn't the one selected track"
         : last.regions.some(({ track }) => track === own.number) ? 'something is on it' : undefined;
       if (otherwise) {
-        left = `${cut}. Nothing was deleted: the empty track ${whereIs(own, list.tracks)}`;
+        // In a list that breaks off, a second one with its name could be missing.
+        left = `${cut}. Nothing was deleted: the empty track ${list.all ? whereIs(own, list.tracks) : `came in as ${it}`}`;
         throw new Error(`The empty track was left alone, because ${otherwise}`);
       }
       await ui.menu(LOGIC.remove, last.front);
