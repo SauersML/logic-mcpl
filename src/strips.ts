@@ -86,7 +86,9 @@ export function likelyStrip(strips: SeenStrip[], tracks: Track[], number: number
   return found.length === 1 ? found[0]! : -1;
 }
 
-const isCalled = (label: string, { name }: Track) => name?.trim().toLowerCase() === label.trim().toLowerCase();
+/** The desk leaves spaces out where it must: "Audio1" is "Audio 1" [measured], though it could be short for "Audio 10" too. */
+const bare = (text: string) => text.replace(/\s/g, '').toLowerCase();
+const isCalled = (label: string, { name }: Track) => name !== undefined && bare(name) === bare(label);
 
 function findPins(strips: SeenStrip[], tracks: Track[], whole: boolean): Pin[] {
   // Nothing comes before track 1. If the desk stands at another bank, the count disagrees.
