@@ -16,6 +16,8 @@ const LOOKS = [400, 800, 1600, 3000];
 const REST_MS = 400;
 /** In a dialog with one of these words, only Cancel can be pressed from here. Nobody but the person agrees to terms. */
 const PRIVATE = /password|purchase|\bbuy\b|subscri|apple account|sign in|credit card|licen[cs]e agreement|terms (?:of|and)\b|\bi agree\b/i;
+/** What these work on is a step, not a selection. */
+const BACK = /\b(?:un|re)do\b/i;
 const BACK_OUT = /^(?:cancel|don.t allow|not now)$/i;
 /** Buttons that lose music or a file for good. */
 const LOSES = /don.t save|discard|replace|overwrite|revert/i;
@@ -37,6 +39,16 @@ export interface Hands { ui: UiWire; clock: Clock; session(): Session; saw: Saw;
 export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool {
   let open: Open | undefined;
   let commands: Command[] | undefined;
+
+  /** What the Edit menu works on, for a yes: regions by name and place, and notes if an editor is open, for it may have the keyboard. */
+  const chosen = async (front: Front): Promise<string> => {
+    const [regions, panes] = [await ui.regions?.(front).catch(() => undefined), await ui.panes?.(front).catch(() => undefined)];
+    if (!regions || regions.some(({ selected }) => selected === undefined)) return ", on the selected regions or notes, which can't be named from here";
+    const some = regions.filter(({ selected }) => selected);
+    const named = some.slice(0, 8).map(({ name, start, track }) => `${quoted(name, 40)} at ${start.trim()}${track === undefined ? '' : ` (track ${track})`}`).join(', ');
+    const on = some.length ? `, on region${some.length === 1 ? '' : 's'} ${named}${some.length > 8 ? ` and ${some.length - 8} more` : ''}` : ', with no region selected that is in sight';
+    return panes?.Editors === false ? on : `${on}, or on the selected notes in the editor, which can't be named from here`;
+  };
 
   const sight = async (front: Front, menus?: string[]): Promise<Sight> => {
     const bar = await ui.more!.menus(front, menus);
@@ -128,7 +140,7 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
     checksItself: true, // while a dialog is open Logic's surface is dark, and that is just when "press" is needed
     args: {
       command: { type: 'string', minLength: 2, maxLength: 200, description: 'Its name as in the menu, or its whole path: "Edit > Transpose > +1 Semitone"' },
-      yes: { type: 'string', maxLength: 600, description: 'Word for word what the refusal has asked for. Give it only if the person wants this, or if it is about your own work' },
+      yes: { type: 'string', maxLength: 1500, description: 'Word for word what the refusal has asked for. Give it only if the person wants this, or if it is about your own work' },
       press: { type: 'string', minLength: 1, maxLength: 100, description: 'Instead of a command: a button in the dialog that your last command has opened' },
     },
     run: async ({ command, yes, press }: { command?: string; yes?: string; press?: string }, cancelled) => {
@@ -150,7 +162,7 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
       if (!item.on) throw new Error(`${name} is greyed out in Logic now. That often means that nothing it could work on is selected, or that another part of the window has the keyboard. Nothing was pressed.`);
       if (/^Edit > (?:Undo|Redo)$/.test(name)) throw new Error(`Logic's Edit menu doesn't say at the moment what ${item.path[1]} would act on, so nobody could agree to it. Nothing was pressed.`);
       if (care.kind !== 'free') {
-        const target = `${name}${hits(item.path, before)}`;
+        const target = `${name}${item.path[0] === 'Edit' && !BACK.test(item.path[1]!) ? await chosen(front) : ''}${hits(item.path, before)}`;
         const because = care.kind === 'yes' ? care.because : 'it needs care';
         if (yes === undefined) throw new Error(`This needs a yes, because ${because}. If the person wants it, or if it is about your own work, call again with yes: ${JSON.stringify(target)}. Nothing was pressed.`);
         if (plain(yes) !== plain(target)) throw new Error(`That yes was for something else. Now it would be: ${JSON.stringify(target)}. Look whether that is still what is wanted. Nothing was pressed.`);
@@ -185,14 +197,12 @@ const inSong = ({ title }: Front) => (title ? `, in ${quoted(songOf(title), 60)}
 function hits(path: string[], { front, list }: Sight): string {
   const song = inSong(front);
   if (path[1] === 'Open Recent') return song.replace(', in', ', while this is open:');
-  if (/^(?:File|Logic Pro|Window|View|Record)$/.test(path[0]!) || /\b(?:un|re)do\b/i.test(path[1]!)) return song; // an Undo names what it takes back
+  if (/^(?:File|Logic Pro|Window|View|Record)$/.test(path[0]!) || BACK.test(path[1]!)) return song; // an Undo names what it takes back
   if (!list?.all) throw new Error("It can't be seen which tracks are selected, so nobody could say what this would hit. Nothing was pressed.");
   const chosen = list.tracks.filter(({ selected }) => selected);
   if (!chosen.length && list.more) throw new Error('No track that is in sight is selected, and the track list goes on below the window, so nobody could say what this would hit. Select the track first. Nothing was pressed.');
   const some = chosen.slice(0, 8).map(({ number, name = '?' }) => `${number} ${quoted(name, 40)}`).join(', ');
-  // Logic says which regions are selected, but not yet to us; and whether the keyboard is in the piano roll, nobody can tell from here.
-  const what = path[0] === 'Edit' ? ", on the selected regions or notes, which can't be named from here" : '';
-  return `${what}, with ${chosen.length ? `track ${some}${chosen.length > 8 ? ` and ${chosen.length - 8} more` : ''}` : 'no track'} selected${list.more ? ', and perhaps others below the window' : ''}${song}`;
+  return `, with ${chosen.length ? `track ${some}${chosen.length > 8 ? ` and ${chosen.length - 8} more` : ''}` : 'no track'} selected${list.more ? ', and perhaps others below the window' : ''}${song}`;
 }
 
 /** The one item that is meant. Or what stands in its way. */
