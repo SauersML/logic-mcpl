@@ -91,6 +91,8 @@ test('front, menu, tracks, tempo and regions go through, and a refusal says that
   ] });
   assert.equal(await wires.ui!.tempo!(front), 140);
   assert.deepEqual(await wires.ui!.regions!(front), [{ name: '1 Drums', start: '1 bar', end: '71 bars', track: 1 }]);
+  assert.deepEqual(await wires.ui!.regions!(front, 2), []);
+  await assert.rejects(wires.ui!.regions!(front, 3), /no row for track 3$/);
   await assert.rejects(wires.ui!.regions!({ ...front, project: '/Mine.logicx/' }), /not what was seen before \(project\)$/);
   await assert.rejects(wires.ui!.tracks({ ...front, title: 'Mine - Tracks' }), /not what was seen before \(title\)$/);
   await assert.rejects(wires.ui!.menu(['File', 'Save'], front), /File > Save is greyed out\. Nothing was pressed\.$/);

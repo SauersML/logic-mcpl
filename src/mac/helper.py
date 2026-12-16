@@ -11,7 +11,7 @@ One JSON object on each line.
           {"id": 3, "do": "tracks", "seen": {what front answered}}
           {"id": 4, "do": "check"}
           {"id": 5, "do": "tempo", "seen": {what front answered}}
-          {"id": 6, "do": "regions", "seen": {what front answered}}
+          {"id": 6, "do": "regions", "seen": {what front answered}, "track": 3}; without a track, those of all tracks
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
           {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
@@ -206,8 +206,10 @@ def answer(windows, order, greeters):
             return {"result": condition(windows.mac, greeters)}
         if order["do"] == "front":
             return {"result": windows.front()}
-        if order["do"] in ("tracks", "tempo", "regions"):
+        if order["do"] in ("tracks", "tempo"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
+        if order["do"] == "regions":
+            return {"result": windows.regions(order["seen"], order.get("track"))}
         if order["do"] == "controls":
             return {"result": dialog.controls(windows)}
         if order["do"] == "change":
