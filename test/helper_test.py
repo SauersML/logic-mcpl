@@ -832,6 +832,28 @@ class Files(unittest.TestCase):
         self.window["AXIdentifier"] = "save-panel"
         self.refused("No window for opening a file")
 
+    def group(self, *files):
+        """The same files as Logic's window shows them when they are grouped by date: a heading, and each file one level down."""
+        heading = {"AXRole": "AXRow", "AXSelected": False, "AXDisclosureLevel": 0, "AXChildren": [{"AXRole": "AXCell", "AXChildren": [{"AXRole": "AXStaticText", "AXValue": "Today"}]}]}
+        return [heading, *(self.row(name, AXDisclosureLevel=1) for name in files)]
+
+    def test_a_file_below_a_heading_is_found_and_one_in_an_open_folder_is_not(self):
+        self.list["AXChildren"] = [{"AXRole": "AXColumn"}, *self.group("letter to my lawyer.pdf", "1 Drums.wav"), *self.group("2 Sub.wav")]
+        self.assertEqual(dialog.pick(self.windows, dialog.controls(self.windows), "/Users/x/Stems/1 Drums.wav"), "pressed")
+        self.assertEqual(self.mac.pressed, ["1 selected", "Open"])
+        self.assertEqual([row.get("AXSelected") for row in self.list["AXChildren"]], [None, False, False, True, False, False])
+        self.mac.pressed = []
+        growl = "/Users/x/Stems/3 Growl.wav"
+        self.list["AXChildren"].append(self.row("3 Growl.wav", AXDisclosureLevel=2))  # in the folder "2 Sub.wav", so to speak
+        self.refused("no '3 Growl.wav'", growl)
+        self.list["AXChildren"] = [self.row("3 Growl.wav", AXDisclosureLevel=1)]  # nobody can tell what it lies in
+        self.refused("no '3 Growl.wav'", growl)
+
+    def test_the_way_down_goes_through_grouped_folders(self):
+        self.stand_in("Music", "Logic", "Stems")
+        self.list["AXChildren"] = self.group("private.txt", "Logic")
+        self.assertEqual(dialog.pick(self.windows, dialog.controls(self.windows), "/Users/x/Music/Logic/Stems/1 Drums.wav"), "pressed")
+
     def test_nothing_is_selected_if_someone_is_here_or_something_has_changed(self):
         seen = dialog.controls(self.windows)
         self.where["AXEnabled"] = False
