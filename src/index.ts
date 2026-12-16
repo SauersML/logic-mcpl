@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { McplConnection } from '@animalabs/mcpl-core';
 import { serve } from './app.js';
 import { shelf } from './mac/shelf.js';
+import { songFiles } from './mac/song-files.js';
 import { reachLogic } from './mac/wires.js';
 import { LEVELS } from './news.js';
 import { findPatina, Patina } from './patina.js';
@@ -54,6 +55,6 @@ if (word === '--pretend') {
   log(`This Logic is only pretended. Its bounces go to ${bounces.folder}`);
   await serve(conn, wires, { log, listening, bounces, songs, parts, listen, patina, before: PRETENDED, pluginWindows });
 } else {
-  await serve(conn, await reachLogic(), { log, listening, bounces: { folder: process.env.LOGIC_MCPL_BOUNCES }, songs: { shelf }, patina, stopStray: stray === '1', pluginWindows });
+  await serve(conn, await reachLogic(), { log, listening, bounces: { folder: process.env.LOGIC_MCPL_BOUNCES }, songs: { shelf, files: songFiles() }, patina, stopStray: stray === '1', pluginWindows });
 }
 process.stdin.destroy(); // after a signal it is still open, and would keep us here

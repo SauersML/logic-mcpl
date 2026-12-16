@@ -192,7 +192,7 @@ class Reading(unittest.TestCase):
         self.assertEqual((keys["instrument"]["name"], keys["instrument"]["values"], [(e["slot"], e["name"], e["values"]) for e in keys["effects"]]), ("Synth", [1.0, 0.5], [(1, "Echo", [0.25])]))
         self.assertEqual(keys["sends"], [{"send": 1, "bus": 2, "db": -6.9}])
         self.assertEqual([(r["at"], r["ticks"], r["notes"]) for r in keys["regions"]], [(0, BAR, [[0, 60, 100, 480], [960, 64, 90, 480]]), (2 * BAR, BAR, [[0, 67, 80, 960]])])
-        self.assertEqual((bass["muted"], bass["lines"]), (True, [{"of": "volume", "knob": 7, "points": 2}]))
+        self.assertEqual((bass["muted"], [(e["of"], e["knob"], e["points"]) for e in bass["lines"]]), (True, [("volume", 7, 2)]))
         self.assertEqual([(r["kind"], r["at"], r["name"], r["from"], r["samples"]) for r in voice["regions"]], [("audio", 3 * BAR, "a take", 48000, 96000)])
         self.assertEqual([(e["slot"], e["name"]) for e in voice["effects"]], [(1, "Echo")])
         self.assertEqual((main["kind"], main["regions"], old["unknown"]), ("output", [], []))
@@ -212,11 +212,20 @@ class Reading(unittest.TestCase):
         file = song_file.SongFile(paper(band=band))
         self.assertIsNone(song_reader.why_not(paper(band=band), file.data(), []))
 
+    def test_controllers_are_told_one_by_one(self):
+        band = [BAND[0]._replace(regions=((1, ((0, 64, 127), (0, 60, 100, 480), (480, 64, 0))),)), *BAND[1:]]
+        region = self.song(band=band)["tracks"][0]["regions"][0]
+        self.assertEqual((region["notes"], region["messages"]), ([[0, 60, 100, 480]], [[0, 0xB0, 64, 127], [480, 0xB0, 64, 0]]))
+
     def test_two_songs(self):
         other = [BAND[0]._replace(fader=90, sends=()), BAND[1]._replace(name="Sub", regions=()), *BAND[2:]]
         said = [(d["track"], d["what"], d["now"]) for d in song_reader.compare(self.song(), self.song(band=other))]
         self.assertEqual(said, [(1, "faderDb", 0.0), (1, "send 1", None), (2, "name", "Sub"), (2, "region", None)])
         self.assertEqual(song_reader.compare(self.song(), self.song(LOGIC_13)), [])
+        later = [BAND[0], BAND[1]._replace(points=((0, 90), (BAR + 1, 45.25))), *BAND[2:]]
+        self.assertEqual([(d["what"], d["was"]["points"], d["now"]["points"]) for d in song_reader.compare(self.song(), self.song(band=later))], [("automation", 2, 2)])
+        swapped = [BAND[1], BAND[0], *BAND[2:]]  # other channels, so nothing is the same
+        self.assertIn("name", {d["what"] for d in song_reader.compare(self.song(), self.song(band=swapped))})
 
 
 class FromOutside(OnDisk):

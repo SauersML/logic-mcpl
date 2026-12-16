@@ -1,7 +1,8 @@
 """A song made up from nothing, built like Logic's own files as far as src/mac/song_file.py and song_reader.py look at them.
 Nothing in it comes from a song of anybody's."""
-import plistlib, struct
+import json, plistlib, struct, sys
 from collections import namedtuple
+from pathlib import Path
 
 OLDER, LOGIC_13 = 2502, 2514
 VERSION = {
@@ -12,6 +13,7 @@ BAR, BAR_1, START, LAST, MIXER = 3840, 38400, 34560, 0x3FFFFFFF, 0x24
 AUDIO, INSTRUMENT, OUTPUT = 0x40, 0x43, 0x4C
 Made = namedtuple("Made", "name kind fader pan muted effects sends points regions", defaults=(90, 0, False, (), (), (), ()))
 # Two instruments, a recording and the main output. Regions: (bar, notes) or (bar, first sample, samples). A note: tick, key, velocity, length.
+# What has three numbers is a controller: tick, which one, value.
 BAND = (
     Made("Keys", INSTRUMENT, 85.456, -10, effects=(("Synth", 8, (1.0, 0.5)), ("Echo", 0, (0.25,))), sends=((2, 60.5),), regions=((1, ((0, 60, 100, 480), (960, 64, 90, 480))), (3, ((0, 67, 80, 960),)))),
     Made("Bass", INSTRUMENT, 70, 0, True, effects=(("Synth", 8, (0.0, 0.0)),), points=((0, 90), (BAR, 45.25)), regions=((2, ((0, 36, 110, 1920),)),)),
@@ -32,8 +34,15 @@ def name(text):
     return struct.pack("<H", len(raw)) + raw + b"\0" * (len(raw) & 1)
 
 
-def paper(version=OLDER, band=BAND, starts=0):
-    """The bytes of its ProjectData. `starts`: so many ticks before bar 1."""
+def event(at, key, value, length=None):
+    if length is None:
+        return struct.pack("<BxxxIHBBBBBB", 0xB0, BAR_1 + at, 0, 0, value, key, 0, 0, 1)
+    further = struct.pack("<IIII", 0, 0x88000000, 0, 0) if key == 67 else b""  # as many notes have it
+    return struct.pack("<BxxxIHBBBBBBIIII", 0x90, BAR_1 + at, 0, 0x92, value, key, 0, 0, 1, 0x40, 0x89000000, 0, length) + further
+
+
+def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),)):
+    """The bytes of its ProjectData. `starts`: so many ticks before bar 1. `times`: tick from bar 1, beats and unit of each time signature."""
     new, pieces = version == LOGIC_13, []
     def add(kind, body, group=0, number=0, second=0, third=0, more=0):
         head = put(24, (0, "H", VERSION[version][kind]), (2, "B", group), (6, "I", number), (10, "I", second), (14, "I", third))
@@ -65,7 +74,7 @@ def paper(version=OLDER, band=BAND, starts=0):
                 arrangement.append(put(80, (0, "B", 0x24), (40, "I", n), (44, "I", 4), *row))
             else:
                 its = 0x200 + 0x40 * i + 4 * n
-                lists.append((its, f"part {n + 1}", [struct.pack("<BxxxIHBBBBBBIIII", 0x90, BAR_1 + at, 0, 0x92, velocity, key, 0, 0, 1, 0x40, 0x89000000, 0, length) for at, key, velocity, length in region[1]], BAR))
+                lists.append((its, f"part {n + 1}", [event(*one) for one in region[1]], BAR))
                 arrangement.append(put(80, (0, "B", 0x20), (8, "I", its), (32, "I", its), *row))
     add("MSeq", put(16) + name("") + put(240, (60, "I", long)), 23, 4, more=1)
     for i in range(len(band)):
@@ -74,6 +83,9 @@ def paper(version=OLDER, band=BAND, starts=0):
     a_list(8, "Track Automation Root Folder", folder)
     for one in lists:
         a_list(*one)
+    end = struct.pack("<IIII", 0xF1, LAST, 0, 0)
+    add("EvSq", b"".join(bytes(put(48, (0, "I", 0x30), (4, "I", BAR_1 + at), (11, "B", unit.bit_length() - 1), (12, "B", beats))) for at, beats, unit in times) + end, 1, 0)
+    add("EvSq", bytes(put(32, (0, "I", 0x60), (4, "I", BAR_1), (16, "I", 1_200_000))) + end, 3, 0)
     rest = b"".join(pieces)
     return bytes(put(24, (0, "I", 0xABC04723), (4, "H", version), (16, "I", len(rest)))) + rest
 
@@ -88,3 +100,10 @@ def lay(folder, title="Made up", version=OLDER, band=BAND, says=None, **more):
     (inside / "ProjectData").write_bytes(paper(version, band, **more))
     (inside / "MetaData.plist").write_bytes(plistlib.dumps({"NumberOfTracks": len(band) - 1 if says is None else says, "AudioFiles": []}))
     return song
+
+
+if __name__ == "__main__":  # for tests that aren't in Python: paper_song.py FOLDER, and then a dictionary for lay()
+    more = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
+    if "faders" in more:
+        more["band"] = [one._replace(fader=fader) for one, fader in zip(BAND, more.pop("faders"))]
+    print(lay(Path(sys.argv[1]), **more))

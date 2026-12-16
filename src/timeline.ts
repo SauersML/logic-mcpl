@@ -33,6 +33,9 @@ export function timeLineText({ tempos, times, markers }: TimeLine): string {
 
 type Place = (at: number) => string;
 
+/** In ticks: a sixteenth, as Logic divides beats until somebody chooses otherwise. */
+const DIVISION = 240;
+
 function tempoText(tempos: { at: number; bpm: number }[], place: Place | undefined): string {
   const [first, ...rest] = tempos;
   const said: string[] = [];
@@ -59,6 +62,23 @@ function markerText(markers: { at: number; name?: string }[], place: Place): str
 }
 
 const bpm = (value: number) => String(Number(value.toFixed(2)));
+
+/** A place as Logic's display shows it, and as other tools take it: "7", "7 2" or "7 2 1 120" for bar, beat, division and tick. The bar before the first one is 0. */
+export function exactly(times: { at: number; time: string }[]): Place {
+  return (at) => {
+    let [bars, from, now] = [0, 0, times[0]!];
+    for (const next of times.slice(1)) {
+      if (next.at > at) break;
+      bars += Math.round((next.at - from) / meter(now.time).bar);
+      [from, now] = [next.at, next];
+    }
+    const { bar, beats } = meter(now.time), beat = bar / beats;
+    const into = (((at - from) % bar) + bar) % bar, inBeat = into % beat;
+    const all = [bars + Math.floor((at - from) / bar) + 1, Math.floor(into / beat) + 1, Math.floor(inBeat / DIVISION) + 1, inBeat % DIVISION + 1];
+    while (all.length > 1 && all.at(-1) === 1) all.pop();
+    return all.join(' ');
+  };
+}
 
 /** "bar 7", or "bar 7.2" for a beat in it. What lies between two beats counts as the beat before. */
 function placesIn(times: { at: number; time: string }[]): Place {

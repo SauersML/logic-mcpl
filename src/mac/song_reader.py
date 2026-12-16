@@ -8,6 +8,8 @@ is described there and below [measured, if nothing else is said]. What isn't cer
           112 is set. At 151 stands 8 for the instrument and 2 for a MIDI effect. The slot, less what is at 6, is where instrument and effects begin.
     MSeq, Trak, EvSq with one number: a list. Its name is at 16 in the MSeq, and 62 bytes behind that text its length in
           ticks, 960 to a quarter. EvSq holds its events, in rows of 16 bytes. Further rows of an event have the top bit set at 7.
+          An event has its MIDI status at 0, its tick at 4, its second number at 11 and its first one at 12. A note's length is
+          at 28; many have one to three rows more, and nobody has read yet what those say.
     List 23/4 is the arrangement: a region has 80 bytes, 0x20 for notes and 0x24 for a recording, its place at 4, its track
           at 20, and at 32 the list with its notes, or at 44 its file and at 40 which part of it (AuRg, with first sample and length).
     List 23/8 holds, for each channel, at 16, the list with its automation, at 32. A point has at 0 what it moves, 0x50 the
@@ -132,13 +134,13 @@ class Reading:
                 out["sends"].append({"send": slot + 1, "bus": number(raw, 20), "db": loud(number(raw, 24) / 2 ** 24)})
             elif number(raw, 0) == self.effect and len(raw) >= 172:
                 self.plug_in(raw, slot, out)
-        lines = Counter()
+        lines = defaultdict(bytes)
         for r in self.rows(folder[channel]) if channel in folder else []:
             if 0x50 <= r[0] < 0x60:
-                lines[r[0] - 0x50, number(r, 12, 2)] += 1
+                lines[r[0] - 0x50, number(r, 12, 2)] += r[:16]
         first = 1 if out["kind"] == "instrument" else 0
         def moves(part, knob): return "volume" if (part, knob) == (0, 7) else "strip" if part == 0 else "instrument" if part == first else f"effect {part - first}"
-        out["lines"] = [{"of": moves(*key), "knob": key[1], "points": n} for key, n in sorted(lines.items())]
+        out["lines"] = [{"of": moves(*key), "knob": key[1], "points": len(all_) // 16, "print": hashlib.sha256(all_).hexdigest()[:12]} for key, all_ in sorted(lines.items())]
         return out
 
     def plug_in(self, raw, slot, out):
@@ -178,13 +180,16 @@ class Reading:
                 yield {**one, "kind": "notes", "name": said(self.names[23, number(r, 32)], 16), "ticks": self.length(number(r, 32)), **self.notes(number(r, 32))}
 
     def notes(self, which):
-        notes, others = [], Counter()
+        """A note as [tick, key, velocity, length], a controller or bend as [tick, status, first number, second number]. All else is only counted."""
+        notes, messages, others = [], [], Counter()
         for r in self.rows(which):
-            if r[0] & 0xF0 == 0x90 and len(r) == 32:
+            if r[0] & 0xF0 == 0x90 and len(r) >= 32:
                 notes.append([number(r, 4) - BAR_1, r[12], r[11], number(r, 28)])
+            elif r[0] & 0xF0 in (0xB0, 0xE0):
+                messages.append([number(r, 4) - BAR_1, r[0] & 0xF0, r[12], r[11]])
             else:
-                others[{0xB0: f"controller {r[12]}", 0xE0: "pitch bend", 0xD0: "pressure", 0xA0: "pressure of a key", 0xC0: "program"}.get(r[0] & 0xF0, "other")] += 1
-        return {"notes": notes, **({"events": dict(others)} if others else {})}
+                others[{0xD0: "pressure", 0xA0: "pressure of a key", 0xC0: "change of program", 0x50: "point of automation in the region"}.get(r[0] & 0xF0, "event that nobody has read yet")] += 1
+        return {"notes": notes, **({"messages": messages} if messages else {}), **({"others": dict(others)} if others else {})}
 
 
 # Two songs, or one before and after
@@ -206,12 +211,14 @@ def compare(old, new):
             out.append({**who, "what": "track" if one.get("track") else "strip", "was": None if key not in a else one.get("name"), "now": None if key not in b else one.get("name")})
             continue
         x, y = a[key], b[key]
-        for what in ("track", "name", "strip", "faderDb", "pan", "muted", "instrument", "lines"):
+        for what in ("track", "name", "strip", "faderDb", "pan", "muted", "instrument"):
             if x.get(what) != y.get(what):
                 out.append({**who, "what": what, "was": x.get(what), "now": y.get(what)})
         for what, by in (("midiEffects", "slot"), ("effects", "slot"), ("sends", "send")):
             p, q = ({e[by]: e for e in t.get(what, [])} for t in (x, y))
             out += [{**who, "what": f"{what[:-1]} {i}", "was": p.get(i), "now": q.get(i)} for i in sorted({*p, *q}) if p.get(i) != q.get(i)]
+        p, q = ({(e["of"], e["knob"]): e for e in t.get("lines", [])} for t in (x, y))
+        out += [{**who, "what": "automation", "was": p.get(i), "now": q.get(i)} for i in sorted({*p, *q}) if p.get(i) != q.get(i)]
         p, q = (list(t.get("regions", [])) for t in (x, y))
         for region in list(p):
             if region in q:

@@ -26,6 +26,7 @@ import { NewsStand } from './news.js';
 import { OurTracks } from './ours.js';
 import { eyesOn } from './picture.js';
 import { Server } from './server.js';
+import type { SongFiles } from './song-files.js';
 import { OurSongs } from './songs.js';
 import type { Patina } from './patina.js';
 import type { Sound } from './sounds.js';
@@ -55,6 +56,7 @@ import { Changed } from './panes.js';
 import { canTurnKnobs, hasStrip, knobsInWindows, windowsShut } from './plug-in.js';
 import { pluginTool } from './tools/plugin.js';
 import { canRead, readPartTool } from './tools/read-part.js';
+import { songTools } from './tools/read-song.js';
 import { renamer } from './tools/rename.js';
 import { canRemove, removePartTool } from './tools/remove-part.js';
 import { saveTool } from './tools/save.js';
@@ -96,7 +98,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   /** Keeps the MIDI files that Logic takes in; next to Logic's songs if nothing is said, because its window mostly stands there. */
   parts?: { keep?: Keep; read?(path: string): Promise<Uint8Array>; /** The same for the sound files of a Patina song. */ near?: Near };
   /** Where songs are saved; Logic's own folder for them if nothing is said. Without a shelf, no song can be made. */
-  songs?: { folder?: string; shelf?: Shelf };
+  songs?: { folder?: string; shelf?: Shelf; /** Reads and copies saved songs. That needs no Logic. */ files?: SongFiles };
   /** How audio files are measured. */
   listen?: Listen;
   /** Whether playback that nobody here has started is stopped. */
@@ -119,9 +121,10 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
   let gone = 'problem' in wires ? wires.problem : undefined;
   const about = (session: () => Session) => ({ version: '0.0.1', instructions: (has: (tool: string, arg?: string) => boolean) => before + welcome(has, pluginWindows), whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
+  const onDisk = songs.files && songs.shelf?.timeLine ? songTools({ folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, shelf: songs.shelf }) : [];
   if ('problem' in wires) {
     const { problem } = wires;
-    const server = new Server(about(() => nothing)).add(...(patina ? patinaTools(patina) : []));
+    const server = new Server(about(() => nothing)).add(...(patina ? patinaTools(patina) : []), ...onDisk);
     return server.add(sessionTool(() => nothing, async () => [problem]), checkTool(async () => problem), findTool(texts, server, sounds, pluginWindows)).serve(conn);
   }
 
@@ -232,6 +235,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
     }) }));
     if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), ...(canCompare(wires.ui) && { comparer: songComparer({ ui: wires.ui, clock, midi: (path) => shelf.midi(path) }) }), clock, session, refresh: lookNow, folder, disk: shelf, near: parts.near ?? nearIn(OURS), read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
   }
+  server.add(...onDisk);
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature));
   if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, knobs, clock, ours: changed, log, time: () => session().timeSignature,
     lines,
