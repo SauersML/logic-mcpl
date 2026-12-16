@@ -25,6 +25,27 @@ test('what was set is in the next look, and it is no news', async () => {
   await hangUp();
 });
 
+test('a track that follows our line says so, and turning it up doesn\'t pretend to help', async () => {
+  const { logic, ask, hangUp } = await together('mcpl', { tracks: ['Drums', 'Bass'] });
+  assert.match(await ask('logic_automate', { track: 2, name: 'Bass', what: 'volume', curve: '3 0 ~ 5 -inf' }), /^The volume of track 2 "Bass" moves now/);
+  await logic.wires.ui!.playhead!(logic.front, 6);
+  await logic.clock.pass(3000);
+  const look = await ask('logic_session');
+  assert.deepEqual(rows(look), ['1  "Drums"  0.0  C', '2  "Bass"  -∞  C  selected (volume follows a line)']);
+  assert.match(look, /\nWhat follows a line \(logic_automate\) stands where the line is at the playhead, and moves when the song plays\./);
+
+  assert.match(await ask('logic_set_track', { track: 2, name: 'Bass', volumeDb: -3 }), /^Track 2 "Bass": volume -3\.0 dB .*\. But logic_automate has drawn a line for its volume: when the song plays, that counts, and not what was set now\./);
+  for (const [track, name, set] of [[2, 'Bass', { pan: 10 }], [2, 'Bass', { mute: true }], [1, 'Drums', { volumeDb: -3 }]] as const) {
+    assert.doesNotMatch(await ask('logic_set_track', { track, name, ...set }), /line/);
+  }
+
+  // A new track above it: now it is number 3.
+  await ask('logic_set_track', { track: 1, name: 'Drums', select: true });
+  await ask('logic_add_track');
+  assert.deepEqual(rows(await ask('logic_session')).map((row) => /^\d+ {2}"[^"]+"/.exec(row)![0] + (row.includes('follows a line') ? ' *' : '')), ['1  "Drums"', '2  "Inst 3"', '3  "Bass" *']);
+  await hangUp();
+});
+
 test('out of the desk\'s view a level stays as it was last seen, with its age', async () => {
   const { logic, ask, hangUp } = await together('mcp', { tracks: Array.from({ length: 12 }, (_, i) => `Part ${i + 1}`) });
   await ask('logic_set_track', { track: 1, name: 'Part 1', volumeDb: -6 });

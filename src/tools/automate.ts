@@ -2,6 +2,7 @@ import { LINE_NOTATION, marksOf, parseLine, placeOf, placeText, SCALES, stretchT
 import type { Desk } from '../desk.js';
 import type { Mixer } from '../mixer.js';
 import type { Tool } from '../server.js';
+import { songName } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock, Front, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
@@ -40,6 +41,8 @@ export interface Drawing {
   desk: Desk;
   mixer: Pick<Mixer, 'select' | 'levels' | 'setVolume' | 'setPan'>;
   clock: Clock;
+  /** Hears of each track that has got a point, also if the line isn't complete. */
+  drew?(line: { project?: string; number: number; name: string; what: Moving }): void;
   /** The song's time signature, if anyone has said it. */
   time(): string | undefined;
 }
@@ -65,7 +68,7 @@ export function automateTool(drawing: Drawing): Tool {
   };
 }
 
-async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mixer, clock, time }: Drawing, cancelled: AbortSignal): Promise<string> {
+async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mixer, clock, time, drew }: Drawing, cancelled: AbortSignal): Promise<string> {
   const what = movingOf(called);
   const line = parseLine(what, curve, time());
   const { say } = SCALES[what];
@@ -146,6 +149,7 @@ async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mix
       if (!isAt(at)) throw new Error('Someone has moved the playhead');
       const pressed = await ui.menu(LOGIC.point, seen);
       drawn++;
+      drew?.({ project: songName(home), number: which.number, name: which.name, what });
       left = `${drawn} of ${count} points were asked for, up to ${placeText(at, line)}, so the line is not complete. Edit > Undo in Logic takes them back one by one`;
       if (pressed === 'unknown') throw new Error("Logic didn't answer when it was asked for the last of them, so that one may be there or not");
       await pause(DRAWS_MS);

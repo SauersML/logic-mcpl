@@ -5,6 +5,7 @@ import type { Disk } from './bounce.js';
 import { Desk } from './desk.js';
 import { gather } from './events.js';
 import type { Listening } from './events.js';
+import { Lines } from './lines.js';
 import { whyNoEdits } from './logic.js';
 import type { Session } from './logic.js';
 import { readSounds } from './mac/patches.js';
@@ -81,6 +82,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const state = new State(clock);
   const list = new TrackList(wires.ui, state, desk, clock);
   const mixer = new Mixer(surface, desk, wires.ui, clock);
+  const lines = new Lines();
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
   const session = (): Session => (gone ? nothing : {
     ...state.session,
@@ -88,7 +90,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     tempoAge: state.source('song', 'tempo')?.age,
     tracks: state.session.tracks.map((track) => {
       const age = Math.max(...(['volumeDb', 'pan'] as const).map((field) => (track[field] === undefined ? 0 : state.source(track.number, field)?.age ?? 0)));
-      return age > NEW_MS ? { ...track, levelAge: age } : track;
+      const moves = lines.of(track, state.session);
+      return { ...track, ...(age > NEW_MS && { levelAge: age }), ...(moves.length && { moves }) };
     }),
   });
 
@@ -137,10 +140,12 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
       told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }),
     }));
   }
-  if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock, time: () => session().timeSignature }));
+  if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock, time: () => session().timeSignature,
+    drew: (line) => lines.drew(line) }));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
-  server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true })));
+  server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
+    (number) => session().tracks.find((track) => track.number === number)?.moves));
   try {
     surface.hello();
     await server.serve(conn);
