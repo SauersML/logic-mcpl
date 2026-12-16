@@ -34,8 +34,11 @@ export const BUTTON = {
 /** Buttons every strip has: add the strip, 0 to 7. */
 export const STRIP_BUTTON = { arm: 0x00, solo: 0x08, mute: 0x10, select: 0x18 } as const;
 
-/** Lights to read, never to press. `save` is lit while the project has unsaved changes. */
-export const LIGHT = { save: 0x50, smpte: 0x71, beats: 0x72, anySolo: 0x73 } as const;
+/**
+ * Lights to read, never to press. `save` is lit while the project has unsaved
+ * changes, `flip` while the faders do what the knobs did.
+ */
+export const LIGHT = { flip: 0x32, save: 0x50, smpte: 0x71, beats: 0x72, anySolo: 0x73 } as const;
 
 const TOUCH = 0x68;
 /** SHIFT, OPTION, CONTROL and CMD. We never hold them, only let go of them. */
@@ -151,7 +154,7 @@ export function answerTo([a = 0, b = 0, c = 0, d = 0]: number[]): number[] {
 }
 
 /** An echo comes back this close to what we sent: the desk's faders count in steps of 16. */
-const ECHO_STEP = 16;
+export const ECHO_STEP = 16;
 /** Guess. Real Logic will tell. */
 const ECHO_MS = 1000;
 /** Logic makes the light of an armed track blink by switching it, about 0.7 s dark (seen in Logic 12.3). */
@@ -179,6 +182,7 @@ export class MackieSurface {
   private readonly lights = new Map<number, { light: Light; since: number; seenLit: boolean }>();
   private readonly sent = new Map<number, { value: number; until: number }>();
   private readonly listeners: ((heard: Heard, ours: boolean) => void)[] = [];
+  private written = 0;
 
   constructor(private readonly wire: MidiWire, private readonly now: () => number = Date.now) {
     wire.onMessage((message) => this.hear(decode(message)));
@@ -226,6 +230,7 @@ export class MackieSurface {
     this.wire.send(say.touch(strip, down));
   }
 
+  /** One move at a time: after a second one before the echo, both echoes count as not ours. */
   moveFader(strip: number, value: number): void {
     const message = say.fader(strip, value);
     this.sent.set(strip, { value, until: this.now() + ECHO_MS });
@@ -270,6 +275,15 @@ export class MackieSurface {
       muted: muted && this.lit(LIGHT.anySolo) !== false ? undefined : muted,
       selected: this.lit(STRIP_BUTTON.select + strip),
     };
+  }
+
+  /**
+   * Goes up each time Logic writes into the upper row. While it stays the
+   * same, the strips show the same tracks. The labels alone don't tell: the
+   * next eight tracks can have the same six letters.
+   */
+  get layout(): number {
+    return this.written;
   }
 
   get master(): number | undefined {
@@ -324,8 +338,10 @@ export class MackieSurface {
         [...heard.text].forEach((letter, i) => {
           if (heard.offset + i < this.letters.length) this.letters[heard.offset + i] = letter;
         });
-        // Even the same letters: the next eight tracks can have the same labels.
-        if (heard.offset < 56) this.forgetArmed();
+        if (heard.offset < 56) {
+          this.written++;
+          this.forgetArmed();
+        }
         break;
       case 'digits': {
         const dialog = this.alert !== undefined;

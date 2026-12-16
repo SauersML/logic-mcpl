@@ -5,13 +5,16 @@
  */
 
 import type { Change, Transport } from './logic.js';
-import type { MackieSurface } from './mackie.js';
+import { ECHO_STEP, type MackieSurface } from './mackie.js';
 import type { Clock } from './wires.js';
 
 /** Guess. In recordings of Logic 12.3 the first answer took about 0.3 s. */
 const ANSWER_MS = 2000;
 /** Guess. How long a result must last before we believe it: a dialog puts all lights out, and may say only after that that it is there. */
 const LASTS_MS = 150;
+
+/** Guess. A fader that moved this recently may still be in somebody's hand. */
+const RESTING_MS = 500;
 
 type Button = 'play' | 'stop' | 'cycle' | 'click';
 /** These undo each other, so while one is unanswered the other can't be trusted either. */
@@ -22,9 +25,12 @@ export class Desk {
   private readonly waiting = new Set<() => void>();
   /** Pressed, and Logic has not changed the button's light since. The press may still take effect. */
   private readonly unanswered = new Set<Button>();
+  /** When a fader last moved without us, by strip. */
+  private readonly moved = new Map<number, number>();
 
   constructor(private readonly surface: MackieSurface, private readonly clock: Clock) {
-    surface.onHeard(() => {
+    surface.onHeard((heard, ours) => {
+      if (heard.kind === 'fader' && !ours) this.moved.set(heard.strip, clock.now());
       for (const look of [...this.waiting]) look();
     });
   }
@@ -56,6 +62,42 @@ export class Desk {
     return this.change('click', () => this.surface.isLit('click'), on);
   }
 
+  /**
+   * Put the volume fader of a strip at `value`, 0 to FADER_TOP. `layout` is
+   * the surface's, from the moment the strip was picked: if it has changed, the
+   * strip may be another track. We push once. If somebody else moves the fader
+   * after that, it stays where they put it. A track whose automation is on Read
+   * may still go back to its old volume at the next playback.
+   */
+  moveFader(strip: number, value: number, layout: number): Promise<Change<number>> {
+    return this.alone(async () => {
+      const before = this.surface.strip(strip).fader;
+      this.ready();
+      if (this.state === 'playing') {
+        throw refused("While Logic plays, a moved fader can write over the track's automation, and we can't see whether that is on. "
+          + 'It works once playback has stopped');
+      }
+      if (this.surface.layout !== layout) throw refused('The strips may show other tracks by now');
+      // On other pages, or with FLIP on, a fader can be a pan, a send or an EQ (manual, "Fader Behavior in Other Modes").
+      if (this.surface.mode !== 'PN' || this.surface.isLit('flip') !== false) throw refused("The desk's faders may not be the volume now");
+      if (before === undefined) throw refused("Logic hasn't shown where this fader is");
+      const near = (fader: number | undefined) => fader !== undefined && Math.abs(fader - value) < ECHO_STEP;
+      if (near(before)) return { before, after: before, confirmed: true };
+      if (this.clock.now() - (this.moved.get(strip) ?? -Infinity) < RESTING_MS) throw refused('Somebody or something is moving this fader');
+
+      const now = () => (this.surface.layout === layout ? this.surface.strip(strip).fader : undefined);
+      // All in one breath, so that nothing can come between touching and letting go.
+      try {
+        this.surface.touch(strip, true);
+        this.surface.moveFader(strip, value);
+      } finally {
+        this.surface.touch(strip, false);
+      }
+      const confirmed = await this.shown(() => near(now()));
+      return { before, after: now(), confirmed };
+    });
+  }
+
   private get state(): Transport['state'] {
     const recording = this.surface.isLit('record');
     if (recording !== false) return recording && 'recording';
@@ -64,13 +106,19 @@ export class Desk {
     return this.surface.isLit('stop') ? 'stopped' : undefined;
   }
 
+  /** Throws unless Logic has told us enough, no dialog is open and no take is running. */
+  private ready(): void {
+    if (this.surface.alert !== undefined) throw refused('Logic is showing a dialog');
+    if (this.state === undefined) throw refused("Logic hasn't said what the transport is doing");
+    if (this.state === 'recording') throw refused('A take is running');
+  }
+
   /** Rejects if nothing was pressed. `confirmed: false` means pressed, but Logic never showed the result. */
   private change<T>(button: Button, read: () => T | undefined, wanted: T): Promise<Change<T>> {
     return this.alone(async () => {
-      if (this.surface.alert !== undefined) throw refused('Logic is showing a dialog');
+      this.ready();
       const before = read();
-      if (this.state === undefined || before === undefined) throw refused("Logic hasn't said what the transport is doing");
-      if (this.state === 'recording') throw refused('A take is running');
+      if (before === undefined) throw refused(`Logic hasn't said whether ${button} is on`);
       // Asked first: "already stopped" is no comfort if a late Play then starts the music.
       const late = [...this.unanswered].find((other) => other === button || (MOVES.includes(other) && MOVES.includes(button)));
       if (late) throw refused(`Logic hasn't answered the last press of ${late} yet, and it may still act on it`);
