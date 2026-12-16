@@ -661,19 +661,23 @@ class Trial:
         time.sleep(0.5)
         say("SEEN", "a second STOP leaves the time display at", repr(clock()))
 
-
     def wheel(self):
-        """One click of the jog wheel forward and one back, standing still: how far does each move the playhead?"""
+        """One click of the jog wheel forward and one back, standing still. Back only if forward was exactly one bar."""
         for name, number in (("PLAY", 0x5E), ("SCRUB", 0x65)):
             if self.light(number) != 0:
                 return say("?", f"the jog wheel: not turned, because {name} is on or unknown")
-        for way, turn in (("forward", b"\xb0\x3c\x01"), ("back", b"\xb0\x3c\x41")):
+        for way, turn, bars in (("forward", b"\xb0\x3c\x01", 1), ("back", b"\xb0\x3c\x41", -1)):
             before = self.digits(0, 10)
             self.send(turn)
-            self.expect(f"one wheel click {way} moves the time display", lambda: self.digits(0, 10) != before)
             time.sleep(1)
-            say("SEEN", f"time display before and after one wheel click {way}", f"{before!r}, {self.digits(0, 10)!r}")
-        say("YES" if not self.light(0x5E) else "NO", "the wheel leaves Logic standing still")
+            after = self.digits(0, 10)
+            # The first three digits are the bar, the rest is the place in it.
+            known = before[:3].strip().isdigit() and after[:3].strip().isdigit()
+            one_bar = known and int(after[:3]) - int(before[:3]) == bars and after[3:] == before[3:]
+            say("YES" if one_bar else "NO" if known else "?", f"one wheel click {way} is one bar", f"{before!r}, then {after!r}")
+            if not one_bar:
+                break
+        say("YES" if self.light(0x5E) == 0 else "NO", "the wheel leaves Logic standing still")
 
 
 def reconnect(line):
