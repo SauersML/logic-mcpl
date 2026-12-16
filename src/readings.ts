@@ -17,6 +17,14 @@ export function once(shows: string): string {
   return words !== undefined && basic(own!) === basic(again!) ? words : shows;
 }
 
+/**
+ * Whether Logic's list may show a slider wrongly until it is turned there: "446 Hz Hz" when the plug-in has 9000. If a plug-in calls a
+ * knob logarithmic, the list takes its place evenly when it opens, and logarithmically once it is turned, and writes the words that
+ * belong to the logarithmic one [measured in 13.0.1 with Patina, against the values in the saved song]. Which knobs those are, Logic
+ * doesn't tell. All that we have seen count in Hz or seconds, and have their unit twice.
+ */
+export const mayBeFalse = (shows: string): boolean => once(shows) !== shows && ['hz', 's'].includes(read(shows)?.unit ?? '');
+
 /** Undefined if it isn't a number with perhaps a unit behind it: "Square", "1/8", "2:1 Soft". */
 export function read(shows: string): Reading | undefined {
   const text = once(shows).trim().replace(/[−–]/g, '-');

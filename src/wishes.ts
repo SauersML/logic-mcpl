@@ -16,6 +16,8 @@ export interface Turning<S extends Stand> {
   step?: number;
   /** Turns it, and says how it stands then: undefined if Logic didn't say. Rejects if nothing was moved. */
   turn(place: number): Promise<S | undefined>;
+  /** What it shows now may be false, until it has been turned. So it is turned in any case, and is never put back, for nobody knows where it was. */
+  doubtful?: boolean;
   /** Why it may not be moved now, asked before each turn. From then on it stays where it is, and isn't put back either. */
   halt?(): string | undefined;
 }
@@ -27,6 +29,8 @@ export interface Fulfilled<S> {
   done: boolean;
   /** It never did, so the knob was put back. */
   back?: true;
+  /** It never did, and is still at `after`, because nobody knows where it was before. */
+  left?: true;
   /** Logic didn't answer a move, so where the knob is now is unknown. */
   unknown?: true;
   /** Why it was left on its way, at `after`. */
@@ -34,6 +38,9 @@ export interface Fulfilled<S> {
   /** Words that Logic showed on the way. */
   saw: string[];
 }
+
+/** Nothing was turned, and only because of this one knob or of what was wished for it. Others can go on. */
+export class NotThisKnob extends Error {}
 
 /** So that a list of words without end has one. */
 const MOST_LOOKS = 60;
@@ -47,9 +54,9 @@ const DULL = 10;
  * knob goes to the closest number there is; for a wish in words, which has no
  * closest one, it goes back to where it was.
  */
-export async function fulfil<S extends Stand>({ now: before, step: steps, turn, halt }: Turning<S>, wish: string, cancelled?: AbortSignal): Promise<Fulfilled<S>> {
+export async function fulfil<S extends Stand>({ now: before, step: steps, turn, halt, doubtful }: Turning<S>, wish: string, cancelled?: AbortSignal): Promise<Fulfilled<S>> {
   const saw: string[] = [];
-  if (fits(before.shows, wish)) return { before, after: before, done: true, saw };
+  if (!doubtful && fits(before.shows, wish)) return { before, after: before, done: true, saw };
   let after: S | undefined = before;
   let begun = false;
   let halted: string | undefined;
@@ -70,14 +77,18 @@ export async function fulfil<S extends Stand>({ now: before, step: steps, turn, 
   };
   const lost = (): Fulfilled<S> => ({ before, after, done: false, ...halted ? { halted } : { unknown: true }, saw });
   const granted = (): Fulfilled<S> => ({ before, after, done: true, saw });
-  const back = async (): Promise<Fulfilled<S>> => (await move(before.place) && after?.shows === before.shows ? { before, after, done: false, back: true, saw } : lost());
+  const back = async (): Promise<Fulfilled<S>> => (doubtful ? { before, after, done: false, ...begun ? { left: true } : { back: true }, saw } : await move(before.place) && after?.shows === before.shows ? { before, after, done: false, back: true, saw } : lost());
   const done = () => after !== undefined && fits(after.shows, wish);
 
   const percent = /^\s*(\d+(?:\.\d+)?)\s*%\s+of\s+(?:its|the)\s+(?:way|range)\s*$/i.exec(wish)?.[1];
   if (percent !== undefined) return await move(Math.min(1, Number(percent) / 100)) ? granted() : lost();
 
   const goal = read(wish), unit = read(before.shows)?.unit;
-  if (goal?.unit && unit && goal.unit !== unit) throw new Error(`It shows ${quoted(before.shows, 40)}, and ${quoted(wish, 40)} has another unit. Nothing was turned.`);
+  if (goal?.unit && unit && goal.unit !== unit) throw new NotThisKnob(`It shows ${quoted(before.shows, 40)}, and ${quoted(wish, 40)} has another unit. Nothing was turned.`);
+  if (fits(before.shows, wish)) { // only a doubtful one gets here: what it shows belongs to this place, but only once it is turned there
+    if (!await move(before.place)) return lost();
+    if (done()) return granted();
+  }
   let start = before;
   if (!read(before.shows)) {
     if (goal) { // perhaps "Off" at the end of a row of numbers: they begin right beside it
