@@ -164,6 +164,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     const tempo = round(wanted[0]!.bpm);
 
     let seen = await ui.front().catch(untouched);
+    if (seen.background) untouched(new Error("Logic is in the background. It can save a new song only while it is in front, and it isn't brought there"));
     const old = openNow(seen);
     /** What is different by now, whatever comes next. */
     let closed = '';

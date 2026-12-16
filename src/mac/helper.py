@@ -225,8 +225,28 @@ def condition(mac, greeters):
 PRESSES = ("menu", "track", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
 
 
+NOT_LOGIC = ("check", "offer")  # these never ask Logic
+
+
 def answer(windows, order, greeters):
-    """What to say to one order about Logic's windows."""
+    """What to say to one order about Logic's windows. All of them come through here, so here Logic is kept in the background."""
+    if order["do"] in NOT_LOGIC:
+        return done(windows, order, greeters)
+    beside(windows.remember)
+    said = done(windows, order, greeters)
+    beside(windows.stay)
+    return said
+
+
+def beside(what):
+    """Does it, and prints what goes wrong: that must never cost anybody their answer."""
+    try:
+        what()
+    except Exception:
+        traceback.print_exc()
+
+
+def done(windows, order, greeters):
     try:
         if order["do"] == "check":
             return {"result": condition(windows.mac, greeters)}
@@ -358,7 +378,11 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
     def look():  # beside the MIDI, because Logic may take seconds to answer
         windows = Windows(mac, leaving.is_set)
         while not leaving.is_set():
-            order = orders.get()
+            try:
+                order = orders.get(timeout=0.3 if windows.watching() else None)
+            except queue.Empty:
+                beside(windows.stay)
+                continue
             tell(id=order["id"], **answer(windows, order, greeters))
 
     threading.Thread(target=look, daemon=True).start()

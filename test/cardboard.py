@@ -131,7 +131,7 @@ class CardboardMac:
     def __init__(self):
         self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow, self.sees = [], 0, [1], [77], False, [], [77], True
         self.quiet, self.questions, self.up = 0.0, 0, []  # `up`: the menus that are open on the screen
-        self.other = {"AXFrontmost": False}  # another program, with the number 5
+        self.other, self.person = {"AXFrontmost": False}, False  # another program, with the number 5, and whether a person has just chosen another
         self.keys, self.last_key, self.keyed, self.may_type = [100, 200], 60.0, lambda key, flags: None, True  # `keyed`: what Logic does with a key
         self.logic = {
             "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [
@@ -233,12 +233,21 @@ class CardboardMac:
     def logics(self):
         return self.pids
 
+    def is_logic(self, pid):
+        return pid in self.pids
+
     def bring(self, app):
-        """Only one program can be in front."""
-        self.pressed.append("to the front" if app is self.logic else "the other to the front")
-        other = self.other if app is self.logic else self.logic
-        app.get("comes", lambda: (app.update(AXFrontmost=True), other.update(AXFrontmost=False)))()
+        """Only one program can be in front, and Logic must never be put there."""
+        assert app is not self.logic, "something brings Logic to the front"
+        self.pressed.append("the other to the front")
+        app.get("comes", lambda: (app.update(AXFrontmost=True), self.logic.update(AXFrontmost=False)))()
         return self.error
+
+    def on_top(self):
+        return [self.pids[0], 5] if self.logic["AXFrontmost"] is True else [5, *self.pids]
+
+    def chosen(self, home):
+        return self.person
 
     def front_program(self):
         return self.pids[0] if self.logic["AXFrontmost"] else 5 if self.other["AXFrontmost"] else None

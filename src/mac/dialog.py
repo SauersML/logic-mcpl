@@ -215,8 +215,9 @@ def choose(windows, button, called, wanted, unfold=None, opens=None, finds=None)
     # Another error says nothing: one such button gave an error, and its menu was open [measured].
     menu, items, item, why = None, [], None, ""
     try:
-        for _ in range(20):
-            windows.sleep(0.2)
+        for wait in (0, *[0.01] * 30, *[0.1] * 37):  # behind another program it is there at once, and closes by itself within 0.7 s [measured]
+            if wait:
+                windows.sleep(wait)
             menu = finds() or menu
             items = mac.get(menu, "AXChildren") or [] if menu else []
             if items:

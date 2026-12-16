@@ -31,6 +31,7 @@ import { SimSongs } from './songs.js';
 import { plain, squeeze } from './squeeze.js';
 
 const QUARTER = 960; // Logic's ticks
+const BEHIND = "while Logic is in the background, and it isn't brought to the front for that";
 
 export interface SimNote {
   /** Ticks from bar 1. */
@@ -183,12 +184,10 @@ export class SimLogic {
   /** Menu items that are greyed out, such as "File > Save". */
   readonly grey = new Set<string>();
 
-  /** Another program is in front, and somebody is at the Mac or not. Then Logic greys out what saves [measured]. */
-  behind?: 'quiet' | 'busy';
-  /** Logic was brought to the front, and the other program hasn't come back yet. */
-  brought = false;
-  /** The other program doesn't come back. */
-  shy = false;
+  /** Another program is in front. Then Logic greys out what saves [measured]. */
+  behind = false;
+  /** Logic has come to the front by itself, and the other program doesn't come back. */
+  stays = false;
 
   /** Which parts of the window are open. Only one of them at a time [guess]. */
   readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'List Editors': false, 'Smart Controls': false };
@@ -295,13 +294,7 @@ export class SimLogic {
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
       ui: {
         front: async () => this.look(), menu: (path, seen) => this.menu(path, seen),
-        back: async () => {
-          if (!this.brought) return undefined;
-          this.brought = false;
-          if (this.shy) return "Logic was brought to the front for this and is still there: the program that was in front before doesn't come back by itself.";
-          this.behind = 'quiet';
-          return undefined;
-        },
+        back: async () => (this.stays ? "Logic came to the front by itself and is still there: the program that was there before doesn't come back." : undefined),
         tracks: async (seen) => {
           if (this.front.dialog) throw new Error('A dialog is open in Logic');
           return this.list(seen);
@@ -322,7 +315,7 @@ export class SimLogic {
           this.mustBeInFront(seen);
           const track = this.selected, { name: old, unnamed } = track;
           if (this.tracks.indexOf(track) + 1 !== number || old !== name) throw new Error(`Track ${number} "${name}" isn't the selected one. Nothing was changed.`);
-          if (this.behind) this.comeForward("A track's name can't be written", 'Nothing was changed.');
+          if (this.behind) throw new Error(`A track's name can't be written ${BEHIND}. Nothing was changed.`);
           this.clock.after(200, () => {
             if (this.deaf.has('rename')) return;
             Object.assign(track, { name: to, unnamed: false }); // that a sound leaves such a name alone is a [guess]
@@ -906,7 +899,7 @@ export class SimLogic {
 
   private look(): Front {
     if (this.gone) throw new Error('Logic is not running.');
-    return this.front.typing ? { typing: true } : { ...this.front };
+    return this.front.typing ? { typing: true } : { ...this.front, ...this.behind && { background: true } };
   }
 
   private mustBeInFront(seen: Front): void {
@@ -924,10 +917,7 @@ export class SimLogic {
     const name = path.join(' > ');
     const item = this.items().find((one) => one.path.join(' > ') === name);
     if (!item) throw new Error(`Logic has no menu item ${name}. Nothing was pressed.`);
-    if (this.behind && this.isGrey(name)) {
-      this.comeForward(`The menu item ${name} is greyed out`, 'Nothing was pressed.');
-    }
-    if (!item.on || this.isGrey(name)) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
+    if (!item.on || this.isGrey(name)) throw new Error(`The menu item ${name} is greyed out${this.behind ? ` ${BEHIND}` : ''}. Nothing was pressed.`);
     const does: Record<string, () => void> = {
       'Track > New Software Instrument Track': () => this.addTrack(),
       'Track > New Audio Track': () => this.addTrack('audio'),
@@ -1041,16 +1031,9 @@ export class SimLogic {
     this.did('Transpose', () => by(-1));
   }
 
-  /** Behind another program some things can't be done. If nobody is at the Mac, Logic comes to the front for them. */
-  private comeForward(why: string, nothing: string): void {
-    if (this.behind === 'busy') throw new Error(`${why} while another program is in front, and Logic only comes to the front when nobody has touched this Mac for 10 seconds. ${nothing}`);
-    this.behind = undefined;
-    this.brought = true;
-  }
-
   /** Without a selected track everything under Track is grey, and without an audio track the import of audio [both measured]. */
   private isGrey(name: string): boolean {
-    return this.grey.has(name) || (this.behind !== undefined && name.startsWith('File > Save')) || (name === 'File > Import > Audio File…' && !this.tracks.some(({ kind }) => kind === 'audio'))
+    return this.grey.has(name) || (this.behind && name.startsWith('File > Save')) || (name === 'File > Import > Audio File…' && !this.tracks.some(({ kind }) => kind === 'audio'))
       || (name.startsWith('Track > ') && this.tracks.length > 0 && !this.tracks.includes(this.selected));
   }
 
