@@ -235,3 +235,21 @@ test('our own fader move is told apart from everyone else’s', () => {
   logic('e2 40 3e');
   assert.equal(heard.at(-1), '2: 8000 not ours', 'too late to be an echo');
 });
+
+test('a press that can move the strips on to other tracks counts as a new layout, even if Logic stays silent', () => {
+  const { surface, time } = desk();
+  const presses = [
+    ...(['bankLeft', 'bankRight', 'channelLeft', 'channelRight'] as const).map((button) => () => surface.press(button)),
+    () => surface.pressStrip('select', 3),
+  ];
+  for (const press of presses) {
+    const before = surface.layout;
+    press();
+    assert.equal(surface.layout, undefined);
+    time.ms += 2000;
+    assert.notEqual(surface.layout, before);
+  }
+  const before = surface.layout;
+  surface.press('play');
+  assert.equal(surface.layout, before);
+});
