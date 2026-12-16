@@ -32,7 +32,7 @@ The names of sounds come from Logic's own files: on a computer without Logic, yo
 
 You need a Mac with Logic Pro 13.0.1 (no other version has been tried), set to English, the same Node, and `python3`, which comes with Apple's command line tools. Use the same command without `--pretend`: it opens its MIDI ports in Logic at once. Then ask for `logic_check`, which says what is still closed and how you open it.
 
-**Let your client wait 15 minutes for an answer.** In the real Logic, `logic_write_part` takes as long as the music up to the part's last bar, because it is played in live. `logic_open_patina_song`, `logic_automate`, `logic_bounce` and `logic_play_through` can take minutes. Many clients give up sooner, `@animalabs/mcpl-core` after 30 seconds if you say nothing. The server may still be at work then: look with `logic_look` before you ask again.
+**Let your client wait 15 minutes for an answer.** In the real Logic, `logic_write_part` takes about 20 seconds. `logic_open_patina_song`, `logic_automate`, `logic_bounce` and `logic_play_through` can take minutes. Many clients give up sooner, `@animalabs/mcpl-core` after 30 seconds if you say nothing. The server may still be at work then: look with `logic_look` before you ask again.
 
 ## What it looks like
 
@@ -45,7 +45,7 @@ swing 58 1/8
 1-8 hat   | x:80 x:50 x:80 x:50 x:80 x:50 x:80 x:50 |
 ```
 
-In the real Logic, you hear the part as it is played in. The pretended one answers:
+The answer:
 
 > 104 notes are on track 1 "Drums", bars 1-8: one region, which opens in the Piano Roll. They were not played.
 
@@ -59,9 +59,9 @@ Chords go by name, `1-8 | {Dm7} _ _ . {Dm7}' . . . |`, and swells, bends and vib
 
 The pretended Logic is made from public documentation and measurements, so the real one can still surprise us. In a real Logic Pro 13.0.1:
 
-- **Done there by this server:** connect, see where the playhead stands, and find commands and sounds, which only reads Logic's files. Its window reader has read three tracks, started by a script of ours.
-- **Open to you, but not tried yet:** see the tracks, and the song as a map; show the piano roll or the Mixer; make a new song; write a part, played in live while Logic records; play, stop and record; set volume, pan, mute and solo; play the song through for its levels; bounce; save.
-- **Built, but locked until we have tried it:** a track's sound and its name, effects, also taken out again if your agent put them there, one room or echo for several tracks, the knobs of plug-ins, volume, pan and knobs that move during the song, notes put in without playing them or read back as text, some bars of a part written anew, taking back a track that your agent has made, a play-through from a later bar than the first, audio files, Patina songs, and Logic's other menu commands.
+- **Done there by this server,** in a drum piece on seven tracks of Patina: make a song with its markers; add tracks; choose an instrument and turn its knobs; write the parts without playing them; set volume and pan; see the tracks, and the song as a map with a picture; show the piano roll and the Mixer; save, but not yet a new song by itself; find commands and sounds.
+- **Open to you, but not tried yet:** play, stop and record; mute and solo; play the song through for its levels; bounce.
+- **Built, but locked until we have tried it:** a track's name, effects, also taken out again if your agent put them there, one room or echo for several tracks, volume, pan and knobs that move during the song, notes read back as text, some bars of a part written anew, taking back a track that your agent has made, a play-through from a later bar than the first, audio files, Patina songs, and Logic's other menu commands.
 - **Not possible anywhere yet:** taking out a send, or an effect that your agent hasn't put there itself; correcting an automation line; changing the tempo of a song that is there.
 
 It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way for the server to speak first, so your agent hears it when you record or change something. With an ordinary MCP client the news waits for its next look.

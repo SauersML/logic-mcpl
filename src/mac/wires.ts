@@ -127,7 +127,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       tell({ id: asks, ...order });
     });
   };
-  /** What nobody has tried in the real Logic yet is only for whoever tries it: LOGIC_MCPL_UNTRIED=sound,notes. With --pretend everything is there. */
+  /** What nobody has tried in the real Logic yet is only for whoever tries it: LOGIC_MCPL_UNTRIED=effects,read. With --pretend everything is there. */
   const untried = new Set((process.env.LOGIC_MCPL_UNTRIED ?? '').split(','));
   const pick = (seen: Control[], path: string) => ask<'pressed' | 'unknown'>({ do: 'pick', seen, path }, 'unknown');
   const ui: UiWire = {
@@ -165,7 +165,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     ...(untried.has('lane') && { lane: async (seen: Front, parameter: string, plugin?: string, slot?: number) => (await ask<string | null>({ do: 'lane', seen, parameter, plugin, slot })) ?? undefined }),
     photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
     // slots.py and logic_sound.
-    ...(['sound', 'knobs', 'turn', 'effects'].some((one) => untried.has(one)) && { strip: {
+    strip: {
       look: (seen) => ask<Strip>({ do: 'strip', seen }),
       insert: (seen, slot, item) => ask<'pressed' | 'unknown'>({ do: 'insert', seen, slot, item }, 'unknown'),
       load: (seen, slot, item) => ask<Loaded>({ do: 'load', seen, slot, item }, { took: 'unknown' }),
@@ -174,14 +174,12 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       // Its remove: true, which needs `effects` as well. The word `remove` is logic_remove_part's.
       ...(untried.has('out') && { remove: (seen: Front, slot: { track: string; effects: string[]; at: number }) => ask<'pressed' | 'unknown'>({ do: 'remove', seen, slot }, 'unknown') }),
       // plug_in.py and logic_plugin.
-      ...((untried.has('knobs') || untried.has('turn')) && { knobs: (seen: Front, slot: PlugInSlot, how?: PlugInLook) => ask<PlugInKnobs>({ do: 'knobs', seen, slot, ...how }) }),
-      ...(untried.has('turn') && {
-        turn: (seen: Front, track: string, knob: { name: string; row: number }, to: number | string | boolean) => ask<{ knob?: PlugInKnob }>({ do: 'turn', seen, track, knob, to }, {}),
-        still: (seen: Front, track: string, knob: { name: string; row: number }) => ask<{ knob: PlugInKnob }>({ do: 'still', seen, track, knob }),
-        shut: (seen: Front, track: string, drawn: boolean) => ask<void>({ do: 'shut', seen, track, drawn }),
-      }),
-    } satisfies StripUi }),
-    // sends.py and logic_send, which needs `effects` too, and `turn` for the room's Dry. runs/slots/try_send.py asks the real Logic what a send looks like.
+      knobs: (seen, slot, how) => ask<PlugInKnobs>({ do: 'knobs', seen, slot, ...how }),
+      turn: (seen, track, knob, to) => ask<{ knob?: PlugInKnob }>({ do: 'turn', seen, track, knob, to }, {}),
+      still: (seen, track, knob) => ask<{ knob: PlugInKnob }>({ do: 'still', seen, track, knob }),
+      shut: (seen, track, drawn) => ask<void>({ do: 'shut', seen, track, drawn }),
+    } satisfies StripUi,
+    // sends.py and logic_send, which needs `effects` too. runs/slots/try_send.py asks the real Logic what a send looks like.
     ...(untried.has('sends') && { sends: {
       look: (seen, track) => ask<Send[]>({ do: 'sends', seen, track }),
       buses: (seen, track) => ask<{ bus: string; to?: string }[]>({ do: 'buses', seen, track }),
@@ -195,12 +193,12 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       press: (seen, which) => ask<'pressed' | 'unknown'>({ do: 'push', seen, which }, 'unknown'),
       // It worked by hand with eight stems. Until logic_import_audio itself has been tried in the real Logic, it is only offered with --pretend.
       ...(untried.has('import') && { file: pick }),
-      // logic_write_part, onto a track that is there. By hand it worked with eight notes [measured].
-      ...(untried.has('notes') && { midiFile: pick }),
+      // logic_write_part. It brings the notes in without playing them.
+      midiFile: pick,
       // by_path.py: the same by the whole path, for both. It presses keys, and what they open nobody has read in the real Logic yet.
       ...(untried.has('path') && { byPath: (seen: Control[], path: string) => ask<'pressed' | 'unknown' | 'no'>({ do: 'path', seen, path }, 'unknown') }),
     },
-    // presets.py, for logic_open_patina_song. That tool is made of others, so it is only there with sound,notes,patina.
+    // presets.py, for logic_open_patina_song.
     ...(untried.has('patina') && { offer: (sound: string, plugIn: { name: string }, song: string) => ask<Offered>({ do: 'offer', sound, plug_in: plugIn.name, inside: ['logic-mcpl', song] }) }),
     // logic_do.
     ...(untried.has('do') && { more: { menus: (seen: Front, only?: string[]) => ask<MenuBar>({ do: 'menus', seen, only }) } }),

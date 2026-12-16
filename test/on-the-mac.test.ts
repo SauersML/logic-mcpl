@@ -14,7 +14,7 @@ const path = fileURLToPath(new URL('./pad-and-sub', import.meta.url));
 const TWO_BARS = 13_440;
 
 test('with nothing but what the Mac has, a Patina song gets its sounds, faders and notes, and what is missing is named', async () => {
-  const [whole, bytes, asThere] = await Promise.all([readPatina(path), midiAt(join(path, 'song.mid')), onTheMac('sound,notes,patina')]);
+  const [whole, bytes, asThere] = await Promise.all([readPatina(path), midiAt(join(path, 'song.mid')), onTheMac('patina')]);
   // In a real song somebody comes in late, and what brings notes to a later bar here may be missing there.
   const file = later(bytes, 'sub', TWO_BARS), patina = { ...whole, bars: whole.bars + 2 };
   let logic!: SimLogic;
@@ -46,9 +46,9 @@ test('with nothing but what the Mac has, a Patina song gets its sounds, faders a
   await hangUp();
 });
 
-// What somebody has who just installs it, what the first trials open, what a Patina song needs, and where the playhead can be moved.
-for (const untried of ['', 'sound,notes', 'sound,notes,patina', 'notes,playhead']) {
-  test(`${untried ? `with ${untried} open` : 'with every lock closed'}, a part that is written for bar 5 sounds in bar 5`, async () => {
+// What somebody has who just installs it, and where the playhead can be moved.
+for (const untried of ['', 'playhead']) {
+  test(`${untried ? `with ${untried} open` : 'with every lock closed'}, a part that is written for bar 5 sounds in bar 5, and nothing is played`, async () => {
     const asThere = await onTheMac(untried);
     let logic!: SimLogic;
     const { ask, hangUp } = await together('mcpl', { tracks: ['Drums', 'Keys'], tempo: 90 }, undefined, (one) => {
@@ -60,7 +60,7 @@ for (const untried of ['', 'sound,notes', 'sound,notes,patina', 'notes,playhead'
     const [track, ...more] = logic.tracks.filter(({ notes }) => notes.length);
     assert.ok(track && !more.length, said);
     assert.deepEqual(track.notes.map(({ at, pitch }) => [Math.round(at / 960), pitch]), [[16, 60], [17, 64], [18, 67], [19, 72]], said);
-    if (untried.includes('notes')) assert.deepEqual(logic.scores.map(({ bar }) => bar), [untried.includes('playhead') ? 5 : 1], said);
+    assert.deepEqual(logic.scores.map(({ bar }) => bar), [untried ? 5 : 1], said);
     await hangUp();
   });
 }
@@ -73,13 +73,13 @@ test('what logic_write_part says of itself is so where it is said', async () => 
     return [/new tracks; logic_sound gives it another\. /, / take logic_automate; the expression line /, / each new region begins at bar 1, with silence before the notes: /].map((one) => one.test(text));
   };
   assert.deepEqual(await says(), [true, true, false]);
-  assert.deepEqual(await says(await onTheMac('notes')), [false, false, true]);
-  assert.deepEqual(await says(await onTheMac('sound,notes')), [true, false, true]);
-  assert.deepEqual(await says(await onTheMac('notes,playhead')), [false, false, false]);
+  assert.deepEqual(await says(await onTheMac('')), [true, false, true]);
+  assert.deepEqual(await says(await onTheMac('playhead')), [true, false, false]);
+  assert.deepEqual(await says(await onTheMac('playhead,lane')), [true, true, false]);
 });
 
 test('on the Mac, bars are only written anew where the Drag mode can be read', async () => {
-  for (const [untried, there] of [['notes,read', false], ['notes,read,drag', true]] as const) {
+  for (const [untried, there] of [['read', false], ['read,drag', true]] as const) {
     const { about, hangUp } = await together('mcpl', undefined, undefined, await onTheMac(untried));
     assert.equal(/say which with `replace`/.test(await about('logic_write_part')), there, untried);
     await hangUp();

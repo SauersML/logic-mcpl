@@ -27,22 +27,12 @@ test('what nobody has tried in the real Logic is there only for whoever tries it
     const { ui, close } = await cardboard();
     process.env.LOGIC_MCPL_UNTRIED = before;
     close();
-    return [canLay(ui) && 'a whole song', ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.strip?.add && 'effects', ui!.strip?.remove && 'out', ui!.rename && 'rename', ui!.dialog?.file && 'import', ui!.dialog?.midiFile && 'notes', ui!.offer && 'patina', ui!.events && 'read', ui!.tracksBehind && 'remove', ui!.drag && 'drag', ui!.playhead && 'playhead'].filter(Boolean).join();
+    return [ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.strip?.turn && 'turn', ui!.dialog?.midiFile && 'notes', canLay(ui) && 'a whole song', ui!.offer && 'patina', ui!.strip?.add && 'effects', ui!.strip?.remove && 'out', ui!.sends && 'sends', ui!.dialog?.file && 'import', ui!.more && 'do', ui!.events && 'read', ui!.tracksBehind && 'remove', ui!.drag && 'drag', ui!.rename && 'rename', ui!.playhead && 'playhead', ui!.lane && 'lane'].filter(Boolean).join();
   };
-  assert.equal(await there(''), '');
-  assert.equal(await there('sound,import'), 'sound,import');
-  assert.equal(await there('do'), 'do');
-  assert.equal(await there('notes'), 'notes');
-  assert.equal(await there('patina'), 'patina');
-  assert.equal(await there('sound,notes'), 'sound,notes');
-  assert.equal(await there('sound,notes,patina'), 'a whole song,sound,notes,patina');
-  assert.equal(await there('read'), 'read');
-  assert.equal(await there('remove'), 'remove');
-  assert.equal(await there('rename'), 'rename');
-  assert.equal(await there('effects'), 'sound,effects');
-  assert.equal(await there('effects,out'), 'sound,effects,out');
-  assert.equal(await there('drag'), 'drag');
-  assert.equal(await there('playhead'), 'playhead');
+  const tried = 'sound,knobs,turn,notes';
+  assert.equal(await there(''), tried);
+  for (const one of ['effects', 'effects,out', 'sends', 'import', 'do', 'read', 'remove', 'drag', 'rename', 'playhead', 'lane']) assert.equal(await there(one), `${tried},${one}`);
+  assert.equal(await there('patina'), `${tried},a whole song,patina`);
 });
 
 test('a Drag mode that nobody can tell is undefined, as src/wires.ts has it', async () => {

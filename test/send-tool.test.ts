@@ -169,10 +169,10 @@ test('it finds every track again in a long song, and the strip of the bus confus
 });
 
 test('on a Mac it is there once its locks are open, and does the same', async () => {
-  const locked = await start(['Guitar'], await onTheMac('effects,turn'));
+  const locked = await start(['Guitar'], await onTheMac('effects'));
   assert.ok(!(await locked.offered()).includes('logic_send'));
   await locked.hangUp();
-  const { logic, ask, offered, hangUp } = await start(['Guitar', 'Piano'], await onTheMac('sends,effects,turn'));
+  const { logic, ask, offered, hangUp } = await start(['Guitar', 'Piano'], await onTheMac('sends,effects'));
   assert.ok((await offered()).includes('logic_send'));
   assert.match(await ask('logic_send', { to: ROOM, tracks: [{ ...GUITAR, db: -15 }] }), /Its Dry is at 0 %, so only the room comes out\. Track 1 "Guitar" sends -15\.0 dB to Bus 1\. Nobody has listened\.$/);
   assert.deepEqual(sends(logic), ['Bus 1 -15', '']);
