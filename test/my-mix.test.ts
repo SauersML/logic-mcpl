@@ -1,0 +1,61 @@
+/** The mix as logic_session shows it: what the desk can prove, and nothing else. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { together } from './together.js';
+
+/** The line of each track, without the level's picture. */
+const rows = (look: string) => look.split('\n').filter((line) => /^ *\d+ +"/.test(line)).map((line) => line.replace(/[▁▂▃▄▅▆▇█] +/u, '').replace(/ {2,}/g, '  ').trim());
+
+test('what was set is in the next look, and it is no news', async () => {
+  const { logic, ask, hangUp } = await together('mcpl', { tracks: ['Drums', 'Bass', { name: 'Keys', volumeDb: -7.3, pan: 12 }] });
+  assert.deepEqual(rows(await ask('logic_session')), ['1  "Drums"  0.0  C  selected', '2  "Bass"  0.0  C', '3  "Keys"  ≈-7.3  R12']);
+  await ask('logic_set_track', { number: 2, name: 'Bass', volumeDb: -6, pan: -20, mute: true });
+  const look = await ask('logic_session');
+  assert.equal(rows(look)[1], '2  "Bass"  -6.0  L20  muted');
+  assert.match(look, /≈ is our own estimate/);
+  assert.doesNotMatch(look, /Since you last looked/); // before, its own mute came back to it as news
+
+  // The person moves a fader. The next look has it.
+  await logic.clock.pass(3000);
+  logic.tracks[0]!.volumeDb = -3;
+  logic.tracks[0]!.pan = 5;
+  logic.show();
+  await logic.clock.pass(1000);
+  assert.equal(rows(await ask('logic_session'))[0], '1  "Drums"  ≈-3.0  R5  selected');
+  await hangUp();
+});
+
+test('out of the desk\'s view a level stays as it was last seen, with its age', async () => {
+  const { logic, ask, hangUp } = await together('mcp', { tracks: Array.from({ length: 12 }, (_, i) => `Part ${i + 1}`) });
+  await ask('logic_set_track', { number: 1, name: 'Part 1', volumeDb: -6 });
+  assert.match(rows(await ask('logic_session'))[0]!, /^1 {2}"Part 1" {2}-6\.0 {2}C {2}selected$/);
+  await ask('logic_set_track', { number: 12, name: 'Part 12', select: true });
+  await logic.clock.pass(60_000);
+  const look = rows(await ask('logic_session'));
+  assert.match(look[0]!, /-6\.0 {2}C {2}\(level seen \d+ s ago\)$/);
+  assert.match(look[11]!, /^12 {2}"Part 12" {2}0\.0 {2}C {2}selected$/);
+  await hangUp();
+});
+
+test('while Logic plays, automation may move the faders, so the last level from before stays', async () => {
+  const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', 'Bass'] });
+  await ask('logic_session');
+  await ask('logic_transport', { action: 'play' });
+  await logic.clock.pass(10_000);
+  logic.tracks[1]!.volumeDb = -20;
+  logic.show();
+  await logic.clock.pass(1000);
+  assert.match(rows(await ask('logic_session'))[1]!, /^2 {2}"Bass" {2}0\.0 {2}C {2}\(level seen 1\d s ago\)$/);
+  await ask('logic_transport', { action: 'stop' });
+  await logic.clock.pass(1000);
+  assert.equal(rows(await ask('logic_session'))[1], '2  "Bass"  ≈-20.0  C');
+  await hangUp();
+});
+
+test('no level is shown for a track that the desk can\'t tell from another', async () => {
+  // A row of twins, and one of them out of sight in Logic's window: the count disagrees.
+  const { ask, hangUp } = await together('mcp', { tracks: ['Kick', 'Same', { name: 'Same', volumeDb: -20, noHeader: true }, 'Same', 'Bass'] });
+  const look = await ask('logic_session');
+  assert.deepEqual(rows(look).map((row) => row.split('  ')[2]), ['0.0', '?', '?', '?']);
+  await hangUp();
+});
