@@ -128,10 +128,13 @@ const told = ({ name, bar, bars: long }: Lying, track: number, selected: boolean
 const same = (one: Lying, other: Lying) => one.it === other.it && one.on === other.on;
 const matches = (one: Region, other: Region) => one.name === other.name && one.track === other.track && one.start === other.start && one.end === other.end;
 
-/** What `ui` of the simulator does with it. */
-export const listWires = (list: SimList, open: () => boolean, may: (seen: Front) => void, clock: HandClock) => ({
+const COVERED = "Automation is shown over the tracks, and then Logic doesn't tell what lies there";
+
+/** What `ui` of the simulator does with it. `covered`: automation is shown, and then Logic doesn't tell the regions [measured]. */
+export const listWires = (list: SimList, open: () => boolean, may: (seen: Front) => void, clock: HandClock, covered: () => boolean) => ({
   regions: async (seen: Front, track?: number) => {
     may(seen);
+    if (covered()) throw new Error(COVERED);
     return list.regions(track);
   },
   events: async (seen: Front) => {
@@ -146,6 +149,7 @@ export const listWires = (list: SimList, open: () => boolean, may: (seen: Front)
   },
   choose: async (seen: Front, region: Region) => {
     may(seen);
+    if (covered()) throw new Error(`${COVERED}. Nothing was pressed.`);
     list.choose(region);
     return 'pressed' as const;
   },

@@ -6,6 +6,7 @@ import type { Part, Session, Track, Transport } from '../logic.js';
 import { takeTrack } from '../midi-in.js';
 import type { Mixer } from '../mixer.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
+import { automationAside } from '../panes.js';
 import { playPart, type Played } from '../play.js';
 import type { Tool } from '../server.js';
 import { MAY_GO_ON, outOfSight } from '../tracklist.js';
@@ -171,6 +172,12 @@ export function placePartTool(placing: Placing): Tool {
     const bytes = await placing.read(from).catch((error) => { throw new Error(`${quoted(from, 200)} can't be read: ${reasonOf(error)}`); });
     return { ...takeTrack(bytes, part), ...(bar !== undefined && { from: bar }) };
   };
+  const running = () => {
+    const { state } = placing.desk.transport;
+    return state === 'stopped' ? undefined : state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
+  };
+  const aside = automationAside(placing, running);
+
   return {
     name: 'logic_write_part',
     description: 'Write notes into the song, as a region that the person can open in the Piano Roll. They go onto an instrument track that is there, with its sound; '
@@ -194,17 +201,18 @@ export function placePartTool(placing: Placing): Tool {
       const title = wish.from === undefined ? undefined : wish.part;
       if (track !== undefined && name === undefined) throw new Error(`Track ${track} needs its name too, as a check. Nothing was done.`);
       const score = await read(wish).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
-      if (track !== undefined) return placeScore(score, title ?? name!, { number: track, name: name!, onTop }, placing, cancelled);
-      const { state } = placing.desk.transport;
-      if (state !== 'stopped') throw new Error(`${state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first'}. Nothing was done.`);
-      const why = await notYet(placing.ui);
-      if (why) throw new Error(`${why}. Nothing was done.`);
-      const added = await addTrack(placing, cancelled, placing.saw, placing.mixer);
-      if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No notes were written. Look at the track list before you try again, or there may be two.`);
-      const { number, name: called } = added.track;
-      if (called === undefined) throw new Error(`Track ${number} is new and empty, but Logic doesn't say what it is called. No notes were written.`);
-      return placeScore(score, name ?? title ?? called, { number, name: called }, placing, cancelled).catch((error: Error) => {
-        throw new Error(`${error.message.replace(/ Nothing was done\.$/, '')} Track ${number} ${quoted(called, 60)} is new.`);
+      return aside.during(async () => {
+        await aside.hide().catch((error) => { throw new Error(`${reasonOf(error)}. No notes were written.`); });
+        if (track !== undefined) return placeScore(score, title ?? name!, { number: track, name: name!, onTop }, placing, cancelled);
+        const why = running() ?? await notYet(placing.ui);
+        if (why) throw new Error(`${why}. Nothing was done.`);
+        const added = await addTrack(placing, cancelled, placing.saw, placing.mixer);
+        if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No notes were written. Look at the track list before you try again, or there may be two.`);
+        const { number, name: called } = added.track;
+        if (called === undefined) throw new Error(`Track ${number} is new and empty, but Logic doesn't say what it is called. No notes were written.`);
+        return placeScore(score, name ?? title ?? called, { number, name: called }, placing, cancelled).catch((error: Error) => {
+          throw new Error(`${error.message.replace(/ Nothing was done\.$/, '')} Track ${number} ${quoted(called, 60)} is new.`);
+        });
       });
     },
   };

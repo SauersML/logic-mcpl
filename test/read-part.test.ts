@@ -26,6 +26,15 @@ test('a part that was played in is read back as it was written, can be written a
   await hangUp();
 });
 
+test('automation steps aside while the notes are read, and comes back', async () => {
+  const { logic, ask, read, hangUp } = await setUp();
+  await ask('logic_write_part', { part: PART });
+  logic.automation.shown = true;
+  assert.match(await read(2, 'Inst 2'), /bars 1-2: 8 notes\.\n\n/);
+  assert.equal(logic.automation.shown, true);
+  await hangUp();
+});
+
 test('some bars, a clean score, and every tick', async () => {
   const notes = [[0, 2862, 50], [23, 2843, 64], [1456, 1410, 66], [2850, 2857, 57], [5760, 960, 69]].map(([at, length, pitch]) => ({ at: at!, length: length!, pitch: pitch!, velocity: 51 }));
   const { read, hangUp } = await setUp({ tracks: [{ name: 'Steel Guitar', notes }, 'Bass'] });

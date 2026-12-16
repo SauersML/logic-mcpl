@@ -2,6 +2,7 @@ import { canList, lyingOn, notesOn } from '../event-list.js';
 import type { Listing } from '../event-list.js';
 import type { Session } from '../logic.js';
 import { meter } from '../notes.js';
+import { automationAside } from '../panes.js';
 import { heardIn, home, textOf } from '../print.js';
 import type { Tool } from '../server.js';
 import { findTrack, quoted } from '../view.js';
@@ -19,6 +20,11 @@ interface Args { track: number; name: string; bars?: string; round?: number; dru
 export { canList as canRead };
 
 export function readPartTool(ui: Listing, clock: Clock, session: () => Session, saw: Saw): Tool {
+  const running = () => {
+    const { state } = session().transport;
+    return state === 'stopped' ? undefined : state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
+  };
+  const aside = automationAside({ ui, clock }, running);
   return {
     name: 'logic_read_part',
     description: "Read the notes on a track, as the text that logic_write_part takes: pitches, lengths, velocities, pedal, bends and swells. So you can see what is there, change some of it, and write it again. "
@@ -38,12 +44,8 @@ export function readPartTool(ui: Listing, clock: Clock, session: () => Session, 
       time: { type: 'string', description: "The song's time signature, like 3/4. Only needed if the answer asks for it" },
     },
     required: ['track', 'name'],
-    run: async ({ track: number, name, bars, round = JITTER, drums, time: told }: Args, cancelled) => {
+    run: ({ track: number, name, bars, round = JITTER, drums, time: told }: Args, cancelled) => aside.during(async () => {
       const nothing = (error: unknown): never => { throw new Error(`${(error as Error).message.replace(/\.?( Nothing was \w+)?\.?$/, '')}. Nothing in the song was changed.`); };
-      const running = () => {
-        const { state } = session().transport;
-        return state === 'stopped' ? undefined : state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
-      };
       const now = running();
       if (now) nothing(new Error(now));
       const asked = bars === undefined ? undefined : rangeOf(bars);
@@ -59,6 +61,7 @@ export function readPartTool(ui: Listing, clock: Clock, session: () => Session, 
       if (timeSignature && told && told !== timeSignature) nothing(new Error(`The song is in ${timeSignature}, not in ${told}`));
       const time = timeSignature ?? told ?? nothing(new Error("Logic hasn't told which time signature the song has, and without it the bars can't be read right. Ask again with time, like \"4/4\" or \"3/4\". If you don't know it, ask the person"));
       const { bar } = await (async () => meter(time))().catch(nothing);
+      await aside.hide().catch(nothing);
       const lying = await lyingOn(ui, front, number, time).catch(nothing);
       if (!lying.length) return `${called} has no notes: nothing lies on it.`;
       const [begins, ends] = [Math.floor(lying[0]!.from / bar) + 1, Math.ceil(Math.max(...lying.map(({ to }) => to)) / bar)];
@@ -90,7 +93,7 @@ export function readPartTool(ui: Listing, clock: Clock, session: () => Session, 
         track.channels.length > 1 ? `The notes are on ${track.channels.length} MIDI channels, and the text has only one.` : '',
       ].filter(Boolean);
       return [`${called}, ${barsOf(from, to)}: ${heard.notes.length}${more} ${(more ? track : heard).notes.length === 1 ? 'note' : 'notes'}.${!asked && (last > to || !whole) ? ` There is more up to bar ${ends}.` : ''}`, '', text, ...(said.length ? ['', ...said.map((line) => `- ${line}`)] : [])].join('\n');
-    },
+    }),
   };
 }
 
