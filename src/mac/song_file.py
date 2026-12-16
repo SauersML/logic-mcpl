@@ -20,6 +20,10 @@ number is at 6 in the head, for some kinds with a second one at 10 and a third o
           Logic 13 writes 0x10400 there. In a song where these numbers were too small, Logic dropped the last tracks as it
           opened it, and put their regions on the first one. That it keeps all of them when the numbers are right is a [guess]:
           they are right in every song that Logic saved.
+    EvSq  with the number 8 in group 23: which list has the automation of a channel. Bit 0 at 15: there is some in it. A point
+          has at 0 what it belongs to, 0x50 for the strip, at 12 what it moves there, 7 for the volume, and at 8 the value, as
+          fine as the fader's. Logic goes straight from one point to the next [guess: straight in these values]. These lists
+          begin with the song, at tick 38400. That is bar 1, unless the song starts earlier.
 
 Logic 13 makes most bodies longer when it saves a song of an older Logic. The new bytes come at the end, and those named
 here stay where they were.
@@ -39,7 +43,8 @@ ROW = {OLDER: 56, LOGIC_13: 58}  # bytes in the row of a track
 # Songs of these versions were changed like this, opened in Logic 13.0.1, and sounded as they should [measured].
 WRITES = (OLDER,)
 MIXER, TRACKS, FOLDER, LISTS = 0x24, 4, 8, 23
-LAST = 0x3FFFFFFF  # the tick of the row that ends a list
+BEGIN, LAST = 38400, 0x3FFFFFFF  # the first tick of a list, and that of the row that ends it
+LINES = {"volume": (0x50, 7)}  # what can move along a line so far. Nobody has read yet which numbers pan, sends and plug-ins have
 FADER, PAN, MUTE, FINE, NAMED, NAME = 85, 89, 90, 116, 45, 158
 
 
@@ -82,7 +87,7 @@ class SongFile:
 
     def change(self, change):
         """Makes one change, a dictionary with `set`, the number of a `track` and perhaps its name, `called`. Returns what it was and what it is now."""
-        ways = {"fader": self.fader, "pan": self.pan, "mute": self.mute, "name": self.name}
+        ways = {"fader": self.fader, "pan": self.pan, "mute": self.mute, "name": self.name, "line": self.line}
         if change.get("set") not in ways:
             raise Refused(f"There is no change called {change.get('set')!r}")
         channel = self.channel(change["track"], change.get("called"))
@@ -179,6 +184,14 @@ class SongFile:
             if self.version == OLDER:
                 struct.pack_into("<I", head, 0, 0x10000 + 814 + 60 * rows)
 
+    def bar_1(self):
+        """Its tick in the lists of automation."""
+        song, arrangement = self.pieces[0], self.part("MSeq", TRACKS).body
+        early = u32(arrangement, after(arrangement, 16) + 60) - (u32(song.body, 384) - BEGIN) if song.kind == "Song" else -1  # by so much the arrangement is longer than the song from bar 1 on
+        if not 0 <= early < 8 * 3840:
+            raise Refused("Where its bar 1 is can't be worked out")
+        return BEGIN + early
+
     # Changing
 
     def fader(self, channel, db):
@@ -213,6 +226,36 @@ class SongFile:
         body[NAME:after(body, NAME)] = put(to)
         body[NAMED] |= 1
         return was, to
+
+
+    def line(self, channel, to):
+        """Draws a line anew between two places, both included; None is as far as it goes. The points that were there go, all others stay.
+        Places are ticks from bar 1, and values the fader's own, from 0 to 127. Without new points the old ones are only taken out."""
+        if to.get("of") not in LINES:
+            raise Refused(f"Only the {' and the '.join(LINES)} can move along a line yet")
+        part, knob = LINES[to["of"]]
+        first, last = -inf if to["from"] is None else to["from"], inf if to["to"] is None else to["to"]
+        places = [at for at, _ in to["points"]]
+        if any(type(at) is not int or at < 0 or not first <= at <= last for at in places) or places != sorted(set(places)):
+            raise Refused("The points of a line come one after the other, and none is outside of it")
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 127 for _, value in to["points"]):
+            raise Refused("A value on the line is outside of what the fader has")
+        records, bar_1 = [bytearray(r) for r in self.events(FOLDER)], self.bar_1()
+        mine = [r for r in records if len(r) == 80 and u32(r, 16) == channel.number]
+        if len(mine) != 1:
+            raise Refused(f"{text(channel.body, NAME)!r} has no list for automation yet. A line drawn on it in Logic, before the copy is made, makes one")
+        number = u32(mine[0], 32)
+        old = self.events(number)
+        def inside(point): return point[0] == part and u16(point, 12) == knob and first <= u32(point, 4) - bar_1 <= last
+        new = [struct.pack("<BxxxIIHxB", part, bar_1 + at, round(value * 2 ** 24), knob, 0) for at, value in to["points"]]
+        self.write(number, [point for point in old if not inside(point)] + new)
+        if new:
+            mine[0][15] |= 1
+            self.write(FOLDER, records)
+            head = self.part("MSeq", number).body
+            struct.pack_into("<I", head, after(head, 16) + 172, number)  # it isn't empty any more
+        def told(points): return [[u32(p, 4) - bar_1, u32(p, 8) / 2 ** 24] for p in points]
+        return told(filter(inside, old)), told(new)
 
 
 def text(body, at):

@@ -16,11 +16,12 @@ is described there and below [measured, if nothing else is said]. What isn't cer
     List 23/8 holds, for each channel, at 16, the list with its automation, at 32. A point has at 0 what it moves, 0x50 the
           strip and then slot by slot, at 12 which of its knobs, and at 8 the value, as fine as a fader's.
 
-Bar 1 begins at tick 38400 in every list, in every metre, but not in the arrangement: that begins with the song's start.
+Bar 1 begins at tick 38400 in every list with notes, in every metre. The arrangement and the lists with automation begin with the
+song's start, and that can be earlier.
 """
 import hashlib, struct
 from collections import Counter, defaultdict, namedtuple
-from math import isfinite, log10
+from math import inf, isfinite, log10
 from windows import Unread
 
 BAR_1, START, LAST = 38400, 34560, 0x3FFFFFFF
@@ -82,6 +83,7 @@ class Reading:
             raise Unread("Its file has no tracks where they are expected")
         ends = number(self.all[0][2], 384)
         self.begins = START + BAR_1 - ends + self.length(4)  # where bar 1 stands in the arrangement: not at its start if the song starts earlier
+        self.zero = self.begins - START + BAR_1  # and where in a list with automation
         self.unknown = set()
 
     def length(self, which):
@@ -89,7 +91,11 @@ class Reading:
 
     def rows(self, which):
         """The events of a list in group 23, each with the rows that belong to it."""
-        raw, out = self.events.get((23, which), b""), []
+        return self.grouped(self.events.get((23, which), b""))
+
+    @staticmethod
+    def grouped(raw):
+        out = []
         for i in range(0, len(raw) - 15, 16):
             if number(raw, i + 4) == LAST:
                 return out
@@ -110,6 +116,10 @@ class Reading:
             body = self.names.get((23, number(event, 32))) if event[0] == 0x20 and len(event) == 80 else None
             if body and (number(body, behind(body, 16) + 212, 2) + number(event, 20, 3)) % 0x10000:
                 return f"list 23/{number(event, 32)} belongs to row {number(event, 20, 3)}, but names another one"
+
+    def place(self, kind, which):
+        """Where a piece of a list in group 23 is among all pieces."""
+        return next(i for i in self.at[kind] if self.all[i][1][2] == 23 and number(self.all[i][1], 6) == which)
 
     def serials(self):
         """The number that each list has for itself, from both places where it stands."""
@@ -151,13 +161,13 @@ class Reading:
                 out["sends"].append({"send": slot + 1, "bus": number(raw, 20), "db": loud(number(raw, 24) / 2 ** 24)})
             elif number(raw, 0) == self.effect and len(raw) >= 172:
                 self.plug_in(raw, slot, out)
-        lines = defaultdict(bytes)
+        lines = defaultdict(list)
         for r in self.rows(folder[channel]) if channel in folder else []:
             if 0x50 <= r[0] < 0x60:
-                lines[r[0] - 0x50, number(r, 12, 2)] += r[:16]
+                lines[r[0] - 0x50, number(r, 12, 2)].append([number(r, 4) - self.zero, number(r, 8) / 2 ** 24])
         first = 1 if out["kind"] == "instrument" else 0
         def moves(part, knob): return "volume" if (part, knob) == (0, 7) else "strip" if part == 0 else "instrument" if part == first else f"effect {part - first}"
-        out["lines"] = [{"of": moves(*key), "knob": key[1], "points": len(all_) // 16, "print": hashlib.sha256(all_).hexdigest()[:12]} for key, all_ in sorted(lines.items())]
+        out["lines"] = [{"of": moves(*key), "knob": key[1], "points": all_} for key, all_ in sorted(lines.items())]
         return out
 
     def plug_in(self, raw, slot, out):
@@ -279,7 +289,41 @@ def all_but_the_name(body):
     return body[:45] + bytes([body[45] | 1]) + body[46:158] + body[behind(body, 158):]
 
 
+def span(change):
+    """From where to where a line is drawn anew, in ticks from bar 1."""
+    return -inf if change["to"]["from"] is None else change["to"]["from"], inf if change["to"]["to"] is None else change["to"]["to"]
+
+
+def beside_the_line(old, change):
+    """All other points stay. What a point has at 1 to 3, 14 and 15 nobody has read yet, and it isn't looked at in the new ones."""
+    channel, (first, last) = old.tracks[change["track"] - 1], span(change)
+    which = next(number(r, 32) for r in old.rows(8) if len(r) == 80 and number(r, 16) == channel)
+
+    def points(body):
+        rows = old.grouped(body)
+        return b"".join(r for r in rows if r[0] != 0x50 or number(r, 12, 2) != 7 or not first <= number(r, 4) - old.zero <= last) + body[sum(map(len, rows)):]
+
+    def flags(body):
+        return b"".join(r[:15] + bytes([r[15] | 1]) + r[16:] if change["to"]["points"] and number(r, 16) == channel else r for r in old.grouped(body)) + body[-16:]
+
+    def its_number(body):  # stands there once something was in the list
+        at = behind(body, 16) + 172
+        return body[:at] + bytes(4) + body[at + 4:] if number(body, at) == which else body
+
+    return {old.place("EvSq", which): points, old.place("EvSq", 8): flags, old.place("MSeq", which): its_number}
+
+
+def new_line(song, change):
+    """Point by point as it was asked for, and not as song_file.py says that it is."""
+    first, last = span(change)
+    for track in playing(song, change):
+        volume = next((one["points"] for one in track["lines"] if one["of"] == "volume"), [])
+        points = sorted([p for p in volume if not first <= p[0] <= last] + [[at, round(value * 2 ** 24) / 2 ** 24] for at, value in change["to"]["points"]], key=lambda p: p[0])
+        track["lines"] = [one for one in track["lines"] if one["of"] != "volume"] + ([{"of": "volume", "knob": 7, "points": points}] if points else [])
+
+
 KINDS = {
+    "line": Kind(beside_the_line, new_line),
     "fader": in_strip("faderDb", 85, 116, 117, 118, 119),
     "pan": in_strip("pan", 89),
     "mute": in_strip("muted", 90),

@@ -14,23 +14,33 @@ import { reasonOf } from './bounce.js';
 
 export interface Copies { folder: string; files: SongFiles; ui?: Pick<UiWire, 'front'> }
 
-/** `changes` makes of the tool's arguments what is to be changed, or throws. `more` are arguments that only make sense there. */
-export function alsoInCopy<Args extends object>(tool: Tool, { folder, files, ui }: Copies, changes: (args: Args) => Change[], more: Tool['args'] = {}): Tool {
+/** Does it in the song at this path, and says what has changed, to go on after "In "Try": ". `ready` comes right before the change: it rejects if Logic has that song open. */
+export type InCopy<Args> = (args: Args, path: string, ready: () => Promise<void>) => Promise<string>;
+
+/** For a tool whose arguments say already what is to be changed: `changes` makes that of them, or throws. */
+export function alsoInCopy<Args extends object>(tool: Tool, copies: Copies, changes: (args: Args) => Change[], more: Tool['args'] = {}): Tool {
+  return inCopy<Args>(tool, copies, async (args, path, ready) => {
+    const wanted = changes(args);
+    await ready();
+    const { changed } = await copies.files.change(path, wanted).catch((error: unknown) => { throw refused(reasonOf(error)); });
+    return changedText(changed);
+  }, { more });
+}
+
+/** As an answer, unless nobody knows how it ended. */
+export const refused = (why: string) => new Error(why.startsWith('Unknown: ') ? `${why}.` : `${why}. Nothing was changed.`);
+
+/** `more` are arguments that only make sense there, and `about` is what is different there. */
+export function inCopy<Args extends object>(tool: Tool, { folder, ui }: Copies, work: InCopy<Args>, { more = {}, about }: { more?: Tool['args']; about?: string } = {}): Tool {
   return {
     ...tool,
-    description: `${tool.description} With song, it's done in a closed copy that logic_copy has made, and Logic isn't touched.`,
+    description: `${tool.description} With song, it's done in a closed copy that logic_copy has made, and Logic isn't touched.${about ? ` ${about}` : ''}`,
     args: { ...more, ...tool.args, song: { type: 'string', minLength: 1, description: `Only for a copy that logic_copy has made and that isn't open in Logic: its name in ${folder}, or its whole path` } },
     duringTake: (args: Args & { song?: string }) => args.song !== undefined || !!tool.duringTake?.(args),
     run: async ({ song, ...args }: Args & { song?: string }, cancelled) => {
       if (song === undefined) return tool.run(args, cancelled);
       const path = songPath(folder, song), called = quoted(basename(path, '.logicx'), 100);
-      const wanted = changes(args as Args);
-      await closed(path, called, ui);
-      const { changed } = await files.change(path, wanted).catch((error: unknown) => {
-        const why = reasonOf(error);
-        throw new Error(why.startsWith('Unknown: ') ? `${why}.` : `${why}. Nothing was changed.`);
-      });
-      return `In ${called}: ${changedText(changed)} Nothing else in its file is different.`;
+      return `In ${called}: ${await work(args as Args, path, () => closed(path, called, ui))} Nothing else in its file is different.`;
     },
   };
 }

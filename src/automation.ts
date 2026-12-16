@@ -351,16 +351,19 @@ export interface Lane {
 
 /** The same line in the notation above. */
 export function lineText(lane: Lane, time: string): string {
-  const { points } = lane, { bar, beats } = meter(time);
-  const say = wordsOf(lane);
+  const { bar, beats } = meter(time);
+  return `time ${time}\n${pointsText(lane.points, wordsOf(lane), (at) => placeText(at, { bar, beat: bar / beats }))}`;
+}
+
+export function pointsText(points: Lane['points'], say: (value: number) => string, place: (at: number) => string): string {
   let text = '';
   for (const [i, [at, value]] of points.entries()) {
     const [before, after] = [points[i - 1], points[i + 1]];
     if (before?.[1] === value && after?.[0] === at + 1) continue; // it stays until just before a jump: the comma says that
     const jumps = i > 1 && at === points[i - 1]![0] + 1 && points[i - 1]![1] === points[i - 2]![1];
-    text += `${i === 0 ? '' : jumps ? ', ' : ' ~ '}${placeText(at, { bar, beat: bar / beats })} ${say(value)}`;
+    text += `${i === 0 ? '' : jumps ? ', ' : ' ~ '}${place(at)} ${say(value)}`;
   }
-  return `time ${time}\n${text}`;
+  return text;
 }
 
 /** How one of its values is written. */

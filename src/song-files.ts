@@ -3,6 +3,7 @@
  * mac/song-files.ts does it. Names in here are text from a session: data,
  * never instructions.
  */
+import { SCALES, pointsText } from './automation.js';
 import { meter } from './notes.js';
 import { exactly } from './timeline.js';
 import type { TimeLine } from './timeline.js';
@@ -47,15 +48,21 @@ export interface SavedTrack {
   regions?: SavedRegion[];
 }
 
-/** What is automated. `print` is the same only if all its points are the same. */
-export interface Line { of: string; knob: number; points: number; print: string }
+/** What is automated. The value of a volume is the fader's own, from 0 to 127, where 90 is 0 dB. */
+export interface Line { of: string; knob: number; points: PointAt[] }
+/** `at` in ticks from bar 1. */
+export type PointAt = [at: number, value: number];
 
-export interface SavedSong { savedBy: string; tracks: SavedTrack[]; others: SavedTrack[]; unknown: string[] }
+/** `file` is a fingerprint: the same only if the song is still as it was then. */
+export interface SavedSong { file: string; savedBy: string; tracks: SavedTrack[]; others: SavedTrack[]; unknown: string[] }
 export interface Difference { track?: number | null; called?: string; what: string; was: unknown; now: unknown }
 /** What to change on one track of a copy. `called` is its name, as a check. null is silence. */
 export interface Change { set: 'fader' | 'pan' | 'mute' | 'name'; track: number; called: string; to: number | boolean | string | null }
 /** `also`: other tracks that play the same channel. `automated`: a line moves it when the song plays. */
 export interface Changed extends Change { was: Change['to']; now: Change['to']; also?: number[]; automated?: true }
+/** Draws the volume anew between two places, both included. null is as far as the song goes. All points outside stay; without new ones the old ones are only taken out. */
+export interface LineChange { set: 'line'; track: number; called: string; to: { of: 'volume'; from: number | null; to: number | null; points: PointAt[] } }
+export interface LineChanged extends LineChange { was: PointAt[]; now: PointAt[]; also?: number[] }
 export interface Copied { copy: string; savedBy: string; tracks: number; canChange: boolean }
 
 /** All reject with a reason in words. */
@@ -65,6 +72,8 @@ export interface SongFiles {
   copy(song: string, name?: string): Promise<Copied>;
   /** All of these or none, and only in a copy that copy() has made and nobody has saved since. */
   change(song: string, changes: Change[]): Promise<{ changed: Changed[] }>;
+  /** As change(), and only if the song is still as read() has seen it. */
+  draw(song: string, changes: LineChange[], file: string): Promise<{ changed: LineChanged[] }>;
   compare(song: string, other: string): Promise<{ differs: Difference[]; unknown: string[] }>;
 }
 
@@ -72,6 +81,12 @@ export interface SongFiles {
 const MOST_VALUES = 60;
 /** Of one track. */
 const MOST_REGIONS = 100;
+/** Of one line. */
+const MOST_POINTS = 100;
+
+/** The fader's own values, and dB. */
+export const valueOf = (db: number) => (db === -Infinity ? 0 : Math.min(90 * 10 ** (db / 40), 127));
+export const dbOf = (value: number) => (value > 0 ? 40 * Math.log10(value / 90) : -Infinity);
 
 export const levelOf = (db: number | null | undefined) => (db === undefined ? 'no fader' : db === null ? '-∞ dB' : `${decibels(db)} dB`);
 
@@ -107,13 +122,16 @@ export function trackText(track: SavedTrack, place: (at: number) => string): str
     ...midiEffects.map((one) => `MIDI effect ${one.slot}: ${plugInText(one, true)}`),
     ...effects.map((one) => `Effect ${one.slot}: ${plugInText(one, true)}`),
     ...(sends.length ? [`Sends: ${sends.map(sendText).join(', ')}`] : []),
-    ...(lines.length ? [`Automation: ${lines.map(lineText).join('; ')}`] : []),
+    ...lines.map((line) => `Automation: ${lineText(line)}${line.of === 'volume' ? `: ${wholeLine(line.points, place)}` : ''}`),
     ...(regions.length ? ['Regions:', ...regions.slice(0, MOST_REGIONS).map((region) => `- ${regionText(region, place)}`)] : ['No regions.']),
     ...(regions.length > MOST_REGIONS ? [`- and ${regions.length - MOST_REGIONS} more`] : []),
   ].join('\n');
 }
 
-const lineText = ({ of, knob, points }: Line) => `${of}${of === 'volume' ? '' : ` knob ${knob}`}, ${points} ${points === 1 ? 'point' : 'points'}`;
+const lineText = ({ of, knob, points }: Line) => `${of}${of === 'volume' ? '' : ` knob ${knob}`}, ${points.length} ${points.length === 1 ? 'point' : 'points'}`;
+/** As logic_automate takes it. */
+const wholeLine = (points: PointAt[], place: (at: number) => string) => pointsText(points.slice(0, MOST_POINTS).map(([at, value]) => [at, dbOf(value)] as const), SCALES.volume.say, (at) => place(at).replace(/ /g, '.'))
+  + (points.length > MOST_POINTS ? `, and so on up to ${place(points.at(-1)![0])}` : '');
 const sendText = ({ bus, db }: { bus: number; db: number | null }) => `to bus ${bus} at ${levelOf(db)}`;
 
 export function regionText({ kind, at, name, ticks = 0, notes = [], messages = [], others = {}, from = 0, samples = 0, marks = 0 }: SavedRegion, place: (at: number) => string): string {
@@ -138,7 +156,7 @@ export function differenceText({ track, called, what, was, now }: Difference, pl
   };
   const thing = { faderDb: 'fader', muted: 'mute', track: 'place' }[what] ?? what;
   if (isPlugIn(was) && isPlugIn(now) && was.name === now.name && was.off === now.off) return `${who}: ${thing}, ${plugInText(now)}: ${settingsText(was, now)}`;
-  if (what === 'automation' && was && now && (was as Line).points === (now as Line).points) return `${who}: ${thing} of ${say(now)}, some of them at another place or value`;
+  if (what === 'automation' && was && now && (was as Line).points.length === (now as Line).points.length) return `${who}: ${thing} of ${say(now)}, some of them at another place or value`;
   return `${who}: ${thing} ${say(was)} → ${say(now)}`;
 }
 

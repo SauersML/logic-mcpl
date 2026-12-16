@@ -5,6 +5,7 @@ comes in, one goes out.
     {"do": "read", "song": PATH}                                    says what is in it. Any song
     {"do": "compare", "song": PATH, "with": PATH}                   says what differs
     {"do": "change", "song": PATH, "keep": FOLDER, "changes": [{"set": "fader", "track": 3, "called": "Bass", "to": -4}]}
+          With "file", from the answer of "read": only if the song is still as it was then.
 
 Only a copy that was made here is ever written to, and only as long as nobody else has saved it. A list in the folder `keep`
 says which ones are ours: each with its number on the disk and the fingerprint of the file as we left it. The song that was
@@ -96,7 +97,7 @@ def copy(song, keep, name=None):
     return {"copy": str(goal), "of": str(song), "savedBy": reading.saved_by, "tracks": len(reading.tracks) - 1, "canChange": reading.version in song_file.WRITES}
 
 
-def change(song, keep, changes, writes=song_file.WRITES):
+def change(song, keep, changes, writes=song_file.WRITES, file=None):
     song, folder = Path(song), inside(song)
     ours = last(keep, song)
     if ours is None:
@@ -105,11 +106,13 @@ def change(song, keep, changes, writes=song_file.WRITES):
     old = goal.read_bytes()
     if fingerprint(old) not in ours["files"]:
         raise Refused(f"{song.name} was saved by somebody since it was last changed here. It stays as it is. Make a copy of it, and change that")
+    if file is not None and fingerprint(old) != file:
+        raise Refused(f"{song.name} was changed just now, after it was looked at. Look again")
     if not isinstance(changes, list) or not changes:
         raise Refused("There is nothing to change")
-    file = song_file.SongFile(old, writes)
-    done = [file.change(c) for c in changes]
-    new = file.data()
+    paper = song_file.SongFile(old, writes)
+    done = [paper.change(c) for c in changes]
+    new = paper.data()
     wrong = song_reader.why_not(old, new, done)
     if wrong:
         raise Refused(f"The change didn't come out as it should: {wrong}")
@@ -190,7 +193,8 @@ def run(asked):
     if job == "change":
         return change(**asked)
     if job == "read":
-        return {"song": asked["song"], **load(asked["song"]).song()}
+        reading = load(asked["song"])
+        return {"song": asked["song"], "file": fingerprint(reading.data), **reading.song()}
     if job == "compare":
         a, b = load(asked["song"]).song(), load(asked["with"]).song()
         return {"song": asked["song"], "with": asked["with"], "differs": song_reader.compare(a, b), "unknown": sorted({*a["unknown"], *b["unknown"]})}

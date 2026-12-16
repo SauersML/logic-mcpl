@@ -70,8 +70,8 @@ def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),), lets=None):
             chunk = struct.pack("<III8sI", 24 + 4 * len(values), 1, len(values), b"GAMETSPP", 7) + struct.pack(f"<{len(values)}f", *values)
             head = put(172, (0, "I", 0x1A8 if new else 0x100), (6, "H", k), (120, "12s", title.encode()), (132, "4s", b"GAME"), (151, "B", role), (152, "I", len(chunk)))
             add("AuCU", head + chunk, 14, MIXER, strip, k + 2, more=16)
-        folder.append(put(80, (0, "B", 0x20), (16, "I", channel), (20, "H", i + 1), (23, "B", 0x89), (32, "I", moves), (39, "B", 0x88), (55, "B", 0x88), (71, "B", 0x88)))
-        lists.append((moves, "*Automation", [struct.pack("<BxxxIIHxB", 0x50, BAR_1 + at, round(value * 2 ** 24), 7, 0) for at, value in one.points], 0, channel, i + 1))
+        folder.append(put(80, (0, "B", 0x20), (15, "B", bool(one.points)), (16, "I", channel), (20, "H", i + 1), (23, "B", 0x89), (32, "I", moves), (39, "B", 0x88), (55, "B", 0x88), (71, "B", 0x88)))
+        lists.append((moves, "*Automation", [struct.pack("<BxxxIIHxB", 0x50, BAR_1 + starts + at, round(value * 2 ** 24), 7, 0) for at, value in one.points], 0, channel, i + 1))
         for n, region in enumerate(one.regions):
             place = START + (region[0] - 1) * BAR + starts
             row = [(4, "I", place), (16, "I", channel), (20, "H", i + 1), (23, "B", 0x89), (39, "B", 0x88), (55, "B", 0x8A), (71, "B", 0x88)]

@@ -105,6 +105,42 @@ class Changing(OnDisk):
         said = self.change(song, {"set": "fader", "track": 1, "to": 0}, {"set": "fader", "track": 2, "to": 0}, {"set": "mute", "track": 2, "to": False})["changed"]
         self.assertEqual([one.get("automated") for one in said], [None, True, None])
 
+    def line(self, song, track):
+        """The points of its volume."""
+        return next((one["points"] for one in song_copy.load(str(song)).song()["tracks"][track - 1]["lines"] if one["of"] == "volume"), [])
+
+    def test_a_line_is_drawn_over_an_old_one_and_the_rest_of_it_stays(self):
+        for starts in (0, 960):
+            with self.subTest(starts=starts):
+                self.setUp()
+                song = self.copied(starts=starts)
+                seen = song_copy.run({"do": "read", "song": str(song)})["file"]
+                self.assertEqual(self.line(song, 2), [[0, 90], [BAR, 45.25]])
+                line = {"set": "line", "track": 2, "called": "Bass", "to": {"of": "volume", "from": BAR - 1, "to": None, "points": [[BAR - 1, 45.5], [BAR, 0], [3 * BAR, 90]]}}
+                said = self.change(song, line, file=seen)
+                self.assertEqual((said["changed"][0]["was"], said["changed"][0]["now"]), ([[BAR, 45.25]], line["to"]["points"]))
+                self.assertNotIn("bytes", said)  # the file is longer now
+                self.assertEqual(self.line(song, 2), [[0, 90], *line["to"]["points"]])
+                self.refused("Look again", self.change, song, line, file=seen)
+
+    def test_the_first_line_on_a_track_two_at_once_and_all_out_again(self):
+        song = self.copied()
+        def line(first, last, *points): return {"set": "line", "track": 1, "called": "Keys", "to": {"of": "volume", "from": first, "to": last, "points": [list(p) for p in points]}}
+        self.change(song, line(0, 10, (0, 90), (10, 1.3)), line(10, 20, (10, 2.6), (20, 127)), {"set": "fader", "track": 1, "to": 0})
+        self.assertEqual([[at, round(value, 6)] for at, value in self.line(song, 1)], [[0, 90], [10, 2.6], [20, 127]])
+        self.assertEqual(self.line(song, 2), [[0, 90], [BAR, 45.25]])
+        said = self.change(song, line(None, None))["changed"][0]
+        self.assertEqual((len(said["was"]), said["now"], self.line(song, 1)), (3, [], []))
+
+    def test_what_is_no_line(self):
+        song = self.copied()
+        before = everything(self.songs)
+        good = {"of": "volume", "from": 0, "to": 100, "points": [[0, 90]]}
+        for word, bad in (("Only the volume", {"of": "pan"}), ("outside of it", {"points": [[101, 90]]}), ("one after the other", {"points": [[5, 90], [5, 80]]}), ("one after the other", {"points": [[5.5, 90]]}),
+                          ("what the fader has", {"points": [[0, 127.5]]}), ("what the fader has", {"points": [[0, True]]}), ("outside of it", {"from": None, "points": [[-1, 90]]})):
+            self.refused(word, self.change, song, {"set": "line", "track": 1, "to": {**good, **bad}})
+        self.assertEqual(everything(self.songs), before)
+
     def test_a_name_of_any_length_moves_nothing(self):
         song = self.copied()
         for name in ("B", "Ba", "A much longer name than before"):
@@ -181,6 +217,21 @@ class TheCheck(unittest.TestCase):
     def test_the_right_place_with_a_wrong_value(self):
         def spoil(file): self.body(file, "AuCO")[85] = 40
         self.assertIn("faderDb of 'Keys'", self.why(spoil, {"set": "fader", "track": 1, "to": -4}))
+
+    def test_a_line_that_isnt_as_it_should_be(self):
+        line = {"set": "line", "track": 2, "to": {"of": "volume", "from": BAR, "to": None, "points": [[BAR, 10], [2 * BAR, 20]]}}
+        self.assertIsNone(self.why(lambda f: None, line))
+        self.assertIsNone(self.why(lambda f: None, {**line, "track": 1}))  # the first one there
+        old, new = range(16), [16 + i for i in (0, *range(4, 14))] + [32 + i for i in (0, *range(4, 14))]
+        for at in (*old, *new):
+            def spoil(file): file.part("EvSq", 0x104).body[at] ^= 1
+            self.assertIsNotNone(self.why(spoil, line), at)
+        def twice(file): file.part("EvSq", 0x104).body[:0] = file.part("EvSq", 0x104).body[:16]
+        self.assertIn("nobody wanted to change", self.why(twice, line))
+        def elsewhere(file): file.part("EvSq", 0x240).body[:0] = file.part("EvSq", 0x104).body[:16]
+        self.assertIn("nobody wanted to change", self.why(elsewhere, line))
+        def flag(file): file.part("EvSq", 8).body[15] ^= 1  # the first channel has no line
+        self.assertIn("nobody wanted to change", self.why(flag, line))
 
     def test_the_wrong_track(self):
         file = song_file.SongFile(paper())
@@ -312,7 +363,7 @@ class Reading(unittest.TestCase):
         self.assertEqual((keys["instrument"]["name"], keys["instrument"]["values"], [(e["slot"], e["name"], e["values"]) for e in keys["effects"]]), ("Synth", [1.0, 0.5], [(1, "Echo", [0.25])]))
         self.assertEqual(keys["sends"], [{"send": 1, "bus": 2, "db": -6.9}])
         self.assertEqual([(r["at"], r["ticks"], r["notes"]) for r in keys["regions"]], [(0, BAR, [[0, 60, 100, 480], [960, 64, 90, 480]]), (2 * BAR, BAR, [[0, 67, 80, 960]])])
-        self.assertEqual((bass["muted"], [(e["of"], e["knob"], e["points"]) for e in bass["lines"]]), (True, [("volume", 7, 2)]))
+        self.assertEqual((bass["muted"], [(e["of"], e["knob"], e["points"]) for e in bass["lines"]]), (True, [("volume", 7, [[0, 90], [BAR, 45.25]])]))
         self.assertEqual([(r["kind"], r["at"], r["name"], r["from"], r["samples"]) for r in voice["regions"]], [("audio", 3 * BAR, "a take", 48000, 96000)])
         self.assertEqual([(e["slot"], e["name"]) for e in voice["effects"]], [(1, "Echo")])
         self.assertEqual((main["kind"], main["regions"], old["unknown"]), ("output", [], []))
@@ -343,7 +394,7 @@ class Reading(unittest.TestCase):
         self.assertEqual(said, [(1, "faderDb", 0.0), (1, "send 1", None), (2, "name", "Sub"), (2, "region", None)])
         self.assertEqual(song_reader.compare(self.song(), self.song(LOGIC_13)), [])
         later = [BAND[0], BAND[1]._replace(points=((0, 90), (BAR + 1, 45.25))), *BAND[2:]]
-        self.assertEqual([(d["what"], d["was"]["points"], d["now"]["points"]) for d in song_reader.compare(self.song(), self.song(band=later))], [("automation", 2, 2)])
+        self.assertEqual([(d["what"], len(d["was"]["points"]), len(d["now"]["points"])) for d in song_reader.compare(self.song(), self.song(band=later))], [("automation", 2, 2)])
         swapped = [BAND[1], BAND[0], *BAND[2:]]  # other channels, so nothing is the same
         self.assertIn("name", {d["what"] for d in song_reader.compare(self.song(), self.song(band=swapped))})
 

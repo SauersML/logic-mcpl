@@ -33,7 +33,7 @@ import type { Sound } from './sounds.js';
 import { State } from './state.js';
 import { stopStrays } from './stray.js';
 import { addTrackTool, notNow } from './tools/add-track.js';
-import { automateTool, canDraw } from './tools/automate.js';
+import { automateElsewhere, automateTool, canDraw } from './tools/automate.js';
 import type { Saw } from './tools/add-track.js';
 import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
@@ -42,7 +42,8 @@ import { canAddEffects, effectTool } from './tools/effect.js';
 import { findTool } from './tools/find.js';
 import { canImportAudio, importAudioTool } from './tools/import-audio.js';
 import type { Listen } from './tools/import-audio.js';
-import { NEW_NAME, alsoInCopy, trackChanges } from './tools/in-copy.js';
+import { NEW_NAME, alsoInCopy, inCopy, trackChanges } from './tools/in-copy.js';
+import { LINE_IN_COPY, lineInCopy } from './tools/line-in-copy.js';
 import { listenTool } from './tools/listen.js';
 import { canSetLocators, locatorsTool } from './tools/locators.js';
 import { lookTool } from './tools/look.js';
@@ -238,9 +239,13 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   }
   server.add(...onDisk);
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature));
-  if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, knobs, clock, ours: changed, log, time: () => session().timeSignature,
+  const inCopies = songs.files && { folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, ui: wires.ui };
+  const inTheSong = canDraw(wires.ui) ? automateTool({ ui: wires.ui, desk, mixer, knobs, clock, ours: changed, log, time: () => session().timeSignature,
     lines,
-    lookAt: async (...track) => { await lookNow(); return lookAt(...track); } })); // its fader stands where the line is now
+    lookAt: async (...track) => { await lookNow(); return lookAt(...track); } }) : undefined; // its fader stands where the line is now
+  const timeLine = songs.shelf?.timeLine?.bind(songs.shelf);
+  if (inCopies && timeLine) server.add(inCopy(inTheSong ?? automateElsewhere(), inCopies, lineInCopy({ files: inCopies.files, timeLine }), { about: LINE_IN_COPY }));
+  else if (inTheSong) server.add(inTheSong);
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts, undone: () => lines.maybeGone() }));
   if (check) server.add(checkTool(async () => gone ?? check(), look, closedYet(wires.ui), hasStrip(wires.ui) && !pluginWindows));
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
@@ -252,7 +257,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const setTrack = setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
     (number) => session().tracks.find((track) => track.number === number) ?? {},
     rename);
-  server.add(songs.files ? alsoInCopy(setTrack, { folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, ui: wires.ui }, trackChanges, NEW_NAME) : setTrack);
+  server.add(inCopies ? alsoInCopy(setTrack, inCopies, trackChanges, NEW_NAME) : setTrack);
   if (canRemove(wires.ui)) server.add(removePartTool(wires.ui, clock, desk, mixer, tracks, saw));
   if (hasStrip(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw, rename));

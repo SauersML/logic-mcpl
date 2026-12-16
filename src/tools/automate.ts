@@ -64,6 +64,25 @@ export interface Drawing {
 }
 interface Asked { track?: number; name: string; what: string; plugin?: string; slot?: number; curve: string; canWait?: boolean; keep?: boolean }
 
+/** Where Logic's own windows can't be used for it yet. It works only with what inCopy() adds. */
+export function automateElsewhere(): Tool {
+  return {
+    name: 'logic_automate',
+    description: `Make a track's volume move during the song, as Logic's own track automation, which the person sees and can go on editing. For a level that stays, take logic_set_track; for a swell inside one part, its expression line in logic_write_part.\n\n${LINE_NOTATION}\n\n`
+      + "In the song that is open in Logic it can't be done yet: give song.",
+    effect: 'edits',
+    args: {
+      track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list. Needed if several have the same name" },
+      name: { type: 'string', minLength: 1, description: 'Its full name' },
+      what: { type: 'string', description: 'volume' },
+      curve: { type: 'string', description: 'The line, in the notation above' },
+      keep: { type: 'boolean', description: 'true refuses if anything moves there already' },
+    },
+    required: ['name', 'what', 'curve'],
+    run: () => { throw new Error("In the open song no line can be drawn yet. Make a copy with logic_copy, and give its name as song. Or the person can draw it, on the track in Logic. Nothing was done."); },
+  };
+}
+
 export function automateTool(drawing: Drawing): Tool {
   const aside = automationAside(drawing, () => notAtRest(drawing.desk.transport));
   const { ui, ours } = drawing;

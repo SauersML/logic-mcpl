@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Changed, Copied, SavedSong, SongFiles } from '../song-files.js';
+import type { Changed, Copied, LineChanged, SavedSong, SongFiles } from '../song-files.js';
 import { BARE } from './wires.js';
 
 /** Guess. Reading takes a tenth of a second, and a copy on another disk as long as that disk needs. */
@@ -13,12 +13,14 @@ const LONGEST_MS = 120_000;
 export function songFiles(keep = join(homedir(), 'Library/Application Support/logic-mcpl/song copies')): SongFiles {
   /** One change after the other: each begins with the file as the last one left it. */
   let last: Promise<unknown> = Promise.resolve();
+  const change = <Done>(song: string, changes: object[], file?: string) => {
+    const done = last.then(() => ask<{ changed: Done[] }>({ do: 'change', song, keep, changes, ...(file !== undefined && { file }) }));
+    last = done.catch(() => {});
+    return done;
+  };
   return {
-    change: (song, changes) => {
-      const done = last.then(() => ask<{ changed: Changed[] }>({ do: 'change', song, keep, changes }));
-      last = done.catch(() => {});
-      return done;
-    },
+    change: (song, changes) => change<Changed>(song, changes),
+    draw: (song, changes, file) => change<LineChanged>(song, changes, file),
     read: (song) => ask<SavedSong>({ do: 'read', song }),
     copy: (song, name) => ask<Copied>({ do: 'copy', song, keep, ...(name !== undefined && { name }) }),
     compare: (song, other) => ask({ do: 'compare', song, with: other }),
