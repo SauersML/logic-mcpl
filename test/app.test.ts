@@ -149,14 +149,14 @@ for (const first of ['display', 'lights'] as const) {
   });
 }
 
-test('when the client leaves, nothing is held and the wires are closed', async () => {
+test('when the client leaves, the wires are closed, and not one more message goes to the song', async () => {
   const { logic, hangUp } = await together('mcpl');
   const { surface } = logic.wires;
   const last: string[] = [];
   const { send } = surface;
   surface.send = (message) => { last.push(Buffer.from(message).toString('hex')); send(message); };
   await hangUp();
-  assert.ok(last.includes('904700') && last.includes('906800'), 'OPTION and the first fader are let go');
+  assert.deepEqual(last, []);
   assert.throws(() => send(Uint8Array.of(0x90, 0x5e, 0x7f)), /after the wires were closed/);
 });
 

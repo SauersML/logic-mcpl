@@ -5,11 +5,13 @@ import type { Listening } from './events.js';
 import { whyNoEdits } from './logic.js';
 import type { Session } from './logic.js';
 import { MackieSurface } from './mackie.js';
+import { Mixer } from './mixer.js';
 import { NewsStand } from './news.js';
 import { Server } from './server.js';
 import { State } from './state.js';
 import { listenTool } from './tools/listen.js';
 import { sessionTool } from './tools/session.js';
+import { setTrackTool } from './tools/set-track.js';
 import { transportTool } from './tools/transport.js';
 import { TrackList } from './tracklist.js';
 import type { Wires } from './wires.js';
@@ -57,6 +59,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   };
   server.add(sessionTool(session, refresh), transportTool(desk), listenTool(news, () => server.mayPush));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
+  server.add(setTrackTool(new Mixer(surface, desk, wires.ui, clock)));
   try {
     surface.hello();
     await server.serve(conn);
