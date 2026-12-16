@@ -4,6 +4,8 @@ Nobody has seen this window yet. What is in it is a [guess] after the Bounce win
 that says "71 1 1 1", with four sliders in it, and each slider has the number of the whole place [measured]. In Logic 12.2
 others have seen that a number moves such a field by one step only, so a far place may take many of them.
 
+Logic stays behind other programs if it is there: if the menu item is grey then, nothing is pressed.
+
 OK is pressed only if the window shows the very place. In every other case its Cancel is, and if the window may still be open
 after that, the answer says so.
 """
@@ -28,7 +30,7 @@ def go(windows, seen, place):
         pid = windows.logic()
         windows.must_be_in_front(pid, seen)
         before = boxes(windows, pid)
-        windows.press_item(pid, WAY, seen)  # whether Logic answered or not, the window tells
+        windows.press_item(pid, WAY, seen, stay=True)  # whether Logic answered or not, the window tells
         window, pressed = None, False
         try:
             window = newcomer(windows, pid, before)
