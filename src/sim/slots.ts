@@ -5,6 +5,7 @@
  * A new instrument begins with "Default Preset" [measured]. All times are a [guess].
  */
 import type { Clock, Front, Loaded, PlugInKnobs, PlugInSlot, Slot, Strip, StripUi } from '../wires.js';
+import { newKnobs } from './knobs.js';
 import type { Strip as SimStrip } from './logic.js';
 
 const MENU: Record<string, string> = {
@@ -44,7 +45,8 @@ export class SimSlots implements StripUi {
     this.chosen.push(path);
     if (this.stubborn !== 'insert') {
       this.clock.after(800, () => {
-        Object.assign(track, { instrument: path.startsWith('AU ') ? MENU[path]!.slice(0, this.most).trim() : MENU[path], setting: 'Default Preset' });
+        const instrument = path.startsWith('AU ') ? MENU[path]!.slice(0, this.most).trim() : MENU[path]!;
+        Object.assign(track, { instrument, setting: 'Default Preset', knobs: newKnobs(instrument) });
         if (this.asks) this.ask(this.asks);
       });
     }
@@ -68,7 +70,7 @@ export class SimSlots implements StripUi {
     this.own[instrument] = [...new Set([...this.own[instrument] ?? [], setting])];
   }
 
-  /** By what the slot says. The rows are shaped as others have measured them in Logic 12.3; ours nobody has seen yet. */
+  /** By what the slot says, if there is more to it than the track's own `knobs`, whose values hold here too. The rows are shaped as others have measured them in Logic 12.3; ours nobody has seen yet. */
   readonly knobsOf: Record<string, PlugInKnobs> = {
     RetroSyn: { missing: 0, knobs: [
       { name: 'Oscillator 1 Shape', kind: 'Slider', value: 0, shows: '0 %', low: 0, high: 1, enabled: true }, { name: 'Oscillator 1 Shape', kind: 'Slider', value: 0.4, shows: '40 %', low: 0, high: 1, enabled: true },
@@ -80,7 +82,9 @@ export class SimSlots implements StripUi {
     this.check(seen);
     const now = this.selected(), there = effect === undefined ? now.instrument : now.effects[effect];
     if (now.name !== track || there !== holds) throw new Error(`The slot shows ${there}, not ${holds}`);
-    return this.knobsOf[holds] ?? { knobs: [], missing: 0 };
+    const live = (now.knobs ?? []).filter(({ plugin }) => plugin === there).map(({ name, place, shows }) => ({ name, kind: 'Slider', value: place, shows: shows(place), low: 0, high: 1, enabled: true }));
+    const { knobs, missing } = this.knobsOf[holds] ?? { knobs: live, missing: 0 };
+    return { knobs: knobs.map((knob) => ({ ...knob, ...live.find(({ name }) => name === knob.name) })), missing };
   }
 
   private same(seen: Front, { track, holds }: Slot): SimStrip {

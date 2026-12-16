@@ -1,4 +1,4 @@
-/** A plug-in's knob as a line, in the simulated Logic. Whatever will turn the real knobs is only a stand-in here. */
+/** A plug-in's knob as a line, in the simulated Logic, whose knobs can be turned. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ANY_KNOB, knobScale, lineText, marksOf, parseLine } from '../src/automation.js';
@@ -11,6 +11,7 @@ import { SimLogic } from '../src/sim/logic.js';
 import { automateTool, drawLine, HalfALine } from '../src/tools/automate.js';
 import { MackieSurface } from '../src/mackie.js';
 import { Desk } from '../src/desk.js';
+import { together } from './together.js';
 
 const BAR = 3840;
 const hertz = (place: number) => { const hz = 20 * 1000 ** place; return hz < 1000 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(1)} kHz`; };
@@ -25,27 +26,8 @@ async function studio(change: (logic: SimLogic, knobs: Knobs) => void = () => {}
     { ...knob('Gain', 0.5, decibels, 'Compressor'), slot: 2 }, { ...knob('Gain', 0.75, decibels, 'Compressor'), slot: 4 },
     { ...knob('Volume', 0.5, (place) => (place ? decibels(place) : '-∞ dB'), 'Compressor'), slot: 2 },
   ] }] });
-  const { clock, wires } = logic;
-  const turned: string[] = [];
-  const knobs: Knobs = {
-    async find(track, name, plugin, slot) {
-      if (logic.selected.name !== track) throw new Error(`Track "${logic.selected.name}" is selected now, not "${track}"`);
-      const found = (logic.selected.knobs ?? []).filter((one) => one.name === name && (plugin === undefined || one.plugin === plugin) && (slot === undefined || one.slot === slot));
-      if (found.length !== 1) throw new Error(found.length ? `Several plug-ins have a knob "${name}": ${found.map((one) => one.plugin).join(', ')}. Say which with plugin` : `No plug-in on this track has a knob "${name}"`);
-      const [one] = found;
-      return { track, name, plugin: one!.plugin, slot: one!.slot, shows: one!.shows(one!.place) };
-    },
-    async set({ name, plugin, slot }, wish) {
-      const one = logic.selected.knobs!.find((each) => each.name === name && each.plugin === plugin && each.slot === slot)!;
-      const goal = read(wish)!.value;
-      turned.push(wish);
-      const off = (place: number) => Math.abs(read(one.shows(place))!.value - goal);
-      const all = Array.from({ length: places + 1 }, (_, i) => i / places);
-      if (off(one.place) > 0) one.place = all.reduce((best, place) => (off(place) < off(best) ? place : best));
-      const shows = one.shows(one.place);
-      return { done: fits(shows, wish), shows };
-    },
-  };
+  const { clock, wires, knobs } = logic, { turned } = knobs;
+  knobs.places = places;
   const surface = new MackieSurface(wires.surface, () => clock.now());
   const desk = new Desk(surface, clock);
   const mixer = new Mixer(surface, desk, wires.ui, clock);
@@ -234,4 +216,20 @@ test('a plug-in\'s words and our numbers', () => {
   assert.deepEqual(['12 ms', '0.5 s', '30'].map((text) => scale.read(text)), [0.012, 0.5, 0.03]);
   assert.equal(parseLine(scale, '9 | 12 ms ~ 0.5 s _ |').stretches[0]!.points.length, 3);
   assert.equal(scale.say(0.5), '500 ms');
+});
+
+test('an agent puts an instrument in and draws a line for its knob, where knobs can be turned', async () => {
+  for (const turns of [true, false]) {
+    const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', { name: 'Pad', instrument: null }] }, undefined, (one) => { if (turns) one.wires.knobs = one.knobs; });
+    assert.match(await ask('logic_sound', { track: 2, name: 'Pad', sound: 'AU Instruments > Sauers > Patina Test' }), /Patina Test/);
+    const said = await ask('logic_automate', { name: 'Pad', what: 'Filter Cutoff', curve: '1 420 Hz ~ 3 2 kHz' }), line = logic.automation.line(logic.tracks[1]!, 'Patina Test > Filter Cutoff');
+    if (turns) {
+      assert.match(said, /^The knob "Filter Cutoff" \("Patina Test"\) of track 2 "Pad" moves now, .*: 1\.1 0\.42 kHz ~ 3\.1 2 kHz, .* Before, it was 9 kHz there\./);
+      assert.deepEqual(line.map(({ at, value }) => [at, logic.tracks[1]!.knobs![0]!.shows(value)]), [[0, '420 Hz'], [2 * BAR, '2.0 kHz']]);
+    } else {
+      assert.equal(said, 'Only volume and pan can move with this tool yet, not "Filter Cutoff". Nothing was done.');
+      assert.deepEqual(line, []);
+    }
+    await hangUp();
+  }
 });

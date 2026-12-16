@@ -4,6 +4,7 @@
  */
 
 import type { Track } from './logic.js';
+import type { Knobs } from './movers.js';
 
 /** A pair of virtual MIDI ports: whole messages, one Uint8Array each. */
 export interface MidiWire {
@@ -347,6 +348,8 @@ export interface Wires {
   keys: MidiWire;
   /** Missing when the user has not allowed Accessibility. */
   ui?: UiWire;
+  /** Turns the knobs of plug-ins. Missing where nothing can. */
+  knobs?: Knobs;
   clock: Clock;
   /** Asks only macOS, never Logic. Missing in the simulator. */
   check?(): Promise<Condition>;

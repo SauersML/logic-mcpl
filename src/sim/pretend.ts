@@ -67,6 +67,7 @@ export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; b
     songs: { folder: '/Music/Logic', shelf: Object.assign(logic.songs, { midi: midiAt, patina: laid }) },
     wires: {
       ...wires,
+      knobs: logic.knobs,
       ui: {
         ...ui,
         understudy: understudyIn(logic, midiAt),

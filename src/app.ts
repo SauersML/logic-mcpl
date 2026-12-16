@@ -175,7 +175,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, clock, session, refresh: lookNow, folder, disk: songs.shelf, read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
   }
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen));
-  if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock, time: () => session().timeSignature,
+  if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, knobs: wires.knobs, clock, time: () => session().timeSignature,
     drew: (line) => lines.drew(line), lookAt }));
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts }));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
