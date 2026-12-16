@@ -248,7 +248,7 @@ test('edits take turns, looking and stopping do not wait, and a take that starts
   await hangUp();
 });
 
-test('after a hang-up, the edit under way ends and the next one never starts', async () => {
+test('after a hang-up, the edit under way lets go and the next one never starts', async () => {
   const { log, finish, tools } = desk();
   const { call, hangUp } = await connect('mcp', ...tools);
   const slow = call('slow');
@@ -263,7 +263,7 @@ test('after a hang-up, the edit under way ends and the next one never starts', a
 
   finish();
   await gone;
-  assert.deepEqual(log, ['slow starts', 'session', 'slow ends']);
+  assert.deepEqual(log, ['slow starts', 'session', 'slow lets go']);
 });
 
 test('a tool that fails says why, and the server carries on', async () => {
@@ -300,6 +300,25 @@ test('a cancelled call sends Logic nothing more, or never starts, and gets no an
   assert.deepEqual(log, ['slow starts', 'session', 'slow lets go', 'play']);
   await hangUp();
   await Promise.all([slow, waiting]);
+});
+
+test('what an edit has to say after the client has left goes to the log', async () => {
+  const said: string[] = [];
+  const stuck: Tool = {
+    name: 'stuck',
+    description: 'Record.',
+    effect: 'edits',
+    run: (_, cancelled) => new Promise((_done, fail) => {
+      cancelled.addEventListener('abort', () => fail(new Error('Unknown: a dialog is open, so the take may still run.')));
+    }),
+  };
+  const server = new Server({ version: '1.2.3', whyNoEdits: () => undefined, log: (line) => said.push(line) }).add(stuck, ...desk().tools);
+  const { call, hangUp } = await plugIn(server, 'mcp');
+  const cutOff = assert.rejects(call('stuck'), { name: 'ConnectionClosedError' });
+  await call('session');
+  await hangUp();
+  await cutOff;
+  assert.deepEqual(said, ['stuck, cut off: Unknown: a dialog is open, so the take may still run.']);
 });
 
 test('during a bounce, edits are told so at once, from the moment it is asked for until it ends', async () => {

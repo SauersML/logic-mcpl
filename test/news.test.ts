@@ -75,9 +75,9 @@ test('each level is told as a whole sentence', () => {
   const { news } = stand(true);
   const { run } = listenTool(news, () => true);
   const said = (level: Listening) => run({ level }, new AbortController().signal);
-  assert.equal(said('quiet'), 'Listening: quiet. You get an event when a take ends.');
+  assert.equal(said('quiet'), 'Listening: quiet. You get an event when a take ends, and when Logic can\'t be reached any more.');
   assert.equal(said('companion'), 'Listening: companion. You get an event when a take begins or ends, when someone stops what you play, '
-    + 'when another project opens, and when the person changes something (gathered, a few lines at a time).');
+    + 'when another project opens, when the person changes something (gathered, a few lines at a time), and when Logic can\'t be reached any more.');
   assert.equal(said('busy'), 'Listening: busy. You get an event when a take begins or ends, each time playback stops, when another project opens, '
-    + 'when another track is selected, and when the person changes something (gathered, a few lines at a time).');
+    + 'when another track is selected, when the person changes something (gathered, a few lines at a time), and when Logic can\'t be reached any more.');
 });
