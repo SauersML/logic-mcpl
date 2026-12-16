@@ -42,7 +42,17 @@ export interface Session {
   timeSignature?: string;
   key?: string;
   transport: Transport;
+  /** The tracks we have seen, by number. Logic shows long lists only in part. */
   tracks: Track[];
+  /** True only when `tracks` is known to be every track there is. */
+  allTracks?: boolean;
+}
+
+/** Why nothing may be edited now, or undefined if it may. Not knowing is a reason too. */
+export function whyNoEdits({ transport }: Session): string | undefined {
+  if (transport.state === 'recording') return 'A take is running';
+  if (transport.state === undefined) return "Logic hasn't said whether it is recording";
+  return undefined;
 }
 
 export interface Note {

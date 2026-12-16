@@ -7,7 +7,7 @@ import type { Session, Track, Transport } from './logic.js';
 
 /** `from` and `count` choose the tracks. Selected, soloed and armed ones are always shown. */
 export function viewSession(session: Session, { from = 1, count = 32 }: { from?: number; count?: number } = {}): string {
-  const { project, tempo, timeSignature, key, transport, tracks } = session;
+  const { project, tempo, timeSignature, key, transport, tracks, allTracks } = session;
   const song = [
     project === undefined ? 'Project ?' : quoted(project, 60),
     tempo === undefined ? 'tempo ?' : `${tempo} bpm`,
@@ -15,7 +15,7 @@ export function viewSession(session: Session, { from = 1, count = 32 }: { from?:
     key === undefined ? 'key ?' : plain(key),
   ].join('  ');
   const lines = [song, transportLine(transport), ''];
-  if (tracks.length === 0) return [...lines, 'No tracks seen yet.'].join('\n');
+  if (tracks.length === 0) return [...lines, allTracks ? 'No tracks.' : 'No tracks seen yet.'].join('\n');
 
   const shown = tracks.filter((t) => (t.number >= from && t.number < from + count) || t.selected || t.solo || t.armed);
   lines.push(...table(shown));
@@ -24,6 +24,7 @@ export function viewSession(session: Session, { from = 1, count = 32 }: { from?:
   if (unknown) lines.push('', `Not known: ${unknown}.`);
   const hidden = tracks.filter((t) => !shown.includes(t)).map((t) => t.number);
   if (hidden.length) lines.push('', `Not shown: tracks ${ranges(hidden)}.`);
+  if (!allTracks) lines.push('', `Seen ${tracks.length} of at least ${Math.max(...tracks.map((t) => t.number))} tracks; there may be more.`);
   return lines.join('\n');
 }
 

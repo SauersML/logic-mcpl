@@ -16,6 +16,7 @@ test('a session at a glance', () => {
       known(3, { name: 'Vocals', volumeDb: 1.25, pan: 12, armed: true, selected: true, kind: 'audio' }),
       known(4, { name: 'Choir', volumeDb: -Infinity, solo: true }),
     ],
+    allTracks: true,
   };
   assert.equal(viewSession(session), `
 "Night Bus"  124 bpm  4/4  A minor
@@ -49,6 +50,13 @@ test('a long session is cut, but what is selected, soloed or armed stays in sigh
   assert.match(view, /^50 .*armed$/m);
   assert.match(view, /Not shown: tracks 4-49, 51-72\./);
   assert.match(viewSession({ transport: {}, tracks }, { from: 70 }), /^72 /m);
+});
+
+test('a list Logic has shown only in part says so', () => {
+  const tracks = [known(1), known(2), known(40)];
+  assert.match(viewSession({ transport: {}, tracks }), /Seen 3 of at least 40 tracks; there may be more\./);
+  assert.doesNotMatch(viewSession({ transport: {}, tracks, allTracks: true }), /Seen/);
+  assert.match(viewSession({ transport: {}, tracks: [], allTracks: true }), /^No tracks\.$/m);
 });
 
 test('a name cannot leave its quotes, its line or its column', () => {
