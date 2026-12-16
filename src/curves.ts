@@ -67,7 +67,8 @@ function valueOf(shape: Line, text: string): number {
 /** The cells of all lines of one shape, as the points of a curve for a part from `origin` to `over`, in ticks of the song. In a part that is late, `origin` is that much earlier. Throws with every mistake, one a line. */
 export function pointsOf(shape: Line, cells: ShapeCell[], origin: number, over: number): Point[] {
   const { low, high, rest } = RANGES[shape];
-  const wrong: string[] = [];
+  /** Each mistake with the place where it comes first. In a range of bars, every bar has it. */
+  const wrong = new Map<string, string>();
   const points: Point[] = [];
   const add = (at: number, value: number, glides = false) => void points.push({ at: Math.max(0, at - origin), value, glides });
   const inOrder = [...cells].sort((a, b) => a.start - b.start);
@@ -89,6 +90,7 @@ export function pointsOf(shape: Line, cells: ShapeCell[], origin: number, over: 
         gliding = true;
         if (after?.start !== end) { // nothing follows: back to where the line began
           if (first === undefined) throw new Error('the ~ has no number after it to glide to');
+          if (first === last.value) throw new Error(`nothing follows the ~, so it glides back to where its line began, and that is ${first} too: nothing moves. End the line on the number it should reach`);
           add(end, first);
           gliding = false;
         }
@@ -98,6 +100,7 @@ export function pointsOf(shape: Line, cells: ShapeCell[], origin: number, over: 
       } else {
         const value = valueOf(shape, text);
         first ??= value;
+        if (gliding && value === last?.value) throw new Error(`the ~ before this glides from ${value} to ${value}, so nothing moves. Put the number it should reach after it`);
         gliding = false;
         if (shape === 'pedal' && value === high && last?.value === high) {
           add(start, low);
@@ -107,11 +110,12 @@ export function pointsOf(shape: Line, cells: ShapeCell[], origin: number, over: 
       // Like a note, a value ends with its line. At the end of the part it stays, or the last note's tail would jump.
       if (after?.start !== end && end < over) add(end, rest);
     } catch (e) {
-      wrong.push(`${at}: ${(e as Error).message}`);
+      const { message } = e as Error;
+      if (!wrong.has(`${line} ${message}`)) wrong.set(`${line} ${message}`, `${at}: ${message}`);
       gliding = false;
     }
   }
-  if (wrong.length) throw new Error(wrong.join('\n'));
+  if (wrong.size) throw new Error([...wrong.values()].join('\n'));
   // Whoever starts the song here again must not find what the end of the part has left behind.
   if (points[0] && points[0].at > 0) points.unshift({ at: 0, value: rest, glides: false });
   return points;

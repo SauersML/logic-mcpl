@@ -116,6 +116,8 @@ test('mistakes are named with their line and bar, and say how to go on', () => {
     ['vibrato 30\n1 vibrato | 30 |', /"vibrato 30" doesn't say how fast/],
     ['vibrato 4\n9 | D3 |', /^vibrato 4 says how fast, but nothing says how far\. Add a line for it, in cents: 9 vibrato \| 30 \|$/],
     ['9 | D3 |\n9 bend | 0 ~ 2 _ |\n9 vibrato | 0 _ _ 30 |', /^bend and vibrato together go past 2 semitones at bar 9, beat 4\.\d+, and a bend can't\. .*for D3 up to E3, write E3 with bend/],
+    ['1 | C3 |\n1 bend | 0 _ _ ~ |', /^line 2, bar 1: nothing follows the ~, so it glides back to where its line began, and that is 0 too: nothing moves\. End the line on the number it should reach$/],
+    ['1-4 vibrato | 0 _ _ ~ |', /^line 1, bar 2: the ~ before this glides from 0 to 0, so nothing moves\. Put the number it should reach after it\nline 1, bar 4: nothing follows[^\n]*$/], // once, not for every bar
     ['1 pedal | down ~ |', /it can't glide/],
     ['1 pedal | 64 |', /Write down, up, or _/],
     ['1 bend | 0 1 2 |', /has 3 cells, which don't fit 4 beats/],

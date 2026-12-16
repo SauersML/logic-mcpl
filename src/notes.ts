@@ -45,10 +45,10 @@ Shape the sound while it plays, with a line for each thing that moves. It stays 
 
   expression   loudness inside the part, 0 to 127: each bar above swells and fades
   bend         semitones, -2 to 2. It bends every note that sounds
-  vibrato      how far the pitch sways, in cents: 30 is a singer's, 100 the most. It counts as bend, and both together can't go past 2 semitones. So for a D3 that is bent up to E3 and then sways, write the upper note: 9 | E3 _ _ _ |, 9 bend | -2 ~ 0 _ |, 9 vibrato | 0 _ ~ 30 |
+  vibrato      how far the pitch sways to each side, in cents: 30 is a singer's, 100 the most. It counts as bend, and both together can't go past 2 semitones. So for a D3 that is bent up to E3 and then sways, write the upper note: 9 | E3 _ _ _ |, 9 bend | -2 ~ 0 _ |, 9 vibrato | 0 _ ~ 30 |
   mod          the modulation wheel, 0 to 127: what it does is up to the sound
   pedal        down or up. A down while it is down already lifts it on the beat and presses it again just after: here, a new pedal in each bar
-A ~ at the end of a line glides to the number that the next bar's line begins with, or if none follows, back to its own line's first number. Where its lines end, each goes back to rest: expression 127, bend, vibrato and mod 0, pedal up. Only at the end of the whole part that waits until the take is over, so that the last note can fade as it is.
+A ~ at the end of a line glides to the number that the next bar's line begins with, or if none follows, back to its own line's first number: to end anywhere else, end on that number. Where its lines end, each goes back to rest: expression 127, bend, vibrato and mod 0, pedal up. Only at the end of the whole part that waits until the take is over, so that the last note can fade as it is.
 
 Two lines for the same bar sound together. Before the bars you may put:
 
@@ -58,7 +58,7 @@ Two lines for the same bar sound together. Before the bars you may put:
   swing 58 1/16
   vibrato 4
 
-time is for counting the cells, 4/4 if not given. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given. late plays the whole part 40 ticks behind the beat, curves too; late -15 pushes ahead of it. For one line only it goes before the first |, as in 1-8 snare late 15 | . . x . . . x . |. All of it adds up, a note's own +10 too. swing moves every second sixteenth (with 1/8: every second eighth) to 58% of its pair. The note before lasts until then, and finer ones make room: 50 is straight, 67 a triplet feel, 75 the most. Triplets and other groups in [ ] that aren't on that grid stay even. vibrato is how many waves a quarter note has, 3 if not given. Five to six a second sound natural: 4 at 80 bpm, 3 at 110, 2 at 160.`;
+time is for counting the cells, 4/4 if not given. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given. late plays the whole part 40 ticks behind the beat (25 ms at 100 bpm), curves too; late -15 pushes ahead of it. For one line only it goes before the first |, as in 1-8 snare late 15 | . . x . . . x . |. All of it adds up, a note's own +10 too. swing moves every second sixteenth (with 1/8: every second eighth) to 58% of its pair. The note before lasts until then, and finer notes in between shift along: 50 is straight, 67 a triplet feel, 75 the most. Triplets and other groups in [ ] that aren't on that grid stay even. vibrato is how many waves a quarter note has, 3 if not given. Five to six a second sound natural: 4 at 80 bpm, 3 at 110, 2 at 160.`;
 
 const QUARTER = 960;
 const VELOCITY = 90;
