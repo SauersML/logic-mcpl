@@ -86,7 +86,8 @@ class Mac:
             (ax, "AXValueGetValue", c_bool, c_void_p, c_uint32, c_void_p), (ax, "AXValueGetTypeID", c_long), (ax, "AXValueGetType", c_uint32, c_void_p),
             (ax, "AXUIElementCopyMultipleAttributeValues", c_int32, c_void_p, c_void_p, c_uint32, POINTER(c_void_p)),
             (ax, "CGSessionCopyCurrentDictionary", c_void_p), (ax, "CGPreflightScreenCaptureAccess", c_bool),
-            (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32),
+            (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32), (ax, "CGRectMakeWithDictionaryRepresentation", c_bool, c_void_p, c_void_p),
+            (ax, "AXUIElementCopyElementAtPosition", c_int32, c_void_p, c_float, c_float, POINTER(c_void_p)),
             (ax, "CGEventSourceSecondsSinceLastEventType", c_double, c_int32, c_uint32),
         ):
             function = getattr(lib, name)
@@ -266,12 +267,33 @@ class Mac:
 
     def window_numbers(self, pid):
         """The program's windows as the window server counts them. Logic itself is not asked."""
-        found = self.own(self.ax.CGWindowListCopyWindowInfo(0, 0))
+        return sorted(self.value(self.cf.CFDictionaryGetValue(w, self.name("kCGWindowNumber"))) for w in self.listed(pid, 0))
+
+    def listed(self, pid, which):
+        """What the window server says of each window of the program: of all with 0, of those on the screen with 1."""
+        found = self.own(self.ax.CGWindowListCopyWindowInfo(which, 0))
         if not found:
             raise Unread("macOS gives no list of windows")
-        entry = self.cf.CFDictionaryGetValue
-        owner, number = self.name("kCGWindowOwnerPID"), self.name("kCGWindowNumber")
-        return sorted(self.value(entry(w, number)) for w in self.value(found) if self.value(entry(w, owner)) == pid)
+        return [w for w in self.value(found) if self.value(self.cf.CFDictionaryGetValue(w, self.name("kCGWindowOwnerPID"))) == pid]
+
+    def menus(self, app, pid):
+        """The menus that are open on the screen, the one in front first, with None for one that can't be read. They are found by
+        their place there: one of them hung below something that no list of children names [measured]."""
+        entry, found = self.cf.CFDictionaryGetValue, []
+        for window in self.listed(pid, 1):
+            if self.value(entry(window, self.name("kCGWindowLayer"))) != 101:  # where macOS shows menus [measured]
+                continue
+            place, at = (c_double * 4)(), c_void_p()
+            self.ax.CGRectMakeWithDictionaryRepresentation(entry(window, self.name("kCGWindowBounds")), byref(place))
+            error = self.ax.AXUIElementCopyElementAtPosition(app, place[0] + place[2] / 2, place[1] + 20, byref(at))
+            part = None if error else self.own(at.value)
+            try:
+                while part and self.get(part, "AXRole") != "AXMenu":
+                    part = self.get(part, "AXParent")
+            except Unread:
+                part = None
+            found.append(part)
+        return found
 
 
 def has_keyboard(mac, app):

@@ -156,6 +156,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     // For replace and onTop. Whoever believes a wrong "Overlap" could lose a region, so this opens only once somebody has compared it with the screen in two modes.
     ...(untried.has('drag') && { drag: async (seen: Front) => (await ask<string | null>({ do: 'drag', seen })) ?? undefined }),
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
+    // lanes.py, for logic_automate, which needs `playhead` too.
+    ...(untried.has('lane') && { lane: async (seen: Front, parameter: string, plugin?: string, slot?: number) => (await ask<string | null>({ do: 'lane', seen, parameter, plugin, slot })) ?? undefined }),
     photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
     // slots.py and logic_sound.
     ...(['sound', 'knobs', 'turn', 'effects'].some((one) => untried.has(one)) && { strip: {

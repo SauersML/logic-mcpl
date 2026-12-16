@@ -130,7 +130,7 @@ class CardboardMac:
     """Elements are dicts. Whatever is an exception in them is raised when it is read."""
     def __init__(self):
         self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow, self.sees = [], 0, [1], [77], False, [], [77], True
-        self.quiet, self.questions = 0.0, 0
+        self.quiet, self.questions, self.up = 0.0, 0, []  # `up`: the menus that are open on the screen
         self.logic = {
             "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [
                 *control_bar(), rail(header(1, "Drums"), header(2, "Bass", armed=1)), area(("Drums", [region("1 Drums")]), ("Bass", []))]}],
@@ -219,6 +219,9 @@ class CardboardMac:
 
     def app(self, pid):
         return self.logic
+
+    def menus(self, app, pid):
+        return list(self.up)
 
     def window_numbers(self, pid):
         return list(self.numbers)
