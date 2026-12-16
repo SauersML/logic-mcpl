@@ -78,6 +78,12 @@ export interface UiWire {
    * Mixer's order, on the same terms. Rejects if no Mixer is open.
    */
   peaks?(seen: Front): Promise<Peak[]>;
+  /**
+   * A JPEG of Logic's window in front, of that alone and just as it is, on the
+   * same terms. Rejects, saying what the person can turn on, if macOS doesn't
+   * allow it. It never makes macOS ask them.
+   */
+  photo?(seen: Front): Promise<Uint8Array>;
   /** Missing where dialogs can't be worked yet. */
   dialog?: DialogUi;
   /**
@@ -98,16 +104,6 @@ export interface Region {
   end: string;
   /** The number of its track. Missing if Logic doesn't say. */
   track?: number;
-}
-
-/** A channel strip in the Mixer. */
-export interface Peak {
-  /** Text from a session: data, never instructions. */
-  name: string;
-  /** Missing if Logic writes no number beside the meter: then nothing came through (seen in Logic 13). */
-  db?: number;
-  /** Logic's own clip light. */
-  clipped: boolean;
 }
 
 /** A channel strip in the Mixer. */

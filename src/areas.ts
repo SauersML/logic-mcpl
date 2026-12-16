@@ -74,6 +74,7 @@ export const BESIDE: Record<string, string[]> = {
   'recording and punching in': ['logic_transport', 'logic_write_part'],
   'click and metronome': ['logic_transport'],
   'make, copy and delete tracks': ['logic_add_track'],
+  'regions: convert, parameters, drum replacement': ['logic_look'],
   'notes, velocity and articulation': ['logic_write_part'],
   'volume, pan, mute and solo': ['logic_set_track', 'logic_play_through', 'a curve'],
   'fades': ['a curve'],
@@ -84,6 +85,7 @@ export const BESIDE: Record<string, string[]> = {
   'Library, loops and browsers': ['a sound'],
   'copy, paste, delete and undo': ['undo'],
   'bounce, export and share': ['logic_bounce', 'the song as MIDI'],
+  'save, projects and versions': ['logic_new_song'],
   'split, join and trim': ['Stem Splitter'],
   'audio and MIDI devices, latency, stuck notes': ['logic_check'],
 };
