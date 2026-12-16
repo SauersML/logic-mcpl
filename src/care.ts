@@ -44,6 +44,7 @@ const SPECIAL: [RegExp, string][] = [
   [/^File > Revert to\b/, 'everything since that saved version is gone for good, and no Undo brings it back'],
   [/^File > Open Recent >/, 'it opens another song, and the one that is open now may be closed for it'],
   [/^(?:View > (?:Enter|Exit) Full Screen|Window > (?:Full Screen Tile|Minimize)\b)/, "the song's window may be out of our sight afterwards"],
+  [/^Window > Cycle Through\b/, 'it brings another window to the front, perhaps another song'],
   [/^Mix > Move (?:Track )?Automation with Regions >/, 'it is a setting that stays, and it changes what later moves do'],
   [/^Record >/, 'it is a setting that stays, and it changes what later recordings do'],
   [/^Mix > Autoselect\b/, 'it is a setting that stays'],
@@ -61,7 +62,7 @@ const TAKES: [RegExp, string][] = [
   [/\bclose\b|\bquit\b/i, 'it closes something'],
 ];
 /** Then what is easily taken back, or only changes what one sees. Only the command's own name counts, not the menu it is in. */
-const EASY = /^(?:show|hide|unhide|open|zoom|scroll|select|deselect|invert|toggle hide|go to|new|create|copy|duplicate|repeat|split|move|nudge|rotate|slip|transpose|paste|mute|unmute|solo|enable|disable|set|insert|add|assign|color|quantize|loop|snap|configure|bring|cycle through)\b/i;
+const EASY = /^(?:show|hide|unhide|open|zoom|scroll|select|deselect|invert|toggle hide|go to|new|create|copy|duplicate|repeat|split|move|nudge|rotate|slip|transpose|paste|mute|unmute|solo|enable|disable|set|insert|add|assign|color|quantize|loop|snap|configure|bring)\b/i;
 /** Names that say nothing without their menu [measured, or from Logic's own list of its commands]. */
 const KNOWN = [
   /^Edit > Select(?: Tracks)? > (?:all|muted|overlapped|same|same-colored|empty|smpte-locked|similar|equal|next|previous|highest|lowest|folder|midi|instrument|audio|aux|drummer|frozen|soloed|sub|summing)\b/i,
