@@ -8,7 +8,7 @@ import { together } from './together.js';
 const BAR = 3840;
 const PART = 'time 4/4\n1-4 | C3 E3 G3 E3 | F3 A3 C4 A3 | G3 B3 D4 B3 | C3 _ _ _ |\n1-3 pedal | down _ _ up |\n4 pedal | down |';
 const THIRD = 'time 4/4\n3 | D4:110 B3 G3 D3 |';
-const UNSEEN = /couldn't be seen whether notes in it are muted, whether notes in it have articulations and whether the region itself is muted, transposed, looped or quantized\. The new one has none of that: every note in it sounds, as it is written\. To go back, undo in Logic until "Piano 2" is gone\.$/;
+const UNSEEN = /couldn't be seen whether notes in it are muted, whether notes in it have articulations and whether the region itself is muted, transposed, looped or quantized\. The new one has none of that: every note in it sounds, as it is written\. Edit > Undo in Logic brings the old region "Piano" back, step by step\. Go on until "Piano 2" is gone, because as long as both are there, both sound\.$/;
 
 /** An agent, and a person's song in which track 2 is a piano. */
 async function studio(piano: NonNullable<SimOptions['tracks']>[number] = 'Piano') {

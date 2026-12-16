@@ -133,7 +133,7 @@ export async function replaceBars({ part: text, bars: asked, number, name, their
     ringing ? `${capital(notes(ringing))} from before bar ${from} ${ringing === 1 ? 'rings' : 'ring'} on into it.` : '',
     kept.length ? `As before in ${/^bars/.test(where) ? 'these bars' : 'this bar'}, because the part has no line for ${kept.length === 1 ? 'it' : 'them'}: ${listOf(kept)}.` : '',
     `Of the old region it couldn't be seen ${unseen(listed.untold)}. The new one has none of that: every note in it sounds, as it is written.`,
-    `To go back, undo in Logic until ${is} is gone.`,
+    `Edit > Undo in Logic brings the old region ${was} back, step by step. Go on until ${is} is gone, because as long as both are there, both sound.`,
     rub,
   ].filter(Boolean).join(' ') + `\n\n${await placing.lookAt({ number, name: track.name })}`;
 }
