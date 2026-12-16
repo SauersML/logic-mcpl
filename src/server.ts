@@ -66,7 +66,8 @@ export class Server {
 
   constructor(private readonly about: {
     version: string;
-    instructions?: string;
+    /** What an agent reads first. It is told which tools are offered. */
+    instructions?(has: (tool: string) => boolean): string;
     /**
      * Asked as each edit starts: why nothing may be edited now ("A take is
      * running"). Not knowing whether Logic records is a reason too.
@@ -191,7 +192,7 @@ export class Server {
       protocolVersion: '2024-11-05',
       capabilities: { tools: {}, ...(mcpl && { experimental: { mcpl } }) },
       serverInfo: { name: 'logic-mcpl', version: this.about.version },
-      ...(this.about.instructions && { instructions: this.about.instructions }),
+      ...(this.about.instructions && { instructions: this.about.instructions((tool) => this.has(tool)) }),
     };
   }
 

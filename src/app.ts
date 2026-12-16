@@ -27,6 +27,7 @@ import { setTrackTool } from './tools/set-track.js';
 import { transportTool } from './tools/transport.js';
 import { writePartTool } from './tools/write-part.js';
 import { TrackList } from './tracklist.js';
+import { welcome } from './welcome.js';
 import type { Wires } from './wires.js';
 
 const SILENT = 'Logic has not said anything on the MIDI ports "logic-mcpl" yet. If it is running, it may have no Mackie Control there: '
@@ -51,7 +52,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const nothing: Session = { transport: {}, tracks: [] };
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
   let gone = 'problem' in wires ? wires.problem : undefined;
-  const about = (session: () => Session) => ({ version: '0.0.1', whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
+  const about = (session: () => Session) => ({ version: '0.0.1', instructions: welcome, whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
   if ('problem' in wires) {
     const { problem } = wires;
     const server = new Server(about(() => nothing));

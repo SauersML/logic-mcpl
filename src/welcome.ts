@@ -1,0 +1,32 @@
+/**
+ * What an agent reads as it arrives, before any tool. Without it, a fresh one
+ * spent 12 of 20 calls on wishes that no tool here can grant.
+ */
+
+/** What people ask for and can't have without a tool of its own. `by` is the tool that brings it, once there is one. */
+const WISHES: { what: string; by?: string }[] = [
+  { what: 'choosing the sound of a track', by: 'logic_sound' },
+  { what: 'setting the tempo' },
+  { what: 'effects and sends' },
+  { what: 'a track volume that changes during the song' },
+  { what: 'bouncing the song to a file', by: 'logic_bounce' },
+  { what: 'exporting single tracks' },
+  { what: 'hearing the music' },
+  { what: 'seeing regions and notes' },
+  { what: 'taking back a part, or removing a track' },
+];
+
+/** The tools that WISHES has been checked against. A test asks for each new one, so that nothing here gets out of date. */
+export const CHECKED = [
+  'logic_session', 'logic_listen', 'logic_transport', 'logic_check', 'logic_find', 'logic_add_track', 'logic_write_part', 'logic_set_track',
+  'logic_bounce', 'logic_sound',
+];
+
+/** `has` tells which tools this server offers. */
+export function welcome(has: (tool: string) => boolean): string {
+  if (!has('logic_transport')) return "Logic Pro can't be reached, so nothing in it can be changed from here. logic_session says why.";
+  const missing = WISHES.filter(({ by }) => !by || !has(by)).map(({ what }) => what);
+  return "This is Logic Pro on somebody's Mac, and the song in it is theirs. Look with logic_session before you change anything. What it doesn't show, ask the person. "
+    + (missing.length ? `Not possible here yet: ${missing.join(', ')}. If that is what they want, say so right away, and do the part that is possible. ` : '')
+    + (has('logic_find') ? 'logic_find tells where they find something in Logic themselves.' : '');
+}
