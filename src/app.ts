@@ -5,6 +5,7 @@ import type { Disk } from './bounce.js';
 import { Desk } from './desk.js';
 import { gather } from './events.js';
 import type { Listening } from './events.js';
+import { Lines } from './lines.js';
 import { whyNoEdits } from './logic.js';
 import type { Session } from './logic.js';
 import type { Instrument, Setting } from './instruments.js';
@@ -87,6 +88,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const state = new State(clock);
   const list = new TrackList(wires.ui, state, desk, clock);
   const mixer = new Mixer(surface, desk, wires.ui, clock);
+  const lines = new Lines();
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
   const session = (): Session => (gone ? nothing : {
     ...state.session,
@@ -94,7 +96,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     tempoAge: state.source('song', 'tempo')?.age,
     tracks: state.session.tracks.map((track) => {
       const age = Math.max(...(['volumeDb', 'pan'] as const).map((field) => (track[field] === undefined ? 0 : state.source(track.number, field)?.age ?? 0)));
-      return age > NEW_MS ? { ...track, levelAge: age } : track;
+      const moves = lines.of(track, state.session);
+      return { ...track, ...(age > NEW_MS && { levelAge: age }), ...(moves.length && { moves }) };
     }),
   });
 
@@ -114,12 +117,14 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     for (const track of list.latest ? await levels(list.latest) : []) state.heard('surface', { track }, { ours: true });
     return problem;
   };
-  const look = () => server.between(async () => {
+  /** For a tool that is an edit itself. Everybody else waits for a moment between two edits. */
+  const lookNow = async () => {
     const problem = await lookOnce();
     // Worth two seconds only if there is a track that we know nothing of.
     const blank = state.session.tracks.some(({ volumeDb, pan }) => volumeDb === undefined && pan === undefined);
     return blank && await mixer.unclear() ? lookOnce() : problem;
-  }, () => list.old('An edit is under way'));
+  };
+  const look = () => server.between(lookNow, () => list.old('An edit is under way'));
   const refresh = async () => {
     if (gone) return [gone, news.collect(flush)];
     const problem = await look();
@@ -146,7 +151,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk }));
   }
-  if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock }, saw, lookAt));
+  if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock }, session, lookNow, lookAt));
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
     const ours = new OurSongs();
@@ -155,10 +160,12 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
       told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }), select: (which) => mixer.select(which),
     }));
   }
-  if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock, time: () => session().timeSignature }));
+  if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock, time: () => session().timeSignature,
+    drew: (line) => lines.drew(line) }));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
-  server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true })));
+  server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
+    (number) => session().tracks.find((track) => track.number === number)?.moves));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
   try {
     surface.hello();
