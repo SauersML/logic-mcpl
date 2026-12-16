@@ -16,7 +16,7 @@ const LISTS_MS = 5000;
 type List = Awaited<ReturnType<UiWire['tracks']>>;
 
 /** Opens a song that is there already. What it says of the song is from Logic's window and from the song's own file. */
-export function openSongTool({ ui, clock }: { ui: UiWire; clock: Clock }, session: () => Session, { folder, shelf, ours, saw, told, knows }: {
+export function openSongTool({ ui, clock }: { ui: UiWire; clock: Clock }, session: () => Session, { folder, shelf, ours, saw, told, knows, forget }: {
   /** Where songs lie that are asked for by their name alone. */
   folder: string;
   shelf: Shelf;
@@ -24,6 +24,8 @@ export function openSongTool({ ui, clock }: { ui: UiWire; clock: Clock }, sessio
   saw: Saw;
   /** Hears what the saved song says about itself. */
   told(saved: Saved): void;
+  /** What is remembered of lines may be gone: a song comes as it was saved, whoever closed it. */
+  forget(): void;
   /** Whether a line or a track in it is known to be ours. Left out: what no tool here could do anything with. */
   knows(list: List): { line?: boolean; track?: boolean };
 }): Tool {
@@ -68,6 +70,7 @@ export function openSongTool({ ui, clock }: { ui: UiWire; clock: Clock }, sessio
         seen = await makeWay(stage, seen, ours, cancelled, 'Nothing was opened.');
         closed = ` ${quoted(old, 100)} ${same ? 'was closed first' : 'is closed'}. It had nothing unsaved.`;
       }
+      forget();
       await openFile(stage, path, seen, cancelled).catch(({ message }: Error) => {
         if (!closed) throw new Error(message);
         throw new Error(/^Unknown: /.test(message) ? `${message}${closed}` : `Only in part:${closed} But ${called} isn't open: ${reasonOf(message)}.`);

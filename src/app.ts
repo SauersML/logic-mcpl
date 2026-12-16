@@ -210,8 +210,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
       cameWith: canRemove(wires.ui) ? (...came) => tracks.cameWith(...came) : undefined,
     }));
     const shelf = songs.shelf, { patina } = shelf;
-    server.add(openSongTool({ ui: wires.ui, clock }, session, { folder, shelf, ours, saw, told, knows: (now) => ({
-      ...(canDraw(wires.ui) && { line: now.tracks.some((track) => lines.of(track, state.session).length > 0) }),
+    server.add(openSongTool({ ui: wires.ui, clock }, session, { folder, shelf, ours, saw, told, forget: () => lines.maybeGone(), knows: (now) => ({
+      ...(canDraw(wires.ui) && { line: now.tracks.some((track) => [false, true].some((unsure) => lines.of(track, state.session, unsure).length > 0)) }),
       ...(canRemove(wires.ui) && { track: now.tracks.some(({ number }) => tracks.made(number)) }),
     }) }));
     if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), ...(canCompare(wires.ui) && { comparer: songComparer({ ui: wires.ui, clock, midi: (path) => shelf.midi(path) }) }), clock, session, refresh: lookNow, folder, disk: shelf, near: parts.near ?? nearIn(OURS), read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
