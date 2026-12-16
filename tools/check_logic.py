@@ -253,8 +253,9 @@ def read_packets(address, arm=platform.machine() == "arm64"):
     return data
 
 
-def write_packet(message):
-    return struct.pack("<IQH", 1, 0, len(message)) + message
+def write_packet(message, ticks=0):
+    """`ticks`: when it was meant for, on the Mac's own clock (mach_absolute_time)."""
+    return struct.pack("<IQH", 1, ticks, len(message)) + message
 
 
 class Splitter:

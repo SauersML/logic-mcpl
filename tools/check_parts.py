@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Ask a real Logic Pro how a part and a bounce can be made without typing, clicking or losing anything.
 
-    python3 tools/check_parts.py part       a new track in our own song, what the track headers say, and our MIDI file
-                                            pasted onto the new track; if that fails, eight notes played onto it live
+    python3 tools/check_parts.py part       a new track in our own song, what the track headers say, our MIDI file pasted
+                                            onto the new track, and twelve notes played live onto another new one
     python3 tools/check_parts.py bounce     opens the bounce window of our own song and prints what is in it; you press on
                                             to the next window, it prints that too, and you cancel
     python3 tools/check_parts.py clipboard  only asks macOS whether this terminal may use the clipboard without a question;
@@ -25,7 +25,7 @@ The report of `bounce` has the name of the folder that the save window offers. L
 """
 import argparse, ctypes, signal, sys, time
 from contextlib import contextmanager
-from ctypes import byref, c_bool, c_char_p, c_long, c_uint32, c_void_p
+from ctypes import byref, c_bool, c_char_p, c_long, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -38,6 +38,11 @@ BOUNCE = ("File", "Bounce", "Project or Section…")
 REC, SELECT, STOP, PLAY, RECORD, REPLACE, CLICK, SCRUB = 0x00, 0x18, 0x5D, 0x5E, 0x5F, 0x58, 0x59, 0x65
 # C E G C E G C E, so that a missing note shows. Soft.
 TUNE = (60, 64, 67, 72, 76, 79, 84, 88)
+# Played live, a pitch for each note, so that each can be found again in the saved song. In turns: on time; 40 ms late, but
+# stamped with the moment it was meant for; on time, but without a stamp.
+LIVE = (48, 52, 55, 60, 64, 67, 72, 76, 79, 84, 88, 91)
+KINDS = ("on time", "late, stamped", "no stamp")
+LATE = 0.04
 TRACKS = ["Twin", "Bässe & Größe", "Twin"]  # few, so that the new track is among the eight strips we see
 HIDDEN = ("AXRow", "AXCell", "AXOutline", "AXTable", "AXBrowser", "AXList")  # in a file panel these hold the person's files
 
@@ -361,8 +366,11 @@ def paste(trial, strip):
 
 
 def play_live(trial, strip):
-    """Records eight notes a beat apart, from the beat the time display reaches, and logs what a surface hears meanwhile."""
-    port, midi = c_uint32(), trial.line.ports.midi
+    """Records twelve notes a beat apart, from the beat the time display reaches, and logs what a surface hears meanwhile."""
+    port, midi, mac = c_uint32(), trial.line.ports.midi, ctypes.CDLL(None)
+    mac.mach_absolute_time.restype = c_uint64
+    scale = (c_uint32 * 2)()
+    mac.mach_timebase_info(scale)
     if midi.MIDISourceCreate(trial.line.ports.client, trial.mac.text(check.PORT + " keys"), byref(port)):
         trial.stop("macOS would not make a keyboard port")
     time.sleep(2)
@@ -371,10 +379,13 @@ def play_live(trial, strip):
         time.sleep(0.5)
     ready(trial, strip, others_unarmed=True)
 
-    def note(status, pitch, velocity):
+    def note(status, pitch, velocity, meant=None):
         message = bytes([status, pitch, velocity])
+        ago = 0 if meant is None else time.time() - meant
+        ticks = 0 if meant is None else mac.mach_absolute_time() - int(ago * 1e9 * scale[1] / scale[0])
+        midi.MIDIReceived(port, check.write_packet(message, ticks))
         trial.line.note("keys", message)
-        midi.MIDIReceived(port, check.write_packet(message))
+        return time.time()
     trial.changed["our new track"] = "may be recording"
     try:
         trial.button(RECORD)
@@ -384,31 +395,36 @@ def play_live(trial, strip):
         while trial.digits(3, 7) == beat and time.time() - start < 4:
             time.sleep(0.001)
         first, seen = time.time(), trial.digits(0, 10)
-        for i, pitch in enumerate(TUNE):  # half a second a beat: a song without a tempo is believed to be at 120
+        played = []
+        for i, pitch in enumerate(LIVE):  # half a second a beat: a song without a tempo is believed to be at 120
+            kind = KINDS[i % 3]
             for at, status, velocity in ((i * 0.5, 0x90, 40), (i * 0.5 + 0.25, 0x80, 0)):
-                time.sleep(max(0, first + at - time.time()))
-                note(status, pitch, velocity)
+                meant = first + at
+                time.sleep(max(0, meant + LATE * (kind == "late, stamped") - time.time()))
+                sent = note(status, pitch, velocity, None if kind == "no stamp" else meant)
+                if status == 0x90:
+                    played.append(f"{pitch} {kind} {(sent - meant) * 1000:+.1f}")
         say("SEEN", "time display at the first note", repr(seen))
+        say("SEEN", "pitch, kind, and how many ms after its moment it was sent", played)
     finally:  # after Ctrl-C too, and if Logic only starts to record after we gave up
         with signals_wait():  # people press Ctrl-C twice
-            for pitch in TUNE:
+            for pitch in LIVE:
                 note(0x80, pitch, 0)
             trial.button(STOP)
             time.sleep(1)
             if trial.expect("STOP ends the recording", lambda: trial.light(RECORD) == 0 and trial.light(PLAY) == 0):
                 del trial.changed["our new track"]
     say("SEEN", "time display after the stop", repr(trial.digits(0, 10)))
-    say("?", "how exact this is: please look at the region on the new track. Eight soft notes should sit on the beat, and "
-        "nothing else. A loud ninth note would mean that Logic takes our button presses for notes")
+    say("?", "where the notes landed, and so whether their stamp counts or their arrival: that is in the saved song")
 
 
 def part(song=None):
-    warning = "If pasting fails you hear eight soft notes. Your clipboard is borrowed for a moment and put back."
+    warning = "You hear twelve soft notes. Your clipboard is borrowed for a moment and put back."
     with check.own_song(False, warning, TRACKS, saved=check.ours(song) if song else None) as trial:
         strip = new_track(trial)
         headers(trial, TRACKS)
-        if not paste(trial, strip):
-            play_live(trial, strip)
+        paste(trial, strip)
+        play_live(trial, new_track(trial))  # a track of its own, so that nothing is recorded over what was pasted
         if song:
             trial.close(trial.file)
         print("\nLeft for another run: importing through the file panel.")
