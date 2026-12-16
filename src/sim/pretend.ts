@@ -16,6 +16,8 @@ import type { SimNote, Strip } from './logic.js';
 const [THERE_MS, HERE_MS] = [200, 20];
 const RATE = 44_100;
 const BAR = 4 * 960;
+/** An eighth. */
+const HANGS = 480;
 /** How loud one note at full velocity is. Eight of them fit. */
 const TONE = 0.12;
 
@@ -75,9 +77,9 @@ export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; b
   };
 }
 
-/** The last bar with a note in it, of any track. 1 in an empty song. */
+/** The last bar with a note in it, of any track. 1 in an empty song. One that only hangs over the bar line, as with swing, brings no bar of its own. */
 function lastBar({ tracks }: SimLogic): number {
-  return Math.max(1, ...tracks.flatMap(({ notes }) => notes.map(({ at, length }) => Math.ceil((at + length) / BAR))));
+  return Math.max(1, ...tracks.flatMap(({ notes }) => notes.map(({ at, length }) => Math.ceil(Math.max(at + 1, at + length - HANGS) / BAR))));
 }
 
 /** A WAVE file, 24 bit stereo, from the beginning of one bar to the beginning of another. */

@@ -51,6 +51,10 @@ test('in the pretended Logic a newcomer writes, mixes and bounces, and the numbe
   const two = await ask('logic_bounce', { name: 'Two', lastBar: 2 });
   assert.ok(Math.abs(peak(one) - 12 - peak(two)) < 0.3, `${one}\n${two}`);
 
+  // With swing the last note ends a little after the bar line.
+  assert.match(await ask('logic_write_part', { part: 'swing 58 1/8\n1-2 hat | x x x x x x x x |' }), /^Played/);
+  assert.match(await ask('logic_bounce', { name: 'Three', lastBar: 2 }), /Three\.wav": 4\.0 s/);
+
   program.stdin.end();
   assert.deepEqual(await exit, [0, null]);
   assert.equal(opened(), false);
