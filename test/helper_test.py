@@ -153,6 +153,14 @@ class Looking(unittest.TestCase):
         self.mac.logic["AXWindows"] = [alert, song()]
         self.assertEqual(self.windows.front()["dialog"], "Oh no")
 
+    def test_a_help_tag_is_no_dialog(self):
+        before = self.windows.front()
+        self.mac.logic["AXWindows"].insert(0, {"AXRole": "AXHelpTag"})
+        self.assertEqual(self.windows.front(), before)
+        self.assertIsNone(before["dialog"])
+        self.mac.logic["AXWindows"][0] = {"AXRole": "AXWindow"}  # any other window that doesn't say what it is
+        self.assertNotIn("dialog", self.windows.front())
+
     def test_what_cannot_be_read_is_left_out(self):
         self.mac.logic["AXWindows"] = Unread("no")
         self.assertEqual(self.windows.front(), {"typing": False})
