@@ -46,7 +46,7 @@ async function studio(tracks: SimOptions['tracks'] = BAND, wire = (surface: Midi
   const tool = setTrackTool(mixer);
   surface.hello();
   await clock.pass(1000);
-  const set = (number: number, what: object, name = logic.tracks[number - 1]!.name) => Promise.resolve(tool.run({ number, name, ...what }, cancel.signal));
+  const set = (number: number, what: object, name = logic.tracks[number - 1]!.name) => Promise.resolve(tool.run({ track: number, name, ...what }, cancel.signal));
   return { logic, clock, surface, mixer, set, cancel, pushed, says: (...bytes: number[]) => says(Uint8Array.from(bytes)) };
 }
 
@@ -565,4 +565,23 @@ test('cancelled between two values, it stops there and says what is done', async
   cancel.abort();
   await assert.rejects(clock.finish(setting), /^Error: Track 2 "Bass": volume -12.0 dB \(was about 0.0\). Cancelled. Not set: pan, mute\.$/);
   assert.deepEqual(looks(logic.tracks[1]!), { name: 'Bass', ...NEW, volumeDb: -12 });
+});
+
+test('a fader that may only have its first value is not known', async () => {
+  const { logic, clock, mixer, says } = await studio([{ name: 'Kick' }, { name: 'Bass', volumeDb: -Infinity }, { name: 'Strings', volumeDb: -6 }]);
+  const levels = async () => {
+    await clock.pass(1000);
+    const compare = mixer.levels();
+    const list = await logic.wires.ui!.tracks(await logic.wires.ui!.front());
+    return (await clock.finish(compare(list))).map(({ volumeDb }) => (volumeDb === undefined ? '?' : volumeDb.toFixed(1)));
+  };
+  assert.deepEqual(await levels(), ['0.0', '?', '-6.0']); // all the way down, or never said
+  logic.tracks[1]!.volumeDb = -3;
+  logic.show();
+  assert.deepEqual(await levels(), ['0.0', '-3.0', '-6.0']);
+  logic.tracks[1]!.volumeDb = -Infinity;
+  logic.show();
+  assert.deepEqual(await levels(), ['0.0', '-Infinity', '-6.0']); // now Logic has moved it there
+  says(0xe0, 0x00, 0x40); // the last message of the recorded greeting
+  assert.deepEqual(await levels(), ['?', '-Infinity', '-6.0']);
 });

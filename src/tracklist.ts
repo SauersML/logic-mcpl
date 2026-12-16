@@ -25,9 +25,18 @@ export function outOfSight(list: List): string | undefined {
   return gaps.join(', ') || undefined;
 }
 
+/** What the song in front is called, by its file or else its window; undefined if neither can be read. */
+export function songName({ project, title }: Front): string | undefined {
+  // "Untitled - Tracks": what comes after the dash is the window, not the project. [guess]
+  // A project is a folder, and macOS may write a slash after it. If Finder shows all endings, the title has one too [measured].
+  return (project ? project.replace(/\/+$/, '').replace(/^.*\//, '') : title?.replace(/ - [^-]*$/, ''))?.replace(/\.logicx$/, '');
+}
+
 export class TrackList {
   private project?: string;
   private readAt?: number;
+  /** What the last look saw. Undefined if it saw no list. */
+  latest?: List;
   private reading?: Promise<string | undefined>;
 
   constructor(
@@ -44,6 +53,7 @@ export class TrackList {
   }
 
   private async look(): Promise<string | undefined> {
+    this.latest = undefined;
     if (!this.ui) return this.old('macOS Accessibility isn\'t allowed for the app that started this server. The person can allow it in '
       + 'System Settings > Privacy & Security > Accessibility, and then start it again. Until then Logic\'s windows can\'t be read');
     // Reading a window is work for Logic, and it has something better to do.
@@ -66,6 +76,7 @@ export class TrackList {
     this.takeProject(front);
     this.takeTracks(list.tracks, list.all && !endsShut(list), ours);
     this.readAt = this.clock.now();
+    this.latest = list;
   }
 
   old(why: string): string {
@@ -73,10 +84,9 @@ export class TrackList {
     return `${why}, so the list of tracks ${list}.`;
   }
 
-  private takeProject({ project, title }: Front): void {
-    // "Untitled - Tracks": what comes after the dash is the window, not the project. [guess]
-    // A project is a folder, and macOS may write a slash after it. If Finder shows all endings, the title has one too [measured].
-    const name = (project ? project.replace(/\/+$/, '').replace(/^.*\//, '') : title?.replace(/ - [^-]*$/, ''))?.replace(/\.logicx$/, '');
+  private takeProject(front: Front): void {
+    const { project } = front;
+    const name = songName(front);
     const which = project ?? name;
     if (project === undefined || which === undefined) return; // it couldn't be read
     if (this.project !== undefined && this.project !== which) {

@@ -6,22 +6,24 @@
 /** What people ask for and can't have without a tool of its own. `by` is the tool that brings it, once there is one. */
 const WISHES: { what: string; by?: string }[] = [
   { what: 'choosing the sound of a track', by: 'logic_sound' },
-  { what: 'setting the tempo' },
+  { what: 'setting the tempo of a song that is there' },
   { what: 'effects and sends' },
   { what: 'a track volume that changes during the song' },
   { what: 'bringing in audio files', by: 'logic_import_audio' },
   { what: 'bouncing the song to a file', by: 'logic_bounce' },
+  { what: 'saving the song', by: 'logic_save' },
   { what: 'exporting single tracks' },
   { what: 'hearing the music' },
-  { what: 'seeing regions and notes' },
+  { what: 'seeing regions', by: 'logic_look' },
+  { what: 'seeing notes' },
   { what: 'taking back a part or removing a track' },
-  { what: "and whatever else is only in Logic's menus, such as cutting, copying, stacks, colors, saving and undo", by: 'logic_do' },
+  { what: "and whatever else is only in Logic's menus, such as cutting, copying, stacks, colors and undo", by: 'logic_do' },
 ];
 
 /** The tools that WISHES has been checked against. A test asks for each new one, so that nothing here gets out of date. */
 export const CHECKED = [
   'logic_session', 'logic_listen', 'logic_transport', 'logic_check', 'logic_find', 'logic_add_track', 'logic_write_part', 'logic_set_track',
-  'logic_bounce', 'logic_sound', 'logic_import_audio',
+  'logic_bounce', 'logic_sound', 'logic_new_song', 'logic_look', 'logic_play_through', 'logic_save', 'logic_import_audio',
 ];
 
 /** `has` tells which tools this server offers. */
