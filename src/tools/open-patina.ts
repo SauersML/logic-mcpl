@@ -3,6 +3,7 @@ import { lineText, SCALES } from '../automation.js';
 import { GIVEN } from '../instruments.js';
 import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
+import type { Near } from '../nearby.js';
 import { meter } from '../notes.js';
 import { automationAside, keepInSight, MOVES_MS } from '../panes.js';
 import { isPlayed } from '../patina-folder.js';
@@ -49,6 +50,8 @@ export interface Means {
   /** Where songs are saved, and what is there. */
   folder: string;
   disk: Pick<SongDisk, 'times'>;
+  /** Puts a sound file where Logic's import windows can get to it. */
+  near: Near;
   /** Reads the folder that Patina has written. */
   read(folder: string): Promise<PatinaSong>;
   ours: OurSongs;
@@ -70,7 +73,7 @@ interface Laid extends Seat { said: string; fresh: boolean; whole: boolean }
  * Patina's if it, or a region on it, has the name of that one or of its sound,
  * which Logic gives to a new track; or a region with the name of its audio file.
  */
-export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, folder, disk, read, ours, use, saw, lookAt }: Means): Tool {
+export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, folder, disk, near, read, ours, use, saw, lookAt }: Means): Tool {
   /** A track that was begun and isn't finished, for the next call. Logic may still call it "Inst 3", and without a name nobody has seen yet whether it came. */
   let begun: { home: string; track: string; number: number; name?: string } | undefined;
 
@@ -152,7 +155,8 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
         await use('logic_transport', { action: 'to start' }, cancelled); // the files go there, and Logic shows the tempo of that place
         const tempo = await ui.tempo(await calm(home, cancelled)), first = song.frame.tempos[0]!.bpm;
         if (Math.abs(tempo - first) >= 0.01) throw new Error(`Logic shows ${tempo} bpm at bar 1, and Patina's song begins at ${Math.round(first * 100) / 100}. No tool here changes that: the person can set it back`);
-        await use('logic_import_audio', { files: [track.audio], tempo }, cancelled);
+        const file = await near(track.audio, `${track.title}${extname(track.audio)}`);
+        await use('logic_import_audio', { files: [file], tempo }, cancelled);
         const after = await now(), [number] = after.holding(titles);
         seat = after.tracks.find((one) => one.number === number);
         if (!seat) throw new Error('Unknown: the file was brought in, and its track has gone from the list');
@@ -327,8 +331,8 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
 /** What it may be called in Logic. */
 const namesOf = (track: PatinaTrack): string[] => [track.name, ...(isPlayed(track) ? [basename(track.sound, extname(track.sound))] : [])];
 
-/** What its region may be called in Logic. */
-const titlesOf = (track: PatinaTrack): string[] => (isPlayed(track) ? namesOf(track) : [basename(track.audio, extname(track.audio))]);
+/** What its region may be called in Logic. If a person has brought the sound in by hand, it has only the file's own name. */
+const titlesOf = (track: PatinaTrack): string[] => (isPlayed(track) ? namesOf(track) : [track.title, basename(track.audio, extname(track.audio))]);
 
 const onFader = (db: number) => Math.min(HIGHEST, Math.max(LOWEST, db));
 

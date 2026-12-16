@@ -36,7 +36,7 @@ test('it reads the whole song, with the paths that the other tools need', async 
   });
   assert.ok(isPlayed(sub!) && sub.notes === 8);
   assert.deepEqual(sub.lanes, [{ on: 'strip', knob: 'volume', id: 'vol', unit: 'dB', points: [[13440, -6], [20160, -12.5]] }]);
-  assert.deepEqual(rain, { name: 'rain (audio)', volumeDb: -12, pan: 20, leftOut: [], audio: join(FOLDER, 'audio/rain.wav'), why: 'no plug-in plays rain' });
+  assert.deepEqual(rain, { name: 'rain (audio)', volumeDb: -12, pan: 20, leftOut: [], audio: join(FOLDER, 'audio/rain.wav'), title: 'Pad and Sub rain', why: 'no plug-in plays rain' });
 });
 
 test('what nobody here knows is not lost in silence', async () => {

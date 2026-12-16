@@ -31,7 +31,7 @@ export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { t
   /** MIDI files of the person's. */
   const files = new Map<string, Uint8Array>();
   const read = async (path: string) => files.get(path) ?? Promise.reject(new Error('there is no such file'));
-  const served = serve(McplConnection.fromStreams(up, down), logic.wires, { bounces, songs: { folder: '/Music/Logic', shelf: logic.songs }, parts: { keep: logic.imports.keep, read }, ...more });
+  const served = serve(McplConnection.fromStreams(up, down), logic.wires, { bounces, songs: { folder: '/Music/Logic', shelf: logic.songs }, parts: { keep: logic.imports.keep, near: logic.imports.near, read }, ...more });
   const host = McplConnection.fromStreams(down, up);
   const events: PushEventParams[] = [];
   host.on('request', (request) => {
