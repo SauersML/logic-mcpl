@@ -111,7 +111,7 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
   const until = async (ticks: number): Promise<number> => {
     for (;;) {
       if (cancelled.aborted) throw new Error('Cancelled');
-      if (jumped) throw new Error(`Logic's time jumped to bar ${jumped.bar}, beat ${jumped.beat}: the playhead was moved, cycle is on, or the song isn't in ${part.time}`);
+      if (jumped) throw new Error(`Logic's time jumped to bar ${jumped.bar}, beat ${jumped.beat}: the playhead was moved, cycle is on, the tempo changes there, or the song isn't in ${part.time}`);
       // Nobody has measured yet how often the display moves, so this is generous.
       if (clock.now() - heardAt > 1500) throw new Error("Logic's time display has stopped moving");
       const when = follower.when(ticks);
