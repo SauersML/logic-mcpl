@@ -20,6 +20,13 @@ async function plugIn(server: Server, client: 'mcp' | 'mcpl') {
   const down = new PassThrough();
   const served = server.serve(McplConnection.fromStreams(up, down));
   const host = McplConnection.fromStreams(down, up);
+  const ids = new Map<string, number>(); // by tool: the id of its latest call
+  up.on('data', (lines) => {
+    for (const line of String(lines).trim().split('\n')) {
+      const { id, params } = JSON.parse(line);
+      if (params?.name) ids.set(params.name, id);
+    }
+  });
 
   const events: PushEventParams[] = [];
   let accepted = true;
@@ -38,6 +45,7 @@ async function plugIn(server: Server, client: 'mcp' | 'mcpl') {
     refuse: () => { accepted = false; },
     ask: (name: string, params?: unknown) => host.sendRequest(name, params) as Promise<any>,
     call: (name: string, args?: unknown) => host.sendRequest('tools/call', { name, arguments: args }) as Promise<any>,
+    cancel: (tool: string) => host.sendNotification('notifications/cancelled', { requestId: ids.get(tool) }),
     allow: (policy: object = {}) =>
       host.sendRequest('featureSets/update', { effectiveCapabilities: ['tools', 'pushEvents'], ...policy }) as Promise<any>,
     hangUp: async () => { up.end(); await served; },
@@ -53,7 +61,7 @@ const louder: Tool = {
   run: ({ db }) => `Up ${db} dB.`,
 };
 
-/** Tools that write down what they did. `slow` takes until `finish()` is called. */
+/** Tools that write down what they did. `slow` and `bounce` take until `finish()` is called. */
 function desk() {
   const log: string[] = [];
   let end = () => {};
@@ -63,17 +71,17 @@ function desk() {
     duringTake: ({ action }) => action === 'stop',
     run: ({ action }) => { log.push(action); return action; },
   };
-  const slow: Tool = {
-    name: 'slow', description: 'Import something long.', effect: 'edits',
-    run: async () => {
-      log.push('slow starts');
+  const long = (name: string, busy?: string): Tool => ({
+    name, description: 'Something long.', effect: 'edits', busy,
+    run: async (_, cancelled) => {
+      log.push(`${name} starts`);
       await new Promise<void>((resolve) => { end = resolve; });
-      log.push('slow ends');
-      return 'Imported.';
+      log.push(cancelled.aborted ? `${name} lets go` : `${name} ends`);
+      return 'Done.';
     },
-  };
+  });
   const loud: Tool = { ...louder, run: () => { log.push('louder'); return 'Louder.'; } };
-  return { log, finish: () => end(), tools: [session, transport, slow, loud] };
+  return { log, finish: () => end(), tools: [session, transport, long('slow'), long('bounce', 'Logic is bouncing'), loud] };
 }
 
 test('a plain MCP client gets the tools and is never sent an event', async () => {
@@ -253,4 +261,43 @@ test('a tool that fails says why, and the server carries on', async () => {
 test('two tools cannot share a name', () => {
   const server = new Server({ version: '0', whyNoEdits: () => undefined });
   assert.throws(() => server.add(louder, louder), /louder/);
+});
+
+test('a cancelled call sends Logic nothing more, or never starts, and gets no answer', async () => {
+  const { log, finish, tools } = desk();
+  const { ask, call, cancel, hangUp } = await connect('mcp', ...tools);
+  const slow = assert.rejects(call('slow'), { name: 'ConnectionClosedError' });
+  const waiting = assert.rejects(call('louder', { db: 1 }), { name: 'ConnectionClosedError' });
+  await call('session');
+
+  cancel('louder');
+  cancel('slow');
+  cancel('nobody');
+  await ask('ping');
+  finish();
+  await call('transport', { action: 'play' });
+  assert.deepEqual(log, ['slow starts', 'session', 'slow lets go', 'play']);
+  await hangUp();
+  await Promise.all([slow, waiting]);
+});
+
+test('during a bounce, edits are told so at once, from the moment it is asked for until it ends', async () => {
+  const { log, finish, tools } = desk();
+  const { call, hangUp } = await connect('mcp', ...tools);
+  const bouncing = { content: [{ type: 'text', text: 'Logic is bouncing. Nothing was done.' }], isError: true };
+  const slow = call('slow');
+  const bounce = call('bounce');
+  assert.deepEqual(await call('louder', { db: 1 }), bouncing);
+
+  finish();
+  await slow;
+  await call('session');
+  assert.deepEqual(await call('louder', { db: 1 }), bouncing);
+  await call('transport', { action: 'stop' });
+
+  finish();
+  await bounce;
+  await call('louder', { db: 1 });
+  assert.deepEqual(log, ['slow starts', 'slow ends', 'bounce starts', 'session', 'stop', 'bounce ends', 'louder']);
+  await hangUp();
 });
