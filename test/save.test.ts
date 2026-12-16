@@ -88,12 +88,30 @@ test('a grey Save is never taken for a saved song', async () => {
 });
 
 test('a save that the disk doesn\'t show is an unknown one', async () => {
-  const { ask, hangUp, songs } = await studio();
-  songs.savesMs = Infinity;
+  const { ask, hangUp, logic, songs } = await studio();
+  songs.edited = true;
+  await logic.clock.pass(1000);
+  songs.savesMs = Infinity; // Logic takes the press, and its light goes out all the same
   assert.match(await ask('logic_save', { name: 'Night Bus' }), /^Unknown: Save was pressed once for "Night Bus", but its file is from \d+ s ago, as before\. Either there was nothing to save, or Logic didn't do it\./);
   songs.savesMs = 800;
   songs.shows = 'The disk is full.';
   assert.match(await ask('logic_save', { name: 'Night Bus' }), /^Unknown: "Night Bus" should be saved, and now Logic shows a window: "The disk is full\."/);
+  await hangUp();
+});
+
+test('a second save with nothing new is no unknown one, if Logic doesn\'t write the song again', async () => {
+  const { ask, hangUp, logic, songs, written } = await studio();
+  songs.rewrites = false;
+  const before = written(NIGHT_BUS);
+  const save = () => ask('logic_save', { name: 'Night Bus' });
+  const nothing = /^There was nothing to save in "Night Bus"\. Its file, "\/Music\/Logic\/Night Bus\.logicx", was written \d+ s ago, and Logic's SAVE light was dark before Save was pressed and ever since\.$/;
+  assert.match(await save(), nothing);
+  assert.equal(written(NIGHT_BUS), before);
+  songs.edited = true;
+  await logic.clock.pass(1000);
+  assert.match(await save(), /^Saved "Night Bus"/);
+  assert.ok(written(NIGHT_BUS) > before);
+  assert.match(await save(), nothing);
   await hangUp();
 });
 

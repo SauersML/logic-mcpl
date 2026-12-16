@@ -328,6 +328,7 @@ class Windows:
     def __init__(self, mac, leaving=lambda: False, sleep=time.sleep, now=time.monotonic):
         self.mac, self.leaving, self.sleep, self.now = mac, leaving, sleep, now
         self.steady = None  # the windows that were there when none came or went
+        self.kept = None  # the number of the plug-in's window that plug_in.knobs() has left open, 0 if macOS doesn't tell it
 
     def front(self):
         with self.mac.asking():

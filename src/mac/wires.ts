@@ -174,6 +174,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       ...((untried.has('knobs') || untried.has('turn')) && { knobs: (seen: Front, slot: PlugInSlot, how?: PlugInLook) => ask<PlugInKnobs>({ do: 'knobs', seen, slot, ...how }) }),
       ...(untried.has('turn') && {
         turn: (seen: Front, track: string, knob: { name: string; row: number }, to: number | string | boolean) => ask<{ knob?: PlugInKnob }>({ do: 'turn', seen, track, knob, to }, {}),
+        still: (seen: Front, track: string, knob: { name: string; row: number }) => ask<{ knob: PlugInKnob }>({ do: 'still', seen, track, knob }),
         shut: (seen: Front, track: string, drawn: boolean) => ask<void>({ do: 'shut', seen, track, drawn }),
       }),
     } satisfies StripUi }),

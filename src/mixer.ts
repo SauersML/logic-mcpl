@@ -47,8 +47,8 @@ const CLICKS = 63;
 /** The fader at 0 dB (seen in Logic 12.3). */
 const UNITY = 12443;
 /** Guess. Logic's scale is not known, only that the top is +6 dB. */
-const guessDb = (fader: number) => (fader >= UNITY ? (6 * (fader - UNITY)) / (FADER_TOP - UNITY) : 40 * Math.log10(fader / UNITY));
-const guessFader = (db: number) => (db >= 0 ? UNITY + (db / 6) * (FADER_TOP - UNITY) : UNITY * 10 ** (db / 40));
+export const guessDb = (fader: number) => (fader >= UNITY ? (6 * (fader - UNITY)) / (FADER_TOP - UNITY) : 40 * Math.log10(fader / UNITY));
+export const guessFader = (db: number) => (db >= 0 ? UNITY + (db / 6) * (FADER_TOP - UNITY) : UNITY * 10 ** (db / 40));
 
 /** One height of a fader in dB: on our own scale, and as Logic wrote it. */
 interface Height { ours: number; logic: number }

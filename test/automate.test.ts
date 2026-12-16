@@ -1,7 +1,8 @@
 /** Automation lines: how they are written, and how they get into the simulated Logic. It says nothing about what the real one does. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LINE_NOTATION, marksOf, parseLine, SCALES } from '../src/automation.js';
+import { LINE_NOTATION, marksOf, parseLine, SCALES, stretchBefore, stretchText, through } from '../src/automation.js';
+import { Lines } from '../src/lines.js';
 import type { SimLogic, SimOptions } from '../src/sim/logic.js';
 import { together } from './together.js';
 
@@ -11,7 +12,9 @@ const BAR = 3840;
 async function studio(change: (logic: SimLogic) => void = () => {}, options: SimOptions = { tracks: ['Drums', { name: 'Bass', volumeDb: -4 }, 'Strings'] }, prepare?: (logic: SimLogic) => void) {
   const all = await together('mcpl', options, undefined, prepare);
   const { logic } = all;
-  logic.wires.ui!.regions = async () => [{ name: 'Song', start: '1 bar', end: '49 bars', track: 1 }];
+  const { regions } = logic.wires.ui!;
+  // Asked first, because Logic tells nothing while it shows automation.
+  logic.wires.ui!.regions = async (...asked) => { await regions!(...asked); return [{ name: 'Song', start: '1 bar', end: '49 bars', track: 1 }]; };
   await logic.wires.ui!.playhead!(logic.front, 3);
   await logic.clock.pass(5000);
   change(logic);
@@ -100,6 +103,15 @@ test('what moves already is left as it is', async () => {
   await hangUp();
 });
 
+test('a slope that goes through a bar without any point in it moves, too', async () => {
+  const { line, drawn, hangUp } = await studio((logic) => {
+    logic.automation.line(logic.tracks[1]!, 'Volume').push({ at: 4 * BAR, value: -4 }, { at: 8 * BAR, value: -20 });
+  });
+  assert.match(await line({ curve: '6 -12, 7 as before' }), /moves already where you want to draw: -\d\.\d dB at 6\.1, -\d+\.\d dB at 6\.4\.4\.240\. .* Nothing was drawn/);
+  assert.equal(drawn(2).length, 2);
+  await hangUp();
+});
+
 test('nothing is touched if the call is wrong', async () => {
   const { line, drawn, hangUp, logic } = await studio(undefined, undefined, ({ slots }) => { Object.assign(slots, { turn: undefined }); }); // so far, nothing turns knobs in the real Logic
   const before = logic.position;
@@ -123,18 +135,36 @@ test('a line that is not complete says how far it came', async () => {
   assert.match(said, /2 of 6 points were asked for, up to 5\.1, so the line is not complete\. Edit > Undo in Logic takes them back one by one\.$/);
   assert.equal(drawn(2).length, 2);
   assert.deepEqual(drawn(3), []);
-  assert.equal(logic.position, 4.5 * BAR, 'where the next point would have been');
+  assert.equal(logic.position, 4 * BAR, 'where the last point is');
   await hangUp();
 });
 
-/** Lets something happen once Logic has been asked for the second point. */
-function afterTwo(logic: SimLogic, happens: () => void): void {
+test('a click just after a point was asked for: that point may be on the other track', async () => {
+  const curve = '5 -12 ~ 6 0 ~ 7 -6, 8 as before';
+  const { line, drawn, hangUp, logic } = await studio((logic) => afterPoint(4, 100, logic, () => logic.select(logic.tracks[2]!)));
+  assert.match(await line({ curve }), /^Someone has selected track 3 "Strings" just after the last point was asked for\. So that point, at 7\.1, may be there and not on this track\. 4 of 6 points were asked for, up to 7\.1, so the line is not complete\. /);
+  assert.deepEqual([drawn(2).length, drawn(3).map(([at]) => at)], [3, [6 * BAR]], 'here it is, and it is left alone');
+  const again = await line({ curve });
+  assert.match(again, /moves already where you want to draw/, 'nobody knows any more where the points of ours are');
+  assert.doesNotMatch(again, /We have drawn/);
+  await hangUp();
+
+  const other = await studio((logic) => afterPoint(2, 100, logic, () => logic.locate(20 * BAR)));
+  assert.match(await other.line({ curve }), /^The playhead has moved just after the last point was asked for, so that point may not be at 5\.1\. 2 of 6 points/);
+  await other.hangUp();
+});
+
+/** Lets something happen so long after Logic has been asked for this point. The pretended one needs 200 ms for it. */
+function afterPoint(which: number, ms: number, logic: SimLogic, happens: () => void): void {
   const { menu } = logic.wires.ui!;
   let points = 0;
   logic.wires.ui!.menu = async (path, seen) => {
-    if (++points === 2) logic.clock.after(250, happens);
+    if (++points === which) logic.clock.after(ms, happens);
     return menu(path, seen);
   };
+}
+function afterTwo(logic: SimLogic, happens: () => void): void {
+  afterPoint(2, 250, logic, happens);
 }
 
 /** Messages to Logic that begin with one of these never arrive. */
@@ -228,12 +258,40 @@ test('an open end looks for old points up to the last region', async () => {
   await hangUp();
 });
 
+test('a second line knows where the song ends, too: the first one steps aside for that look', async () => {
+  const { whole, logic, hangUp } = await studio();
+  const { pane } = logic.wires.ui!, pressed: [string, boolean][] = [];
+  logic.wires.ui!.pane = async (seen, which, shown) => { pressed.push([which, shown]); return pane!(seen, which, shown); };
+  const drums = { track: 1, name: 'Drums' };
+  assert.match(await whole({ ...drums, curve: '13- | -6 ~ -12 _ |' }), /\n  regions: "Song" bars 1-48\n/);
+  assert.deepEqual(pressed, [], 'there was nothing to hide');
+
+  const second = await whole({ ...drums, what: 'pan', curve: '13- | L30 _ R20 _ |' });
+  assert.match(second, /\n  regions: "Song" bars 1-48\n/);
+  assert.doesNotMatch(second, /can't see where the song ends|hide that/);
+  assert.deepEqual([pressed.splice(0), logic.automation.shown], [[['Automation', false]], true], 'the new line shows it again');
+
+  assert.match(await whole({ ...drums, curve: '13-14 | -3 |', keep: true }), /moves already .* It is our own line, and keep leaves it as it is\. Nothing was drawn/);
+  assert.deepEqual([pressed.splice(0), logic.automation.shown], [[['Automation', false], ['Automation', true]], true], 'a refusal leaves the lines in sight, too');
+
+  assert.match(await whole({ curve: '13-14 | -3 |' }), /\nTrack 2 "Bass".*\n(?:  .*\n)*  regions: none\n/, 'that one lies on another track');
+  const { regions } = logic.wires.ui!;
+  logic.wires.ui!.regions = async (...asked) => (await regions!(...asked)).map(({ track, ...rest }) => rest);
+  assert.match(await whole({ what: 'pan', curve: '13-14 | L10 |' }), /\n  not looked at: .*regions \(/, 'and nobody knows on which this one lies');
+  pressed.length = 0;
+
+  logic.wires.ui!.views = async () => ({});
+  assert.match(await whole({ name: 'Strings', track: 3, curve: '13- | -6 |' }), /We can't see where the song ends/);
+  assert.deepEqual(pressed, [], 'nobody presses a switch that can\'t be told for certain');
+  await hangUp();
+});
+
 test('the same pattern a second time is no news to the bar lines, but to its corners', async () => {
   const { line, drawn, hangUp } = await studio();
   const pattern = { curve: '13-16 | 0 ~ ~ -inf |' };
   assert.match(await line(pattern), / dB\)\. The pattern of one bar comes 4 times in bars 13-16; one slope over all of them is written as places\. Logic has shown/);
   const { length } = drawn(2);
-  assert.match(await line(pattern), /moves already where you want to draw: 0\.0 dB at 13\.1, -∞ dB at 13\.4\. Its old points .*\. Nothing was drawn/);
+  assert.match(await line(pattern), /^The volume of track 2 "Bass" moves like that already, and Logic shows it so at all \d+ places where we have looked\. Nothing was drawn/);
   assert.equal(drawn(2).length, length);
   await hangUp();
 });
@@ -241,7 +299,7 @@ test('the same pattern a second time is no news to the bar lines, but to its cor
 test('a fade-in before a fade-out, when nobody can tell where the song ends', async () => {
   const { line, drawn, hangUp, logic } = await studio((logic) => { logic.wires.ui!.regions = undefined; });
   assert.match(await line({ curve: '13 0 ~ 17 -inf' }), /Before, it was -4\.0 dB there\. We can't see where the song ends, and have looked for older points only up to 81\.1: any that come later are still there\.$/);
-  assert.match(await line({ curve: '1 -inf ~ 5 0' }), /moves already where you want to draw: .* Your line goes to the end of the song\. .* add ", 6 as before"\. Nothing was drawn/);
+  assert.match(await line({ curve: '1 -inf ~ 5 0' }), /^As we have left it, the volume of track 2 "Bass" still moves after the last place you have written, to 0\.0 dB at 13\.1, and your line goes to the end of the song\. .* add ", 6 as before"\. To replace that, too, write yours up to there\. Nothing was drawn/);
   const { length } = drawn(2);
   assert.match(await line({ curve: '1 -inf ~ 5 0, 6 as before' }), /: 1\.1 -∞ dB ~ 5\.1 0\.0 dB, 6\.1 as before \(-4\.0 dB\)\. .* Before, it was -4\.0 dB there\.$/);
   assert.ok(drawn(2).length > length);
@@ -370,4 +428,154 @@ test('mistakes are named with their place', () => {
 test('three corners of one height are two', () => {
   const { stretches: [stretch] } = parseLine(SCALES.volume, '1-4 | -6 |');
   assert.deepEqual(marksOf(stretch!, () => -6), [{ at: 0, value: -6 }, { at: 4 * BAR, value: -6 }]);
+});
+
+/** What the answer says the line was before. */
+const before = (said: string) => /Before, the line there was: (.*?)\. (?:To have it back|This track|$)/.exec(`${said} `)?.[1] ?? assert.fail(said);
+
+test('a line of ours is drawn anew, and none of its old points is left', async () => {
+  const { line, drawn, logic, hangUp } = await studio();
+  await line({ curve: '1 -12 ~ 3 -3 ~ 5 -9' });
+  const first = drawn(2);
+  assert.deepEqual(first, [[0, -12], [2 * BAR, -3], [4 * BAR, -9]]);
+  const said = await line({ curve: '1 -12 ~ 5 -6' });
+  assert.match(said, /^The volume of track 2 "Bass" moves now, as a line on the track: 1\.1 -12\.0 dB ~ 5\.1 -6\.0 dB, and stays there to the end of the song\. /);
+  assert.match(said, / Its 3 points there have new ones in the same place\. If somebody has put a point between the places where we looked, it is still there\. We looked at 1\.1, 2\.1, 3\.1, 4\.1, 5\.1, \d+\.1, .*\d\.$/, 'also between its points, and to the end of the song');
+  assert.equal(before(said), '1.1 -12.0 dB ~ 3.1 -3.0 dB ~ 5.1 -9.0 dB, and stays there to the end of the song');
+  const [one, middle, last, ...more] = drawn(2);
+  assert.deepEqual([one, middle![0], last, more], [[0, -12], 2 * BAR, [4 * BAR, -6], []]);
+  assert.ok(middle![1]! > -9.5 && middle![1]! < -8, `on the straight way between them: ${middle![1]}`);
+  assert.equal(logic.position, 2 * BAR);
+
+  assert.match(await line({ curve: before(said) }), /moves now/);
+  assert.deepEqual(drawn(2), first, 'what the answer says brings the old line back');
+  await hangUp();
+});
+
+test('only some bars of it: the rest of the line stays as it was', async () => {
+  const { line, drawn, logic, hangUp } = await studio();
+  await line({ curve: '5 -12 ~ 9 0 ~ 13 -20, 17 as before' });
+  const at = (bar: number) => logic.automation.at(logic.tracks[1]!, (bar - 1) * BAR).volumeDb, outside = [1, 4, 5, 6, 7, 12, 13, 14, 16, 17, 20], were = new Map([...outside, 8, 9, 10].map((bar) => [bar, at(bar)])), first = drawn(2);
+  const said = await line({ curve: '8 -6, 11 as before' });
+  assert.match(before(said), /^8\.1 -\d\.\d dB ~ 9\.1 0\.0 dB ~ 11\.1 as before \(-\d\.\d dB\)$/);
+  assert.deepEqual([8, 9, 10].map(at), [-6, -6, -6]);
+  for (const bar of outside) assert.ok(Math.abs(at(bar) - were.get(bar)!) < 0.3, `bar ${bar}: ${were.get(bar)} before, ${at(bar)} now`);
+  assert.match(said, / Its point there has a new one in the same place\. /);
+  assert.equal(drawn(2).length, first.length + 4, 'two ends, two edges, and the old point at bar 9 has a new one');
+  await line({ curve: before(said) });
+  const between = await line({ curve: '6 -20, 7 as before' });
+  assert.match(before(between), /^6\.1 -\d\.\d dB ~ 7\.1 as before \(-\d\.\d dB\)$/, 'in the middle of a slope');
+  assert.doesNotMatch(between, /new one/);
+  await line({ curve: before(between) });
+  for (const [bar, was] of were) assert.ok(Math.abs(at(bar) - was) < 0.3, `bar ${bar}: ${was} at first, ${at(bar)} again`);
+  await hangUp();
+});
+
+test('what a person has changed in our line stays', async () => {
+  const changes: [string, (points: { at: number; value: number }[]) => void][] = [
+    ['another point', (points) => { points.splice(2, 0, { at: 3 * BAR + 500, value: -20 }); }],
+    ['a point elsewhere', (points) => { points[1]!.at += BAR; }],
+    ['another height', (points) => { points[2]!.value = -1; }],
+    ['Undo, once', (points) => { points.pop(); }],
+  ];
+  for (const [what, change] of changes) {
+    const { line, drawn, logic, hangUp } = await studio();
+    await line({ curve: '1 -12 ~ 3 -3 ~ 5 -9' });
+    change(logic.automation.line(logic.tracks[1]!, 'Volume'));
+    const theirs = drawn(2);
+    assert.match(await line({ curve: '1 -12 ~ 5 -6' }), /moves already where you want to draw: .* We have drawn a line there, but it isn't as we left it: \S+ dB at \d.*\. Its old points would stay .* Nothing was drawn/, what);
+    assert.deepEqual(drawn(2), theirs, what);
+    await hangUp();
+  }
+  // Beside bars that were drawn anew, too, we know how it went on the way between two points.
+  {
+    const { line, logic, hangUp } = await studio();
+    await line({ curve: '1 -20 ~ 9 0' });
+    await line({ curve: '7 -30, 9 0' });
+    logic.automation.line(logic.tracks[1]!, 'Volume').splice(1, 0, { at: 2 * BAR, value: -5 });
+    assert.match(await line({ curve: '1 -20 ~ 9 -6' }), /it isn't as we left it.* Nothing was drawn/);
+    await hangUp();
+  }
+
+  // Behind ours a person has drawn, too. That isn't ours, and we don't say so.
+  const { line, logic, hangUp } = await studio();
+  await line({ curve: '1 -12 ~ 3 -3, 4 as before' });
+  logic.automation.line(logic.tracks[1]!, 'Volume').push({ at: 9 * BAR, value: -4 }, { at: 11 * BAR, value: -30 });
+  const said = await line({ curve: '2 -6 ~ 12 -3, 13 as before' });
+  assert.match(said, /moves already .* Its old points would stay/);
+  assert.doesNotMatch(said, /We have drawn/);
+  await hangUp();
+});
+
+test('a line of ours that somebody has undone is no line any more', async () => {
+  const { line, drawn, logic, hangUp } = await studio();
+  await line({ curve: '5 -12 ~ 7 -3, 9 as before' });
+  logic.automation.line(logic.tracks[1]!, 'Volume').length = 0;
+  Object.assign(logic.tracks[1]!, { volumeDb: -4 });
+  assert.match(await line({ curve: '5 -6, 9 as before' }), /Before, it was -4\.0 dB there\.$/);
+  assert.deepEqual([...new Set(drawn(2).map(([, db]) => db))], [-4, -6]);
+  await hangUp();
+});
+
+test('how many points it will be is said before anything moves', async () => {
+  const { line, drawn, logic, hangUp } = await studio();
+  await line({ curve: '1-12 | -12 ~ 0 _ |' });
+  const first = drawn(2), { playhead } = logic.wires.ui!, went: number[] = [];
+  logic.wires.ui!.playhead = async (seen, bar, ...rest) => { went.push(bar); return playhead!(seen, bar, ...rest); };
+  assert.equal(first.length, 49);
+  const fewer = { curve: '1.3 -6 ~ 3.2.3 -9 ~ 4.2.3 -8 ~ 5.2.3 -9 ~ 13 0' };
+  assert.match(await line(fewer), /^This line has 51 corners, with a new point for each of the 47 that the old line has there, and each takes about four seconds\. The old line is looked at first\. That is about 4 minutes in which nobody can use Logic\. If that is fine, call again with canWait: true\..* Nothing was drawn/);
+  assert.deepEqual([went, drawn(2)], [[], first]);
+  assert.match(await line({ ...fewer, canWait: true }), /moves now/);
+  await line({ track: 3, name: 'Strings', curve: '1-42 | -12 ~ 0 _ |', canWait: true });
+  assert.match(await line({ track: 3, name: 'Strings', curve: '1 -6, 43 as before', canWait: true }), /^This line has 169 corners, .* All that is too long for one call: write fewer bars at a time\. Nothing was drawn/, 'a host waits a quarter of an hour');
+  assert.equal(drawn(2).length, 49 + 4, 'one just before the line begins, and three where no old one was');
+  await hangUp();
+});
+
+test('a new line that stops halfway says what the old one was, and can be drawn again', async () => {
+  const { line, drawn, logic, hangUp } = await studio(), { menu } = logic.wires.ui!;
+  await line({ curve: '1 -12 ~ 3 -3 ~ 5 -9' });
+  const first = drawn(2);
+  let more = 2;
+  logic.wires.ui!.menu = async (...what) => {
+    if (more-- === 0) throw new Error('A menu is open. Nothing was pressed.');
+    return menu(...what);
+  };
+  const half = await line({ curve: '1 -20 ~ 5 -6' });
+  assert.match(half, /2 of 3 points were asked for, up to 3\.1, .* Edit > Undo in Logic takes them back one by one\. Before, the line there was: /);
+  assert.equal(before(half), '1.1 -12.0 dB ~ 3.1 -3.0 dB ~ 5.1 -9.0 dB, and stays there to the end of the song');
+  assert.match(await line({ curve: '1 -12 ~ 3 -3 ~ 5 -9' }), /moves now/);
+  assert.deepEqual(drawn(2), first);
+
+  // Nobody knows whether the last one has come. Then it is no line of ours any more.
+  logic.wires.ui!.menu = async (...what) => { await menu(...what); return 'unknown'; };
+  assert.match(await line({ curve: '1 -20 ~ 5 -6' }), /may be there or not.* Before, the line there was: 1\.1 -12\.0 dB ~ 3\.1/);
+  logic.wires.ui!.menu = menu;
+  assert.match(await line({ curve: '1 -20 ~ 5 -6' }), /moves already .* Nothing was drawn/);
+  await hangUp();
+});
+
+test('only the same line of the same track in the same project is remembered', () => {
+  const lines = new Lines(), home = { project: '/Music/One.logicx' } as never, where = { home, number: 2, name: 'Bass', lane: 'Cutoff', plugin: 'Retro Synth', bar: BAR, beat: 960 };
+  const line = lines.at(where, '"Cutoff"');
+  assert.equal(lines.at({ ...where }, '"Cutoff"'), line);
+  for (const other of [{ home: { project: '/Music/Two.logicx' } as never }, { number: 3 }, { name: 'Bass 2' }, { lane: 'Resonance' }, { plugin: 'Alchemy' }, { slot: 2 }, { bar: 3 * 960 }]) assert.notEqual(lines.at({ ...where, ...other }, ''), line, JSON.stringify(other));
+  const track = { number: 2, name: 'Bass' }, song = { project: 'One', tracks: [{ name: 'Bass' }] };
+  assert.deepEqual(lines.of(track, song), [], 'nothing is drawn yet');
+  line.doubt();
+  assert.deepEqual([lines.of(track, song), lines.of(track, { ...song, project: 'Two' }), line.corners()], [['"Cutoff"'], [], []]);
+});
+
+test('every line can be written again from its points', () => {
+  const old = () => -4, { volume } = SCALES, texts = new Map<string, string>();
+  for (const curve of ['1 -12 ~ 3 -3 ~ 5 -9', '5-7 | -12 ~ 0 _ |', '13 0 ~ 17 -inf', '16.3 0 ~ 16.4 -12, 17 as before', '9-12 | -12 ~ ~ ~ | ~ | ~ | ~ ~ ~ 0 |', '2 -6, 3 -9 ~ 4 -3, 4.2 -20 ~ 6 as before', '9 -4, 10 -8 ~ 10.4.4.240 -2, 11 -7, 12 as before']) {
+    const line = parseLine(volume, curve), marks = line.stretches.map((stretch) => marksOf(stretch, old));
+    const text = line.stretches.map((stretch, i) => stretchText(volume, stretchBefore(volume, stretch, marks[i]!.filter(({ at }) => at >= stretch.from && at < (stretch.until ?? Infinity)), (at) => marks[i]!.find((mark) => mark.at === at)?.value ?? -4), old, line, Infinity)).join('; ');
+    assert.deepEqual(parseLine(volume, text).stretches.map((stretch) => marksOf(stretch, old)), marks, `${curve}: ${text}`);
+    texts.set(curve, text);
+  }
+  assert.equal(texts.get('2 -6, 3 -9 ~ 4 -3, 4.2 -20 ~ 6 as before'), '2.1 -6.0 dB, 3.1 -9.0 dB ~ 4.1 -3.0 dB, 4.2 -20.0 dB ~ 6.1 as before (-4.0 dB)', 'and as a person would write it');
+  const added = through([{ at: 0, value: 0 }, { at: 100, value: 10 }], [0, 25, 100, 300], (one, other, part) => one + (other - one) * part);
+  assert.deepEqual(added, [{ at: 0, value: 0 }, { at: 25, value: 2.5, added: true }, { at: 100, value: 10 }, { at: 300, value: 10, added: true }]);
 });
