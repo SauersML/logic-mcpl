@@ -21,7 +21,7 @@ One JSON object on each line.
           {"id": 11, "do": "pane", "name": "Mixer", "shown": true, "seen": {what front answered}}
           {"id": 14, "do": "strip", "seen": {what front answered}}
           {"id": 15, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
-          {"id": 16, "do": "knobs", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}}; "effect": 0 in it for the first effect
+          {"id": 16, "do": "knobs", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}}; "effect": 0 in it for the first effect. "only": {"name": "Cutoff", "row": 12} for one knob, "row" if it was read before
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
           {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
@@ -236,7 +236,7 @@ def answer(windows, order, greeters):
         if order["do"] == "strip":
             return {"result": slots.look(windows, order["seen"])}
         if order["do"] == "knobs":
-            return {"result": plug_in.knobs(windows, order["seen"], order["slot"])}
+            return {"result": plug_in.knobs(windows, order["seen"], order["slot"], order.get("only"))}
         if order["do"] in ("insert", "load"):
             return {"result": getattr(slots, order["do"])(windows, order["seen"], order["slot"], order["item"])}
         if order["do"] == "menus":

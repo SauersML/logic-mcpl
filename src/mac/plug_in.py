@@ -18,14 +18,14 @@ DEEP = 4  # from a row down to its knob: a cell, and perhaps a group in it
 EARLY = 20  # among so many rows Logic's list has a knob [guess]
 
 
-def knobs(windows, seen, slot):
-    """As Knobs in src/wires.ts. It opens the window and closes it again; no knob is touched."""
+def knobs(windows, seen, slot, only=None):
+    """As PlugInKnobs in src/wires.ts. It opens the window and closes it again; no knob is touched. `only`: see read()."""
     with windows.mac.asking():
         strip = as_seen(windows, seen, slot)
         with its_window(windows, strip, slot) as window:
             view = as_list(windows, strip.pid, seen, window)
             try:
-                return read(windows.mac, the_list(windows.mac, window))
+                return read(windows.mac, the_list(windows.mac, window), only)
             finally:
                 if view:
                     put_back(windows, strip.pid, seen, view)
@@ -77,10 +77,25 @@ def has_knobs(mac, table):
     return False
 
 
-def read(mac, table):
-    """Each knob from the top. `missing` counts the rows that have a knob we can't name or read: a part is never taken for the whole."""
+def read(mac, table, only=None):
+    """The knobs by name, each with its row. `missing` counts the rows that have a knob we can't name or read: a part is never taken
+    for the whole. `only` is one of them, {"name": "Cutoff", "row": 12}. Its row is looked at first; the others are only read if it
+    isn't there, or no row was given. Whoever gives a row has read the whole list before, and knows whether the name is in it twice."""
+    rows = mac.get(table, "AXChildren") or []
+    if not only:
+        return those(mac, rows)
+    wanted, at = only["name"], only.get("row")
+    for start, some in ([] if at is None else [(at, rows[at:at + 1])]) + [(0, rows)]:
+        found = those(mac, some, start)
+        found["knobs"] = [knob for knob in found["knobs"] if knob["name"] == wanted]
+        if found["knobs"]:
+            break
+    return found
+
+
+def those(mac, rows, start=0):
     found, title, missing = [], None, 0
-    for row in mac.get(table, "AXChildren") or []:
+    for at, row in enumerate(rows, start):
         try:
             said = mac.many(row, ("AXRole", "AXChildren"))
             if sure(said["AXRole"]) != "AXRow":
@@ -94,7 +109,7 @@ def read(mac, table):
         elif texts[:1] == ["-"]:
             continue
         elif len(controls) == 1 and controls[0] and texts:
-            found.append({"name": texts[0], **({"under": title} if title else {}), **controls[0]})
+            found.append({"name": texts[0], "row": at, **({"under": title} if title else {}), **controls[0]})
         else:
             missing += 1
     return {"knobs": found, "missing": missing}

@@ -52,15 +52,15 @@ class Knobs(unittest.TestCase):
     def close(self):
         self.mac.logic["AXWindows"] = [self.song]
 
-    def read(self, **slot):
-        return plug_in.knobs(self.windows, FRONT, {**SLOT, **slot})
+    def read(self, only=None, **slot):
+        return plug_in.knobs(self.windows, FRONT, {**SLOT, **slot}, only)
 
     def test_every_knob_with_its_name_and_what_logic_shows(self):
         self.assertEqual(self.read(), {"missing": 0, "knobs": [
-            {"name": "Cutoff", "under": "Dynamics", "kind": "Slider", "value": 0.5, "shows": "640 Hz", "low": 0.0, "high": 1.0, "enabled": True},
-            {"name": "Filter Type", "under": "Dynamics", "kind": "PopUpButton", "value": "LP 24dB Lush", "shows": "LP 24dB Lush"},
-            {"name": "Sync", "under": "Amp", "kind": "CheckBox", "value": True},
-            {"name": "Cutoff", "under": "Amp", "kind": "Slider", "value": 0.25, "shows": "1.2 s", "low": 0.0, "high": 1.0, "enabled": True}]})
+            {"name": "Cutoff", "row": 1, "under": "Dynamics", "kind": "Slider", "value": 0.5, "shows": "640 Hz", "low": 0.0, "high": 1.0, "enabled": True},
+            {"name": "Filter Type", "row": 3, "under": "Dynamics", "kind": "PopUpButton", "value": "LP 24dB Lush", "shows": "LP 24dB Lush"},
+            {"name": "Sync", "row": 5, "under": "Amp", "kind": "CheckBox", "value": True},
+            {"name": "Cutoff", "row": 6, "under": "Amp", "kind": "Slider", "value": 0.25, "shows": "1.2 s", "low": 0.0, "high": 1.0, "enabled": True}]})
 
     def test_the_window_is_opened_and_everything_put_back(self):
         self.read()
@@ -85,13 +85,33 @@ class Knobs(unittest.TestCase):
                         {"AXRole": "AXRow", "AXChildren": failed}]
         found = self.read()
         self.assertEqual(found["missing"], 4)
-        self.assertEqual(found["knobs"], [{"name": "Cutoff", "kind": "Slider", "value": 0.5, "shows": "640 Hz", "high": 1.0, "enabled": True}])
+        self.assertEqual(found["knobs"], [{"name": "Cutoff", "row": 0, "kind": "Slider", "value": 0.5, "shows": "640 Hz", "high": 1.0, "enabled": True}])
 
     def test_many_rows_take_few_questions(self):
         self.rows[:] = [row(f"Knob {i}:", slider(0.5, "50 %")) for i in range(117)]
         self.mac.asked.clear()
         self.assertEqual(len(self.read()["knobs"]), 117)
         self.assertLess(self.mac.questions + len(self.mac.asked), 117 * 6)
+
+    def test_one_knob_by_name(self):
+        self.assertEqual([(knob["row"], knob["shows"]) for knob in self.read({"name": "Cutoff"})["knobs"]], [(1, "640 Hz"), (6, "1.2 s")])
+        self.assertEqual(self.read({"name": "Cut"}), {"knobs": [], "missing": 0})
+
+    def test_a_knob_that_was_read_before_takes_only_its_row(self):
+        self.rows[:] = [row(f"Knob {i}:", slider(0.5, f"{i} %")) for i in range(117)]
+        self.show(True)
+        questions = {}
+        for only in (None, {"name": "Knob 90", "row": 90}):
+            self.mac.asked.clear()
+            before = self.mac.questions
+            found = self.read(only)
+            questions[bool(only)] = self.mac.questions - before + len(self.mac.asked)
+        self.assertEqual([(knob["name"], knob["shows"]) for knob in found["knobs"]], [("Knob 90", "90 %")])
+        self.assertLess(questions[True] + 400, questions[False])
+
+    def test_a_knob_that_has_moved_to_another_row(self):
+        for at in (0, 2, 3, 99):
+            self.assertEqual([knob["row"] for knob in self.read({"name": "Sync", "row": at})["knobs"]], [5])
 
     def test_someone_types_when_the_window_is_open(self):
         def open_and_type():
