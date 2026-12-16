@@ -430,7 +430,7 @@ test('half a line that nobody here remembers is left alone, and it says from whe
   points.pop(); // as if the server before had been stopped after two of three
   const half = structuredClone(points), said = await open();
   assert.match(said, /All 3 tracks of Patina's song are in it now, and it is saved, but 1 isn't as in Patina: track 2 "Pad and Sub pad"\. Below it says what is different\./);
-  assert.match(said, /  "Filter Cutoff" moved already, and that line was left as it is\. It is as in Patina at 2 of the 3 corners\. The first that isn't is at 5\.1: 900 Hz, not 480 Hz\. The person can take its points out, [^\n]* To draw Patina's whole after that: logic_automate \{"track":2,[^\n]*\}\nTrack 3/);
+  assert.match(said, /  "Filter Cutoff" moved already, and that line was left as it is\. It is as in Patina at 2 of the 3 corners\. The first that isn't is at 5\.1: 900 Hz, not 480 Hz\. The person can take its points out, [^\n]* To draw Patina's whole after that: logic_automate \{"track":2,[^\n]*\}\n  left out: [^\n]*\nTrack 3/);
   assert.deepEqual(logic.automation.line(logic.tracks[1]!, 'Patina Test > Filter Cutoff'), half);
   await hangUp();
 });
