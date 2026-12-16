@@ -137,6 +137,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     peaks: (seen) => ask<Peak[]>({ do: 'peaks', seen }),
     roll: (seen) => ask<Roll | null>({ do: 'roll', seen }),
     panes: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['panes']>>>>({ do: 'panes', seen }),
+    views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
     photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
     dialog: {

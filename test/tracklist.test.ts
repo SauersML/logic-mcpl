@@ -132,6 +132,19 @@ test('a closed stack at the end hides tracks too, though no number is missing', 
   assert.equal(state.session.allTracksSeen, true);
 });
 
+test('a list that may go on below the window is never called complete', async () => {
+  const { logic, state, list, levels, known } = window('Keys', 'Strings', 'Violin');
+  const ui = logic.wires.ui!;
+  const read = ui.tracks.bind(ui);
+  await list.read();
+  levels(-1, -2, -3);
+  const everything = known();
+  ui.tracks = async (seen) => ({ ...await read(seen), tracks: (await read(seen)).tracks.slice(0, 2), more: true });
+  assert.equal(await list.read(), "There may be tracks below the last one that Logic's window shows. Someone can scroll down to see.");
+  assert.equal(state.session.allTracksSeen, false);
+  assert.deepEqual(known(), everything);
+});
+
 test('a list that a tool has read counts the same, closed stacks too', async () => {
   const { logic, state, list } = window('Keys', 'Strings');
   const ui = logic.wires.ui!;

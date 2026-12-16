@@ -292,7 +292,7 @@ export function* mix(voices: Voice[], numbers: number[]): Generator<Call, void, 
     const number = numbers[i]!;
     const name = new RegExp(`^ *${number} +"([^"]*)"`, 'm').exec(session)?.[1];
     if (name === undefined) throw new Error(`Track ${number} isn't in the session, or has no name there.`);
-    yield { tool: 'logic_set_track', args: { number, name, volumeDb, pan }, fine: SET };
+    yield { tool: 'logic_set_track', args: { track: number, name, volumeDb, pan }, fine: SET };
   }
   yield { tool: 'logic_transport', args: { action: 'to start' }, fine: /^At bar 1\.$/ };
 }

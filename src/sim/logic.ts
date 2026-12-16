@@ -13,6 +13,7 @@
 
 import type { Track } from '../logic.js';
 import type { Control, DialogUi, Front, MenuBar, MenuItem, Pane, Peak, Wires } from '../wires.js';
+import { SimAutomation, type Lane } from './automation.js';
 import { SimBounce } from './bounce.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
@@ -99,11 +100,19 @@ export class SimLogic {
   /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
   readonly songs: SimSongs;
 
+  /** Its automation lines. */
+  readonly automation = new SimAutomation<Strip>((db) => toFader(db), (height) => toDb(height));
+
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
 
+  /** Menu items that are greyed out, such as "File > Save". */
+  readonly grey = new Set<string>();
+
   /** Which parts of the window are open. Only one of them at a time [guess]. */
   readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'Smart Controls': false };
+  /** What the editor shows if a track with notes is selected. */
+  tab: 'Piano Roll' | 'Score' = 'Piano Roll';
 
   private bar: number;
   private readonly countIn: number;
@@ -123,6 +132,7 @@ export class SimLogic {
   private sent?: Face;
   private answering = new Set<Part>();
   private dialog?: { buttons: string[]; kind: string; then?: (button: string) => void };
+  tempoTrack = false;
   /** What Undo in the Edit menu would take back. */
   private step?: { name: string; back(): void };
   /** Menu items that do nothing although they were pressed, by their path. */
@@ -153,9 +163,10 @@ export class SimLogic {
       this.front.dialog = open ? { settings: 'Destination Start: End:', save: 'Save As:', working: 'Bouncing…' }[open] : null;
       this.front.typing = open === 'save'; // the cursor stands in the name [guess]
     });
-    this.songs = new SimSongs(this.clock, () => this.front, (song) => {
+    this.songs = new SimSongs(this.clock, () => this.front, (song, fresh) => {
       this.tracks.splice(0, Infinity, ...Array.from({ length: song?.tracks ?? 0 }, (_, i) => strip({ name: `GM Device ${i + 1}`, kind: 'external' })));
-      this.selected = this.tracks[0] ?? this.stereoOut;
+      // No track is selected in a song that Logic has just made of a MIDI file [measured]. That it is the output then is a [guess].
+      this.selected = (fresh ? undefined : this.tracks[0]) ?? this.stereoOut;
       if (song) [this.tempo, this.bar] = [song.tempo, song.beats * 4 * QUARTER / song.unit];
       this.place = 0;
       this.show();
@@ -181,21 +192,33 @@ export class SimLogic {
           this.mustBeInFront(seen);
           return { ...this.panes };
         },
+        views: async (seen) => {
+          this.mustBeInFront(seen);
+          return { Automation: this.automation.shown, ...(this.panes.Editors && this.selected.kind === 'instrument' && { 'Piano Roll': this.tab === 'Piano Roll' }) };
+        },
         pane: async (seen, which, shown) => {
           this.mustBeInFront(seen);
-          if (this.panes[which] !== shown) this.clock.after(200, () => this.pane(which, shown));
+          if (which === 'Automation') this.clock.after(200, () => { this.automation.shown = shown; });
+          else if (which === 'Piano Roll') this.clock.after(200, () => { this.tab = which; });
+          else if (this.panes[which] !== shown) this.clock.after(200, () => this.pane(which, shown));
           return 'pressed';
         },
-        playhead: async (seen, bar) => {
+        dialog: { controls: () => window().controls(), set: (seen, which, to) => window().set(seen, which, to), press: (seen, which) => window().press(seen, which) },
+        lane: async (seen, parameter) => {
+          this.mustBeInFront(seen);
+          this.automation.shown = true;
+          if (parameter === 'Volume' || parameter === 'Pan') this.automation.lanes.set(this.selected, parameter satisfies Lane);
+          return this.automation.lanes.get(this.selected) ?? 'Volume';
+        },
+        playhead: async (seen, bar, beat = 1, sixteenth = 1, tick = 1) => {
           this.mustBeInFront(seen);
           this.clock.after(100, () => {
-            this.locate((bar - 1) * this.bar);
+            this.locate((bar - 1) * this.bar + (beat - 1) * QUARTER + (sixteenth - 1) * (QUARTER / 4) + tick - 1);
             this.timeShown = true; // as after any move [guess]
             this.show();
           });
           return 'pressed';
         },
-        dialog: { controls: () => window().controls(), set: (seen, which, to) => window().set(seen, which, to), press: (seen, which) => window().press(seen, which) },
         open: async (path, seen) => {
           this.mustBeInFront(seen);
           this.clock.after(200, () => this.songs.take(path));
@@ -221,6 +244,7 @@ export class SimLogic {
   locate(ticks: number): void {
     this.place = ticks;
     this.since = this.clock.now();
+    this.automation.follow(this.tracks, ticks);
     this.show();
   }
 
@@ -248,6 +272,7 @@ export class SimLogic {
       this.place = this.position;
       this.running = 'stopped';
     }
+    this.automation.follow(this.tracks, this.place);
     this.timeShown = true;
     this.show();
   }
@@ -577,6 +602,7 @@ export class SimLogic {
     this.ticking?.();
     const tick = () => {
       if (this.running === 'stopped') return;
+      this.automation.follow(this.tracks, this.position);
       this.hear();
       this.show();
       this.ticking = this.clock.after(50, tick); // how often the time display moves: [guess]
@@ -649,7 +675,8 @@ export class SimLogic {
     const name = path.join(' > ');
     const item = this.items().find((one) => one.path.join(' > ') === name);
     if (!item) throw new Error(`Logic has no menu item ${name}. Nothing was pressed.`);
-    if (!item.on) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
+    const grey = this.grey.has(name) || (name.startsWith('Track > ') && this.tracks.length > 0 && !this.tracks.includes(this.selected)); // [measured]
+    if (!item.on || grey) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
     const does: Record<string, () => void> = {
       'Track > New Software Instrument Track': () => this.addTrack(),
       'File > Bounce > Project or Section…': () => this.bounce.start(),
@@ -661,13 +688,14 @@ export class SimLogic {
       'Edit > Transpose > +1 Semitone': () => this.transpose(),
       'Edit > Select > All': () => {}, // which regions are selected, nobody sees from outside
       'Navigate > Go To > Position…': () => this.openDialog('Go to Position', ['Cancel', 'OK']),
-      'View > Show Mixer': () => this.pane('Mixer', true),
-      'View > Hide Mixer': () => this.pane('Mixer', false),
+      'Track > Global Tracks > Show Tempo Track': () => { this.tempoTrack = true; },
+      'Track > Global Tracks > Hide Tempo Track': () => { this.tempoTrack = false; },
       ...this.step && { [`Edit > Undo ${this.step.name}`]: () => {
         this.step!.back();
         this.step = undefined;
         this.show();
       } },
+      'Mix > Create Track Automation > Create 1 Automation Point for Visible Parameter': () => this.automation.point(this.selected, this.place),
     };
     if (!does[name] && !this.deaf.has(name)) throw new Error(`Nobody has said what ${name} does here.`);
     this.clock.after(200, () => this.deaf.has(name) || does[name]!()); // Logic takes its time after a press [guess]
@@ -699,9 +727,10 @@ export class SimLogic {
       { path: ['Track', 'New Software Instrument Track'], on: true, keys: '⌥⌘S' },
       { path: ['Track', 'Delete Track'], on: track, keys: '⌘⌫' },
       { path: ['Track', 'Create Track Stack…'], on: track, keys: '⇧⌘D' },
+      { path: ['Track', 'Global Tracks', `${this.tempoTrack ? 'Hide' : 'Show'} Tempo Track`], on: true, keys: '⇧⌘T' },
       { path: ['Navigate', 'Go To', 'Position…'], on: true },
       { path: ['Navigate', 'Go To', 'Next Marker'], on: false },
-      { path: ['View', this.panes.Mixer ? 'Hide Mixer' : 'Show Mixer'], on: true, keys: 'X' },
+      { path: ['Mix', 'Create Track Automation', 'Create 1 Automation Point for Visible Parameter'], on: true },
     ];
   }
 
@@ -739,7 +768,7 @@ export class SimLogic {
   private menus(seen: Front, only?: string[]): MenuBar {
     this.mustBeInFront(seen);
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic.');
-    return { items: this.items().filter(({ path }) => !only || only.includes(path[0]!)), empty: [], all: true };
+    return { items: this.items().filter(({ path }) => !only || only.includes(path[0]!)).map((item) => ({ ...item, on: item.on && !this.grey.has(item.path.join(' > ')) })), empty: [], all: true };
   }
 
   /** Volume and pan may be in the headers too, but nobody of us has seen them there yet. */
@@ -748,7 +777,7 @@ export class SimLogic {
     const read = this.tracks.slice(0, this.typingAfter);
     const all = this.tracks.length <= this.typingAfter;
     if (!all) this.front.typing = true;
-    const headers = read.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed, mute: one.mute, solo: one.solo }));
+    const headers = read.map((one, i) => ({ number: i + 1, name: one.name, ...(this.tracks.includes(this.selected) && { selected: one === this.selected }), armed: one.armed, mute: one.mute, solo: one.solo }));
     return { tracks: headers.filter((_, i) => !read[i]!.noHeader), all };
   }
 

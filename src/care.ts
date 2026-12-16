@@ -21,6 +21,7 @@ const OURS: [RegExp, string][] = [
   [/^File > Save$/, 'logic_save'],
   [/^File > Bounce > Project or Section$/, 'logic_bounce'],
   [/^Track > (?:.* > )?New Software Instrument Track$/, 'logic_add_track'],
+  [/^(?:View|Mix|Window) > (?:Show|Hide|Open) (?:Mixer|Piano Roll|Smart Controls|Automation)$/, 'logic_show'],
   // Whatever begins or ends a take. "Play From Selected Region" and its like only set where playing begins.
   [/> (?:Play|Stop|Pause|Record|Record Toggle|Record Repeat|Capture as Recording|Flashback Capture)$/, 'logic_transport'],
 ];

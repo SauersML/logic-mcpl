@@ -50,11 +50,15 @@ def header(number, name, stack=None, **switches):
             "AXChildren": [{"AXRole": "AXRadioButton", "AXDescription": "Has Focus"}, *arrow, *boxes, {"AXRole": "AXTextField", "AXDescription": name}]}
 
 
-def rail(*headers, selected=0):
-    """The headers as deep in the window as in Logic, beside something else."""
+def rail(*headers, selected=0, scrolled=0, high=916):
+    """The headers as deep in the window as in Logic, beside something else. `high` is what can be seen of them, and each takes 113, as measured once."""
+    for i, one in enumerate(headers):
+        one["height"] = (201 + 113 * i - scrolled, 201 + 113 * (i + 1) - scrolled)
     found = {"AXRole": "AXGroup", "AXDescription": "Tracks header", "AXChildren": list(headers), "AXSelectedChildren": list(headers)[selected:selected + 1]}
     for role in ("AXScrollArea", "AXGroup", "AXSplitGroup", "AXGroup"):
-        found = {"AXRole": role, "AXChildren": [{"AXRole": "AXGroup", "AXDescription": "Inspector"}, found]}
+        around = {"AXRole": role, "AXChildren": [{"AXRole": "AXGroup", "AXDescription": "Inspector"}, found], "height": (201, 201 + high)}
+        found["AXParent"] = lambda around=around: around
+        found = around
     return found
 
 
@@ -77,11 +81,12 @@ def strip(name, peak=None, clips="off"):
     return {"AXRole": "AXLayoutItem", "AXDescription": "Deluxe Classic", "AXChildren": [{"AXRole": "AXTextField", "AXDescription": "name", "AXValue": name}, meter]}
 
 
-def roll(*notes, legend=("Eight notes", "on Track Nylon Fingered Guitar")):
+def roll(*notes, legend=("Eight notes", "on Track Nylon Fingered Guitar"), shows="Piano Roll"):
     """The Editors pane with the piano roll, as printed from Logic 13.0.1, without most of its knobs."""
     part = lambda role, name, *inside: {"AXRole": role, "AXDescription": name, "AXChildren": list(inside)}
     handles = [part("AXHandle", "move left border"), part("AXHandle", "move right border")]
-    return part("AXGroup", "Piano Roll", part("AXRadioGroup", "", part("AXRadioButton", "Piano Roll")), part("AXGroup", "Piano Roll", part("AXSplitGroup", "",
+    return part("AXGroup", "Piano Roll", part("AXRadioGroup", "", *[{**part("AXRadioButton", tab), "AXValue": float(tab == shows)} for tab in ("Piano Roll", "Score", "Smart Tempo")]),
+        part("AXGroup", "Piano Roll", {**part("AXCheckBox", "Show/Hide Automation"), "AXValue": 0.0}, part("AXSplitGroup", "",
         part("AXGroup", "Piano Roll legend", *[part("AXStaticText", text) for text in legend]), part("AXScrollArea", "Piano Roll keyboard", part("AXButton", "C♯8")),
         part("AXScrollArea", None, part("AXLayoutArea", "Piano Roll", *[part("AXLayoutItem", note, *handles) for note in notes]), part("AXScrollBar", None)))))
 
@@ -121,6 +126,9 @@ class CardboardMac:
         if isinstance(value, Exception):
             raise value
         return value() if callable(value) else value
+
+    def height(self, element):
+        return element.get("height")
 
     def same(self, one, other):
         return one is other

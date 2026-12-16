@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { frameIn, frameOf, writeSong } from '../src/midifile.js';
+import { frameIn, frameOf, writeMidi, writeSong } from '../src/midifile.js';
 import { readMidi } from '../src/midiread.js';
 import { readSong } from '../src/sim/songs.js';
 import { together } from './together.js';
@@ -32,7 +32,7 @@ test('from no song at all to a saved one: tempo, time signature and markers are 
 
   assert.equal(await ask('logic_new_song', HARD), [
     `Made "Goes Hard": an empty song at 140 bpm in 4/4, with 3 markers. It is open in Logic and saved as "${PATH}", and that file says the same.`,
-    'Logic has put "GM Device 1" into it, with one note that nobody can hear. The person can delete that track once there are others.',
+    'Logic has put "GM Device 1" into it, with one note that nobody can hear. Track 1 is selected, so new tracks go below it. The person can delete that track once there are others.',
   ].join('\n'));
   const { tempo, beats, unit, markers } = song(PATH)!;
   assert.deepEqual([tempo, beats, unit], [140, 4, 4]);
@@ -161,7 +161,7 @@ test('tempo line, time signature and markers can come out of a MIDI file, and it
   songs.put('/Desk/Dawn sheet.mid', { midi: writeSong(sheet) });
   assert.equal((await ask('logic_new_song', { name: 'Dawn', from: '/Desk/Dawn sheet.mid' })).split('\n').slice(0, 2).join('\n'),
     'Made "Dawn": an empty song at 60 bpm in 3/4, with 134 tempo changes between 60 and 82 bpm, and 3 markers. It is open in Logic and saved as "/Music/Logic/Dawn.logicx", and that file says the same.\n'
-    + 'All of that is from "/Desk/Dawn sheet.mid". Its one note stays out.');
+    + 'All of that is from "/Desk/Dawn sheet.mid". Its one note stays out. With it the song goes to the end of bar 1.');
   const { beats, unit, markers, tempos } = song('/Music/Logic/Dawn.logicx')!;
   assert.deepEqual([`${beats}/${unit}`, markers], [sheet.time, sheet.markers]);
   assert.ok(sheet.tempos.every(({ at, bpm }, i) => tempos![i]!.at === at && Math.abs(tempos![i]!.bpm - bpm) < 0.001));
@@ -185,8 +185,32 @@ test('what a MIDI file doesn\'t say is as the standard has it, and what a song c
   assert.throws(() => frameIn({ ...none, tempos: [{ at: 0, bpm: 4 }] }), /from 5 to 990, and its 4 doesn't fit/);
   // Writing it down and reading it again changes nothing.
   const frame = frameOf({ ...HARD, changes: [{ bar: 5, tempo: 133.33, glide: true }] });
-  const again = frameIn(readMidi(writeSong(frame)));
+  const { rings, ...again } = frameIn(readMidi(writeSong(frame)));
+  assert.equal(rings, 240, 'our own quiet note');
   assert.deepEqual({ ...again, tempos: again.tempos.map(({ at, bpm }) => ({ at, bpm: Math.round(bpm * 100) / 100 })) }, frame);
+});
+
+test('notes that ring on after everything else are told, and the song is as long as they are', async () => {
+  const { ask, hangUp, songs } = await studio(undefined);
+  songs.put('/Desk/strum.mid', { midi: writeMidi({ from: 1, bars: 6, time: '4/4', notes: [{ start: 0, length: 960, pitch: 60, velocity: 90 }, { start: 3 * 3840, length: 2 * 3840, pitch: 40, velocity: 90 }] }, { name: 'steel', pad: false }) });
+  assert.match(await ask('logic_new_song', { name: 'Strum', from: '/Desk/strum.mid' }), /\nAll of that is from "\/Desk\/strum\.mid"\. Its 2 notes stay out\. With them the song goes to the end of bar 5\.\n/);
+  await hangUp();
+  // Both tracks of the file end after 5 bars, 19200 ticks, and the quiet note takes the first 240.
+  const file = Buffer.from(writeSong({ ...frameOf({ tempo: 90, time: '4/4', markers: [] }), rings: 4 * 3840 + 1 })).toString('hex');
+  assert.match(file, /819600ff2f00.*819410ff2f00$/);
+});
+
+test('in a new song the first track is selected, or the answer says why not, and the next tool does it', async () => {
+  const { ask, hangUp, logic } = await studio(undefined);
+  const { tracks } = logic.wires.ui!;
+  // Somebody begins to type right after the song is saved.
+  logic.wires.ui!.tracks = async (seen) => { const list = await tracks(seen); logic.front.typing = true; return list; };
+  assert.match(await ask('logic_new_song', HARD), /that nobody can hear\. No track is selected: Someone is typing in Logic\. logic_add_track and logic_write_part will select one themselves\. The person can delete/);
+  Object.assign(logic.wires.ui!, { tracks });
+  logic.front.typing = false;
+  await logic.clock.pass(5000);
+  assert.match(await ask('logic_add_track'), /^Track 2 .* so track 1 "GM Device 1" was selected first/);
+  await hangUp();
 });
 
 test('the file is like the one that the real Logic opened', () => {

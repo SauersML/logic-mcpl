@@ -60,12 +60,20 @@ export interface UiWire {
    * A track in a closed stack has no header: if the numbers have gaps, there
    * are tracks that nobody can see here, whatever `all` says. `shut` has the
    * numbers of the closed stacks: at the end of the list there is no gap.
+   * `more`: there may be tracks after the last one, scrolled out of sight.
    */
-  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
+  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[]; more?: boolean }>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
-  /** Puts the playhead at the beginning of this bar, on the terms of menu(). Look at the desk's position afterwards. */
-  playhead?(seen: Front, bar: number): Promise<'pressed' | 'unknown'>;
+  /** Puts the playhead at the beginning of this bar, or at a beat, sixteenth and tick in it, each from 1, on the terms of menu(). Look at the desk's position afterwards. */
+  playhead?(seen: Front, bar: number, beat?: number, sixteenth?: number, tick?: number): Promise<'pressed' | 'unknown'>;
+  /**
+   * Shows automation in the tracks area, and this parameter in the lane of the
+   * one selected track, on the terms of menu(). Says which one the lane shows
+   * afterwards, by the name it has there ("Volume"); undefined if that can't be
+   * read. It stays shown: the person is to see it.
+   */
+  lane?(seen: Front, parameter: string): Promise<string | undefined>;
   /**
    * The regions in the tracks area, on the same terms; with a number only those
    * on that track. It rejects if one of them can't be read, or if that track
@@ -95,7 +103,9 @@ export interface UiWire {
    */
   panes?(seen: Front): Promise<Partial<Record<Pane, boolean>>>;
   /** Opens or closes one of them, on the terms of menu(). If it is so already, nothing is pressed. */
-  pane?(seen: Front, which: Pane, shown: boolean): Promise<'pressed' | 'unknown'>;
+  pane?(seen: Front, which: Pane | View, shown: boolean): Promise<'pressed' | 'unknown'>;
+  /** The same for what shows in the tracks area and in the open editor. Left out: what isn't there or can't be told. */
+  views?(seen: Front): Promise<Partial<Record<View, boolean>>>;
   /** Missing where dialogs can't be worked yet. */
   dialog?: DialogUi;
   /**
@@ -157,6 +167,9 @@ export interface Roll {
 
 /** A part of Logic's window that can be opened and closed. */
 export type Pane = 'Mixer' | 'Editors' | 'Smart Controls';
+
+/** The lines on the tracks, and the piano roll among the open editor's tabs. */
+export type View = 'Automation' | 'Piano Roll';
 
 /** A channel strip in the Mixer. */
 export interface Peak {

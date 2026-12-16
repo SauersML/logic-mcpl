@@ -108,7 +108,7 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
 
   return {
     name: 'logic_do',
-    description: "Choose one command from Logic's menu bar, once, and learn what changed: whatever has no tool of its own, such as \"Transpose > +1 Semitone\", \"Create Track Stack…\" or \"Show Mixer\". "
+    description: "Choose one command from Logic's menu bar, once, and learn what changed: whatever has no tool of its own, such as \"Transpose > +1 Semitone\", \"Create Track Stack…\" or \"Show Tempo Track\". "
       + (server.has('logic_find') ? 'logic_find knows the names. ' : '')
       + 'It acts on what is selected in Logic, so select first. In a song that is not yours, do only what the person asked for. A command that takes something away, or reaches beyond Undo, is refused the first time: the refusal says what it would hit, and what to put in "yes". '
       + 'If a dialog opens, the answer shows it; press one of its buttons with "press". Only while Logic is stopped.',
