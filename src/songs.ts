@@ -243,4 +243,7 @@ function stopIf(cancelled: AbortSignal): void {
 }
 
 /** A song's path as we compare it: macOS may end it with a slash, and can write an "é" in two ways. */
+/** Whether the song in front is the one at this path. */
+export const isSong = ({ project }: Front, path: string) => !!project && plain(project) === plain(path);
+
 const plain = (path: string) => path.replace(/\/+$/, '').normalize('NFC');
