@@ -1,0 +1,97 @@
+/**
+ * Which strip of the desk is which track? The desk shows six letters, and many
+ * tracks can share them. So this doesn't go by the name but by the order: the
+ * strips are the tracks in the order of Logic's list (seen in Logic 12.3), and
+ * then the outputs. It looks for pins, strips that can only be one track.
+ * Between two pins, if there are as many strips as track numbers, each strip is
+ * the track in its place, twins too. If two tracks share a strip, or one is
+ * hidden in Logic's window, the count disagrees and nothing is said.
+ *
+ * What it can't notice: two such things between the same two pins that make up
+ * for each other.
+ */
+import type { Track } from './logic.js';
+
+export interface SeenStrip {
+  label: string;
+  selected?: boolean;
+}
+
+/** `alone`: the selected one, certain without a pin on either side. */
+interface Pin { strip: number; number: number; alone?: boolean }
+
+/**
+ * The track number of each strip, or undefined where it isn't certain.
+ * `tracks` must be the whole list that Logic's window shows, and `strips` some
+ * that stand side by side. `fromFirst`: the first of them is the first of all.
+ *
+ * Both must be from the same moment. If somebody selects another track after
+ * the list was read, the light can make one twin look like the other.
+ */
+export function numbersOf(strips: SeenStrip[], tracks: Track[], fromFirst: boolean): (number | undefined)[] {
+  const certain: (number | undefined)[] = strips.map(() => undefined);
+  const byNumber = new Map(tracks.map((track) => [track.number, track]));
+  const pins = findPins(strips, tracks, fromFirst);
+
+  /** As many strips as numbers from one pin to the next, and all that can be compared agrees. */
+  const agree = (a: Pin | undefined, b: Pin | undefined): boolean => {
+    if (!a || !b || b.strip - a.strip !== b.number - a.number) return false;
+    const letters = new Map<string, string>();
+    for (let i = 1; i < b.strip - a.strip; i++) {
+      const [strip, track] = [strips[a.strip + i], byNumber.get(a.number + i)];
+      if (!strip || !track || !couldBe(strip, track)) return false;
+      if (track.name === undefined) continue;
+      if ((letters.get(track.name) ?? strip.label) !== strip.label) return false; // one name, two ways to write it
+      letters.set(track.name, strip.label);
+    }
+    return true;
+  };
+
+  for (const [i, pin] of pins.entries()) {
+    const next = pins[i + 1];
+    const right = agree(pin, next);
+    if (pin.alone || (right && agree(pins[i - 1], pin))) certain[pin.strip] = pin.number;
+    if (right && next) for (let k = 1; k < next.strip - pin.strip; k++) certain[pin.strip + k] = pin.number + k;
+  }
+  return certain;
+}
+
+function findPins(strips: SeenStrip[], tracks: Track[], fromFirst: boolean): Pin[] {
+  const pins: Pin[] = fromFirst ? [{ strip: -1, number: 0 }] : [];
+  const oneLit = strips.filter((strip) => strip.selected).length === 1;
+  const behindLast = Math.max(0, ...tracks.map((track) => track.number)) + 1;
+  for (const [i, strip] of strips.entries()) {
+    const could = tracks.filter((track) => couldBe(strip, track));
+    const [only] = could.length === 1 ? could : [];
+    if (only) pins.push({ strip: i, number: only.number, alone: oneLit && strip.selected && only.selected });
+    // An output, or a track that isn't in the list. The count agrees only for the first output.
+    else if (!tracks.some((track) => fits(strip.label, track.name))) pins.push({ strip: i, number: behindLast });
+  }
+  return pins;
+}
+
+function couldBe(strip: SeenStrip, track: Track): boolean {
+  const sameLight = strip.selected === undefined || track.selected === undefined || strip.selected === track.selected;
+  return sameLight && fits(strip.label, track.name);
+}
+
+/** Spelled as the desk's 7-bit letters do it: "ä" becomes "ae" (manual). */
+const SPELLED: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', ø: 'oe', œ: 'oe', ß: 'ss' };
+
+/**
+ * Whether these letters can stand for that name. How Logic shortens a name is
+ * not known. In all we have seen, the letters stand in the name in the same
+ * order: "TrckNm" for "My very long track name". Where we can't say, they can.
+ */
+export function fits(label: string, name: string | undefined): boolean {
+  if (!label) return false;
+  if (name === undefined) return true;
+  const letters = name.normalize('NFC').toLowerCase().replace(/[äöüøœß]/g, (letter) => SPELLED[letter]!).normalize('NFD').replace(/\p{M}/gu, '');
+  if (/[^\x20-\x7e]/.test(letters)) return true;
+  let from = 0;
+  for (const letter of label.toLowerCase().replace(/\s/g, '')) {
+    from = letters.indexOf(letter, from) + 1;
+    if (from === 0) return false;
+  }
+  return true;
+}

@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Track } from '../src/logic.js';
+import { squeeze } from '../src/sim/squeeze.js';
+import { fits, numbersOf, type SeenStrip } from '../src/strips.js';
+
+const DC = 'Deluxe Classic';
+const listOf = (names: string[], selected = -1): Track[] => names.map((name, i) => ({ number: i + 1, name, selected: i === selected }));
+const stripsOf = (names: string[], selected = -1): SeenStrip[] => names.map((name, i) => ({ label: name === 'Stereo Out' ? 'St Out' : squeeze(name), selected: i === selected }));
+const eight = (strips: SeenStrip[], from: number) => strips.slice(from, from + 8);
+const _ = undefined;
+
+test('the letters we have seen fit the names they stood for', () => {
+  for (const [label, name] of [['AbsZer', 'Absolute Zero'], ['DelCls', DC], ['StdGrn', 'Studio Grand'], ['Audio1', 'Audio 1'], ['TrckNm', 'My very long track name'],
+    ['Lead', 'Guitar with a long name\\Lead'], ['Baesse', 'Bässe'], ['Basse', 'Bässe'], ['Cafe', 'Café']] as const) {
+    assert.ok(fits(label, name), `${label}: ${name}`);
+  }
+  assert.ok(!fits('DelCls', 'Studio Grand'));
+  assert.ok(!fits('', 'Drums'));
+  assert.ok(fits('Pad', '弦'), 'nobody knows how Logic writes this');
+  assert.ok(fits('Pad', undefined));
+});
+
+test('with names of their own, all but the outermost strips are certain at once', () => {
+  const song = ['Kick', 'Snare', 'Hat', 'Bass', 'Piano', 'Organ', 'Vocals', 'Choir', 'Strings', 'Flute'];
+  const strips = stripsOf([...song, 'Stereo Out']);
+  assert.deepEqual(numbersOf(eight(strips, 0), listOf(song), false), [_, 2, 3, 4, 5, 6, 7, _]);
+  assert.deepEqual(numbersOf(eight(strips, 0), listOf(song), true), [1, 2, 3, 4, 5, 6, 7, _]);
+  assert.deepEqual(numbersOf(eight(strips, 3), listOf(song), false), [_, 5, 6, 7, 8, 9, 10, _]);
+});
+
+test('nine of one name: certain from the first strip to the first output, or where the one selected track is', () => {
+  const nine = Array<string>(9).fill(DC);
+  const strips = stripsOf([...nine, 'Stereo Out'], 4);
+  assert.deepEqual(numbersOf(strips, listOf(nine, 4), true), [1, 2, 3, 4, 5, 6, 7, 8, 9, _]);
+  assert.deepEqual(numbersOf(eight(strips, 0), listOf(nine, 4), true), [1, 2, 3, 4, 5, _, _, _]);
+  assert.deepEqual(numbersOf(eight(strips, 0), listOf(nine, 4), false), [_, _, _, _, 5, _, _, _]);
+  assert.deepEqual(numbersOf(eight(strips, 2), listOf(nine, 4), false), [_, _, 5, 6, 7, 8, 9, _]);
+  const unlit = strips.map(({ label }) => ({ label }));
+  assert.deepEqual(numbersOf(eight(unlit, 0), listOf(nine, 4), false), Array(8).fill(_));
+});
+
+test('a track whose selection could not be read is not taken for the selected one', () => {
+  const lit = [{ label: 'Keys', selected: true }]; // it can be another "Keys", one that the window doesn't show
+  assert.deepEqual(numbersOf(lit, [{ number: 1, name: 'Keys' }], false), [_]);
+  assert.deepEqual(numbersOf(lit, [{ number: 1, name: 'Keys', selected: true }], false), [1]);
+});
+
+test('twins between two names of their own are certain only if none is missing or too many', () => {
+  const song = ['Kick', DC, DC, DC, 'Bass'];
+  assert.deepEqual(numbersOf(stripsOf(song), listOf(song), false), [_, 2, 3, 4, _]);
+  assert.deepEqual(numbersOf(stripsOf(['Kick', DC, DC, 'Bass']), listOf(song), true), [_, _, _, _]);
+  assert.deepEqual(numbersOf(stripsOf(['Kick', DC, DC, DC, DC, 'Bass']), listOf(song), true), [_, _, _, _, _, _]);
+});
+
+test('two names that may be shortened to the same letters are twins as well', () => {
+  const song = ['Kick', 'Verse Lead Vocal', 'Bass', 'Chorus Lead Vocal', 'Piano'];
+  assert.deepEqual(stripsOf(song).map(({ label }) => label), ['Kick', 'LedVcl', 'Bass', 'LedVcl', 'Piano']);
+  assert.deepEqual(numbersOf(stripsOf(song), listOf(song), false), [_, 2, 3, 4, _]);
+  // The first of them is deleted after the list was read. The other one is still the list's number 4, and never taken for number 2.
+  const oneGone = stripsOf(['Kick', 'Bass', 'Chorus Lead Vocal', 'Piano']);
+  assert.deepEqual(numbersOf(oneGone, listOf(song), true), [_, _, 4, _]);
+});
+
+test('if the window and the desk disagree about what is selected, nothing near it is certain', () => {
+  const song = ['Kick', DC, DC, DC, 'Bass'];
+  assert.deepEqual(numbersOf(stripsOf(song, 1), listOf(song, 0), true), [_, _, _, _, _]);
+  assert.equal(numbersOf(stripsOf(song, 0), listOf(song, 4), true).filter(Boolean).length, 0);
+});
+
+test('a light proves a strip only if it is the only one, and one track is selected for certain', () => {
+  const list = listOf([DC, DC, DC, 'Bass'], 0);
+  const lit = stripsOf([DC, DC, DC, 'Bass'], 0);
+  assert.deepEqual(numbersOf(lit, list, false), [1, 2, 3, _]);
+  const two = lit.map((strip, i) => ({ ...strip, selected: i < 2 }));
+  assert.deepEqual(numbersOf(two, list.filter(({ number }) => number !== 2), false), [_, _, _, _], 'the second is hidden in the window, and selected too');
+  const unread = list.map(({ selected, ...track }) => (selected ? { ...track, selected } : track));
+  assert.deepEqual(numbersOf(lit, unread, false), [_, _, _, _], 'others may be selected too');
+});
+
+test('one name in two spellings means that something is not as it seems', () => {
+  const song = ['Kick', 'Keys', 'Keys', 'Bass'];
+  const strips = stripsOf(song).map((strip, i) => (i === 2 ? { ...strip, label: 'Kys' } : strip));
+  assert.deepEqual(numbersOf(strips, listOf(song), true), [_, _, _, _]);
+});
+
+test('a track that the window does not show takes nothing with it but its neighbours', () => {
+  const song = ['Kick', DC, 'Violin', 'Cello', DC, 'Bass', 'Vocals', 'Choir'];
+  const list = listOf(song).filter(({ number }) => number !== 3 && number !== 4);
+  assert.deepEqual(numbersOf(stripsOf(song), list, true), [_, _, _, _, _, _, 7, _]);
+  const gone = song.filter((name) => name !== 'Violin' && name !== 'Cello');
+  assert.deepEqual(numbersOf(stripsOf(gone), list, true), [_, _, _, _, 7, _]);
+});
+
+test('ten thousand songs: a strip is never given the number of another track', () => {
+  let seed = 7;
+  const random = (below: number) => { seed = (seed * 48271) % 2147483647; return seed % below; };
+  const NAMES = [DC, DC, DC, 'Keys', 'Keys', 'Keys 2', 'Bass', 'Bass Synth', 'Kick', 'Snare', 'Studio Grand', 'Audio 1', 'Audio 2', 'Vocals', 'Lead Vocals'];
+  const counts = { said: 0, all: 0 };
+  for (let song = 0; song < 10_000; song++) {
+    const names = Array.from({ length: 1 + random(20) }, () => NAMES[random(NAMES.length)]!);
+    const selected = random(names.length);
+    const odd = (['nothing', 'hidden, with a strip', 'hidden, without', 'two on one strip'] as const)[random(4)]!;
+    const at = random(names.length);
+    const until = at + 1 + random(3);
+    const inside = (i: number) => i >= at && i < until;
+    let list = listOf(names, selected);
+    let strips = names.map((name, i) => ({ number: i + 1, seen: { label: squeeze(name), selected: i === selected } }));
+    if (odd.startsWith('hidden')) list = list.filter((_, i) => !inside(i));
+    if (odd !== 'nothing' && odd !== 'hidden, with a strip') strips = strips.filter((_, i) => !inside(i));
+    strips.push(...['St Out', 'Master', '', ''].map((label) => ({ number: 0, seen: { label, selected: false } })));
+    const from = random(2) ? 0 : random(strips.length);
+    const seen = strips.slice(from, from + (random(2) ? 8 : 99));
+    const numbers = numbersOf(seen.map((strip) => strip.seen), list, from === 0);
+    numbers.forEach((number, i) => {
+      if (number !== undefined) assert.equal(number, seen[i]!.number, `song ${song}, ${odd} at ${at + 1}, from ${from}: ${names.join(', ')}`);
+      if (odd === 'nothing' && seen[i]!.number) { counts.all++; if (number) counts.said++; }
+    });
+  }
+  assert.ok(counts.said / counts.all > 0.8, JSON.stringify(counts));
+});
