@@ -14,9 +14,9 @@ Write a line that moves slowly as places: bar, or bar.beat, and the value there.
 
   13 0 ~ 17 -inf
   1 -3 ~ 20.2 -3.5 ~ 25.3 -0.5 ~ 28 -4, 31 -3
-  9 -12 ~ 13 0, 17 as before
+  16.3 0 ~ 16.4 -12, 17 as before
 
-The first fades out over four bars and stays silent. 20.2 is bar 20, beat 2, and not a fifth of a bar; 20.2.3 is its third sixteenth.
+The first fades out over four bars and stays silent. The last ducks for a moment before a drop at bar 17. 20.2 is bar 20, beat 2, and not a fifth of a bar; 20.2.3 is its third sixteenth.
 
 Write a pattern in bars. The cells in a bar share it equally, as in logic_write_part. It stays on a number for that cell, and on through _. It moves only in ~ cells, to the next number:
 
@@ -26,7 +26,9 @@ Write a pattern in bars. The cells in a bar share it equally, as in logic_write_
 
 The first line is one climb over four bars. One bar that is written for several comes again in each, so the second pumps four times. A ~ at the end of a line glides to what the next bar begins with, or if none follows, back to its own line's first number. "17-" is from bar 17 to the end of the song.
 
-Bars you don't write stay as they are. If the song isn't in 4/4, begin with its time, on a line of its own: time 3/4.`;
+Bars you don't write stay as they are. If the song isn't in 4/4, begin with its time, on a line of its own: time 3/4.
+
+To sound played: a value is a place, not a change, so look first where it stands and write around that. Jump only where something new begins, or in silence; elsewhere glide, if only for a beat. Move between phrases, and stay still during one.`;
 
 const LAST_BAR = 9999;
 
