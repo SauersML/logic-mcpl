@@ -340,6 +340,17 @@ class Song(unittest.TestCase):
             {"name": "", "start": "9 bars", "end": "11 bars", "track": 3},
         ])
 
+    def test_the_regions_of_one_track(self):
+        self.window(area(("Bass", [region("one")]), ("Keys", []), ("Bass", [region("two"), region("three")])))
+        names = lambda number: [found["name"] for found in self.windows.regions(HOME, number)]
+        self.assertEqual([names(1), names(2), names(3)], [["one"], [], ["two", "three"]])
+        self.fails(lambda seen: self.windows.regions(seen, 4), "no row for track 4$")
+
+    def test_a_region_of_another_track_that_cannot_be_read_does_not_matter(self):
+        self.window(area(("Bass", [region("one")]), ("Keys", [{**region("odd"), "AXHelp": None}])))
+        self.assertEqual([found["name"] for found in self.windows.regions(HOME, 1)], ["one"])
+        self.fails(lambda seen: self.windows.regions(seen, 2), "as expected")
+
     def test_a_region_in_a_lane_without_a_track_is_still_told(self):
         lanes = area(("Bass", []))
         lanes["AXChildren"][0]["AXChildren"][-1]["AXChildren"] = [region("lost")]

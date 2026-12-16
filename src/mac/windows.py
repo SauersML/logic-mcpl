@@ -252,8 +252,9 @@ class Windows:
             raise Unread(f"Logic's control bar shows no tempo in the display mode “{mode}”; “Beats & Project” shows it" if mode
                          else "Logic's control bar shows no tempo")
 
-    def regions(self, seen):
-        """All of them, from the top track down, or Unread: one that is left out would look as if it weren't there."""
+    def regions(self, seen, number=None):
+        """All of them, from the top track down, or only those of one track. Or Unread: one that is left out would look as
+        if it weren't there, and a track without a row as if it were empty."""
         get = self.mac.get
         with self.mac.asking():
             pid = self.logic()
@@ -262,6 +263,11 @@ class Windows:
             lanes = get(self.group(app, AREA, "no tracks area"), "AXChildren")
             if lanes is None:
                 raise Unread("Logic didn't say what is in the tracks area")
+            if number is not None:
+                rows = [HEADER.fullmatch(get(lane, "AXDescription") or "") for lane in lanes]
+                lanes = [lane for lane, row in zip(lanes, rows) if row and int(row[1]) == number]
+                if not lanes:
+                    raise Unread(f"the tracks area shows no row for track {number}")
 
             def outline():
                 return [(get(lane, "AXDescription"), len(get(lane, "AXChildren") or [])) for lane in lanes]
