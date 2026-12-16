@@ -60,7 +60,7 @@ test('in the pretended Logic a newcomer writes, mixes and bounces, and the numbe
   const one = await ask('logic_bounce', { name: 'One', lastBar: 2 });
   assert.match(one, /\nThese are plain, quiet tones and not the instruments\./);
   assert.match(one, /One\.wav": 4\.0 s, stereo, 44\.1 kHz\. Peak -/); // two bars at 120
-  assert.match(await ask('logic_set_track', { track: 1, name: 'Inst 1', volumeDb: -12 }), /volume -12\.0 dB/);
+  assert.match(await ask('logic_set_track', { track: 1, name: 'Deluxe Classic', volumeDb: -12 }), /volume -12\.0 dB/);
   const two = await ask('logic_bounce', { name: 'Two', lastBar: 2 });
   assert.ok(Math.abs(peak(one) - 12 - peak(two)) < 0.3, `${one}\n${two}`);
 
@@ -75,7 +75,7 @@ test('a fade that is drawn there is heard in the bounce', async (t) => {
   assert.match(await ask('logic_write_part', { part: '1-4 | C3 C3 C3 C3 C3 C3 C3 C3 |' }), /^32 notes are on track 1/);
   const steps = async (name: string) => [.../end: ([▁-█ ]+)/.exec(await ask('logic_bounce', { name, lastBar: 4 }))![1]!];
   const flat = await steps('Flat');
-  assert.match(await ask('logic_automate', { name: 'Inst 1', what: 'volume', curve: '3-4 | 0 ~ ~ ~ | ~ ~ ~ -inf |' }), /^The volume of track 1/);
+  assert.match(await ask('logic_automate', { name: 'Deluxe Classic', what: 'volume', curve: '3-4 | 0 ~ ~ ~ | ~ ~ ~ -inf |' }), /^The volume of track 1/);
   const faded = await steps('Faded');
   const half = flat.length / 2;
   assert.equal(faded.slice(0, half).join(''), flat.slice(0, half).join(''));

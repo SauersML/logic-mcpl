@@ -67,6 +67,11 @@ export interface Score { name: string; bar: number; bars: number; on: Strip; hel
 export interface SimOptions {
   /** Tracks from the top. A bare name is a software instrument. */
   tracks?: (string | (Partial<Strip> & { name: string }))[];
+  /**
+   * What Logic calls each new software instrument track. Without it: "Inst 1", "Inst 2" and so on, which tests can tell apart. Logic 13.0.1
+   * calls one "Deluxe Classic", after the setting of the instrument that comes with it [measured]; that the next is called the same is a [guess].
+   */
+  newInstrument?: string;
   tempo?: number;
   /** What the third number of the time display counts in, 16 for sixteenths. A person can change it in the LCD [manual]. */
   division?: number;
@@ -190,7 +195,10 @@ export class SimLogic {
   private beats = true;
   private message?: { from: number; upper: string; lower: string; forget: () => void };
 
+  private readonly newInstrument?: string;
+
   constructor(options: SimOptions = {}) {
+    this.newInstrument = options.newInstrument;
     this.tracks = (options.tracks ?? []).map((track) => strip(typeof track === 'string' ? { name: track } : track));
     this.selected = this.tracks[0] ?? this.stereoOut;
     this.tempo = options.tempo ?? 120;
@@ -902,9 +910,10 @@ export class SimLogic {
     return [...this.tracks, this.stereoOut].map((one) => ({ name: one.name, db: this.peaks.get(one), clipped: (this.peaks.get(one) ?? 0) > 0 }));
   }
 
-  /** Below the selected track [manual], and then selected. "Audio 3" is the third audio track [measured], "Inst 3" a [guess]. */
+  /** Below the selected track [manual], and then selected. "Audio 3" is the third audio track [measured]; for the others see `newInstrument`. */
   addTrack(kind: 'instrument' | 'audio' = 'instrument'): void {
-    const track = strip({ name: `${kind === 'audio' ? 'Audio' : 'Inst'} ${this.tracks.filter((one) => one.kind === kind).length + 1}`, kind, unnamed: true });
+    const counted = `${kind === 'audio' ? 'Audio' : 'Inst'} ${this.tracks.filter((one) => one.kind === kind).length + 1}`;
+    const track = strip({ name: (kind === 'instrument' ? this.newInstrument : undefined) ?? counted, kind, unnamed: true });
     const above = this.tracks.indexOf(this.selected);
     this.tracks.splice(above < 0 ? this.tracks.length : above + 1, 0, track);
     this.select(track);

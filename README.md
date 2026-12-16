@@ -31,11 +31,11 @@ swing 58 1/8
 1-8 hat   | x:80 x:50 x:80 x:50 x:80 x:50 x:80 x:50 |
 ```
 
-> Played 104 notes, C1 to F#1, into bars 1-8 of the new track 1 "Inst 1", at 120 bpm.
+> Played 104 notes, C1 to F#1, into bars 1-8 of the new track 1 "Deluxe Classic", at 120 bpm.
 
 Chords go by name, `1-8 | {Dm7} _ _ . {Dm7}' . . . |`, and swells, bends and vibrato are lines too. Every answer says what Logic shows now:
 
-> Track 2 "Inst 2": volume -8.0 dB (was about 0.0), pan L15 (was C).
+> Track 2 "Deluxe Classic": volume -8.0 dB (was about 0.0), pan L15 (was C).
 
 ## Where it stands
 
