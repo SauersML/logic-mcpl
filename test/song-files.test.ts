@@ -101,7 +101,7 @@ test('logic_set_track changes a closed copy, and only what was asked for', async
 
   assert.equal(await set({ song: 'Try', track: 1, name: 'Keys', volumeDb: -4, pan: 0, mute: true, newName: 'Piano' }),
     'In "Try": track 1 "Keys": volume -4.0 dB (was -0.9 dB), pan C (was L10), muted (was not muted), called "Piano" (was "Keys"). Nothing else in its file is different.');
-  assert.match(await set({ song: 'Try', track: 2, name: 'Bass', volumeDb: 0, mute: true }), /volume 0\.0 dB \(was -4\.4 dB\), muted already\. Its volume is automated: when the song plays, that counts, /);
+  assert.match(await set({ song: 'Try', track: 2, name: 'Bass', volumeDb: 0, mute: true }) as string, /volume 0\.0 dB \(was -4\.4 dB\), muted already\. Its volume is automated: when the song plays, that counts, /);
   assert.match(await ask('logic_compare', { song: 'Night Bus', with: 'Try' }), /^5 things differ /);
 
   const before = await ask('logic_read_song', { song: 'Try' });
