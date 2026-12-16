@@ -33,7 +33,7 @@ test('eight stems become eight tracks below the selected one, in their order', a
   const { add, hangUp, names, audio, logic } = await studio();
   assert.equal(await add(), [
     'Added all 8 files: "1 Drums" on track 3, "2 Sub" on track 4, "3 Growl" on track 5, "4 Reese and acid" on track 6, "5 Chords" on track 7, "6 Lead" on track 8, "7 Bells" on track 9, "8 FX" on track 10, from bar 1. '
-      + "Tracks below have moved down. Logic copies the files into the song, which isn't saved yet.",
+      + "Tracks below have moved down. Logic copies the files into the song, which isn't saved yet. Each took at most 2 s.",
     '8 files, each 2 min 0 s, stereo, 48 kHz: 70 bars of 4/4 at 140 bpm. Together they reach -1.0 dB with every fader at 0 dB.',
     'If they are the stems of a finished mix, leave all their faders at 0 dB.',
   ].join('\n'));
@@ -70,7 +70,7 @@ test('when it takes long it stops between two files, and goes on when asked for 
   const { add, hangUp, imports, audio } = await studio();
   imports.takesMs = 8000;
   const said = await add();
-  assert.match(said, /^Not finished, only because it takes long\. 4 of 8 files are in: "1 Drums" on track 3, .*from bar 1\. Still to come: "5 Chords", "6 Lead", "7 Bells", "8 FX"\. Nothing is wrong: call this again with just those\.$/);
+  assert.match(said, /^Not finished, only because it takes long, up to \d+ s a file\. 4 of 8 files are in: "1 Drums" on track 3, .*from bar 1\. Still to come: "5 Chords", "6 Lead", "7 Bells", "8 FX"\. Nothing is wrong: call this again with just those\.$/);
   assert.match(await add({ files: paths(NAMES.slice(4)) }), /^Added all 4 files: "5 Chords" on track 7, /);
   assert.deepEqual(audio(), NAMES.map((name, i) => `${name}, bar 1, track ${i + 3}`));
   await hangUp();
@@ -86,12 +86,64 @@ test('check only looks at the files, even while Logic plays', async () => {
     '- Together they go 2.3 dB over the top. Turn all of them down by the same amount, 3 dB.',
     'Nothing was done.',
   ].join('\n'));
-  assert.match(await odd.add({ check: true, tempo: 141 }), /70\.50 bars of 4\/4 at 141 bpm[^]*no whole number of bars\. The tempo may be another/);
+  assert.match(await odd.add({ check: true, tempo: 141 }), /70\.50 bars of 4\/4 at 141 bpm[^]*That's no whole number of 4\/4 bars\. That's fine if the song is in another time, if its tempo changes, or if there is a tail at the end\. Otherwise the tempo may be another\./);
   assert.equal(odd.logic.state, 'playing');
   await odd.hangUp();
   const mixed = await studio({ sounds: { '2 Sub': { channels: 1 } }, peakDb: null });
   assert.match(await mixed.add({ check: true }), /^8 files, each 2 min 0 s, stereo, 48 kHz or mono, 48 kHz: 70 bars of 4\/4 at 140 bpm\.\n- They aren't all of one kind/);
   await mixed.hangUp();
+});
+
+test('bars are counted in the time of the song, where that is known', async () => {
+  const { add, ask, hangUp, imports } = await studio();
+  const lead = { files: paths(['6 Lead']) };
+  assert.match(await add({ ...lead, check: true }), /: 70 bars of 4\/4 at 140 bpm\./);
+  assert.match(await ask('logic_new_song', { name: 'Clocks', tempo: 140, time: '7/4' }), /7\/4/);
+  assert.match(await add({ ...lead, check: true }), /: 40 bars of 7\/4 at 140 bpm\.[^\n]*\nNothing was done\.$/);
+  assert.match(await add({ ...lead, check: true, tempo: 141 }), /: 40\.29 bars of 7\/4 at 141 bpm\.[^]*That's no whole number of bars\. That's fine if the song's tempo changes, or if there is a tail at the end\./);
+  imports.bars = 40;
+  const said = await add(lead);
+  assert.match(said, /^Added the file: "6 Lead" on track \d, from bar 1\./);
+  assert.doesNotMatch(said, /stretched/);
+  await hangUp();
+});
+
+test('after a file that has not come, it sends the agent to where one can see it', async () => {
+  const { add, hangUp, imports } = await studio();
+  imports.takesMs = 40_000;
+  assert.match(await add({ files: paths(['6 Lead']) }), /^Stopped at "6 Lead": it was chosen once for track 3, and after 15 s: Logic still shows "Importing…"\. It still may come\. .* Look with logic_look before you try again: it shows what is on the tracks\.$/);
+  await hangUp();
+});
+
+test('a big file gets more time, but nobody waits on once a person is needed or there', async () => {
+  const big = { sounds: { '6 Lead': { bytes: 70e6 } } }, files = paths(['6 Lead']);
+  const slow = await studio(big);
+  slow.imports.takesMs = 40_000;
+  assert.match(await slow.add({ files }), /^Added the file: "6 Lead" on track 3, from bar 1\. .* It took 4\d s\.\n/);
+  await slow.hangUp();
+
+  const comes: [string, (logic: Awaited<ReturnType<typeof studio>>['logic']) => void, RegExp][] = [
+    ['someone types', (logic) => { logic.front.typing = true; }, /Someone is typing in Logic/],
+    ['someone plays', (logic) => logic.play(), /Logic is playing/],
+    ['Logic asks', (logic) => { logic.imports.open = 'question'; logic.front.dialog = 'Change Project Sample Rate?'; }, /A dialog is open in Logic, .*"Change Project Sample Rate\?"/],
+  ];
+  for (const [what, change, why] of comes) {
+    const { add, hangUp, logic, imports } = await studio(big);
+    imports.takesMs = 40_000;
+    let changed = 0;
+    const wait = () => logic.clock.after(1000, () => {
+      if (imports.open !== 'working') return void wait();
+      changed = logic.clock.now();
+      change(logic);
+    });
+    wait();
+    const said = await add({ files });
+    assert.match(said, /^Stopped at "6 Lead": it was chosen once for track 3, and after \d s: /, what);
+    assert.match(said, why, what);
+    assert.ok(changed && logic.clock.now() - changed < 5000, `${what}: it waited ${logic.clock.now() - changed} ms`);
+    logic.front.typing = false;
+    await hangUp();
+  }
 });
 
 test('nothing is pressed if the files, the tempo or the moment is wrong', async () => {
@@ -150,7 +202,7 @@ test('the window goes to the folder of the files if it offers it, and is closed 
 test('a question of Logic\'s is left to the person, and a region of the wrong length is told', async () => {
   const rate = await studio();
   rate.imports.asksAbout = ['3 Growl.wav'];
-  assert.match(await rate.add(), /^Stopped at "3 Growl": it was chosen once for track 5, and after 15 s A dialog is open in Logic, and only the person can answer it: "Change Project Sample Rate\?"\. It still may come\. 2 of 8 files are in: "1 Drums" on track 3, "2 Sub" on track 4, from bar 1\. Still to come: "3 Growl", /);
+  assert.match(await rate.add(), /^Stopped at "3 Growl": it was chosen once for track 5, and after \d s: A dialog is open in Logic, and only the person can answer it: "Change Project Sample Rate\?"\. It still may come\. 2 of 8 files are in: "1 Drums" on track 3, "2 Sub" on track 4, from bar 1\. Still to come: "3 Growl", /);
   assert.equal(rate.imports.open, 'question', 'nobody answered it');
   await rate.hangUp();
 
@@ -162,7 +214,7 @@ test('a question of Logic\'s is left to the person, and a region of the wrong le
 
   const waltz = await studio();
   waltz.imports.bars = 93;
-  assert.match(await waltz.add({ files: paths(['2 Sub']) }), /^Added the file: .*\n- "2 Sub" ends at "94 bars" instead of 71\. If the song isn't in 4\/4, that may be right; otherwise Logic has stretched it\./);
+  assert.match(await waltz.add({ files: paths(['2 Sub']) }), /^Added the file: .*\n- "2 Sub" ends at "94 bars" instead of 71\. If the song isn't in 4\/4, or its tempo changes, that may be right; otherwise Logic has stretched it\./);
   await waltz.hangUp();
   const tail = await studio({ sounds: { '2 Sub': { seconds: 121 } } });
   assert.match(await tail.add({ files: paths(['2 Sub']) }), /\n- Whether Logic has stretched "2 Sub" can't be told: it ends at "71 bars"\./);
