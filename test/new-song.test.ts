@@ -53,6 +53,25 @@ test('a saved song makes room, and nothing in it is touched', async () => {
   await hangUp();
 });
 
+test('the tempo may change at once or little by little, and each step is looked for in the saved song', async () => {
+  const waltz = { name: 'Dawn', tempo: 70, time: '3/4', markers: [{ bar: 5, name: 'A1' }] };
+  const tempoChanges = [{ bar: 4, tempo: 78, glide: true }, { bar: 5, tempo: 72 }, { bar: 3000, tempo: 60 }];
+  const { ask, hangUp, song } = await studio(undefined);
+  assert.match(await ask('logic_new_song', { ...waltz, tempoChanges }), /^Made "Dawn": an empty song at 70 bpm in 3\/4, with 3 tempo changes between 60 and 78 bpm, and one marker\. /);
+  const tempos = song('/Music/Logic/Dawn.logicx')!.tempos!;
+  assert.deepEqual([tempos.length, tempos[0], tempos[1]], [21, { at: 0, bpm: 70 }, { at: 480, bpm: 70.44 }]);
+  assert.deepEqual(tempos.slice(-4).map(({ at, bpm }) => [at, Math.round(bpm * 100) / 100]), [[8160, 77.56], [8640, 78], [11520, 72], [2999 * 2880, 60]]);
+  assert.match(await ask('logic_session'), /tempo \?/); // no single one is right
+  await hangUp();
+
+  for (const [left, why] of [[[{ at: 0, bpm: 70 }], /but only 1 of its 21 tempos are there\. The person/], [undefined, /but its tempo changes can't be read, so nobody knows whether they are there\. The person/]] as const) {
+    const all = await studio(undefined);
+    all.logic.clock.after(4500, () => Object.assign(all.song('/Music/Logic/Untitled.logicx')!, { tempos: left }));
+    assert.match(await all.ask('logic_new_song', { ...waltz, tempoChanges }), why);
+    await all.hangUp();
+  }
+});
+
 test('an unsaved song stays open, and no new one is made', async () => {
   const { ask, hangUp, logic, songs } = await studio('Night Bus');
   songs.edited = true;
@@ -75,6 +94,8 @@ test('nothing is touched if the wish can\'t be granted, or Logic is busy', async
   await refused({ name: 'a/b' }, /^"a\/b" can't be the file's name: .*Nothing was done\.$/);
   await refused({ time: '4/5' }, /^"4\/5" is not a time signature\. Write it like 4\/4 or 6\/8\. Nothing was done\.$/);
   await refused({ tempo: 2 }, /tempo.*Nothing was done\.$/);
+  await refused({ tempoChanges: [{ bar: 1, tempo: 90 }] }, /bar.*Nothing was done\.$/);
+  await refused({ tempoChanges: [{ bar: 9, tempo: 90 }, { bar: 9, tempo: 100, glide: true }] }, /^The tempo changes twice in bar 9\. Nothing was done\.$/);
   await refused({ markers: [{ bar: 0, name: 'Intro' }] }, /bar.*Nothing was done\.$/);
   await refused({ markers: [{ bar: 5, name: 'A' }, { bar: 5, name: 'B' }] }, /^There are two markers in bar 5\. Put them into one\. Nothing was done\.$/);
   await refused({ markers: [{ bar: 5, name: ' ' }] }, /^The marker in bar 5 needs a name .*Nothing was done\.$/);

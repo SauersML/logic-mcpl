@@ -12,7 +12,9 @@ import type { Saved, Shelf } from '../tools/new-song.js';
 import type { Clock, Control, DialogUi, Front } from '../wires.js';
 
 export interface SimSong {
+  /** The first one, and all of them if there are more. */
   tempo: number;
+  tempos?: { at: number; bpm: number }[];
   beats: number;
   unit: number;
   markers: { at: number; name: string }[];
@@ -75,7 +77,7 @@ export class SimSongs implements DialogUi, Shelf {
 
   async read(path: string, markers: string[]): Promise<Saved | undefined> {
     const song = this.files.get(path)?.song;
-    return song && { tempo: song.tempo, time: `${song.beats}/${song.unit}`, missing: markers.filter((name) => !song.markers.some((one) => one.name === name)) };
+    return song && { tempo: song.tempo, tempos: song.tempos, time: `${song.beats}/${song.unit}`, missing: markers.filter((name) => !song.markers.some((one) => one.name === name)) };
   }
 
   // --- The menu, and a file that macOS hands over ---
@@ -175,7 +177,8 @@ export class SimSongs implements DialogUi, Shelf {
 
 /** What stands in a MIDI file, read by the standard and not by how we write one. */
 export function readSong(file: Uint8Array): SimSong {
-  const song: SimSong = { tempo: 120, beats: 4, unit: 4, markers: [], tracks: 0 };
+  const tempos: { at: number; bpm: number }[] = [];
+  const song: SimSong = { tempo: 120, tempos, beats: 4, unit: 4, markers: [], tracks: 0 };
   const data = new DataView(file.buffer, file.byteOffset, file.byteLength);
   const quarter = data.getUint16(12);
   let i = 14;
@@ -204,7 +207,7 @@ export function readSong(file: Uint8Array): SimSong {
         const length = number();
         const inside = file.subarray(i, i + length);
         i += length;
-        if (kind === 0x51) song.tempo = Math.round(6e10 / (inside[0]! * 65536 + inside[1]! * 256 + inside[2]!)) / 1000;
+        if (kind === 0x51) tempos.push({ at: at * 960 / quarter, bpm: Math.round(6e10 / (inside[0]! * 65536 + inside[1]! * 256 + inside[2]!)) / 1000 });
         if (kind === 0x58) [song.beats, song.unit] = [inside[0]!, 2 ** inside[1]!];
         if (kind === 0x06) song.markers.push({ at: at * 960 / quarter, name: new TextDecoder().decode(inside) });
         if (kind === 0x2f && i !== end) throw new Error('The track goes on after its end.');
@@ -213,5 +216,6 @@ export function readSong(file: Uint8Array): SimSong {
     if (i !== end) throw new Error('The last event goes on after the end of its track.');
     if (notes) song.tracks++;
   }
+  song.tempo = tempos.find(({ at }) => at === 0)?.bpm ?? 120;
   return song;
 }

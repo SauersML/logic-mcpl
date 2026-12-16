@@ -35,23 +35,56 @@ export interface Marker {
   name: string;
 }
 
+/** From the beginning of this bar on, another tempo. `glide`: it gets there little by little, from the change before or from bar 1. */
+export interface TempoChange {
+  bar: number;
+  tempo: number;
+  glide?: boolean;
+}
+
 /** What a new song begins with. */
 export interface Beginning {
-  /** In quarter notes a minute. */
+  /** In bar 1, in quarter notes a minute. */
   tempo: number;
+  changes?: TempoChange[];
   /** "4/4", "6/8". */
   time: string;
   markers: Marker[];
 }
 
+/** A glide has a new tempo every eighth note, unless it would be less than this away from the last one, in bpm. */
+const GLIDES_BY = 0.2;
+
+/** Each tempo of a song and the tick where it begins. Throws, saying why, if Logic can't have it so. */
+export function temposOf({ tempo, changes = [], time }: Pick<Beginning, 'tempo' | 'changes' | 'time'>): { at: number; bpm: number }[] {
+  const { bar } = meter(time);
+  const all = [{ bar: 1, tempo, glide: false }, ...[...changes].sort((a, b) => a.bar - b.bar)];
+  const tempos: { at: number; bpm: number }[] = [];
+  for (const [i, { bar: number, tempo: bpm, glide }] of all.entries()) {
+    if (!(bpm >= 5 && bpm <= 990)) throw new Error(`Logic's tempo goes from 5 to 990, and ${bpm} doesn't fit`);
+    if (i > 0 && (!Number.isInteger(number) || number < 2)) throw new Error(`The tempo can change in bar 2 or later, and not in bar ${number}`);
+    const before = all[i - 1];
+    if (before?.bar === number) throw new Error(`The tempo changes twice in bar ${number}`);
+    const at = (number - 1) * bar;
+    if (glide && before) {
+      const from = (before.bar - 1) * bar;
+      for (let step = from + QUARTER / 2; step < at; step += QUARTER / 2) {
+        const now = Math.round((before.tempo + (bpm - before.tempo) * (step - from) / (at - from)) * 100) / 100;
+        if (Math.abs(now - tempos.at(-1)!.bpm) >= GLIDES_BY) tempos.push({ at: step, bpm: now });
+      }
+    }
+    if (tempos.at(-1)?.bpm !== bpm) tempos.push({ at, bpm });
+  }
+  return tempos;
+}
+
 /**
  * A MIDI file that Logic makes a new song of when it opens it. A file like
  * this one brought its tempo, time signature and markers into Logic 13.0.1
- * [measured]. The one note in it can't be heard: without any, Logic may make
+ * [measured]; that more than one tempo comes along is a [guess]. The one note in it can't be heard: without any, Logic may make
  * no song at all [guess]. Logic makes a track for it, "GM Device 1" [measured].
  */
-export function writeSong({ tempo, time, markers }: Beginning): Uint8Array {
-  if (!(tempo >= 5 && tempo <= 990)) throw new Error(`Logic's tempo goes from 5 to 990, and ${tempo} doesn't fit`);
+export function writeSong({ tempo, changes, time, markers }: Beginning): Uint8Array {
   const { beats, bar } = meter(time);
   const unit = beats * 4 * QUARTER / bar;
   const marks = [...markers].sort((a, b) => a.bar - b.bar);
@@ -60,14 +93,15 @@ export function writeSong({ tempo, time, markers }: Beginning): Uint8Array {
     if (!name.trim() || /\p{Cc}/u.test(name) || name.length > 100) throw new Error(`The marker in bar ${at} needs a name of 1 to 100 letters, on one line`);
     if (marks[i + 1]?.bar === at) throw new Error(`There are two markers in bar ${at}. Put them into one`);
   }
+  const [first, ...later] = temposOf({ tempo, changes, time }).map(({ at, bpm }) => ({ at, bytes: [0xff, 0x51, 3, ...big(Math.round(60_000_000 / bpm), 3)] }));
   const song = [
-    { at: 0, bytes: [0xff, 0x51, 3, ...big(Math.round(60_000_000 / tempo), 3)] },
+    first!,
     // Then, the MIDI clocks from one click to the next, and how many 32nds are in a quarter.
     { at: 0, bytes: [0xff, 0x58, 4, beats, Math.log2(unit), Math.max(1, 96 / unit), 8] },
-    ...marks.map(({ bar: at, name }) => ({ at: (at - 1) * bar, bytes: text(0x06, name) })),
+    ...[...later, ...marks.map(({ bar: at, name }) => ({ at: (at - 1) * bar, bytes: text(0x06, name) }))].sort((a, b) => a.at - b.at),
   ];
   const quiet = [{ at: 0, bytes: text(0x03, 'Notes') }, { at: 0, bytes: [0x90, 0, 1] }, { at: QUARTER / 4, bytes: [0x80, 0, 0] }];
-  const end = (marks.at(-1)?.bar ?? 1) * bar;
+  const end = Math.max(marks.at(-1)?.bar ?? 1, ...(changes ?? []).map((change) => change.bar)) * bar;
   return file(1, [track(song, end), track(quiet, end)]);
 }
 

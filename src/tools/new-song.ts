@@ -1,8 +1,8 @@
 import { basename, join } from 'node:path';
 import { target } from '../bounce.js';
 import type { Session } from '../logic.js';
-import { writeSong } from '../midifile.js';
-import type { Beginning } from '../midifile.js';
+import { temposOf, writeSong } from '../midifile.js';
+import type { Beginning, TempoChange } from '../midifile.js';
 import type { Tool } from '../server.js';
 import { closeSong, openFile, songIn, until } from '../songs.js';
 import type { SongDisk } from '../songs.js';
@@ -27,7 +27,10 @@ const LOGIC = {
 
 /** What a saved song says about itself. */
 export interface Saved {
+  /** The one it begins with. */
   tempo?: number;
+  /** Every tempo in it, from its tick on. Missing if they can't be read. */
+  tempos?: { at: number; bpm: number }[];
   time?: string;
   /** Those of our markers that aren't in it. */
   missing: string[];
@@ -83,12 +86,12 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     await confirm(on, list, one(list, LOGIC.save), 'the last button, "Save",');
   };
 
-  const run = async ({ name, tempo = 120, time = '4/4', markers = [] }: { name: string } & Partial<Beginning>, cancelled: AbortSignal): Promise<string> => {
+  const run = async ({ name, tempo = 120, tempoChanges: changes = [], time = '4/4', markers = [] }: { name: string; tempoChanges?: TempoChange[] } & Partial<Beginning>, cancelled: AbortSignal): Promise<string> => {
     const untouched = (error: unknown): never => { throw new Error(`${reasonOf(error)}. Nothing was done.`); };
     let file: Uint8Array;
     try {
       if (/\.(logicx?|midi?)$/i.test(name)) throw new Error('Leave the ending of the name away, Logic adds it');
-      file = writeSong({ tempo, time, markers });
+      file = writeSong({ tempo, changes, time, markers });
     } catch (error) {
       return untouched(error);
     }
@@ -134,8 +137,11 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     await shelf.clear(path).catch(() => {});
 
     // Logic never tells us a song's tempo. Its file does.
+    const wanted = temposOf({ tempo, changes, time });
+    const arrived = wanted.filter(({ at, bpm }) => saved.tempos?.some((one) => Math.abs(one.at - at) <= 1 && Math.abs(one.bpm - bpm) < 0.01)).length;
     const wrong = [
       saved.tempo !== undefined && Math.abs(saved.tempo - tempo) < 0.01 ? '' : `its tempo is ${saved.tempo ?? 'not to be read'}, and not ${tempo}`,
+      changes.length === 0 || arrived === wanted.length ? '' : saved.tempos ? `only ${arrived} of its ${wanted.length} tempos are there` : "its tempo changes can't be read, so nobody knows whether they are there",
       saved.time === time ? '' : `its time signature is ${saved.time ?? 'not to be read'}, and not ${time}`,
       saved.missing.length ? `it has no marker ${saved.missing.map((marker) => quoted(marker, 100)).join(', ')} that we could find` : '',
     ].filter(Boolean);
@@ -144,12 +150,14 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
       saw(front, list, true);
       return list.all ? list.tracks.map((track) => (track.name === undefined ? `track ${track.number}` : quoted(track.name, 60))) : undefined;
     }).catch(() => undefined);
-    told(saved);
+    told(changes.length ? { ...saved, tempo: undefined } : saved); // no single tempo is right for the song then
     if (wrong.length) throw new Error(`Only in part: the new song is open and saved as ${quoted(song, 300)}, but ${wrong.join('; ')}. The person can correct that in Logic. Don't make it again.${closed}`);
 
+    const all = wanted.map(({ bpm }) => bpm);
+    const breathes = changes.length === 0 ? '' : changes.length === 1 ? `, going to ${changes[0]!.tempo} bpm in bar ${changes[0]!.bar}` : `, with ${changes.length} tempo changes between ${Math.min(...all)} and ${Math.max(...all)} bpm`;
     const marks = markers.length === 0 ? 'no markers' : markers.length === 1 ? 'one marker' : `${markers.length} markers`;
     return [
-      `Made ${quoted(name, 100)}: an empty song at ${given}, with ${marks}. It is open in Logic and saved as ${quoted(song, 300)}, and that file says the same.`,
+      `Made ${quoted(name, 100)}: an empty song at ${given}${breathes}, ${breathes ? 'and' : 'with'} ${marks}. It is open in Logic and saved as ${quoted(song, 300)}, and that file says the same.`,
       tracks?.length ? `Logic has put ${tracks.join(', ')} into it, with one note that nobody can hear. The person can delete that track once there are others.` : "What tracks Logic has put into it couldn't be read; logic_session shows them.",
       ...(closed ? [closed.trim()] : []),
     ].join('\n');
@@ -157,14 +165,24 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
 
   return {
     name: 'logic_new_song',
-    description: 'Make a new, empty song in Logic with your tempo, time signature and markers, saved under a name of its own: for audio files that are to come in, or for parts at another tempo than the open song has. '
+    description: 'Make a new, empty song in Logic with your tempo, time signature and markers, saved under a name of its own. The tempo may change on the way, at once or little by little, like a player who breathes. '
       + 'It never adds to the open song and never changes it. That one is closed first, and only if it has nothing unsaved, or else nothing happens. Logic must be stopped.',
     effect: 'edits',
     busy: 'A new song is being made',
     checksItself: true,
     args: {
       name: { type: 'string', description: `The name of the song and of its file in ${folder}. Never one that is there already` },
-      tempo: { type: 'number', minimum: 5, maximum: 990, description: 'In bpm. 120 if left out' },
+      tempo: { type: 'number', minimum: 5, maximum: 990, description: 'In bpm, in bar 1. 120 if left out' },
+      tempoChanges: {
+        type: 'array',
+        description: 'Other tempos later on, like { bar: 9, tempo: 84 } from bar 9 on, or { bar: 9, tempo: 84, glide: true } to get there little by little, from the change before',
+        items: {
+          type: 'object',
+          properties: { bar: { type: 'integer', minimum: 2 }, tempo: { type: 'number', minimum: 5, maximum: 990 }, glide: { type: 'boolean' } },
+          required: ['bar', 'tempo'],
+          additionalProperties: false,
+        },
+      },
       time: { type: 'string', description: 'The time signature, like 6/8. 4/4 if left out' },
       markers: {
         type: 'array',
