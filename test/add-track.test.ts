@@ -63,10 +63,13 @@ test('nothing is pressed when someone types, a dialog is open, the menus are clo
   const half = setUp(['Drums']);
   half.logic.typingAfter = 0;
   await assert.rejects(half.add(), /couldn't be read to its end. Nothing was done/);
+  const blind = setUp(['Drums']);
+  delete blind.logic.front.typing;
+  await assert.rejects(blind.add(), /can't be seen whether someone is typing in Logic. Nothing was done/);
   const nowhere = setUp(['Drums']);
   nowhere.logic.select(nowhere.logic.stereoOut);
   await assert.rejects(nowhere.add(), /not exactly one is selected. Nothing was done/);
-  for (const { presses, names } of [typing, dialog, cancelled, half, nowhere]) assert.deepEqual([presses(), names()], [0, ['Drums']]);
+  for (const { presses, names } of [typing, dialog, cancelled, half, blind, nowhere]) assert.deepEqual([presses(), names()], [0, ['Drums']]);
 
   const closed = addTrackTool({ clock: typing.logic.clock }).run({}, new AbortController().signal);
   await assert.rejects(Promise.resolve(closed), /Accessibility isn't allowed/);
@@ -79,7 +82,7 @@ test('when the result can\'t be seen the answer is "unknown", after one press', 
 
   const asked = setUp(['Drums']);
   asked.logic.addTrack = () => asked.logic.openDialog('Choose a track type', ['Create', 'Cancel']);
-  assert.match(String(await asked.add()), /^Unknown: .*Logic has opened a dialog: "Choose a track type"/);
+  assert.match(String(await asked.add()), /^Unknown: .*A dialog is open in Logic: "Choose a track type"/);
 
   const busy = setUp(['Drums', 'Bass']);
   busy.logic.addTrack = () => {
@@ -97,6 +100,6 @@ test('when the result can\'t be seen the answer is "unknown", after one press', 
     half.logic.typingAfter = 1;
     SimLogic.prototype.addTrack.call(half.logic);
   };
-  assert.match(String(await half.add()), /^Unknown: .*someone is typing/);
+  assert.match(String(await half.add()), /^Unknown: .*Someone is typing/);
   for (const { presses } of [slow, asked, busy, away, half]) assert.equal(presses(), 1);
 });

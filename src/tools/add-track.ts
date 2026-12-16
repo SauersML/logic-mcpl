@@ -20,8 +20,8 @@ export type Added =
 export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal): Promise<Added> {
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. Nothing was done.");
   const seen = await ui.front();
-  if (seen.typing) throw new Error('Someone is typing in Logic. Nothing was done.');
-  if (seen.dialog) throw new Error(`A dialog is open in Logic: ${quoted(seen.dialog, 200)}. Nothing was done.`);
+  const why = notNow(seen);
+  if (why) throw new Error(`${why}. Nothing was done.`);
   const before = await ui.tracks(seen);
   if (!before.all) throw new Error("The track list couldn't be read to its end. Nothing was done.");
   if (before.tracks.length > 0 && before.tracks.filter((track) => track.selected).length !== 1) {
@@ -30,23 +30,23 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
   if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
 
   const pressed = await ui.menu(NEW_TRACK, seen);
-  let why = pressed === 'unknown' ? "Logic didn't answer the menu" : 'no new track is in the list yet';
+  let missing = pressed === 'unknown' ? "Logic didn't answer the menu" : 'no new track is in the list yet';
   for (const wait of LOOKS) {
     await pause(clock, wait);
     if (cancelled.aborted) break;
     const look = await lookFor(ui, before.tracks, seen);
     if (typeof look !== 'string') return { track: look };
-    why = look;
+    missing = look;
   }
-  return { unknown: why };
+  return { unknown: missing };
 }
 
 /** The new track, or why it can't be told. */
 async function lookFor(ui: UiWire, before: Track[], home: Front): Promise<Track | string> {
   try {
     const now = await ui.front();
-    if (now.typing) return 'someone is typing in Logic, so the track list was left alone';
-    if (now.dialog) return `Logic has opened a dialog: ${quoted(now.dialog, 200)}`;
+    const why = notNow(now);
+    if (why) return `the track list was left alone. ${why}`;
     if (!sameProject(now, home)) return 'another project is in front now';
     const { tracks, all } = await ui.tracks(now);
     return all ? newcomer(before, tracks) : "the track list couldn't be read to its end";
@@ -70,6 +70,14 @@ function newcomer(before: Track[], after: Track[]): Track | string {
   const below = before.find((one) => one.selected)?.number ?? 0;
   if (!track || more.length || track.number !== below + 1) return 'the one selected track is not where a new one would be, so nobody can tell which is new';
   return track;
+}
+
+/** Why Logic must be left alone at this moment. Not being able to see it is a reason too. */
+export function notNow({ typing, dialog }: Front): string | undefined {
+  if (typing) return 'Someone is typing in Logic';
+  if (typing === undefined) return "It can't be seen whether someone is typing in Logic";
+  if (dialog === undefined) return "It can't be seen whether a dialog is open in Logic";
+  return dialog === null ? undefined : `A dialog is open in Logic: ${quoted(dialog, 200)}`;
 }
 
 /** Whether this is the same project. All songs that were never saved have `null`, so there the title has to tell. Not knowing is a no. */
