@@ -27,7 +27,7 @@ export class TrackList {
   }
 
   private async look(): Promise<string | undefined> {
-    if (!this.ui) return this.old("macOS Accessibility isn't allowed for this program");
+    if (!this.ui) return this.old("Logic's windows can't be read from here");
     // Reading a window is work for Logic, and it has something better to do.
     if (this.desk.transport.state === 'recording') return this.old('A take is running');
     try {

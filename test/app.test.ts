@@ -76,7 +76,7 @@ test('without push the news waits for the next look, once', async () => {
 test('what came as an event is not told twice, and what was held back is told on looking', async () => {
   const { logic, ask, heard } = await together('mcpl');
   await ask('logic_session');
-  assert.match(await ask('logic_listen', { level: 'quiet' }), /^Listening: quiet\. You get an event when a take ends\.$/);
+  assert.match(await ask('logic_listen', { level: 'quiet' }), /^Listening: quiet\. You get an event when a take ends, and when Logic can't be reached any more\.$/);
   logic.record();
   await logic.clock.pass(5000);
   logic.stop();
@@ -157,6 +157,15 @@ test('when the client leaves, the wires are closed, and not one more message goe
   surface.send = (message) => { last.push(Buffer.from(message).toString('hex')); send(message); };
   await hangUp();
   assert.deepEqual(last, []);
+  assert.throws(() => send(Uint8Array.of(0x90, 0x5e, 0x7f)), /after the wires were closed/);
+});
+
+test('the wires are closed even if letting go fails', async () => {
+  const { logic, hangUp } = await together('mcpl');
+  const { surface } = logic.wires;
+  const { send } = surface;
+  surface.send = () => { throw new Error('The port is gone'); };
+  await assert.rejects(hangUp(), /The port is gone/);
   assert.throws(() => send(Uint8Array.of(0x90, 0x5e, 0x7f)), /after the wires were closed/);
 });
 

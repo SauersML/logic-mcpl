@@ -121,7 +121,7 @@ test('while someone types, or a dialog is open, or a take runs, the old list sta
 
   const { state } = window();
   const blind = new TrackList(undefined, state, desk, logic.clock);
-  assert.match((await blind.read())!, /Accessibility isn't allowed.*hasn't been read yet/);
+  assert.match((await blind.read())!, /can't be read from here, .*hasn't been read yet/);
 });
 
 test('half a list is kept as half a list', async () => {
