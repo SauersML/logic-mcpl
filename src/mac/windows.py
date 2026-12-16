@@ -327,10 +327,29 @@ class Windows:
 
     def main(self, app):
         """The window in front."""
-        found = next((window for window in self.mac.get(app, "AXWindows") or [] if self.mac.get(window, "AXMain")), None)
+        found = self.main_of(self.mac.get(app, "AXWindows") or [])
         if found is None:
             raise Unread("no song is in front")
         return found
+
+    def main_of(self, windows):
+        """If a plug-in's window is in front, the song's own is meant, as long as there is only one."""
+        get = self.mac.get
+        main = next((window for window in windows if get(window, "AXMain")), None)
+        if main is None or not self.is_plug_in(main):
+            return main
+        songs = [window for window in windows if get(window, "AXSubrole") == "AXStandardWindow" and get(window, "AXModal") is False]
+        return songs[0] if len(songs) == 1 else None
+
+    def is_plug_in(self, window):
+        """A plug-in's window calls itself a dialog, but it isn't modal and asks nothing. At its top it has a View menu and a
+        switch to bypass the plug-in [seen in Logic 13.0.1 by our neighbours, who drove their own plug-in there]."""
+        get = self.mac.get
+        if get(window, "AXSubrole") not in DIALOGS or get(window, "AXModal") is not False:
+            return False
+        near = [(get(part, "AXRole"), {str(get(part, name)).lower() for name in ("AXTitle", "AXDescription")}) for part in get(window, "AXChildren") or []]
+        return any(role == "AXMenuButton" and "view" in names for role, names in near) and any("bypass" in names for _, names in near) \
+            and all(role != "AXSheet" for role, _ in near)
 
     def group(self, app, name, missing):
         """The part of the front window that is called this: level by level, and never inside regions, strips or long lists."""
@@ -388,7 +407,7 @@ class Windows:
                 return front
             dialogs = [dialog for window in windows for dialog in self.dialogs_in(window)]
             front["dialog"] = " / ".join(self.words(dialog) for dialog in dialogs) if dialogs else None
-            main = next((window for window in windows if get(window, "AXMain")), None)
+            main = self.main_of(windows)
             if not windows:
                 front.update(title="", project=None)
             elif main is not None and main not in dialogs:
@@ -442,6 +461,8 @@ class Windows:
     def dialogs_in(self, window):
         get = self.mac.get
         if get(window, "AXRole") == "AXHelpTag":  # the mouse rests on something; it doesn't say whether it is modal [measured]
+            return
+        if self.is_plug_in(window):
             return
         modal = get(window, "AXModal")
         if modal or get(window, "AXSubrole") in DIALOGS:
