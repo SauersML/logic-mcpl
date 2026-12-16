@@ -8,17 +8,19 @@ const CROWDED = 4;
 const SHUT = `Plug-in windows: shut, because they would come up in front of whatever the person is doing. So from here nobody can choose a setting of an instrument or effect, or read and turn its knobs. The person can do that, or allow it by starting this server with ${ALLOWS}. Whether a setting can be chosen without that window isn't known yet.`;
 const SETUP = 'Logic Pro > Control Surfaces > Setup';
 
-/** `look` reads the list of tracks, and says what was in the way or is out of sight. `closed`: what this version can't do in the real Logic yet, a sentence for each. `shut`: plug-in windows aren't allowed. */
-export function checkTool(check: () => Promise<Condition | string>, look: () => Promise<string | undefined> = async () => undefined, closed: string[] = [], shut = false): Tool {
+/** `look` reads the list of tracks, and says what was in the way or is out of sight. `closed`: what this version can't do in the real Logic yet, a sentence for each. `shut`: plug-in windows aren't allowed. `atWork`: what an edit is at right now. */
+export function checkTool(check: () => Promise<Condition | string>, look: () => Promise<string | undefined> = async () => undefined, closed: string[] = [], shut = false, atWork: () => string | undefined = () => undefined): Tool {
   return {
     name: 'logic_check',
-    description: 'Which ways into Logic are open, how the person can open the rest, and which tools are still closed. For when something doesn\'t work, or everything shows "?". It changes nothing.',
+    description: 'Which ways into Logic are open, how the person can open the rest, and which tools are still closed. For when something doesn\'t work, or everything shows "?". While a call is at work, it says what that is at and for how long, also if your client has given it up. It changes nothing.',
     effect: 'reads',
     run: async () => {
+      const busy = atWork();
       const now = await check();
       if (typeof now === 'string') return now; // Logic can't be reached at all
       const { running, greeted, locked, allowed, lowered, crowd = 0 } = now;
       const lines: string[] = [];
+      if (busy) lines.push(`At work: ${busy} Don't send that call again before it is done.`);
       lines.push(running === 1 ? 'Logic Pro is running.' : running ? `${running} Logic Pros are running. Only one may.` : 'Logic Pro isn\'t running.');
       if (running) {
         lines.push(greeted

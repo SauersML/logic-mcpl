@@ -1,5 +1,6 @@
 import { ANY_KNOB, LINE_NOTATION, marksOf, parseLine, placeOf, placeText, stretchBefore, stretchText, through, type Mark, type Moving, type Written } from '../automation.js';
 import type { Desk } from '../desk.js';
+import { doing } from '../doing.js';
 import type { Lines, OurLine } from '../lines.js';
 import { notAtRest } from '../logic.js';
 import type { Mixer } from '../mixer.js';
@@ -239,8 +240,9 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
     const { what, scale } = thing;
     const { say } = scale;
 
+    let looking = 'looking at how it is now';
     /** What Logic shows with the playhead there. */
-    const read = async (at: number): Promise<Seen> => {
+    const read = (at: number): Promise<Seen> => doing(looking, async () => {
       await goTo(at);
       for (let look = 0; look < LOOKS; look++) {
         if (look > 0) await pause(LOOK_AGAIN_MS);
@@ -250,7 +252,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
       throw new Error(strip
         ? `The desk doesn't show the ${what} of ${title}. Perhaps the track isn't among the eight that it shows: select it with logic_set_track, and ask again`
         : `The ${what} shows no number with the playhead at ${placeText(at, line)}`);
-    };
+    });
     let span = 0; // from the line's lowest value to its highest, once we know them
     const move = async (value: number): Promise<Seen> => ours = await thing.put(which, value, span);
 
@@ -350,34 +352,36 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
     since = clock.now();
     const stands = new Map<number, number>(); // for each value that was asked for
     for (const mark of marks.flat()) {
-      const { at, value } = mark;
-      await goTo(at);
-      if (drawn === 0 && value !== old(at)) was ??= before.get(at); // most lines begin with what was there
-      const stood = await move(value);
-      mark.value = stood.value; // a knob has only so many places
-      if (!mark.added) stands.set(value, mark.value);
-      const pressed = await inTheSong('point', async () => {
-        const seen = await front(home);
-        const now = await ui.tracks(seen);
-        if (!isOurs(now.tracks.filter((one) => one.selected))) throw new Error('Someone has selected another track');
-        const shows = await ui.lane(seen, thing.lane, thing.plugin, thing.slot);
-        if (shows !== thing.lane) throw new Error(`The track's automation should show ${strip ? thing.lane : quoted(thing.lane, 60)}, and ${shows === undefined ? "we can't read what it shows" : `shows ${quoted(shows)}`}`);
-        if (!isAt(at)) throw new Error('Someone has moved the playhead');
-        if (cancelled.aborted) throw new Error('Cancelled');
-        return ui.menu(LOGIC.point, seen);
+      await doing(`drawing point ${drawn + 1} of ${count}`, async () => {
+        const { at, value } = mark;
+        await goTo(at);
+        if (drawn === 0 && value !== old(at)) was ??= before.get(at); // most lines begin with what was there
+        const stood = await move(value);
+        mark.value = stood.value; // a knob has only so many places
+        if (!mark.added) stands.set(value, mark.value);
+        const pressed = await inTheSong('point', async () => {
+          const seen = await front(home);
+          const now = await ui.tracks(seen);
+          if (!isOurs(now.tracks.filter((one) => one.selected))) throw new Error('Someone has selected another track');
+          const shows = await ui.lane(seen, thing.lane, thing.plugin, thing.slot);
+          if (shows !== thing.lane) throw new Error(`The track's automation should show ${strip ? thing.lane : quoted(thing.lane, 60)}, and ${shows === undefined ? "we can't read what it shows" : `shows ${quoted(shows)}`}`);
+          if (!isAt(at)) throw new Error('Someone has moved the playhead');
+          if (cancelled.aborted) throw new Error('Cancelled');
+          return ui.menu(LOGIC.point, seen);
+        });
+        drawn++;
+        putBack = undefined;
+        if (pressed === 'unknown') known?.doubt();
+        else known?.point(at, stood, value);
+        left = `${drawn} of ${count} points were asked for, up to ${placeText(at, line)}, so the line is not complete. ${undo}`;
+        if (pressed === 'unknown') throw new Error("Logic didn't answer when it was asked for the last of them, so that one may be there or not");
+        await pause(DRAWS_MS);
+        const why = await strayed(at);
+        if (why) {
+          known?.doubt();
+          throw new Error(why);
+        }
       });
-      drawn++;
-      putBack = undefined;
-      if (pressed === 'unknown') known?.doubt();
-      else known?.point(at, stood, value);
-      left = `${drawn} of ${count} points were asked for, up to ${placeText(at, line)}, so the line is not complete. ${undo}`;
-      if (pressed === 'unknown') throw new Error("Logic didn't answer when it was asked for the last of them, so that one may be there or not");
-      await pause(DRAWS_MS);
-      const why = await strayed(at);
-      if (why) {
-        known?.doubt();
-        throw new Error(why);
-      }
     }
     lap(`${drawn} points drawn`);
 
@@ -387,6 +391,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
     const places = checks(marks), now = new Map<number, Seen>();
     for (const [looks, { at, low, high }] of places.entries()) {
       left = asked(`only ${looks} of the ${places.length} places where we check the line were looked at`);
+      looking = `checking place ${looks + 1} of ${places.length}`;
       const seen = await read(at), { value, within } = seen;
       now.set(at, seen);
       if (value < low - within || value > high + within) wrong.push(`${say(value)} at ${placeText(at, line)}, not ${low === high ? say(low) : `between ${say(low)} and ${say(high)}`}`);

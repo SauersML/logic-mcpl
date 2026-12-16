@@ -1,4 +1,5 @@
 import type { Desk } from '../desk.js';
+import { doing } from '../doing.js';
 import { notAtRest, unsaid } from '../logic.js';
 import type { Track, Transport } from '../logic.js';
 import { whyOf } from '../mixer.js';
@@ -125,7 +126,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     if (began.before === 'playing') throw new Error('Somebody has just begun to play, and that was left alone. Try again when it has stopped. Nothing was played by us.');
     if (!began.confirmed) throw new Error("Unknown: play was pressed once, and Logic hasn't shown that it plays. It still may. Look with logic_session before you try again.");
 
-    const { why, bar, to } = await until(firstBar, lastBar, desk, clock, cancelled);
+    const { why, bar, to } = await doing(() => `playing bars ${firstBar}-${lastBar}, at ${desk.transport.position ?? "a place we can't read"} now`, () => until(firstBar, lastBar, desk, clock, cancelled));
     if (why === 'moved') {
       throw new Error(`Only in part: after bar ${bar} it went on in bar ${to}. Somebody moved it, or Logic did so by itself. It was left alone and plays on; logic_transport with stop ends it. `
         + "The levels weren't read, because they wouldn't be those of the bars you asked for.");

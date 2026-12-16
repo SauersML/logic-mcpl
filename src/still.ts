@@ -4,6 +4,7 @@
  * more than a minute [measured in 13.0.1, on macOS 26.6]. Whoever has pressed
  * something then waits, says so, and never presses again.
  */
+import { doing } from './doing.js';
 import { duration } from './view.js';
 import type { Clock, UiWire } from './wires.js';
 
@@ -31,18 +32,22 @@ export async function standsStill(ui: Pick<UiWire, 'front'>): Promise<boolean> {
  * after the one before. While Logic stands still that says nothing, so then all
  * of them begin again. If it goes on for too long, this rejects with `why`.
  */
-export async function lookFor<T>({ ui, clock, cancelled }: { ui: Pick<UiWire, 'front'>; clock: Clock; cancelled?: AbortSignal }, moments: readonly number[], why: string, look: () => Promise<T | undefined>): Promise<T | undefined> {
-  const began = clock.now(), left = [...moments];
-  for (let wait = left.shift(); wait !== undefined; wait = left.shift()) {
-    const ms = wait;
-    await new Promise<void>((resolve) => clock.after(ms, resolve));
-    if (cancelled?.aborted) return undefined;
-    const found = await look().catch(() => undefined);
-    if (found !== undefined) return found;
-    if (!await standsStill(ui)) continue;
-    const since = clock.now() - began;
-    if (since >= PATIENCE_MS) throw new StandsStill(`${why}: Logic hasn't answered for ${duration(since)}`);
-    left.splice(0, left.length, ...moments);
-  }
-  return undefined;
+export function lookFor<T>({ ui, clock, cancelled }: { ui: Pick<UiWire, 'front'>; clock: Clock; cancelled?: AbortSignal }, moments: readonly number[], why: string, look: () => Promise<T | undefined>): Promise<T | undefined> {
+  let still = false;
+  return doing(() => (still ? `${why}, and Logic doesn't answer` : "waiting for Logic's window"), async () => {
+    const began = clock.now(), left = [...moments];
+    for (let wait = left.shift(); wait !== undefined; wait = left.shift()) {
+      const ms = wait;
+      await new Promise<void>((resolve) => clock.after(ms, resolve));
+      if (cancelled?.aborted) return undefined;
+      const found = await look().catch(() => undefined);
+      if (found !== undefined) return found;
+      still = await standsStill(ui);
+      if (!still) continue;
+      const since = clock.now() - began;
+      if (since >= PATIENCE_MS) throw new StandsStill(`${why}: Logic hasn't answered for ${duration(since)}`);
+      left.splice(0, left.length, ...moments);
+    }
+    return undefined;
+  });
 }

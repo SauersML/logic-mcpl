@@ -1,6 +1,7 @@
 import { basename, dirname, join } from 'node:path';
 import { described, disk as realDisk, finished, target } from '../bounce.js';
 import type { Bounced, Disk, Target } from '../bounce.js';
+import { doing } from '../doing.js';
 import { notAtRest, unsaid } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { NewsStand } from '../news.js';
@@ -354,7 +355,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     }) : [];
     const notes = [about, made, how.soloed && `Only what is soloed is in the file${alone.length ? `: ${alone.join(', ')}` : ''}. The solo is still on. Once the file is there, end it with logic_set_track.`].filter(Boolean) as string[];
     try {
-      notes.push(...await press(goal, how, { ui, dialog, clock, cancelled }, disk));
+      notes.push(...await doing("going through Logic's bounce windows", () => press(goal, how, { ui, dialog, clock, cancelled }, disk)));
     } catch (error) { // whatever it was, "Bounce" wasn't pressed
       if (error instanceof YourTurn && error.still) {
         mayBeOpen = true;
@@ -374,7 +375,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
       ].join(' '));
     }
     const file = watch(how.aloud ? ALOUD_MS : undefined); // in real time a file may take as long as the song to come
-    const done = await Promise.race([file, pause(clock, Math.max(0, began + WAIT_MS - clock.now()))]);
+    const done = await doing(`Logic is writing ${quoted(name, 100)}`, () => Promise.race([file, pause(clock, Math.max(0, began + WAIT_MS - clock.now()))]));
     if (!done) tellLater(file, goal, notes);
     const first = done ? described(done) : `Logic is still bouncing ${quoted(name, 100)}, or we can't see yet that it is done. You will hear when it is. Don't bounce it again.`;
     return [first, ...notes, await giveBack()].filter(Boolean).join('\n');

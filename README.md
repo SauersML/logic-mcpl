@@ -32,7 +32,7 @@ You need a Mac with Logic Pro 13.0.1 (no other version has been tried), set to E
 
 **Plug-in windows stay shut.** One would come up in front of whatever you are doing. So your agent can put in an instrument or an effect, but it can't choose one of its settings, or read and turn its knobs: that is yours, or you allow it by starting the server with `LOGIC_MCPL_PLUGIN_WINDOWS=1`. Whether a setting can be chosen without the window isn't known yet. Logic itself opens the window of a plug-in that was just put in. The server closes that one at once, and says so. If you turn off "Open plug-in window on insertion" in Logic Pro > Settings > View, it shouldn't come at all. Logic's Sound Library is never opened. With `--pretend` the same rules hold.
 
-**Let your client wait 15 minutes for an answer.** `logic_open_song`, `logic_open_patina_song`, `logic_automate`, `logic_bounce` and `logic_play_through` can take minutes. Many clients give up sooner, `@animalabs/mcpl-core` after 30 seconds if you say nothing. The server may still be at work then: look with `logic_look` before you ask again.
+**Let your client wait 15 minutes for an answer.** `logic_open_song`, `logic_open_patina_song`, `logic_automate`, `logic_bounce` and `logic_play_through` can take minutes. Many clients give up sooner, `@animalabs/mcpl-core` after 30 seconds if you say nothing. The server may still be at work then: ask `logic_check` before you send anything again. It says which call is at work, what that is at, and for how long. A client that sends a progress token hears the same every 20 seconds while it waits.
 
 ## What it looks like
 

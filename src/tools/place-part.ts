@@ -2,6 +2,7 @@ import { constants } from 'node:fs';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Desk } from '../desk.js';
+import { doing } from '../doing.js';
 import { notAtRest } from '../logic.js';
 import type { Part, Track } from '../logic.js';
 import { eventsOf, fileOf, writeMidi } from '../midifile.js';
@@ -201,11 +202,13 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   const stopped = async (): Promise<boolean> => {
     if (!plays()) return false;
     const began = clock.now();
-    while (plays() || await desk.until(plays, STANDS_MS)) {
-      if (cancelled.aborted) throw new Error('Cancelled');
-      if (clock.now() - began > listens) throw new Error(`Somebody has been playing the song for ${Math.round(LISTENS_MS / 60_000)} minutes, and the notes can't go on to their track before it stops`);
-      await desk.until(() => !plays(), LOOK_EVERY_MS);
-    }
+    await doing('somebody plays the song, and the notes wait until it stops', async () => {
+      while (plays() || await desk.until(plays, STANDS_MS)) {
+        if (cancelled.aborted) throw new Error('Cancelled');
+        if (clock.now() - began > listens) throw new Error(`Somebody has been playing the song for ${Math.round(LISTENS_MS / 60_000)} minutes, and the notes can't go on to their track before it stops`);
+        await desk.until(() => !plays(), LOOK_EVERY_MS);
+      }
+    });
     listens -= clock.now() - began;
     return true;
   };

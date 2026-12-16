@@ -119,7 +119,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const nothing: Session = { transport: {}, tracks: [] };
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
   let gone = 'problem' in wires ? wires.problem : undefined;
-  const about = (session: () => Session) => ({ version: '0.0.1', instructions: (has: (tool: string, arg?: string) => boolean) => before + welcome(has, pluginWindows), whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
+  const about = (session: () => Session) => ({ version: '0.0.1', instructions: (has: (tool: string, arg?: string) => boolean) => before + welcome(has, pluginWindows), whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log, ...(!('problem' in wires) && { clock: wires.clock }) });
   if ('problem' in wires) {
     const { problem } = wires;
     const server = new Server(about(() => nothing)).add(...(patina ? patinaTools(patina) : []));
@@ -239,7 +239,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
     lines,
     lookAt: async (...track) => { await lookNow(); return lookAt(...track); } })); // its fader stands where the line is now
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts, undone: () => lines.maybeGone() }));
-  if (check) server.add(checkTool(async () => gone ?? check(), look, closedYet(wires.ui), hasStrip(wires.ui) && !pluginWindows));
+  if (check) server.add(checkTool(async () => gone ?? check(), look, closedYet(wires.ui), hasStrip(wires.ui) && !pluginWindows, () => server.atWork));
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
   desk.onTransport((seen, ours) => {
     if (seen.state === 'recording') tracks.recording();

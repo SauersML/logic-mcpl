@@ -1,6 +1,7 @@
 import { basename, extname, join } from 'node:path';
 import { lineText, SCALES } from '../automation.js';
 import type { Seated, SongComparer } from '../compare-song.js';
+import { doing } from '../doing.js';
 import { GIVEN } from '../instruments.js';
 import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
@@ -359,7 +360,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
       const done: Laid[] = [];
       for (const track of wanted) {
         try {
-          const same = asBefore(track), laid = same ?? await lay(track, song, home, cancelled);
+          const same = asBefore(track), laid = same ?? await doing(`track ${done.length + 1} of ${wanted.length}, ${quoted(track.name, 60)}`, () => lay(track, song, home, cancelled));
           done.push(laid);
           if (!same && laid.whole) before.set(track.name, { ...laid, at: clock.now() });
         } catch (error) {

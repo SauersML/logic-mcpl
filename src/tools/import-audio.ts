@@ -1,5 +1,6 @@
 import { basename, extname, isAbsolute } from 'node:path';
 import type { Desk } from '../desk.js';
+import { doing } from '../doing.js';
 import { notAtRest } from '../logic.js';
 import { meter } from '../notes.js';
 import { automationAside, makeRoom } from '../panes.js';
@@ -234,7 +235,8 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
         home ??= seen;
         if (!sameProject(seen, home)) throw new Error('Another project is in front now');
         await toBar(args.bar ?? 1);
-        done.push(await bringIn({ file: args.files[i]!, title, bytes: bytes[i] }, args, home, cancelled, roomFor(titles.slice(i), home)));
+        const song = home;
+        done.push(await doing(`file ${i + 1} of ${titles.length}, ${quoted(title, 60)}`, () => bringIn({ file: args.files[i]!, title, bytes: bytes[i] }, args, song, cancelled, roomFor(titles.slice(i), song))));
       } catch (error) {
         if (error instanceof Left) throw new Error(`Stopped at ${quoted(title, 60)}: ${error.message}. ${soFar()} Look with logic_look before you try again: it shows what is on the tracks.${also()}`);
         if (!i) throw new Error(`${reasonOf(error)}. ${zoomed ? 'No file was brought in.' : 'Nothing was done.'}${also()}`);

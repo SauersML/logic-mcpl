@@ -13,8 +13,13 @@ import type {
 } from '@animalabs/mcpl-core';
 import { validateJson } from '@animalabs/mcpl-core/toolsets';
 import type { JsonSchema } from '@animalabs/mcpl-core/toolsets';
+import { Call, doing, inCall, thisCall } from './doing.js';
 import { ontology } from './tags.js';
 import type { LogicTag } from './tags.js';
+import type { Clock } from './wires.js';
+
+/** After more than 30 seconds of silence people have pressed a second time [seen]. */
+const SIGN_MS = 20_000;
 
 export type Answer = string | ContentBlock[];
 
@@ -67,6 +72,8 @@ export class Server {
   private editing = 0;
   /** What Logic is doing for minutes, from when it is asked for until it ends. */
   private busy?: string;
+  /** The edit under way. */
+  private running?: Call;
   /** The requests not yet answered, so that they can be cancelled. */
   private readonly open = new Map<JsonRpcId, AbortController>();
 
@@ -85,7 +92,14 @@ export class Server {
      */
     afterwards?(): Promise<string | undefined>;
     log?(line: string): void;
+    /** With it, whoever waits for a long call can hear what it is at. */
+    clock?: Clock;
   }) {}
+
+  /** What the edit under way is at. Undefined if there is none. */
+  get atWork(): string | undefined {
+    return this.running?.says();
+  }
 
   /** Whether Logic does something for minutes that was asked for here. */
   get isBusy(): boolean {
@@ -190,7 +204,7 @@ export class Server {
     const call = new AbortController();
     this.open.set(request.id, call);
     try {
-      const promised = this.handle(request.method, (request.params ?? {}) as Record<string, any>, call.signal);
+      const promised = this.handle(conn, request.method, (request.params ?? {}) as Record<string, any>, call.signal);
       // Without a needless await: the reply to a policy must leave before any push it allows.
       const result = promised instanceof Promise ? await promised : promised;
       if (!call.signal.aborted) conn.sendResponse(request.id, result);
@@ -202,13 +216,13 @@ export class Server {
     }
   }
 
-  private handle(name: string, params: Record<string, any>, cancelled: AbortSignal): unknown {
+  private handle(conn: McplConnection, name: string, params: Record<string, any>, cancelled: AbortSignal): unknown {
     switch (name) {
       case method.INITIALIZE: return this.initialize(params);
       case method.FEATURE_SETS_UPDATE: return this.takePolicy(params);
       case 'ping': return {};
       case 'tools/list': return { tools: [...this.tools.values()].map(listed) };
-      case 'tools/call': return this.call(params.name, params.arguments ?? {}, cancelled);
+      case 'tools/call': return this.call(conn, params, cancelled);
       default: throw new RpcError(-32601, `Method not found: ${name}`);
     }
   }
@@ -252,23 +266,44 @@ export class Server {
     }
   }
 
-  private async call(name: unknown, args: unknown, cancelled: AbortSignal): Promise<{ content: ContentBlock[]; isError?: true }> {
+  private async call(conn: McplConnection, { name, arguments: args = {}, _meta: meta }: Record<string, any>, cancelled: AbortSignal): Promise<{ content: ContentBlock[]; isError?: true }> {
     const tool = this.tools.get(String(name));
     if (!tool) throw new RpcError(-32602, `Unknown tool: ${String(name)}`);
     /** Nobody gets the answer to an edit that was cut off. But it may be the only trace of a take that couldn't be ended. */
     const trace = (answer: unknown) => {
       if (cancelled.aborted && tool.effect !== 'reads') this.log(`${tool.name}, cut off`, answer);
     };
+    const { clock } = this.about;
+    const call = clock && new Call(tool.name, () => clock.now());
+    const quiet = clock && call ? this.giveSigns(conn, clock, call, meta?.progressToken, cancelled) : undefined;
     try {
       refuseIf(validateJson(schemaOf(tool), args));
-      const answer = await (tool.effect === 'reads' ? this.read(tool, args, cancelled) : this.edit(tool, args, cancelled));
+      const work = () => (tool.effect === 'reads' ? this.read(tool, args, cancelled) : this.edit(tool, args, cancelled));
+      const answer = await (call ? inCall(call, work) : work());
       if (typeof answer !== 'string') return { content: answer };
       trace(answer);
       return { content: [textContent(answer)] };
     } catch (error) {
       trace(error);
       return { content: [textContent(messageOf(error))], isError: true };
+    } finally {
+      quiet?.();
     }
+  }
+
+  /** As long as the call takes, the client hears every now and then what it is at, if it has given a token for that. Returns what ends it. */
+  private giveSigns(conn: McplConnection, clock: Clock, call: Call, token: unknown, cancelled: AbortSignal): () => void {
+    if (token === undefined) return () => {};
+    let stop = () => {};
+    const next = () => {
+      stop = clock.after(SIGN_MS, () => {
+        if (cancelled.aborted) return; // nobody waits any more
+        conn.sendNotification('notifications/progress', { progressToken: token, progress: Math.round(call.tookMs / 1000), message: call.says() });
+        next();
+      });
+    };
+    next();
+    return () => stop();
   }
 
   private read(tool: Tool, args: unknown, cancelled: AbortSignal): Promise<Answer> {
@@ -278,6 +313,7 @@ export class Server {
 
   private edit(tool: Tool, args: unknown, cancelled: AbortSignal): Promise<Answer> {
     const { conn, edits } = this;
+    const call = thisCall();
     const run = async () => tool.run(args, cancelled);
     let done: Promise<Answer>;
     if (tool.duringTake?.(args)) {
@@ -285,10 +321,15 @@ export class Server {
     } else {
       refuseIf(this.busy);
       this.busy = tool.busy;
-      done = edits.then(() => {
+      const free = this.editing ? doing(() => (this.running ? `waiting until ${this.running.tool} is done` : 'waiting for its turn'), () => edits) : edits;
+      done = free.then(() => {
         refuseIf(cancelled.aborted ? 'Cancelled' : conn?.isClosed ? 'The client hung up' : tool.checksItself ? undefined : this.about.whyNoEdits());
+        this.running = call;
         return this.toItsEnd(run());
-      }).finally(() => { if (tool.busy) this.busy = undefined; });
+      }).finally(() => {
+        if (tool.busy) this.busy = undefined;
+        if (this.running === call) this.running = undefined;
+      });
     }
     this.editing++;
     this.edits = Promise.allSettled([edits, done]).finally(() => { this.editing--; });

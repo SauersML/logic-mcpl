@@ -8,9 +8,10 @@
  * saving that works while Logic stays behind other programs.
  */
 import { readFile, readdir, stat } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { basename, isAbsolute, join } from 'node:path';
 import { notNow, sameProject } from './tools/add-track.js';
 import type { Saw } from './tools/add-track.js';
+import { doing } from './doing.js';
 import { STILL, standsStill } from './still.js';
 import { songName } from './tracklist.js';
 import { duration, quoted } from './view.js';
@@ -170,14 +171,14 @@ export async function saveSong({ ui, clock, disk, unsaved }: Stage, seen: Front,
   });
   let last = 0;
   let asked: string | null | undefined;
-  const done = await until(clock, SAVES_MS, cancelled, async () => {
+  const done = await doing(`Logic is saving ${name}`, () => until(clock, SAVES_MS, cancelled, async () => {
     asked = await ui.front().then((front) => front.dialog, () => undefined);
     const written = (await disk.times(path))?.written ?? 0;
     const still = written === last;
     last = written;
     nothing &&= dark();
     return written > before.written && still && !asked ? true : undefined; // the same twice: it isn't being written any more
-  });
+  }));
   if (done) return { path, before: before.written, written: last, asked: pressed };
   if (asked) throw new Error(`Unknown: ${name} should be saved, and now Logic shows a window: ${quoted(asked, 300)} We pressed nothing in it. The person has to look.`);
   if (await standsStill(ui)) throw new Error(`Unknown: Save was pressed once for ${name}, and now ${notYet(last > before.written)}`);
@@ -214,14 +215,14 @@ export async function saveByClosing(stage: Stage, seen: Front, cancelled: AbortS
 
   let last = 0;
   let shows: string | null | undefined;
-  const after = await until(clock, SAVES_MS, undefined, async () => {
+  const after = await doing(`Logic is saving ${name} and closing it`, () => until(clock, SAVES_MS, undefined, async () => {
     const front = await ui.front().catch(() => undefined);
     shows = front?.dialog;
     const written = (await disk.times(path))?.written ?? 0;
     const still = written === last; // the same twice: it isn't being written any more
     last = written;
     return front && !shows && still && written > before.written && isGone(front, seen) ? front : undefined;
-  });
+  }));
   const once = `Unknown: ${name} was asked to close, and "Save" was pressed once in Logic's question`;
   if (!after && shows) throw new Error(`${once}. Now Logic shows a window: ${quoted(shows, 300)} We pressed nothing in it. The person has to look.`);
   if (!after && await standsStill(ui)) throw new Error(`${once}, and now ${notYet(last > before.written)} The song may be closed then: logic_open_song opens it.`);
@@ -244,11 +245,11 @@ async function openAgain(stage: Stage, path: string, seen: Front, so: string): P
 async function askToClose({ ui, clock }: Stage, seen: Front, name: string, cancelled?: AbortSignal): Promise<{ now: Front; asks?: Control[] }> {
   await ui.menu(LOGIC.close, seen);
   let asks: Control[] | undefined;
-  const now = await until(clock, CLOSES_MS, cancelled, async () => {
+  const now = await doing(`Logic is closing ${name}`, () => until(clock, CLOSES_MS, cancelled, async () => {
     const front = await ui.front();
     asks = await question(ui, front);
     return asks || isGone(front, seen) ? front : undefined;
-  });
+  }));
   if (!now) throw new Error(`Unknown: ${name} was asked once to close, and ${await standsStill(ui) ? `now ${STILL}` : "it can't be seen that it has"}. Look with logic_session before you try again.`);
   return { now, asks };
 }
@@ -346,7 +347,7 @@ export async function openFile({ ui, clock, disk }: Stage, path: string, seen: F
   for (let before = -1; before < lists.length || (loads && !now && clock.now() < end);) { // after each list the song has its whole time again, and as long as Logic is loading
     before = lists.length;
     loads = false;
-    now = await until(clock, OPENS_MS, cancelled, async () => {
+    now = await doing(() => `${loads ? 'Logic is loading' : 'opening'} ${quoted(basename(path), 100)}${lists.length ? ', which misses something on this Mac' : ''}`, () => until(clock, OPENS_MS, cancelled, async () => {
       last = await ui.front();
       asks = await question(ui, last);
       loads ||= !asks && isBetween(last);
@@ -356,7 +357,7 @@ export async function openFile({ ui, clock, disk }: Stage, path: string, seen: F
       lists.push(last.dialog!);
       await ui.dialog!.press(asks!, which).catch(() => {});
       return last;
-    });
+    }));
   }
   if (now && !asks) return { now, missing: missingIn(lists) };
   if (last.dialog && !asks) {
