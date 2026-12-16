@@ -206,6 +206,25 @@ test('the track list stops where someone starts typing', async () => {
   await assert.rejects(ui.tracks(seen), /typing/);
 });
 
+test('the menu bar says what can be chosen, and a press agrees', async () => {
+  const { logic } = await connect({ tracks: ['Drums'] });
+  const ui = logic.wires.ui!;
+  const seen = await ui.front();
+  const { items, all } = await ui.more!.menus(seen);
+  assert.deepEqual([all, items.map(({ path, on }) => [path.join(' > '), on])], [true, [['Logic Pro > Quit Logic Pro', true], ['File > Close Project', true], ['File > Save', true], ['File > Save As…', true],
+    ['File > Import > Audio File…', false], ['File > Import > MIDI File…', true], ['File > Bounce > Project or Section…', true], ['File > Share > Mail…', true], ['Edit > Can’t Undo', false], ['Edit > Cut', true], ['Edit > Paste', true], ['Edit > Undo …', true], ['Edit > Delete', true], ['Edit > Select > All', true], ['Edit > Select > Deselect All', true], ['Edit > Transpose > +1 Semitone', true],
+    ['Track > New Software Instrument Track', true], ['Track > New Audio Track', true], ['Track > Delete Track', true], ['Track > Create Track Stack…', true], ['Track > Global Tracks > Show Tempo Track', true], ['Navigate > Go To > Position…', true], ['Navigate > Go To > Next Marker', false],
+    ['Mix > Create Track Automation > Create 1 Automation Point for Visible Parameter', true]]]);
+  assert.deepEqual((await ui.more!.menus(seen, ['Edit'])).items.map(({ path }) => path[0]), new Array(8).fill('Edit'));
+  for (const { path, on } of items.filter((item) => !/Quit|Mail/.test(item.path.join()))) {
+    if (on) assert.equal(await ui.menu(path, seen), 'pressed');
+    else await assert.rejects(ui.menu(path, seen), /greyed out\. Nothing was pressed/);
+  }
+  logic.openDialog('Do you want to save the changes?', ['Save', 'Cancel']);
+  await assert.rejects(ui.more!.menus(seen), /not what was seen before \(dialog\)/);
+  await assert.rejects(ui.more!.menus(await ui.front()), /dialog is open/);
+});
+
 test('menus refuse when someone types or something else is in front', async () => {
   const { logic } = await connect({ tracks: ['Drums'] });
   const ui = logic.wires.ui!;

@@ -131,7 +131,7 @@ test('says where a command is, puts the same ones together, and sends nobody to 
   assert.equal(lines[2], '1. All Tracks as Audio Files… - menu File > Export');
   assert.equal(lines[3], '   or: Export All Tracks as Audio Files… - key command (Global)');
   assert.match(lines[4]!, /^Nothing was pressed, and no tool here can press a command of Logic yet: .* tell the person where it is\.$/);
-  assert.match(ask('export stems', 'logic_do'), /\nNothing was pressed\.\n/);
+  assert.match(ask('export stems', 'logic_do'), /\nNothing was pressed\. What is in a menu of the menu bar, logic_do can press\.\n/);
   for (const said of ['toggle track freeze', 'all tracks as audio files', 'flatten take']) assert.doesNotMatch(ask(said), /Not sure/, said);
   assert.match(ask('freeze this track'), /1\. Toggle Track Freeze - key command \(Tracks\)[^]*we know no menu that has it\./);
   assert.match(ask('insert a reverb'), /1\. an effect\n {3}Not a command:/);
@@ -150,7 +150,7 @@ test('our own tools come first when they are meant, and only then', () => {
 
 test('every tool that the server offers is known here, and stands in an area', async () => {
   const { offered, hangUp } = await together('mcp');
-  const names = (await offered()).filter((name) => name !== 'logic_find');
+  const names = (await offered()).filter((name) => name !== 'logic_find' && name !== 'logic_do'); // these two are the way to all the others
   await hangUp();
   assert.ok(names.length > 6);
   assert.deepEqual(names.filter((name) => !TOOLS[name]), [], 'say in elsewhere.ts what people call this');
@@ -256,7 +256,7 @@ test('what changes the recording itself says so, and what only looks at it does 
   const menus = ['Audio File Editor: Functions'];
   const tool = findTool(() => ({ commands: ['Fade-In', 'Fade-Out', 'Search Silence', 'Zoom', 'Zoom Horizontal In'].map((name) => ({ name, keys: [], menus: name.startsWith('Zoom') ? ['View'] : menus })) }), offers());
   const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
-  assert.match(answer('fade in'), /\n2\. Fade-In - menu Functions \(inside the Audio File Editor\)\. It changes the audio file itself, and so every region that uses it\n3\. Fade-Out - /);
+  assert.match(answer('fade in'), /\n1\. logic_automate\n[^]*\n3\. Fade-In - menu Functions \(inside the Audio File Editor\)\. It changes the audio file itself, and so every region that uses it\n4\. Fade-Out - /);
   assert.doesNotMatch(answer('search silence'), /changes the audio file/);
   assert.match(answer('zoom in'), /Not sure\./, '"in" is half of what was asked');
   assert.doesNotMatch(answer('zoom'), /Not sure\./);

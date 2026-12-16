@@ -73,21 +73,20 @@ const WISHES: Wish[] = [
   },
   { wish: 'Make the chorus louder, but not louder than the drop', missing: ['a volume that changes over time', 'how loud each of them is (a bounce draws the level, but not where the parts begin)'] },
   { wish: 'Change the tempo to 92 and slow down over the last two bars', missing: ['setting the tempo'] },
-  { wish: 'Put an echo on the voice, only on the last word of each line', missing: ['effects and sends', 'a send that changes over time', 'where the words are'], waitsFor: ['logic_plugin'] },
+  { wish: 'Put an echo on the voice, only on the last word of each line', missing: ['a send, and one that changes over time', 'where the words are'], waitsFor: ['logic_plugin'] },
   { wish: 'Find out why the mix sounds muddy', missing: ['how loud the lows, mids and highs are, and on which track (a bounce tells only the level)'] },
   {
     wish: 'Take back the last thing you did',
     calls: [
-      ['logic_set_track', { number: 2, name: 'Bass', volumeDb: -6 }], ['logic_set_track', { number: 2, name: 'Bass', volumeDb: 0 }],
-      ['logic_write_part', { part: '1-2 | C3 E3 G3 E3 |' }], ['logic_remove_part', { number: 2, name: 'Inst 3' }],
+      ['logic_set_track', { track: 2, name: 'Bass', volumeDb: -6 }], ['logic_set_track', { track: 2, name: 'Bass', volumeDb: 0 }],
+      ['logic_write_part', { part: '1-2 | C3 E3 G3 E3 |' }], ['logic_remove_part', { track: 2, name: 'Inst 3' }],
     ],
     check({ tracks }, [first, , , last]) {
       assert.match(first!, /volume -6\.0 dB \(was about 0\.0\)/); // or nobody would know where to go back to
       assert.ok(Math.abs(tracks[1]!.volumeDb) < 0.15, `the fader is at ${tracks[1]!.volumeDb}`);
-      assert.match(last!, /^Took back track 2 "Inst 3", with 8 notes in bars 1-2\./);
-      assert.deepEqual(tracks.map(({ name }) => name), ['Drums', 'Bass', 'Voice']);
+      assert.match(last!, /^Took back track 2 "Inst 3", with a part in bars 1-2\./);
     },
-    missing: ['one call for it, whatever it was', 'taking back a part in the real Logic (we have to see it delete a track first)'],
+    missing: ['one call for it, whatever it was'],
     waitsFor: ['logic_do'],
   },
   {

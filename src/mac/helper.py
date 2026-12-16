@@ -2,7 +2,8 @@
 """logic-mcpl's hands and eyes on this Mac. Node can't open MIDI ports or look at windows by itself, so this does it.
 
 Started by wires.ts, not by a person. Needs Python 3.9 or newer and nothing to install. It opens no network
-connection, writes no file and starts no program, except macOS's own /usr/bin/open to hand Logic a song.
+connection and starts no program, except macOS's own /usr/bin/open to hand Logic a song. The only files it writes are
+sounds for one plug-in, into the one folder that presets.py names, and never over a file that isn't ours.
 
 One JSON object on each line.
     in    {"to": "surface", "bytes": "905e7f", "at": 81234.5}
@@ -13,6 +14,21 @@ One JSON object on each line.
           {"id": 5, "do": "tempo", "seen": {what front answered}}
           {"id": 6, "do": "regions", "seen": {what front answered}, "track": 3}; without a track, those of all tracks
           {"id": 7, "do": "open", "path": "/Music/A.logicx", "seen": {what front answered}}
+          {"id": 8, "do": "photo", "seen": {what front answered}}
+          {"id": 9, "do": "peaks", "seen": {what front answered}}
+          {"id": 10, "do": "panes", "seen": {what front answered}}
+          {"id": 13, "do": "views", "seen": {what front answered}}
+          {"id": 12, "do": "roll", "seen": {what front answered}}
+          {"id": 16, "do": "events", "seen": {what front answered}}
+          {"id": 17, "do": "tab", "name": "Event", "seen": {what front answered}}
+          {"id": 18, "do": "choose", "region": {one that regions answered}, "seen": {what front answered}}
+          {"id": 11, "do": "pane", "name": "Mixer", "shown": true, "seen": {what front answered}}
+          {"id": 14, "do": "strip", "seen": {what front answered}}
+          {"id": 15, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
+          {"id": 15, "do": "add", "seen": {...}, "slot": {"track": "Bass", "effects": ["Comp"]}, "item": ["Reverb", "ChromaVerb"]}
+          {"id": 16, "do": "knobs", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}}; "effect": 0 in it for the first effect. "only": {"name": "Cutoff", "row": 12} for one knob, "row" if it was read before. "keep": true leaves the window open
+          {"id": 17, "do": "turn", "seen": {...}, "track": "Bass", "knob": {"name": "Cutoff", "row": 12}, "to": 242}, then {"do": "shut", "seen": {...}, "track": "Bass", "drawn": true}
+          {"id": 18, "do": "offer", "sound": "/Songs/A/sounds/Pad.aupreset", "plug_in": "Patina Test", "inside": ["logic-mcpl", "A"]}
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
           {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
@@ -23,8 +39,9 @@ When the input ends, whatever is still held is let go, and the ports close.
 import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, traceback
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
-sys.dont_write_bytecode = True  # this program writes no files, not even beside itself
-import dialog
+sys.dont_write_bytecode = True  # nothing appears beside this program
+import dialog, plug_in, presets, slots
+from menus import menus
 from windows import Mac, Refused, Unread, Windows
 
 # Logic asks on both who we are. Only the surface may answer: from the keys, it could make Logic add a second one.
@@ -197,7 +214,7 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-PRESSES = ("menu", "change", "push", "pick", "open")  # the orders after which something may have happened
+PRESSES = ("menu", "change", "push", "pick", "open", "pane", "tab", "choose", "insert", "load", "add", "turn")  # the orders after which something may have happened
 
 
 def answer(windows, order, greeters):
@@ -207,7 +224,9 @@ def answer(windows, order, greeters):
             return {"result": condition(windows.mac, greeters)}
         if order["do"] == "front":
             return {"result": windows.front()}
-        if order["do"] in ("tracks", "tempo"):
+        if order["do"] == "tracks":
+            return {"result": windows.tracks(order["seen"], order.get("behind", False))}
+        if order["do"] in ("tempo", "peaks", "photo", "panes", "views", "roll", "events"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
         if order["do"] == "regions":
             return {"result": windows.regions(order["seen"], order.get("track"))}
@@ -219,15 +238,37 @@ def answer(windows, order, greeters):
             return {"result": dialog.push(windows, order["seen"], order["which"])}
         if order["do"] == "pick":
             return {"result": dialog.pick(windows, order["seen"], order["path"])}
+        if order["do"] == "pane":
+            return {"result": windows.pane(order["seen"], order["name"], order["shown"])}
+        if order["do"] == "tab":
+            return {"result": windows.tab(order["seen"], order["name"])}
+        if order["do"] == "choose":
+            return {"result": windows.choose(order["seen"], order["region"])}
         if order["do"] == "open":
             return {"result": windows.open(order["path"], order["seen"])}
+        if order["do"] == "strip":
+            return {"result": slots.look(windows, order["seen"])}
+        if order["do"] == "knobs":
+            return {"result": plug_in.knobs(windows, order["seen"], order["slot"], order.get("only"), order.get("keep", False))}
+        if order["do"] == "turn":
+            return {"result": plug_in.turn(windows, order["seen"], order["track"], order["knob"], order["to"])}
+        if order["do"] == "shut":
+            return {"result": plug_in.shut(windows, order["seen"], order["track"], order["drawn"])}
+        if order["do"] in ("insert", "load", "add"):
+            return {"result": getattr(slots, order["do"])(windows, order["seen"], order["slot"], order["item"])}
+        if order["do"] == "offer":  # Logic isn't asked, and shows it when its plug-in's menu is opened the next time [guess]
+            return {"result": presets.offer(order["sound"], order["plug_in"], order["inside"], presets.PLACE)}
+        if order["do"] == "menus":
+            return {"result": menus(windows, order["seen"], order.get("only"))}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
-        nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "open": "Nothing was opened"}.get(order["do"], "Nothing was pressed")
+        nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "open": "Nothing was opened",
+                   "insert": "Nothing was chosen", "load": "Nothing was chosen", "add": "Nothing was chosen", "turn": "Nothing was turned"}.get(order["do"], "Nothing was pressed")
         return {"error": f"{why}. {nothing}." if order["do"] in PRESSES else str(why)}
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()
-        return {"result": "unknown"} if order["do"] in PRESSES else {"error": "the helper program made a mistake"}
+        unknown = {"load": {"took": "unknown"}, "turn": {}}.get(order["do"], "unknown")
+        return {"result": unknown} if order["do"] in PRESSES else {"error": "the helper program made a mistake"}
 
 
 def knock(ports, logic_runs, greeted, patience=1.0, sleep=time.sleep):

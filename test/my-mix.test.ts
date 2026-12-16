@@ -9,7 +9,7 @@ const rows = (look: string) => look.split('\n').filter((line) => /^ *\d+ +"/.tes
 test('what was set is in the next look, and it is no news', async () => {
   const { logic, ask, hangUp } = await together('mcpl', { tracks: ['Drums', 'Bass', { name: 'Keys', volumeDb: -7.3, pan: 12 }] });
   assert.deepEqual(rows(await ask('logic_session')), ['1  "Drums"  0.0  C  selected', '2  "Bass"  0.0  C', '3  "Keys"  ≈-7.3  R12']);
-  await ask('logic_set_track', { number: 2, name: 'Bass', volumeDb: -6, pan: -20, mute: true });
+  await ask('logic_set_track', { track: 2, name: 'Bass', volumeDb: -6, pan: -20, mute: true });
   const look = await ask('logic_session');
   assert.equal(rows(look)[1], '2  "Bass"  -6.0  L20  muted');
   assert.match(look, /≈ is our own estimate/);
@@ -25,11 +25,39 @@ test('what was set is in the next look, and it is no news', async () => {
   await hangUp();
 });
 
+test('a track that follows our line says so, and turning it up doesn\'t pretend to help', async () => {
+  const { logic, ask, hangUp } = await together('mcpl', { tracks: ['Drums', 'Bass'] });
+  assert.match(await ask('logic_automate', { track: 2, name: 'Bass', what: 'volume', curve: '3 0 ~ 5 -inf' }), /^The volume of track 2 "Bass" moves now/);
+  await logic.wires.ui!.playhead!(logic.front, 6);
+  await logic.clock.pass(3000);
+  const look = await ask('logic_session');
+  assert.deepEqual(rows(look), ['1  "Drums"  0.0  C', '2  "Bass"  -∞  C  selected (volume follows a line)']);
+  assert.match(look, /\nWhat follows a line \(logic_automate\) stands where the line is at the playhead, and moves when the song plays\./);
+
+  assert.match(await ask('logic_set_track', { track: 2, name: 'Bass', volumeDb: -3 }), /^Track 2 "Bass": volume -3\.0 dB .*\. But logic_automate has drawn a line for its volume: when the song plays, that counts, and not what was set now\./);
+  for (const [track, name, set] of [[2, 'Bass', { pan: 10 }], [2, 'Bass', { mute: true }], [1, 'Drums', { volumeDb: -3 }]] as const) {
+    assert.doesNotMatch(await ask('logic_set_track', { track, name, ...set }), /line/);
+  }
+
+  // A new track above it: now it is number 3.
+  await ask('logic_set_track', { track: 1, name: 'Drums', select: true });
+  await ask('logic_add_track');
+  assert.deepEqual(rows(await ask('logic_session')).map((row) => /^\d+ {2}"[^"]+"/.exec(row)![0] + (row.includes('follows a line') ? ' *' : '')), ['1  "Drums"', '2  "Inst 3"', '3  "Bass" *']);
+  await hangUp();
+});
+
+test('a look right after the first selection has the levels, too', async () => {
+  const { ask, hangUp } = await together('mcp', { tracks: ['Drums', { name: 'nylon', volumeDb: -20 }, 'Keys'] });
+  assert.match(await ask('logic_set_track', { track: 2, name: 'nylon', select: true }), /selected/);
+  assert.deepEqual(rows(await ask('logic_session')), ['1  "Drums"  0.0  C', '2  "nylon"  ≈-20.0  C  selected', '3  "Keys"  0.0  C']);
+  await hangUp();
+});
+
 test('out of the desk\'s view a level stays as it was last seen, with its age', async () => {
   const { logic, ask, hangUp } = await together('mcp', { tracks: Array.from({ length: 12 }, (_, i) => `Part ${i + 1}`) });
-  await ask('logic_set_track', { number: 1, name: 'Part 1', volumeDb: -6 });
+  await ask('logic_set_track', { track: 1, name: 'Part 1', volumeDb: -6 });
   assert.match(rows(await ask('logic_session'))[0]!, /^1 {2}"Part 1" {2}-6\.0 {2}C {2}selected$/);
-  await ask('logic_set_track', { number: 12, name: 'Part 12', select: true });
+  await ask('logic_set_track', { track: 12, name: 'Part 12', select: true });
   await logic.clock.pass(60_000);
   const look = rows(await ask('logic_session'));
   assert.match(look[0]!, /-6\.0 {2}C {2}\(level seen \d+ s ago\)$/);

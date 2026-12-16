@@ -1,16 +1,24 @@
+import { isAbsolute } from 'node:path';
 import { backToRest } from '../curves.js';
 import type { Desk } from '../desk.js';
+import { canList } from '../event-list.js';
 import type { Part, Session, Track, Transport } from '../logic.js';
+import { takeTrack } from '../midi-in.js';
+import type { Mixer } from '../mixer.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
 import type { OurTracks } from '../ours.js';
+import { automationAside } from '../panes.js';
 import { playPart, type Played } from '../play.js';
 import type { Tool } from '../server.js';
-import { outOfSight } from '../tracklist.js';
+import { MAY_GO_ON, outOfSight } from '../tracklist.js';
 import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
+import { notYet, placeScore, scoreOf } from './place-part.js';
+import type { Placing, Score } from './place-part.js';
 import { canRemove } from './remove-part.js';
+import { canShow } from './show.js';
 
 /** A part that ends after this bar is only recorded if the agent has said that it can wait. */
 const SOON = 24;
@@ -24,7 +32,7 @@ export type Timed = (bpm: number | undefined) => void;
  * Records a part, played live, onto a new track of its own. It never touches
  * a track that was there before: if another one would record too, nothing starts.
  */
-export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal, saw?: Saw, timed?: Timed, ours?: OurTracks): Promise<string> {
+export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>, ours?: OurTracks): Promise<string> {
   if (part.notes.length === 0) throw new Error('The part has no notes. Nothing was done.');
   const { ui } = wires;
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. Nothing was done.");
@@ -37,7 +45,7 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const listening = othersListening(before.tracks) ?? withoutHeader(before);
   if (listening) throw new Error(`${listening}. Nothing was done.`);
 
-  const added = await addTrack(wires, cancelled, saw);
+  const added = await addTrack(wires, cancelled, saw, mixer);
   if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No note was played. Look at the track list before you try again, or there may be two.`);
   const { track } = added;
   const called = `track ${track.number}${track.name === undefined ? '' : ` ${quoted(track.name, 60)}`}`;
@@ -109,7 +117,9 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const moves = part.curves ? ` with ${part.curves.map(({ shape, called = shape }) => called).join(' and ')},` : '';
   const deaf = part.curves?.some(({ shape }) => shape === 'expression' || shape === 'mod') ? ' Not every instrument answers to expression or mod.' : '';
   const answer = `Played ${count}, ${range},${moves} into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${playhead} `
-    + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us." + deaf;
+    + (canList(ui) ? `Nobody has checked the notes in Logic: logic_read_part gives them back as text${canShow(ui) ? ', and logic_show with what: "piano roll" opens them for the person' : ''}.`
+      : canShow(ui) ? `Nobody has checked the notes in Logic: logic_show with what: "piano roll" opens them for the person${ui.photo ? ', and then logic_look with picture: true shows them to you' : ''}.` : "Logic doesn't show us the notes, so listen to them.")
+    + " Its instrument was not chosen by us" + (ui?.strip ? ': logic_sound does that.' : '.') + deaf;
   if (still) throw new Error(`${still.trim()} ${answer}`); // the notes are there, but it isn't plainly done
   return answer;
 }
@@ -151,20 +161,81 @@ function othersListening(tracks: Track[]): string | undefined {
 
 function withoutHeader(list: Parameters<typeof outOfSight>[0]): string | undefined {
   const numbers = outOfSight(list);
-  return numbers && `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
+  if (numbers) return `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
+  return list.more ? `${MAY_GO_ON}, and if one of them is armed, the notes would be recorded there too. Someone has to scroll the tracks down to their end first` : undefined;
 }
 
 function bars({ from, bars: count }: Part): string {
   return count === 1 ? `bar ${from}` : `bars ${from}-${from + count - 1}`;
 }
 
-export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw, timed?: Timed, ours?: OurTracks): Tool {
+interface Wish { part: string; from?: string; track?: number; name?: string; bar?: number; onTop?: boolean }
+
+/** Writes parts into the song without playing them: onto a track that is there, or onto a new one. */
+export function placePartTool(placing: Placing): Tool {
+  const read = async ({ part, from, bar }: Wish): Promise<Score> => {
+    if (from === undefined) {
+      return { ...scoreOf(parsePart(part)), ...(bar !== undefined && { from: bar }) };
+    }
+    if (!isAbsolute(from)) throw new Error(`${quoted(from, 200)} needs its whole path, from the first slash on`);
+    const bytes = await placing.read(from).catch((error) => { throw new Error(`${quoted(from, 200)} can't be read: ${reasonOf(error)}`); });
+    return { ...takeTrack(bytes, part), ...(bar !== undefined && { from: bar }) };
+  };
+  const running = () => {
+    const { state } = placing.desk.transport;
+    return state === 'stopped' ? undefined : state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
+  };
+  const aside = automationAside(placing, running);
+
+  return {
+    name: 'logic_write_part',
+    description: 'Write notes into the song, as a region that the person can open in the Piano Roll. They go onto an instrument track that is there, with its sound; '
+      + "without `track` they get a new one below the selected track, with the sound Logic gives new tracks. Nothing is played, so a long part doesn't take longer. "
+      + 'Logic must be stopped. If something lies in those bars already, nothing happens unless you say onTop. One part is for one track. '
+      + 'Write the notes yourself, or take them from a MIDI file with `from`: its tempo and markers stay out of the song.\n\n'
+      + NOTATION,
+    effect: 'edits',
+    busy: 'Logic is taking in a part',
+    args: {
+      part: { type: 'string', description: 'The notes, in the notation above. With `from`: what the track is called in that file' },
+      from: { type: 'string', description: 'The whole path of a MIDI file (.mid) to take the notes from, with all their controllers and bends' },
+      track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list. Goes with `name`" },
+      name: { type: 'string', minLength: 1, description: 'With `track`: its name, as a check, because numbers change when tracks are moved. Without: what the new part is to be called' },
+      bar: { type: 'integer', minimum: 1, description: 'Moves the whole part so that it begins at this bar. Left out, it lies where its own bar numbers say' },
+      onTop: { type: 'boolean', description: 'true adds the notes although something lies in those bars already. Both sound then' },
+    },
+    required: ['part'],
+    run: async (wish: Wish, cancelled) => {
+      const { track, name, onTop } = wish;
+      const title = wish.from === undefined ? undefined : wish.part;
+      if (track !== undefined && name === undefined) throw new Error(`Track ${track} needs its name too, as a check. Nothing was done.`);
+      const score = await read(wish).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
+      return aside.during(async () => {
+        await aside.hide().catch((error) => { throw new Error(`${reasonOf(error)}. No notes were written.`); });
+        if (track !== undefined) return placeScore(score, title ?? name!, { number: track, name: name!, onTop }, placing, cancelled);
+        const why = running() ?? await notYet(placing.ui);
+        if (why) throw new Error(`${why}. Nothing was done.`);
+        const added = await addTrack(placing, cancelled, placing.saw, placing.mixer);
+        if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No notes were written. Look at the track list before you try again, or there may be two.`);
+        const { number, name: called } = added.track;
+        if (called === undefined) throw new Error(`Track ${number} is new and empty, but Logic doesn't say what it is called. No notes were written.`);
+        return placeScore(score, name ?? title ?? called, { number, name: called }, placing, cancelled).catch((error: Error) => {
+          throw new Error(`${error.message.replace(/ Nothing was done\.$/, '')} Track ${number} ${quoted(called, 60)} is new.`);
+        });
+      });
+    },
+  };
+}
+
+/** The way back where no window can be used: plays them live. */
+export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>, ours?: OurTracks): Tool {
   return {
     name: 'logic_write_part',
     description: 'Write notes into the song. Each part gets a new software instrument track of its own, below the selected one; you need no logic_add_track first. '
-      + "Its sound is the one Logic gives new tracks. Choosing another isn't possible yet, and drums come out as notes of that sound too, so tell the person. "
+      + (wires.ui?.strip ? 'Its sound is the one Logic gives new tracks, for drums too, until logic_sound gives it another. '
+        : "Its sound is the one Logic gives new tracks. Choosing another isn't possible yet, and drums come out as notes of that sound too, so tell the person. ")
       + 'Nothing that is there already changes. To correct a part, write all of it again: that makes another track, and the old one goes on playing beside it, so '
-      + (canRemove(wires.ui) ? 'listen, and then take the old one back with logic_remove_part. ' : 'mute it or ask the person to. ')
+      + (canRemove(wires.ui) ? 'take that one back with logic_remove_part once the new one is there. ' : 'mute it or ask the person to. ')
       + 'The notes are played live while Logic records, always from bar 1, so a part that ends in bar 40 takes as long as 40 bars.\n\n'
       + NOTATION,
     effect: 'edits',
@@ -178,7 +249,7 @@ export function writePartTool(wires: Wires, desk: Desk, session: () => Session, 
       const part = parsePart(text);
       const last = part.from + part.bars - 1;
       if (last > SOON && !canWait) throw new Error(`This would record from bar 1 to the end of bar ${last}${duration(last, part.time, session().tempo)}. If that is fine, call again with canWait: true. Nothing was done.`);
-      return writePart(part, wires, desk, cancelled, saw, timed, ours);
+      return writePart(part, wires, desk, cancelled, saw, timed, mixer, ours);
     },
   };
 }

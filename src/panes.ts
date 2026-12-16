@@ -1,0 +1,122 @@
+/**
+ * Opens a part of Logic's window for as long as a tool needs it, and leaves
+ * the window as the person had it. What Logic takes away to make room for it
+ * comes back, too.
+ */
+import { until } from './songs.js';
+import { notNow, sameProject } from './tools/add-track.js';
+import { quoted } from './view.js';
+import type { Clock, Front, Pane, UiWire } from './wires.js';
+
+/** How giveBack() ends if nobody needs to know about it. */
+export const AS_BEFORE = 'and the window is as it was before.';
+
+/** Guess. How long a part takes to come or go. */
+export const MOVES_MS = 5000;
+
+export interface Lent {
+  /** Puts the window back, and says how that went. It says nothing if nothing was opened. It never rejects. */
+  giveBack(): Promise<string>;
+}
+
+/**
+ * `busy` tells why nothing may be pressed now, as while Logic plays. Rejects
+ * with nothing changed, or saying what is, if the part can't be opened.
+ */
+export async function openPane({ ui, clock }: { ui: UiWire; clock: Clock }, home: Front, which: Pane, busy: () => string | undefined): Promise<Lent> {
+  const nothing: Lent = { giveBack: async () => '' };
+  const [was, is] = which.endsWith('s') ? ['were', 'are'] : ['was', 'is'];
+  const { panes, pane } = ui;
+  if (!panes || !pane) return nothing;
+  const before = await panes(home);
+  if (before[which] !== false) return nothing; // open, or nobody can tell
+
+  /** What is open once it is as it should be, or undefined. */
+  const seen = (fits: (now: Partial<Record<Pane, boolean>>) => boolean) => until(clock, MOVES_MS, undefined, async () => {
+    const now = await panes(await ui.front());
+    return fits(now) ? now : undefined;
+  });
+
+  await pane(home, which, true);
+  const opened = await seen((now) => now[which] === true);
+  if (!opened) throw new Error(`Logic was asked once to open its ${which}, and it can't be seen that it did`);
+  const pushedOut = (Object.keys(before) as Pane[]).filter((other) => before[other] && opened[other] === false);
+
+  return {
+    giveBack: async () => {
+      const left = (why: string) => `The ${which} ${was} opened for this, and ${is} still open: ${why.replace(/\.$/, '')}.`;
+      try {
+        const now = await ui.front();
+        const why = busy() ?? notNow(now) ?? (sameProject(now, home) ? undefined : 'another project is in front now');
+        if (why) return left(why);
+        if (!(await panes(now))[which]) return `The ${which} ${was} opened for this, and somebody has closed ${is === 'are' ? 'them' : 'it'} since.`;
+        await pane(now, which, false);
+        if (!await seen((after) => after[which] === false)) return left("Logic was asked once to close it, and it can't be seen that it did");
+        const missing: Pane[] = [];
+        for (const other of pushedOut) {
+          const after = await ui.front();
+          if (!(await panes(after))[other]) await pane(after, other, true);
+          if (!await seen((then) => then[other] === true)) missing.push(other);
+        }
+        return missing.length ? `The ${which} ${was} opened for this and ${is} closed again, but ${missing.map((other) => quoted(other)).join(' and ')} went away for it and didn't come back.`
+          : `The ${which} ${was} opened for this, ${AS_BEFORE}`;
+      } catch (error) {
+        return left(error instanceof Error ? error.message : String(error));
+      }
+    },
+  };
+}
+
+/** Automation out of the way of the regions. */
+export interface Aside {
+  /** Hides it if Logic shows it now. A tool calls this before it looks at the regions. Rejects if it can't be seen that it went. */
+  hide(): Promise<void>;
+  /** Does the tool's work, and then shows automation again if `hide` has taken it away. If that fails, the answer says so. */
+  during(work: () => Promise<string>): Promise<string>;
+}
+
+/**
+ * While Logic shows automation over the tracks, it doesn't tell what lies there
+ * [measured]. That it does once automation is hidden is a [guess]. If nobody can
+ * tell whether it is shown, nothing is pressed: then the regions say what is wrong.
+ */
+export function automationAside({ ui, clock }: { ui: UiWire; clock: Clock }, busy: () => string | undefined): Aside {
+  /** The song in which we have hidden it. */
+  let hidden: Front | undefined;
+
+  const shows = async (front: Front) => (await ui.views?.(front).catch(() => undefined))?.Automation;
+  /** Presses once, and waits until it is so. */
+  const turn = async (front: Front, shown: boolean): Promise<boolean> => {
+    await ui.pane!(front, 'Automation', shown);
+    return await until(clock, MOVES_MS, undefined, async () => ((await shows(await ui.front())) === shown ? true : undefined)) ?? false;
+  };
+  const showAgain = async (home: Front): Promise<string> => {
+    const left = (why: string) => `Automation was hidden for this, and still is: ${why.replace(/\.$/, '')}. logic_show can show it again.`;
+    try {
+      const now = await ui.front();
+      const why = busy() ?? notNow(now) ?? (sameProject(now, home) ? undefined : 'another project is in front now');
+      if (why) return left(why);
+      return await shows(now) || await turn(now, true) ? '' : left("Logic was asked once to show it, and it can't be seen that it did");
+    } catch (error) {
+      return left(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  return {
+    hide: async () => {
+      if (!ui.pane || !ui.views) return;
+      const front = await ui.front();
+      if (busy() || notNow(front) || !await shows(front)) return; // whoever asked will find that out, too, and say it better
+      hidden = front;
+      if (!await turn(front, false)) throw new Error("Automation is shown over the tracks, and then Logic doesn't tell what lies there. It was asked once to hide it, and it can't be seen that it did");
+    },
+    during: async (work) => {
+      hidden = undefined;
+      const [done] = await Promise.allSettled([work()]);
+      const problem = hidden ? await showAgain(hidden) : '';
+      if (done.status === 'fulfilled') return [done.value, problem].filter(Boolean).join('\n\n');
+      if (problem) throw new Error(`${(done.reason as Error).message} ${problem}`);
+      throw done.reason;
+    },
+  };
+}

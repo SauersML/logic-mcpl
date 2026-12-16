@@ -35,14 +35,14 @@ test('a song is saved when its file is newer, and not when Logic took the press'
   await save();
   assert.deepEqual([songs.edited, songs.files.get(NIGHT_BUS)!.written > 1000, songs.pressed], [false, true, []]);
   songs.savesMs = Infinity;
-  await assert.rejects(save(), /^Error: Unknown: Save was pressed once for "Night Bus", but its file is as old as before\. Perhaps there was nothing to save\. Ask the person/);
+  await assert.rejects(save(), /^Error: Unknown: Save was pressed once for "Night Bus", but its file is from 3\d s ago, as before\. Either there was nothing to save, or Logic didn't do it\. Ask the person/);
 });
 
 test('a song without a name of its own is not saved, though it has a file', async () => {
   const { logic, songs, save } = await studio();
   songs.put('/Music/Logic/Untitled.logicx', { song: SONG });
   songs.show(SONG, '/Music/Logic/Untitled.logicx');
-  await assert.rejects(save(), /^Error: "Untitled" has never been saved under a name of its own, .*Nothing was done\.$/);
+  await assert.rejects(save(), /^Error: "Untitled" has never been saved under a name of its own, so the person has to do that first, .*Nothing was done\.$/);
   songs.show(SONG, null, 'Untitled - Tracks');
   await assert.rejects(save(), /^Error: "Untitled" has never been saved .*Nothing was done\.$/);
   songs.show(undefined, null, '');
@@ -125,4 +125,26 @@ test('on a real disk, a song is as old as its folder and as new as its newest al
   assert.equal((await songDisk.times(song))!.written, 200_000);
   await writeFile(join(folder, 'a.mid'), 'x');
   assert.ok((await songDisk.times(join(folder, 'a.mid')))!.written > 200_000);
+});
+
+test('the picture in a song: the newest one, if it is whole and came after we asked', async () => {
+  const song = join(await mkdtemp(join(tmpdir(), 'logic-mcpl-')), 'A.logicx');
+  const put = async (name: string, second: number, jpeg: Uint8Array) => {
+    const file = join(song, 'Alternatives', name, 'WindowImage.jpg');
+    await mkdir(join(song, 'Alternatives', name), { recursive: true });
+    await writeFile(file, jpeg);
+    await utimes(file, second, second);
+  };
+  const jpeg = (mark: number) => Uint8Array.of(0xff, 0xd8, mark, 0xff, 0xd9);
+  const since = async (ms: number) => { const found = await songDisk.picture!(song, ms); return found && [...found]; };
+  await put('000', 100, jpeg(1));
+  await put('001', 200, jpeg(2));
+  await mkdir(join(song, 'Alternatives', '002'));
+  await writeFile(join(song, 'Alternatives', '.DS_Store'), '');
+  assert.deepEqual(await since(50_000), [...jpeg(2)]);
+  assert.equal(await since(200_000), undefined, 'both are from before');
+  await put('000', 300, jpeg(3).slice(0, 4));
+  assert.equal(await since(200_000), undefined, 'Logic is still writing it');
+  await put('000', 300, new Uint8Array(3_500_001));
+  await assert.rejects(since(200_000), /too large/);
 });

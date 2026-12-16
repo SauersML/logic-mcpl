@@ -23,12 +23,14 @@ export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
       ...wishes('effect, plug-in, plugin, reverb, delay, echo, eq, equalizer, compressor, compression, sidechain, limiter, distortion, chorus effect, de-esser', 'insert', 'add'),
       ...wishes('boomy, muddy, harsh, too sharp, hiss, hum, noise, breaths, breaths too loud, s sounds, guitar amp, amp sound, frequency spectrum, too quiet in places, uneven volume'),
     ],
-    help: `Not a command: an effect goes into an empty Audio FX slot of the track's channel strip, in the Mixer. ${BY_HAND}`,
+    help: has('logic_effect') ? "logic_effect puts one into the free Audio FX slot of a track's channel strip, with one of its settings. How strong it is, the person sets in the effect's window."
+      : `Not a command: an effect goes into an empty Audio FX slot of the track's channel strip, in the Mixer. ${BY_HAND}`,
   },
   {
     name: 'a sound',
     also: wishes('sound, instrument, preset, patch, piano, organ, pad, strings, bass sound, synth, drum kit', 'choose', 'change'),
-    help: `Not a command: to see which sounds there are, ask again with among: "sounds". Logic gives one to the selected track in its Browser, which the Library button in the control bar opens: right-click on the sound, then Replace Patch. ${BY_HAND}`,
+    help: has('logic_sound') ? `logic_sound gives a track an instrument and one of its settings. Which there are: ask again with among: "sounds". Logic's ready-made patches, with their effects, are chosen by hand in its Browser: right-click on one, then Replace Patch.`
+      : `Not a command: to see which sounds there are, ask again with among: "sounds". Logic gives one to the selected track in its Browser, which the Library button in the control bar opens: right-click on the sound, then Replace Patch. ${BY_HAND}`,
   },
   {
     name: 'a send',
@@ -38,16 +40,18 @@ export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
   {
     name: 'a curve',
     also: wishes('automation, volume automation, volume curve, swell, swell up and down, fade in, louder in verse only, pitch bend, slide note, vibrato, change over time', 'draw'),
-    help: has('logic_write_part')
+    help: (has('logic_write_part')
       ? 'In a part you write, logic_write_part does it: swells, bends, the mod wheel and the pedal. On what is there already, it is drawn by hand, once "Show/Hide Automation" has made the curves visible: ask the person.'
-      : `Not a command: whatever changes over time is drawn on the track, once "Show/Hide Automation" has made the curves visible. ${BY_HAND}`,
+      : `Not a command: whatever changes over time is drawn on the track, once "Show/Hide Automation" has made the curves visible. ${BY_HAND}`)
+      + (has('logic_automate') ? " A track's volume or pan over the song: logic_automate draws it." : ''),
   },
   {
     name: 'undo',
     also: ['undo last step', 'undo last edit', 'take back last thing', 'go back', 'step back', 'undo history', 'undo one old step', 'undo older step', 'undo earlier step', 'undo single step'],
     help: "In Logic's Edit menu. Undo takes back the last step, whoever made it, so it may be the person's. Undo History… shows all steps: a click goes back to one, "
-      + "and by Apple's older manuals a Command-click takes back only that one and keeps what came after it. No tool here does either: "
-      + (has('logic_remove_part') ? 'take back a part you wrote with logic_remove_part, set back what else you changed, or ask the person.' : 'set back what you changed, or ask the person.'),
+      + "and by Apple's older manuals a Command-click takes back only that one and keeps what came after it. "
+      + (has('logic_do') ? 'logic_do can press the first, once it is told which step: only take back your own.' : 'No tool here does either: set back what you changed, or ask the person.')
+      + (has('logic_remove_part') ? ' A track that you have made goes with logic_remove_part, whatever came after it.' : ''),
   },
   {
     name: 'the song as MIDI',
@@ -72,13 +76,27 @@ export const NOTES: [names: RegExp, note: string][] = [
 /** Words for our own tools. Only those that this server really has are found. */
 export const TOOLS: Record<string, string[]> = {
   logic_session: ['which tracks', 'list tracks', 'tracks and regions', 'track names', 'what\'s in song', 'what is in the song', 'session at a glance', 'what happened'],
+  logic_look: ['see regions', 'where are regions', 'map of song', 'song structure', 'what is on track', 'look at track'],
+  logic_show: ['show piano roll', 'open piano roll', 'see notes', 'show mixer', 'open mixer', 'show smart controls', 'show automation', 'hide automation', 'see automation lines'],
   logic_transport: ['play', 'stop', 'play song', 'start playing', 'stop playing', 'pause', 'record', 'record take', 'record another try', 'start recording', 'stop recording', 'go to start', 'go to beginning', 'cycle on', 'cycle off', 'click on', 'click off', 'metronome on', 'metronome off', 'clicking sound off'],
   logic_check: ['is logic connected', 'is logic set up', 'connection to logic', 'nothing works', 'why does nothing work', 'permission missing', 'control surface missing'],
   logic_listen: ['events', 'leave alone', 'be quiet', 'notify'],
   logic_add_track: ['make drums', 'add instrument track', 'new software instrument track', 'add track'],
   logic_write_part: ['write notes', 'write part', 'write melody', 'write chords', 'add chords', 'bass line', 'drum beat', 'midi notes'],
-  logic_remove_part: ['take back part', 'take back last part', 'remove part', 'remove part you wrote', 'delete part you wrote', 'remove track you made', 'undo part'],
+  logic_read_part: ['read notes', 'see notes', 'show notes', 'which notes', 'what did i write', 'notes on track', 'look at melody', 'change notes', 'edit notes', 'fix wrong note'],
+  logic_remove_part: ['take back part', 'take back last part', 'remove part', 'remove part you wrote', 'delete part you wrote', 'remove track you made', 'undo part', 'remove empty first track'],
   logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'pan left', 'pan right', 'more to left', 'more to right', 'mute track', 'solo track', 'fader'],
+  logic_plugin: ['plug-in settings', 'plugin parameters', 'read knobs', 'which plug-ins', 'which effects'],
+  logic_effect: ['put effect on track', 'audio effect slot'],
+  logic_sound: ['choose instrument', 'change instrument', 'choose sound', 'load preset', 'load plug-in setting', 'software instrument slot', 'instrument slot'],
+  logic_import_audio: ['import stems', 'add stems', 'stems', 'import audio', 'import wav', 'add audio file', 'bring in audio', 'drag in audio', 'load samples into song'],
+  logic_play_through: ['play song through', 'play whole song', 'how loud is each track', 'how loud is bar', 'hear bars', 'peak of each track', 'track levels', 'what clips', 'is anything clipping', 'which track is silent', 'does every track sound'],
   logic_new_song: ['new song', 'make song', 'make new song', 'start new song', 'new project', 'make new project', 'empty song', 'empty project', 'new song at another tempo'],
+  logic_open_patina_song: ['open patina song', 'patina song in logic', 'import patina song', 'patina'],
+  patina_sounds: ['patina sounds', 'patina patches', 'patina knobs', 'search patina'],
+  patina_render: ['render patina song', 'render song file', 'patina to wav', 'hear patina song'],
+  patina_listen: ['listen to patina song', 'what is wrong with patina mix', 'check patina mix'],
+  logic_automate: ['automate volume', 'automate pan', 'volume automation', 'pan automation', 'volume over time', 'pan over time', 'fade in', 'fade out', 'auto pan', 'draw automation'],
+  logic_save: ['save', 'save song', 'save project', 'save my work', 'keep changes'],
   logic_bounce: ['bounce', 'bounce song', 'bounce project', 'export song', 'mix down', 'mixdown', 'song as wav', 'song as audio file', 'loudness', 'how loud is song', 'how loud is mix', 'measure mix', 'peak of mix', 'listen to mix'],
 };

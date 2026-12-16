@@ -31,6 +31,8 @@ export interface Track {
   selected?: boolean;
   /** How long ago fader and pan were seen, in ms. Missing if that is from right now. */
   levelAge?: number;
+  /** What follows a line that we have drawn. A person's own lines aren't in it. */
+  moves?: string[];
 }
 
 export interface Transport {
@@ -45,6 +47,8 @@ export interface Session {
   tempo?: number;
   /** How long ago the tempo was seen, in ms. Missing if it is from right now. */
   tempoAge?: number;
+  /** The tempo where the playhead stands now. A song can have others elsewhere. */
+  tempoHere?: number;
   timeSignature?: string;
   key?: string;
   transport: Transport;

@@ -13,8 +13,10 @@ import { mkdtemp, readFile, readdir, rmdir, unlink, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { songDisk } from '../songs.js';
+import { readPatina } from '../patina-folder.js';
+import { midiAt, songDisk } from '../songs.js';
 import type { Shelf } from '../tools/new-song.js';
+import { timeLineIn } from './project-data.js';
 
 export const shelf: Shelf = {
   ...songDisk,
@@ -31,6 +33,17 @@ export const shelf: Shelf = {
   async clear(path) {
     await unlink(path);
     await rmdir(dirname(path));
+  },
+
+  midi: midiAt,
+
+  patina: readPatina,
+
+  async timeLine(path) {
+    const all = (await readdir(join(path, 'Alternatives')).catch(() => [])).filter((name) => /^\d+$/.test(name));
+    if (all.length > 1) throw new Error("it has several alternatives, and its file doesn't tell which one is open");
+    const data = await readFile(join(path, 'Alternatives', all[0] ?? '000', 'ProjectData')).catch(() => { throw new Error("its file can't be read"); });
+    return timeLineIn(data, (text) => richTexts(text)[0]);
   },
 
   async read(path, markers) {
@@ -62,9 +75,9 @@ const BAR_1 = 38_400;
  * The song's tempos. A list of events begins with "qSvE", and its length is 28
  * bytes further on. The events begin after 36: a tempo has 32 bytes, with 0x60
  * first, its tick at 4 and its bpm, times 10,000, at 16 [measured in three
- * songs of one tempo each; the ticks also with nine markers]. That a song with
- * more has them one after the other is a [guess]. If there are several such
- * lists, the longest counts. Undefined if there is none that reads like this.
+ * songs of one tempo each, and in one with 228, one after the other]. If there
+ * are several such lists, the longest counts. Undefined if there is none that
+ * reads like this.
  */
 export function temposIn(data: Buffer): { at: number; bpm: number }[] | undefined {
   let best: { at: number; bpm: number }[] | undefined;

@@ -5,7 +5,7 @@
  */
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { UnfinishedError, measure } from './sound.js';
+import { UnfinishedError, kindOf, loudnessOf, measure } from './sound.js';
 import type { Sound } from './sound.js';
 import { quoted } from './view.js';
 import type { Clock } from './wires.js';
@@ -64,7 +64,10 @@ export async function target(folder: string, name: string, { list }: Pick<Disk, 
     throw new Error(`${quoted(folder, 300)} ${error.code === 'ENOENT' ? "isn't there" : "can't be read"}, so nobody can tell whether the name is taken. Nothing was done.`);
   });
   const taken = names.find((one) => isOf(one, name));
-  if (taken !== undefined) throw new Error(`There is a ${quoted(taken, 120)} already in ${quoted(folder, 300)}. Take another name. Nothing was done.`);
+  if (taken !== undefined) {
+    const free = nextTo(name).find((other) => !unfit(other) && !names.some((one) => isOf(one, other)));
+    throw new Error(`There is a ${quoted(taken, 120)} already in ${quoted(folder, 300)}. Take another name${free ? `, like ${quoted(free, 120)}` : ''}. Nothing was done.`);
+  }
   return { folder, name };
 }
 
@@ -108,13 +111,12 @@ export async function finished({ folder, name }: Target, clock: Clock, cancelled
 export function described({ path, sound, also }: Bounced): string {
   const more = also.length ? ` With it came ${also.map((one) => quoted(one, 300)).join(' and ')}.` : '';
   if (typeof sound === 'string') return `Bounced to ${quoted(path, 300)}. How long and how loud it is, nobody can tell from here: ${sound}. Nor whether it is complete, only that it has stayed the same for ${STILL_UNREAD_MS / 1000} s.${more}`;
-  const { seconds, channels, sampleRate, peakDb, lufs, picture } = sound;
-  const kind = `${duration(seconds)}, ${channels === 1 ? 'mono' : channels === 2 ? 'stereo' : `${channels} channels`}, ${sampleRate / 1000} kHz`;
+  const { peakDb, picture } = sound;
+  const kind = kindOf(sound);
   if (peakDb === -Infinity) return `Bounced to ${quoted(path, 300)}: ${kind}. But it is silent from beginning to end.${more}`;
-  const loud = lufs === undefined ? '' : `, loudness ${lufs.toFixed(1)} LUFS`;
   // At full scale there was most likely more than fits.
   const clips = peakDb > -0.05 ? ' It reaches the very top, so it is probably distorted there. Lower the tracks and bounce again under another name.' : '';
-  return `Bounced to ${quoted(path, 300)}: ${kind}. Peak ${peakDb.toFixed(1)} dB${loud}.${clips}${more}\nThe level from beginning to end: ${picture}`;
+  return `Bounced to ${quoted(path, 300)}: ${kind}. ${loudnessOf(sound)}.${clips}${more}\nThe level from beginning to end: ${picture}`;
 }
 
 function unfit(name: string): string | undefined {
@@ -128,6 +130,12 @@ function unfit(name: string): string | undefined {
 
 /** macOS doesn't tell capitals apart, and can write an "é" in two ways. */
 const plain = (text: string) => text.normalize('NFC').toLowerCase();
+
+/** "Hammer" is followed by "Hammer 2", and that by "Hammer 3". */
+function nextTo(name: string): string[] {
+  const [, plainly, number] = /^(.*?)(?: (\d{1,2}))?$/s.exec(name)!;
+  return Array.from({ length: 100 }, (_, i) => `${plainly} ${Number(number ?? 1) + 1 + i}`);
+}
 
 function isOf(file: string, name: string): boolean {
   return plain(file) === plain(name) || plain(file).startsWith(`${plain(name)}.`);
@@ -152,9 +160,4 @@ async function read(path: string, { measure }: Disk): Promise<Sound | string> {
     if (error instanceof UnfinishedError) return NOT_YET;
     return error instanceof Error ? error.message : String(error);
   }
-}
-
-function duration(seconds: number): string {
-  const whole = Math.round(seconds);
-  return whole < 60 ? `${seconds.toFixed(1)} s` : `${Math.floor(whole / 60)} min ${whole % 60} s`;
 }

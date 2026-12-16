@@ -1,33 +1,50 @@
 import { messagesOf } from './curves.js';
-import type { Part } from './logic.js';
+import type { Note, Part } from './logic.js';
+import type { MidiSong } from './midiread.js';
 import { checkPart, meter } from './notes.js';
 
 /** Logic's ticks, and this file's: 960 to a quarter note. */
 const QUARTER = 960;
 
+/** One MIDI message, in ticks from the start. */
+export interface MidiEvent { at: number; bytes: number[] }
+
 /**
  * A part as a MIDI file for Logic: one track on one channel, because Logic makes a track per channel.
  * It says nothing about tempo, key or time signature, because Logic may take those into the project.
  *
- * `pad` puts a controller that means nothing (110) at the very start of a part that begins with silence.
- * Logic's menu import drops the silence before the first event, and the part would start too early.
+ * `pad` puts a controller that means nothing (110) at the very start of a part that begins with silence, and at the
+ * very end of one that ends with it. Logic's menu import drops the silence before the first event, so the part would
+ * start too early. And it lets a region end with the bar of its last event, wherever the file says that the track ends [measured].
+ * A controller right on the last bar line might be in the next bar then [guess], so it comes one tick earlier.
  */
 export function writeMidi(part: Part, { name, pad }: { name: string; pad: boolean }): Uint8Array {
   checkPart(part);
-  const events: Array<{ at: number; order: number; bytes: number[] }> = [];
-  for (const { start, length, pitch, velocity } of part.notes) {
+  const end = part.bars * meter(part.time).bar;
+  return fileOf({ name, events: eventsOf(part.notes, messagesOf(part), pad ? end : undefined), end });
+}
+
+/** Notes, and what moves beside them, as MIDI on one channel in the order it has to come. `padTo`: both ends are held as above, and this is the end. */
+export function eventsOf(notes: Note[], messages: MidiEvent[], padTo?: number): MidiEvent[] {
+  const events: Array<MidiEvent & { order: number }> = [];
+  for (const { start, length, pitch, velocity } of notes) {
     events.push({ at: start, order: 2, bytes: [0x90, pitch, velocity] });
     // At the same tick, an ending note goes before a new one, or a repeated note would be cut.
     events.push({ at: start + length, order: 0, bytes: [0x80, pitch, 0] });
   }
   // A bend or a pedal belongs to the note that starts with it, not to the one that ends.
-  for (const { at, bytes } of messagesOf(part)) events.push({ at, order: 1, bytes });
+  for (const { at, bytes } of messages) events.push({ at: padTo === undefined ? at : Math.min(at, padTo - 1), order: 1, bytes });
   events.sort((a, b) => a.at - b.at || a.order - b.order);
-  if (pad && events[0] && events[0].at > 0) events.unshift({ at: 0, order: 0, bytes: [0xb0, 110, 0] });
+  if (padTo === undefined) return events;
+  const hold = (at: number) => ({ at, order: 0, bytes: [0xb0, 110, 0] });
+  if (!events.some(({ at }) => at === 0)) events.unshift(hold(0));
+  if (events.at(-1)!.at < padTo - 1) events.push(hold(padTo - 1));
+  return events;
+}
 
-  events.unshift({ at: 0, order: 0, bytes: text(0x03, name) });
-  const [beats, unit] = part.time.split('/').map(Number) as [number, number];
-  return file(0, [track(events, part.bars * beats * QUARTER * 4 / unit)]);
+/** A file with one track that has these events, in this order, and ends at `end`. */
+export function fileOf({ name, events, end }: { name: string; events: MidiEvent[]; end: number }): Uint8Array {
+  return file(0, [track([{ at: 0, bytes: text(0x03, name) }, ...events], end)]);
 }
 
 export interface Marker {
@@ -56,7 +73,7 @@ export interface Beginning {
 const GLIDES_BY = 0.2;
 
 /** Each tempo of a song and the tick where it begins. Throws, saying why, if Logic can't have it so. */
-export function temposOf({ tempo, changes = [], time }: Pick<Beginning, 'tempo' | 'changes' | 'time'>): { at: number; bpm: number }[] {
+function temposOf({ tempo, changes = [], time }: Pick<Beginning, 'tempo' | 'changes' | 'time'>): { at: number; bpm: number }[] {
   const { bar } = meter(time);
   const all = [{ bar: 1, tempo, glide: false }, ...[...changes].sort((a, b) => a.bar - b.bar)];
   const tempos: { at: number; bpm: number }[] = [];
@@ -78,37 +95,67 @@ export function temposOf({ tempo, changes = [], time }: Pick<Beginning, 'tempo' 
   return tempos;
 }
 
-/**
- * A MIDI file that Logic makes a new song of when it opens it. A file like
- * this one brought its tempo, time signature and markers into Logic 13.0.1
- * [measured]; that more than one tempo comes along is a [guess]. The one note in it can't be heard: without any, Logic may make
- * no song at all [guess]. Logic makes a track for it, "GM Device 1" [measured].
- */
-export function writeSong({ tempo, changes, time, markers }: Beginning): Uint8Array {
-  const { beats, bar } = meter(time);
-  const unit = beats * 4 * QUARTER / bar;
+/** The same in ticks, as a MIDI file has it. The first tempo stands at 0. */
+export interface Frame {
+  tempos: { at: number; bpm: number }[];
+  time: string;
+  markers: { at: number; name: string }[];
+  /** Where the last note of the file it came from ends. */
+  rings?: number;
+}
+
+/** Throws, saying why, if Logic can't have it so. */
+export function frameOf({ tempo, changes, time, markers }: Beginning): Frame {
+  const { bar } = meter(time);
   const marks = [...markers].sort((a, b) => a.bar - b.bar);
   for (const [i, { bar: at, name }] of marks.entries()) {
     if (!Number.isInteger(at) || at < 1) throw new Error(`Bars count from 1, and there is none called ${at}`);
     if (!name.trim() || /\p{Cc}/u.test(name) || name.length > 100) throw new Error(`The marker in bar ${at} needs a name of 1 to 100 letters, on one line`);
     if (marks[i + 1]?.bar === at) throw new Error(`There are two markers in bar ${at}. Put them into one`);
   }
-  const [first, ...later] = temposOf({ tempo, changes, time }).map(({ at, bpm }) => ({ at, bytes: [0xff, 0x51, 3, ...big(Math.round(60_000_000 / bpm), 3)] }));
+  return { tempos: temposOf({ tempo, changes, time }), time, markers: marks.map(({ bar: at, name }) => ({ at: (at - 1) * bar, name })) };
+}
+
+/** What a MIDI file says about tempo, time signature and markers. What it doesn't say is as the standard has it: 120 bpm, 4/4. Throws, saying why, if a new song can't begin so. */
+export function frameIn({ tracks, tempos, times, markers }: MidiSong): Frame {
+  const time = times[0]?.time ?? '4/4';
+  if (times.some((one) => one.time !== time) || (times[0]?.at ?? 0) > 0) throw new Error('Its time signature changes on the way, and a new song can only have one so far');
+  meter(time);
+  const steps: Frame['tempos'] = [{ at: 0, bpm: 120 }];
+  for (const { at, bpm } of [...tempos].sort((a, b) => a.at - b.at)) {
+    if (!(bpm >= 5 && bpm <= 990)) throw new Error(`Logic's tempo goes from 5 to 990, and its ${Math.round(bpm * 100) / 100} doesn't fit`);
+    if (steps.at(-1)!.at === at) steps.pop(); // of two in one place the last one counts
+    if (steps.at(-1)?.bpm !== bpm) steps.push({ at, bpm });
+  }
+  const names = markers.map(({ at, name }) => ({ at, name: name.replace(/\p{Cc}+/gu, ' ').trim().slice(0, 100) })).filter(({ name }) => name);
+  const rings = tracks.reduce((last, { notes }) => notes.reduce((end, { start, length }) => Math.max(end, start + length), last), 0);
+  return { tempos: steps, time, markers: names.sort((a, b) => a.at - b.at), ...(rings > 0 && { rings }) };
+}
+
+/**
+ * A MIDI file that Logic makes a new song of when it opens it. A file like
+ * this one brought its 228 tempos, time signature and markers into Logic
+ * 13.0.1 [measured]. The one note in it can't be heard: without any, Logic may
+ * make no song at all [guess]. Logic makes a track for it, "GM Device 1", and
+ * selects none [measured].
+ */
+export function writeSong({ tempos, time, markers, rings = 0 }: Frame): Uint8Array {
+  const { beats, bar } = meter(time);
+  const unit = beats * 4 * QUARTER / bar;
+  const [first, ...later] = tempos.map(({ at, bpm }) => ({ at, bytes: [0xff, 0x51, 3, ...big(Math.round(60_000_000 / bpm), 3)] }));
   const song = [
     first!,
     // Then, the MIDI clocks from one click to the next, and how many 32nds are in a quarter.
     { at: 0, bytes: [0xff, 0x58, 4, beats, Math.log2(unit), Math.max(1, 96 / unit), 8] },
-    ...[...later, ...marks.map(({ bar: at, name }) => ({ at: (at - 1) * bar, bytes: text(0x06, name) }))].sort((a, b) => a.at - b.at),
+    ...[...later, ...markers.map(({ at, name }) => ({ at, bytes: text(0x06, name) }))].sort((a, b) => a.at - b.at),
   ];
   const quiet = [{ at: 0, bytes: text(0x03, 'Notes') }, { at: 0, bytes: [0x90, 0, 1] }, { at: QUARTER / 4, bytes: [0x80, 0, 0] }];
-  const end = Math.max(marks.at(-1)?.bar ?? 1, ...(changes ?? []).map((change) => change.bar)) * bar;
+  const end = Math.max(Math.floor(song.at(-1)!.at / bar) + 1, Math.ceil(rings / bar)) * bar;
   return file(1, [track(song, end), track(quiet, end)]);
 }
 
-type Event = { at: number; bytes: number[] };
-
 /** Events in their order, each after the time since the one before. */
-function track(events: Event[], end: number): number[] {
+function track(events: MidiEvent[], end: number): number[] {
   const bytes: number[] = [];
   let now = 0;
   for (const { at, bytes: event } of events) {

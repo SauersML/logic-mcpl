@@ -13,13 +13,18 @@ export type Did = { added: number } | { removed: number };
 export interface Mine {
   number: number;
   name?: string;
-  /** What we played onto it, in words. Missing if it is empty. */
+  /** What we put onto it, in words. Missing if it is empty. */
   wrote?: string;
   /** What was on it when we had finished. Missing if that couldn't be seen. */
   regions?: Region[];
+  /** The name it came with, if Logic has put it into a new song of ours. Such a track may only go as it came. */
+  cameAs?: string;
   /** Why it may not be only ours any more. */
   doubt?: string;
 }
+
+/** What Logic makes of the one silent note that a new song of ours begins with [measured]. */
+const SILENT = { name: 'Notes', start: '1 bar', end: '2 bars' };
 
 export class OurTracks {
   private mine: Mine[] = [];
@@ -32,25 +37,41 @@ export class OurTracks {
     if (!all) return;
     const before = this.last;
     this.last = tracks.map(({ number, name }) => ({ number, name }));
-    const asItWas = sameTracks(before, tracks);
+    // Without `did`, one other name in a list that is the same is all that a tool of ours does to it.
+    const asItWas = sameTracks(before, tracks) || (ours && !did && renamedOne(before, tracks));
     const [added, removed] = [did && 'added' in did ? did.added : undefined, did && 'removed' in did ? did.removed : undefined];
     this.mine = this.mine.filter(({ number }) => number !== removed);
     this.mine = this.mine.filter((one) => {
       if (did) one.number = moved(one.number, did);
-      else if (!ours && !asItWas) {
+      else if (!asItWas) {
         const [now, ...more] = tracks.filter(({ name }) => name === one.name);
         const twins = more.length > 0 || before.filter(({ name }) => name === one.name).length > 1;
         if (!now || twins) return this.letGo(one, now ? 'the tracks have changed since then, and more than one has this name' : 'since then it was renamed or taken away');
         one.number = now.number;
       }
       const track = tracks.find(({ number }) => number === one.number);
-      const renamedByUs = ours && !did;
-      if (!track || (track.name !== one.name && !renamedByUs)) return this.letGo(one, 'the tracks have changed since then');
+      if (!track || (did && track.name !== one.name)) return this.letGo(one, 'the tracks have changed since then');
       one.name = track.name;
       return true;
     });
     const track = tracks.find(({ number }) => number === added);
     if (track) this.mine.push({ number: track.number, name: track.name, regions: [] });
+  }
+
+  /**
+   * These are the tracks of a song that we have just made: Logic puts them
+   * there, because of us alone. Whether each of them may go again: only if it
+   * holds our one silent note and nothing else.
+   */
+  cameWith(tracks: Track[], regions: Region[] | undefined): boolean {
+    const known = tracks.filter((track) => {
+      const on = regions?.filter((region) => region.track === track.number) ?? [];
+      const good = track.name !== undefined && on.length === 1 && isSilent(on[0]!);
+      if (good) this.mine.push({ number: track.number, name: track.name, cameAs: track.name, regions: on, wrote: 'the one silent note that came with your new song' });
+      else this.lost.push({ name: track.name, why: `it came with your new song, and ${regions ? 'what lies on it isn\'t the one silent note that we know' : "what lies on it couldn't be seen then"}` });
+      return good;
+    });
+    return known.length > 0 && known.length === tracks.length;
   }
 
   /** Another project is in front. */
@@ -74,6 +95,15 @@ export class OurTracks {
     if (one) Object.assign(one, { wrote: what, regions });
   }
 
+  /** We have laid this region onto a track, without playing it. All else there is as it was. */
+  laid(number: number, region: Region, what: string): void {
+    const one = this.at(number);
+    if (!one) return;
+    if (one.cameAs !== undefined) one.doubt ??= 'you have written onto it since then';
+    one.wrote = one.wrote ? `${one.wrote} and ${what}` : what;
+    one.regions?.push(region);
+  }
+
   /** Logic records. Unless that is our own take, nobody can tell which tracks it goes to. */
   recording(): void {
     if (!this.expecting) for (const one of this.mine) one.doubt ??= 'somebody has recorded since then, perhaps onto it';
@@ -83,8 +113,9 @@ export class OurTracks {
   /** Throws, saying why, unless we made this track and nothing speaks against its being only ours. */
   find({ number, name }: Track): Mine {
     const one = this.at(number);
-    const why = one ? one.doubt : this.lost.filter((other) => other.name === name).at(-1)?.why;
-    if (why) throw new Error(`You may have made it, but ${why}`);
+    const renamed = one?.cameAs !== undefined && one.name !== one.cameAs ? 'it has another name now than the one Logic gave it, so it is in use' : undefined;
+    const why = one ? one.doubt ?? renamed : this.lost.filter((other) => other.name === name).at(-1)?.why;
+    if (why) throw new Error(`${one?.cameAs === undefined ? 'You may have made it' : 'It came with your new song'}, but ${why}`);
     if (!one) throw new Error("This server hasn't made it since it started");
     return one;
   }
@@ -109,7 +140,15 @@ function moved(number: number, did: Did): number {
   return number > did.removed ? number - 1 : number;
 }
 
+const isSilent = ({ name, start, end }: Region) => name === SILENT.name && start.trim() === SILENT.start && end.trim() === SILENT.end;
+
 /** Whether both lists have the same names at the same numbers. */
 export function sameTracks(one: Track[], other: Track[]): boolean {
   return one.length === other.length && one.every(({ number, name }, i) => number === other[i]!.number && name === other[i]!.name);
+}
+
+/** Whether they differ in one name and nothing else. */
+function renamedOne(one: Track[], other: Track[]): boolean {
+  return one.length === other.length && one.every(({ number }, i) => number === other[i]!.number)
+    && one.filter(({ name }, i) => name !== other[i]!.name).length === 1;
 }

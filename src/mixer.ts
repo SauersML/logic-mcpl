@@ -117,13 +117,19 @@ export class Mixer {
   /** A track whose automation is on Read may still go back to its old volume at the next playback. */
   async setVolume(which: Which, db: number): Promise<Volume> {
     let written: number | undefined;
+    let known: boolean | undefined; // whether the fader stood where Logic had put it, when we came
+    let sure: boolean | undefined; // whether we can tell the old volume from the new one, if Logic writes it
+    let unsure = 0; // pushes without that
     const change = await this.approach(which, 'volume', () => {
       const value = this.toFader(db);
       const near = (fader: number) => Math.abs(fader - value) <= ECHO_STEP;
       return {
-        read: (strip) => this.surface.strip(strip).fader,
-        is: near,
-        done: near,
+        read: (strip) => {
+          sure ??= known ??= this.told(strip) !== undefined;
+          return this.surface.strip(strip).fader;
+        },
+        is: (now) => sure! && near(now),
+        done: (now) => near(now) && (sure! || written !== undefined),
         send: (strip) => {
           written = undefined;
           this.slide(strip, value);
@@ -131,15 +137,20 @@ export class Mixer {
         watch: (strip) => { written = this.written(strip) ?? written; },
       };
     }, (before, after) => {
-      if (before === after || written === undefined) return true;
+      if (written === undefined || (sure && before === after)) return true;
       // When we touch a fader, Logic writes its old volume (seen in Logic 13). If it writes no other, it has told us nothing.
-      if (Math.abs(written - this.toDb(before)) < 0.05) written = undefined;
-      if (written === undefined) return true;
+      if (sure && Math.abs(written - this.toDb(before)) < 0.05) {
+        written = undefined;
+        return true;
+      }
+      // Nobody knows the old one, so this may be it. At the next touch the old one is where the fader stands now.
+      if (!sure && unsure++ === 0 && Math.abs(written - db) >= 0.15) return false;
+      sure = true;
       this.learn({ ours: guessDb(after), logic: written });
       return Math.abs(written - db) < 0.15;
     });
     const about = (fader: number | undefined) => (fader === undefined ? undefined : this.toDb(fader));
-    return { ...change, before: about(change.before), after: change.confirmed ? written : undefined, about: about(change.after) };
+    return { ...change, before: known ? about(change.before) : undefined, after: change.confirmed ? written : undefined, about: about(change.after) };
   }
 
   /** From -64 to 63. The desk can only turn a knob on, never say where to. */
@@ -167,6 +178,17 @@ export class Mixer {
 
   setSolo(which: Which, on: boolean): Promise<Change<boolean>> {
     return this.switch(which, 'solo', on, ({ solo }) => solo);
+  }
+
+  /**
+   * For a moment after we have selected a track, nobody can say which strip is
+   * whose. If it is so now, this waits for the end of that and resolves to true.
+   */
+  async unclear(): Promise<boolean> {
+    const hidden = () => this.desk.transport.state === 'stopped' && this.showsLevels() && this.surface.layout === undefined;
+    if (!hidden()) return false;
+    for (let look = 1; look < LOOKS && hidden(); look++) await this.desk.until(() => false, LOOK_AGAIN_MS);
+    return true;
   }
 
   /**
@@ -309,7 +331,7 @@ export class Mixer {
   /** Which strip is this track, at this moment? Rejects unless the order of the strips proves it. */
   private async find(which: Which): Promise<number> {
     const { strip } = await this.look(which, proven);
-    if (strip < 0) throw refused("The desk can't tell for certain which of its strips is this track. Select the track in Logic and ask again");
+    if (strip < 0) throw refused("The desk can't tell for certain which of its strips is this track. Ask again with select: true in logic_set_track. If that doesn't settle it, the person can select the track in Logic");
     return strip;
   }
 
@@ -327,11 +349,11 @@ export class Mixer {
   }
 
   /** Undefined if list and strips may not be from the same moment. `stirs`: from before the list was read. */
-  private async compare<T>({ tracks, shut = [] }: List, stirs: number, say: (strips: Strip[], whole: boolean) => T): Promise<T | undefined> {
+  private async compare<T>({ tracks, shut = [], more }: List, stirs: number, say: (strips: Strip[], whole: boolean) => T): Promise<T | undefined> {
     // With more tracks than strips the desk can stand anywhere: it follows the selection. There are more than the list says if it
-    // ends with a closed stack, or if the selected one isn't in it.
+    // ends with a closed stack or below the window's edge, or if the selected one isn't in it.
     const last = Math.max(...tracks.map((track) => track.number));
-    const whole = last <= STRIPS && !shut.includes(last) && tracks.some((track) => track.selected);
+    const whole = last <= STRIPS && !more && !shut.includes(last) && tracks.some((track) => track.selected);
     // The list can know of a click that isn't on the desk yet. They are from the same moment if nothing comes for a while.
     await this.desk.until(() => this.stirs !== stirs, DRAWN_MS);
     return this.stirs === stirs && this.surface.layout !== undefined ? say(this.strips(), whole) : undefined;

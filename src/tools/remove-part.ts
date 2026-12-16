@@ -4,7 +4,9 @@ import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import { sameTracks } from '../ours.js';
 import type { Mine, OurTracks } from '../ours.js';
+import { automationAside } from '../panes.js';
 import type { Tool } from '../server.js';
+import { MAY_GO_ON } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, Region, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
@@ -13,7 +15,8 @@ import type { Saw } from './add-track.js';
 /**
  * All that only the real Logic can tell about it. The question's words are
  * from Logic 13.0.1's own files, which have others for cells and automation.
- * The names of its two buttons are a [guess]: nobody has seen it yet.
+ * That it comes up, and the names of its two buttons, are a [guess]: nobody
+ * has seen it yet.
  */
 const LOGIC = {
   menu: ['Track', 'Delete Track'],
@@ -24,16 +27,17 @@ const LOGIC = {
 /** When to look after the press, in ms. A guess, until the check has seen how long Logic takes. */
 const LOOKS = [300, 500, 1000, 2000];
 
-type Ready = UiWire & { regions: NonNullable<UiWire['regions']>; dialog: DialogUi };
+type Ready = UiWire & Required<Pick<UiWire, 'regions' | 'tracksBehind'>> & { dialog: DialogUi };
 
-/** Whether we can see what lies on a track, and answer Logic's question. Without both nothing is ever deleted. */
+/** Whether we can see what lies on a track, and answer Logic's question for the right one. Without that nothing is ever deleted. */
 export function canRemove(ui: UiWire | undefined): ui is Ready {
-  return ui?.regions !== undefined && ui.dialog !== undefined;
+  return ui?.regions !== undefined && ui.dialog !== undefined && ui.tracksBehind !== undefined;
 }
 
 interface Seen { front: Front; tracks: Track[]; mine: Mine; selected: boolean }
 
-export function removePartTool(ui: Ready, clock: Clock, desk: Desk, mixer: Mixer, ours: OurTracks, saw: Saw): Tool {
+export function removePartTool(ui: Ready, clock: Clock, desk: Desk, mixer: Pick<Mixer, 'select'>, ours: OurTracks, saw: Saw): Tool {
+  const aside = automationAside({ ui, clock }, () => (desk.transport.state === 'stopped' ? undefined : 'Logic is running'));
   /** Everything that has to be so before a track may go. Throws with what isn't. */
   const look = async (which: { number: number; name: string }): Promise<Seen> => {
     const { state } = desk.transport;
@@ -46,8 +50,11 @@ export function removePartTool(ui: Ready, clock: Clock, desk: Desk, mixer: Mixer
     saw(front, list, false);
     const track = findTrack({ transport: {}, tracks: list.tracks, allTracksSeen: true }, which);
     const mine = ours.find(track);
+    if (list.more) throw new Error(`${MAY_GO_ON}, and one of them may be selected as well. Someone has to scroll the tracks down to their end first`);
+    if (list.tracks.length === 1) throw new Error('It is the only track, and Logic wants a song to have one. Once there is another, it can go'); // [guess]
     if (!mine.regions) throw new Error("What was on it after your take couldn't be seen, so nobody can tell whether it is still the same");
     const then = mine.regions;
+    await aside.hide();
     const changed = difference(then, await ui.regions(front, which.number)); // it rejects for a track that isn't in sight, so nothing there means nothing
     if (changed) throw new Error(`Somebody has worked on it: ${changed}`);
     // If two tracks of one name have changed places, the list reads as before.
@@ -64,7 +71,7 @@ export function removePartTool(ui: Ready, clock: Clock, desk: Desk, mixer: Mixer
   /** Logic's question doesn't say which track it means: it is the selected one. Returns what speaks against its being ours. */
   const meansAnother = async (front: Front, { number, name }: Mine): Promise<string | undefined> => {
     try {
-      const [track, ...more] = (await ui.tracks(front)).tracks.filter((one) => one.selected);
+      const [track, ...more] = (await ui.tracksBehind(front)).tracks.filter((one) => one.selected);
       if (track && !more.length && track.number === number && track.name === name) return undefined;
       return `it doesn't say which track it means, and by then ${track && !more.length ? `track ${track.number} ${quoted(track.name ?? '?', 60)}` : 'no single track'} was selected`;
     } catch (error) {
@@ -136,25 +143,26 @@ export function removePartTool(ui: Ready, clock: Clock, desk: Desk, mixer: Mixer
 
   return {
     name: 'logic_remove_part',
-    description: 'Take back a part that you have written: its track goes, with all that is on it, and everything below moves up by one. '
+    description: 'Take back a track that you have made, with the part you have written on it. Everything below moves up by one. '
       + "Only for tracks that this server has made since it started, and only if they are as you left them; the person's own tracks always stay. "
+      + 'The empty track that Logic puts into a new song of yours goes the same way, once there is another one. '
       + "Single notes that somebody has changed, effects and another sound can't be seen from here, so if they may have worked on it, ask first. "
-      + 'To correct a part, write the new one first and listen, and then take back the old one.',
+      + 'Logic must be stopped.',
     effect: 'edits',
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list now" },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
     },
     required: ['track', 'name'],
-    run: async ({ track: number, name }: { track: number; name: string }, cancelled) => {
+    run: ({ track: number, name }: { track: number; name: string }, cancelled) => aside.during(async () => {
       const which = { number, name };
       const track = `Track ${which.number} ${quoted(which.name, 60)}`;
-      const byHand = ' If the person wants it gone, they can select it and choose Track > Delete Track in Logic.';
+      const byHand = ` If the person wants it gone, ${ui.more ? 'logic_do can choose Track > Delete Track for them' : 'they can select it and choose Track > Delete Track in Logic'}.`;
       let nothing = 'Nothing was done.';
       const stop = (error: unknown): never => {
         const why = reasonOf(error);
         // What findTrack says already begins with the track.
-        throw new Error(`${/^(No track|Track \d)/.test(why) ? '' : `${track} stays. `}${why}. ${nothing}${/^(You may|This server|Somebody|What was on)/.test(why) ? byHand : ''}`);
+        throw new Error(`${/^(No track|Track \d)/.test(why) ? '' : `${track} stays. `}${why}. ${nothing}${/^(You may|It came|This server|Somebody|What was on)/.test(why) ? byHand : ''}`);
       };
       let seen = await look(which).catch(stop);
       if (!seen.selected) {
@@ -183,8 +191,8 @@ export function removePartTool(ui: Ready, clock: Clock, desk: Desk, mixer: Mixer
       const names = below.slice(0, 3).map(({ number, name }) => `${quoted(name ?? '?', 60)} is ${number} now`).join(', ');
       return `Took back track ${which.number} ${quoted(which.name, 60)}${mine.wrote ? `, with ${mine.wrote}` : '; it was empty'}.`
         + (below.length ? ` Everything below it has moved up by one: ${names}${below.length > 3 ? ' and so on' : ''}.` : '')
-        + ' If that was a mistake, the person can choose Edit > Undo in Logic, as long as nothing else has been done since.';
-    },
+        + ' If that was a mistake, Edit > Undo in Logic brings it back, as long as nothing else has been done since.';
+    }),
   };
 }
 
@@ -202,7 +210,8 @@ class Left extends Error {}
 function difference(then: Region[], now: Region[]): string | undefined {
   const said = ({ length }: Region[]) => (length === 0 ? 'nothing' : length === 1 ? '1 region' : `${length} regions`);
   if (then.length !== now.length) return `there ${now.length > 1 ? 'are' : 'is'} ${said(now)} on it now, and you left ${said(then)}`;
-  return then.every(({ name, start, end }, i) => name === now[i]!.name && start === now[i]!.start && end === now[i]!.end) ? undefined : 'what is on it has another name or place now';
+  const all = (regions: Region[]) => regions.map(({ name, start, end }) => JSON.stringify([name, start.trim(), end.trim()])).sort().join();
+  return all(then) === all(now) ? undefined : 'what is on it has another name or place now';
 }
 
 /**

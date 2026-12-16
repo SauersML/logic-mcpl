@@ -7,10 +7,11 @@ import type { Session, Track, Transport } from './logic.js';
 
 /** `from` and `count` choose the tracks. Selected, soloed and armed ones are always shown. */
 export function viewSession(session: Session, { from = 1, count = 32 }: { from?: number; count?: number } = {}): string {
-  const { project, tempo, tempoAge, timeSignature, key, transport, tracks, allTracksSeen } = session;
+  const { project, tempo, tempoAge, tempoHere, timeSignature, key, transport, tracks, allTracksSeen } = session;
   const song = [
     project === undefined ? 'Project ?' : quoted(project, 60),
-    tempo === undefined ? 'tempo ?' : `${tempo} bpm${tempoAge === undefined ? '' : ` (measured ${duration(tempoAge)} ago)`}`,
+    tempoHere !== undefined ? `${Number(tempoHere.toFixed(2))} bpm at the playhead`
+      : tempo === undefined ? 'tempo ?' : `${tempo} bpm${tempoAge === undefined ? '' : ` (measured ${duration(tempoAge)} ago)`}`,
     timeSignature === undefined ? 'meter ?' : plain(timeSignature),
     key === undefined ? 'key ?' : plain(key),
   ].join('  ');
@@ -21,6 +22,7 @@ export function viewSession(session: Session, { from = 1, count = 32 }: { from?:
   lines.push(...table(shown));
   if (shown.some((t) => t.name === undefined && t.label !== undefined)) lines.push('', "~ is the mixer's short label, not the track's name.");
   if (shown.some((t) => t.volumeAbout)) lines.push('', '≈ is our own estimate, from where the fader stands.');
+  if (shown.some((t) => t.moves?.length)) lines.push('', 'What follows a line (logic_automate) stands where the line is at the playhead, and moves when the song plays.');
   const unknown = notKnown(tracks); // the hidden ones too: one of them may be armed
   if (unknown) lines.push('', `Not known: ${unknown}.`);
   const hidden = tracks.filter((t) => !shown.includes(t)).map((t) => t.number);
@@ -137,6 +139,7 @@ function notesOf(t: Track): string {
   return [
     t.selected && 'selected', t.armed && 'armed', t.solo && 'solo', t.mute && 'muted',
     t.instrument === undefined ? t.kind : quoted(t.instrument),
+    t.moves?.length && `(${t.moves.join(' and ')} ${t.moves.length > 1 ? 'follow' : 'follows'} a line)`,
     t.levelAge !== undefined && `(level seen ${duration(t.levelAge)} ago)`,
   ].filter(Boolean).join(' ');
 }

@@ -13,13 +13,78 @@ export interface Sound {
   picture: string;
 }
 
+/** "12.0 s, stereo, 48 kHz". */
+export function kindOf({ seconds, channels, sampleRate }: Sound): string {
+  return `${duration(seconds)}, ${channels === 1 ? 'mono' : channels === 2 ? 'stereo' : `${channels} channels`}, ${sampleRate / 1000} kHz`;
+}
+
+function duration(seconds: number): string {
+  const whole = Math.round(seconds);
+  return whole < 60 ? `${seconds.toFixed(1)} s` : `${Math.floor(whole / 60)} min ${whole % 60} s`;
+}
+
+/** "Peak -3.2 dB, loudness -14.0 LUFS". */
+export function loudnessOf({ peakDb, lufs }: Sound): string {
+  return `Peak ${peakDb.toFixed(1)} dB${lufs === undefined ? '' : `, loudness ${lufs.toFixed(1)} LUFS`}`;
+}
+
 /** The file isn't a whole WAVE file yet: Logic may still be writing it. */
 export class UnfinishedError extends Error {}
 
 const SIGNS = '▁▂▃▄▅▆▇█';
 
-/** Reads a WAVE file: 16, 24 or 32 bit, or 32 bit float. It reads in pieces, so long songs are fine. */
+interface Wave {
+  channels: number;
+  sampleRate: number;
+  frames: number;
+  /** Its samples, channel after channel; silence after its end. */
+  read(from: number, frames: number): Promise<Float64Array>;
+  close(): Promise<void>;
+}
+
+/** How many frames are read at a time, so long songs are fine. */
+const PIECE = 65536;
+
+/** Reads a WAVE file: 16, 24 or 32 bit, or 32 bit float. */
 export async function measure(path: string, columns = 40): Promise<Sound> {
+  return (await measureAll([path], columns)).each[0]!;
+}
+
+/**
+ * Files that begin together: each by itself, and in `peakDb` the highest sample
+ * of all of them added up, as with every fader at 0 dB. It is missing if they
+ * aren't all of one kind: then Logic converts or places them in its own way.
+ */
+export async function measureAll(paths: string[], columns = 40): Promise<{ each: Sound[]; peakDb?: number }> {
+  const waves: Wave[] = [];
+  try {
+    for (const path of paths) waves.push(await openWave(path));
+    const meters = waves.map(({ channels, sampleRate }) => new Meter(channels, sampleRate));
+    const alike = waves.every(({ channels, sampleRate }) => channels === waves[0]!.channels && sampleRate === waves[0]!.sampleRate);
+    let peak = 0;
+    for (let from = 0; from < Math.max(...waves.map(({ frames }) => frames)); from += PIECE) {
+      let sum: Float64Array | undefined;
+      for (const [i, wave] of waves.entries()) {
+        const samples = await wave.read(from, PIECE);
+        const own = Math.max(0, Math.min(PIECE, wave.frames - from)) * wave.channels;
+        for (let k = 0; k < own; k++) meters[i]!.add(samples[k]!);
+        if (!alike) continue;
+        if (sum) for (let k = 0; k < own; k++) sum[k]! += samples[k]!;
+        else sum = samples;
+      }
+      for (const x of sum ?? []) peak = Math.max(peak, Math.abs(x));
+    }
+    const each = waves.map(({ channels, sampleRate, frames }, i): Sound => {
+      const meter = meters[i]!;
+      return { seconds: frames / sampleRate, channels, sampleRate, peakDb: decibels(meter.peak), lufs: meter.lufs(), picture: meter.picture(columns) };
+    });
+    return { each, ...(alike && { peakDb: decibels(peak) }) };
+  } finally {
+    for (const wave of waves) await wave.close();
+  }
+}
+
+async function openWave(path: string): Promise<Wave> {
   const file = await open(path, 'r');
   try {
     const size = (await file.stat()).size;
@@ -53,21 +118,23 @@ export async function measure(path: string, columns = 40): Promise<Sound> {
     // 65534 means the real kind follows further on.
     const kind = format.readUInt16LE(0) === 65534 ? format.readUInt16LE(24) : format.readUInt16LE(0);
     const channels = format.readUInt16LE(2);
-    const sampleRate = format.readUInt32LE(4);
     const bits = format.readUInt16LE(14);
     const sample = reader(kind, bits);
     const frame = channels * bits / 8;
     const frames = Math.floor(length / frame);
-
-    const meter = new Meter(channels, sampleRate);
-    const piece = 65536 * frame;
-    for (let from = 0; from < frames * frame; from += piece) {
-      const bytes = await read(at + from, Math.min(piece, frames * frame - from));
-      for (let i = 0; i < bytes.length; i += bits / 8) meter.add(sample(bytes, i));
-    }
-    return { seconds: frames / sampleRate, channels, sampleRate, peakDb: decibels(meter.peak), lufs: meter.lufs(), picture: meter.picture(columns) };
-  } finally {
+    return {
+      channels, sampleRate: format.readUInt32LE(4), frames,
+      read: async (from, count) => {
+        const samples = new Float64Array(count * channels);
+        const bytes = await read(at + from * frame, Math.max(0, Math.min(count, frames - from)) * frame);
+        for (let i = 0; i < bytes.length; i += bits / 8) samples[i / (bits / 8)] = sample(bytes, i);
+        return samples;
+      },
+      close: () => file.close(),
+    };
+  } catch (error) {
     await file.close();
+    throw error;
   }
 }
 

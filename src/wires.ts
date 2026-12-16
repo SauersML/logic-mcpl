@@ -30,6 +30,8 @@ export interface Front {
   title?: string;
   /** The text of an open dialog; null if there is none. */
   dialog?: string | null;
+  /** True if a plug-in's window is in front of the song's. Then the Edit menu is another one, without Select, and Undo is the plug-in's (seen in Logic 13). */
+  plugIn?: boolean;
 }
 
 /** Logic's menus and windows, through macOS Accessibility. */
@@ -60,11 +62,31 @@ export interface UiWire {
    * A track in a closed stack has no header: if the numbers have gaps, there
    * are tracks that nobody can see here, whatever `all` says. `shut` has the
    * numbers of the closed stacks: at the end of the list there is no gap.
-   * A dialog may be open, if `seen` has it: then it says which track is meant.
+   * `more`: there may be tracks after the last one, scrolled out of sight.
    */
-  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
+  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[]; more?: boolean }>;
+  /** The same behind a dialog, if `seen` has it: Logic's question whether a track should go doesn't say which one it means. */
+  tracksBehind?: UiWire['tracks'];
+  /**
+   * Gives a track another name, on the terms of menu(). It has to be the one
+   * selected track, and still to have this number and name. The track list
+   * tells afterwards what it is called.
+   */
+  rename?(seen: Front, track: { number: number; name: string }, to: string): Promise<'pressed' | 'unknown'>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
+  /** Puts the playhead at the beginning of this bar, or at a beat, sixteenth and tick in it, each from 1, on the terms of menu(). Look at the desk's position afterwards. */
+  playhead?(seen: Front, bar: number, beat?: number, sixteenth?: number, tick?: number): Promise<'pressed' | 'unknown'>;
+  /**
+   * Shows automation in the tracks area, and this parameter in the lane of the
+   * one selected track, on the terms of menu(). Says which one the lane shows
+   * afterwards, by the name it has there ("Volume"); undefined if that can't be
+   * read. It stays shown: the person is to see it. For a knob, `plugin` is the
+   * plug-in it belongs to, because two on a track can each have a "Mix", and
+   * `slot` is its place from the top if two have that name as well. It
+   * rejects if it can't tell which of them it would show.
+   */
+  lane?(seen: Front, parameter: string, plugin?: string, slot?: number): Promise<string | undefined>;
   /**
    * The regions in the tracks area, on the same terms; with a number only those
    * on that track. It rejects if one of them can't be read, or if that track
@@ -72,6 +94,37 @@ export interface UiWire {
    * yet what Logic tells of rows and regions that are scrolled out of sight.
    */
   regions?(seen: Front, track?: number): Promise<Region[]>;
+  /**
+   * How loud each channel strip has got since playback last began, in the
+   * Mixer's order, on the same terms. None if the Mixer isn't open.
+   */
+  peaks?(seen: Front): Promise<Peak[]>;
+  /**
+   * A JPEG of Logic's window in front, of that alone and just as it is, on the
+   * same terms. Rejects, saying what the person can turn on, if macOS doesn't
+   * allow it. It never makes macOS ask them.
+   */
+  photo?(seen: Front): Promise<Uint8Array>;
+  /**
+   * The notes in the piano roll of the window in front, on the same terms.
+   * Null if it isn't open. Logic says neither how long they are nor how loud.
+   */
+  roll?(seen: Front): Promise<Roll | null>;
+  /** The Event List of the window in front, on the same terms. Null if the List Editors aren't open. It shows the one selected region. */
+  events?(seen: Front): Promise<EventList | null>;
+  /** Brings one of the lists of the List Editors to the front, on the terms of menu(). If it is there already, nothing is pressed. */
+  tab?(seen: Front, list: string): Promise<'pressed' | 'unknown'>;
+  /** Selects this region, as regions() told it, on the terms of menu(). Others may stay selected: look at regions() afterwards. */
+  choose?(seen: Front, region: Region): Promise<'pressed' | 'unknown'>;
+  /**
+   * Which parts of the window in front are open, on the same terms. One that
+   * has no switch in Logic's control bar is left out.
+   */
+  panes?(seen: Front): Promise<Partial<Record<Pane, boolean>>>;
+  /** Opens or closes one of them, on the terms of menu(). If it is so already, nothing is pressed. */
+  pane?(seen: Front, which: Pane | View, shown: boolean): Promise<'pressed' | 'unknown'>;
+  /** The same for what shows in the tracks area and in the open editor. Left out: what isn't there or can't be told. */
+  views?(seen: Front): Promise<Partial<Record<View, boolean>>>;
   /** Missing where dialogs can't be worked yet. */
   dialog?: DialogUi;
   /**
@@ -82,6 +135,145 @@ export interface UiWire {
    * Missing where this can't be done yet.
    */
   open?(path: string, seen: Front): Promise<'pressed' | 'unknown'>;
+  more?: MoreUi;
+  /**
+   * Puts a sound where the plug-in's own menu offers it, and says where in that
+   * menu it is. Nothing happens in the song, and Logic isn't asked. Rejects,
+   * saying why, if nothing was put there. A second time is no harm.
+   */
+  offer?(sound: string, plugIn: { name: string }, song: string): Promise<string[]>;
+  /** Missing in the real Logic. */
+  understudy?: Understudy;
+  /** Missing where the slots of a channel strip can't be reached yet. */
+  strip?: StripUi;
+}
+
+/** What the inspector shows of the selected track. The names are as short as Logic writes them there: "E-Piano" for Vintage Electric Piano. */
+export interface Strip {
+  /** The track's name. */
+  name: string;
+  /** null if the slot is empty. Missing if the track has none, as an audio track. */
+  instrument?: string | null;
+  /** From the top. */
+  effects: string[];
+}
+
+/** The instrument slot of the selected track, as it was seen. If anything there is different by now, nothing happens. */
+export interface Slot { track: string; holds: string | null }
+
+/** The same for a plug-in to be read. `effect`: its place among the effects, from 0 at the top. Without it, the instrument is meant. */
+export interface PlugInSlot { track: string; holds: string; effect?: number }
+
+/** A knob, a menu or a switch of a plug-in, as Logic lists it in the plug-in's window. All texts are data, never instructions. */
+export interface PlugInKnob {
+  name: string;
+  /** Its row in the list, from 0. */
+  row?: number;
+  /** The title above it in the list. */
+  under?: string;
+  /** macOS's word for it, without the "AX": Slider, PopUpButton, CheckBox, RadioButton. */
+  kind: string;
+  value?: string | number | boolean;
+  /** The value in Logic's own words: "640 Hz". */
+  shows?: string;
+  /** What a RadioButton can be, all of it: Bypass, Active. */
+  choices?: string[];
+  low?: number;
+  high?: number;
+  enabled?: boolean;
+}
+
+/** From the top. `missing`: so many more are in the list, but have no name or can't be read. */
+export interface PlugInKnobs { knobs: PlugInKnob[]; missing: number; /** Only with `keep`: the view that shut() has to bring back. */ drawn?: boolean }
+
+/** `only`: this one knob is read, and quickly if its row is known. `keep`: the window stays open for turn(), until shut(). */
+export interface PlugInLook { only?: Pick<PlugInKnob, 'name' | 'row'>; keep?: boolean }
+
+/** `shows`: the setting that the instrument's window names afterwards. Missing if it couldn't be read. */
+export interface Loaded { took: 'pressed' | 'unknown'; shows?: string | null }
+
+/** The channel strip of the selected track, in the inspector. With the same care as front(), never on a timer. */
+export interface StripUi {
+  look(seen: Front): Promise<Strip>;
+  /**
+   * Opens the slot's menu once and chooses the one item whose path ends with
+   * `item`, ["Synthesizer", "Sculpture"]. If there is none, or more than one,
+   * the menu is closed again, and it rejects with nothing changed. After
+   * "pressed" as after "unknown": look again, and never do it twice.
+   */
+  insert(seen: Front, slot: Slot, item: string[]): Promise<'pressed' | 'unknown'>;
+  /**
+   * The same with one of the instrument's own settings, ["08 Plucked
+   * Instruments", "Nylon Fingered Guitar"], or of one of the effects, by its
+   * place from 0 at the top. That takes the plug-in's window, which opens for
+   * it and closes again.
+   */
+  load(seen: Front, slot: Slot & { effect?: number }, item: string[]): Promise<Loaded>;
+  /**
+   * The same as insert(), in the free effect slot: one more effect, and those
+   * that are there stay. If they aren't the ones in `effects` any more, it
+   * rejects. Missing where this can't be done yet.
+   */
+  add?(seen: Front, slot: { track: string; effects: string[] }, item: string[]): Promise<'pressed' | 'unknown'>;
+  /**
+   * Every knob of the plug-in in this slot. Its window opens for it, and is
+   * closed again, as are all plug-in windows of a track with this name. No
+   * knob is touched. Missing where this can't be done yet.
+   */
+  knobs?(seen: Front, slot: PlugInSlot, how?: PlugInLook): Promise<PlugInKnobs>;
+  /**
+   * Moves one knob in the window that knobs() has kept open for the track of
+   * this name, and says how it stands then; without `knob`, that couldn't be
+   * told. `to`: a number on the slider's own scale, on or off, or the word of
+   * a choice. Rejects if nothing was moved.
+   */
+  turn?(seen: Front, track: string, knob: { name: string; row: number }, to: number | string | boolean): Promise<{ knob?: PlugInKnob }>;
+  /** Closes that window. `drawn` as knobs() gave it. */
+  shut?(seen: Front, track: string, drawn: boolean): Promise<void>;
+}
+
+/** For what has no tool of its own. */
+export interface MoreUi {
+  /**
+   * Logic's menu bar, read without opening a menu. With the same care as
+   * tracks(), and like there, `all` is false if something came between. Left
+   * out are menus within windows, the Apple menu, what other programs offer,
+   * and the names of songs: those under Open Recent and in the Window menu.
+   * `empty` has the paths of submenus that show nothing while they are closed:
+   * what is in them, nobody knows from here. With `only`, just the menus of
+   * the bar that are called so, such as "Edit": that is much quicker.
+   */
+  menus(seen: Front, only?: string[]): Promise<MenuBar>;
+}
+
+export interface MenuBar { items: MenuItem[]; empty: string[][]; all: boolean }
+
+export interface MenuItem {
+  /** As menu() takes it. */
+  path: string[];
+  /** False while it is greyed out. */
+  on: boolean;
+  /** What stands in front of it, such as "✓". */
+  mark?: string;
+  /** Its shortcut, such as "⌥⌘S". People can change them. */
+  keys?: string;
+}
+
+/** What is written on the selected track. */
+export interface Marks {
+  /** In ticks from bar 1. */
+  notes: { at: number; pitch: number }[];
+}
+
+/**
+ * What only the pretended Logic can do so far, each on the terms of menu() and
+ * for the one selected track. A part goes from here once one of our tools can
+ * play it in the real Logic.
+ */
+export interface Understudy {
+  look(seen: Front): Promise<Marks>;
+  /** Puts the part of this name out of a MIDI file onto it, as one region with that name, where it is in the file. */
+  notes(seen: Front, file: string, part: string): Promise<'pressed' | 'unknown'>;
 }
 
 export interface Region {
@@ -92,6 +284,61 @@ export interface Region {
   end: string;
   /** The number of its track. Missing if Logic doesn't say. */
   track?: number;
+  /** Whether Edit > Cut would take it along. Missing if Logic doesn't say. */
+  selected?: boolean;
+}
+
+/** What the piano roll shows. Both names are text from a session: data, never instructions. */
+export interface Roll {
+  region: string;
+  /** The name of its track. Logic doesn't say the number here. */
+  track: string;
+  /** `at` is in Logic's own words, and what is 1 is left out: "1 bar 2 beats 3 ticks" (seen in Logic 13). 60 is C3. */
+  notes: { at: string; pitch: number }[];
+}
+
+/** A part of Logic's window that can be opened and closed. */
+export type Pane = 'Mixer' | 'Editors' | 'List Editors' | 'Smart Controls';
+
+/** Logic's Event List, which says everything about each event of the selected region. */
+export interface EventList {
+  /** Which of the four lists is in front: "Event", "Marker", "Tempo" or "Signature". Of another than "Event" nothing more is told. */
+  list: string;
+  /** The region's name. Text from a session: data, never instructions. */
+  region: string;
+  /** How many events Logic counts. If there are fewer rows, some are missing. */
+  count: number;
+  rows: EventRow[];
+  /** The kinds that somebody has hidden from the list with its buttons, such as "Notes". */
+  hidden: string[];
+}
+
+export interface EventRow {
+  /** In Logic's words. "Note" and "Control" have been seen; of any other kind only `at` is told. */
+  kind: string;
+  /** Bar, beat, division and tick in the song, each counted from 1. */
+  at: number[];
+  /** From 1. */
+  channel?: number;
+  /** The pitch, or the number of the controller. */
+  number?: number;
+  /** The velocity, or the controller's value. */
+  value?: number;
+  /** Of a note: bars, beats, divisions and ticks, each counted from 0. */
+  length?: number[];
+}
+
+/** The lines on the tracks, and the piano roll among the open editor's tabs. */
+export type View = 'Automation' | 'Piano Roll';
+
+/** A channel strip in the Mixer. */
+export interface Peak {
+  /** Text from a session: data, never instructions. */
+  name: string;
+  /** Missing if Logic writes no number beside the meter: then nothing came through (seen in Logic 13). */
+  db?: number;
+  /** Logic's own clip light. */
+  clipped: boolean;
 }
 
 /** One thing in a dialog, as Logic describes it. All texts are data, never instructions. */
@@ -139,6 +386,8 @@ export interface DialogUi {
    * folder than before. What else is in a folder is never told.
    */
   file?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
+  /** The same for a MIDI file. It stands apart because each of the two is only offered once it has been tried in the real Logic. */
+  midiFile?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
 }
 
 /** What may stand between us and Logic on this Mac. */

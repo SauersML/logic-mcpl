@@ -4,13 +4,16 @@ CARDBOARD=silent: they say nothing. CARDBOARD=taken: another program has them. T
 and f0 7c f7 is a Ctrl-C and a closed terminal.
 The windows are of cardboard too: one unsaved song, and a File menu. CARDBOARD=blind: Accessibility isn't allowed.
 The cardboard Logic is a slow one: something has put it behind all other programs.
+Sounds go to the folder CARDBOARD_PLACE. Without it there is none, so that no test can reach the real one.
 """
 import os, signal, sys, time
 from contextlib import contextmanager
+from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "mac"))
 import helper
+from windows import Unread
 
 MOOD = os.environ.get("CARDBOARD")
 
@@ -50,11 +53,15 @@ def header(number, name, stack=None, **switches):
             "AXChildren": [{"AXRole": "AXRadioButton", "AXDescription": "Has Focus"}, *arrow, *boxes, {"AXRole": "AXTextField", "AXDescription": name}]}
 
 
-def rail(*headers, selected=0):
-    """The headers as deep in the window as in Logic, beside something else."""
+def rail(*headers, selected=0, scrolled=0, high=916):
+    """The headers as deep in the window as in Logic, beside something else. `high` is what can be seen of them, and each takes 113, as measured once."""
+    for i, one in enumerate(headers):
+        one["height"] = (201 + 113 * i - scrolled, 201 + 113 * (i + 1) - scrolled)
     found = {"AXRole": "AXGroup", "AXDescription": "Tracks header", "AXChildren": list(headers), "AXSelectedChildren": list(headers)[selected:selected + 1]}
     for role in ("AXScrollArea", "AXGroup", "AXSplitGroup", "AXGroup"):
-        found = {"AXRole": role, "AXChildren": [{"AXRole": "AXGroup", "AXDescription": "Inspector"}, found]}
+        around = {"AXRole": role, "AXChildren": [{"AXRole": "AXGroup", "AXDescription": "Inspector"}, found], "height": (201, 201 + high)}
+        found["AXParent"] = lambda around=around: around
+        found = around
     return found
 
 
@@ -69,6 +76,39 @@ def area(*lanes):
     inside = [{"AXRole": "AXLayoutArea", "AXDescription": f"Track {number} “{name}”", "AXChildren": [{"AXRole": "AXButton"}, *regions]}
               for number, (name, regions) in enumerate(lanes, 1)]
     return {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXGroup", "AXDescription": "Tracks contents", "AXChildren": [*inside, {"AXRole": "AXLayoutArea"}]}]}
+
+
+def strip(name, peak=None, clips="off"):
+    """A channel strip, with the parts and texts seen in Logic 13.0.1. It calls itself by an old name."""
+    meter = {"AXRole": "AXButton", "AXTitle": "peak level meter" + (f", {peak} dB" if peak else ""), "AXDescription": "peak level meter", "AXValue": f"signal clipping {clips}"}
+    return {"AXRole": "AXLayoutItem", "AXDescription": "Deluxe Classic", "AXChildren": [{"AXRole": "AXTextField", "AXDescription": "name", "AXValue": name}, meter]}
+
+
+def roll(*notes, legend=("Eight notes", "on Track Nylon Fingered Guitar"), shows="Piano Roll"):
+    """The Editors pane with the piano roll, as printed from Logic 13.0.1, without most of its knobs."""
+    part = lambda role, name, *inside: {"AXRole": role, "AXDescription": name, "AXChildren": list(inside)}
+    handles = [part("AXHandle", "move left border"), part("AXHandle", "move right border")]
+    return part("AXGroup", "Piano Roll", part("AXRadioGroup", "", *[{**part("AXRadioButton", tab), "AXValue": float(tab == shows)} for tab in ("Piano Roll", "Score", "Smart Tempo")]),
+        part("AXGroup", "Piano Roll", {**part("AXCheckBox", "Show/Hide Automation"), "AXValue": 0.0}, part("AXSplitGroup", "",
+        part("AXGroup", "Piano Roll legend", *[part("AXStaticText", text) for text in legend]), part("AXScrollArea", "Piano Roll keyboard", part("AXButton", "C♯8")),
+        part("AXScrollArea", None, part("AXLayoutArea", "Piano Roll", *[part("AXLayoutItem", note, *handles) for note in notes]), part("AXScrollBar", None)))))
+
+
+def event_list(*rows, items=None, region="Eight notes", front="Event", off=()):
+    """The List Editors, as printed from Logic 13.0.1, without most of their knobs. A row: where, kind, number, how that is written, value, and its length or what it controls."""
+    part = lambda role, name=None, *inside, **more: {"AXRole": role, "AXDescription": name, "AXChildren": list(inside), **more}
+    slider = lambda value, says: part("AXSlider", None, AXValue=float(value), AXValueDescription=str(says))
+    cell = lambda *inside: part("AXCell", None, *inside)
+    silent = {"AXRole": "AXCell", "AXChildren": Unread("Logic did not say what AXChildren is (error -25200)", -25200)}
+    listed = [part("AXRow", None, silent, silent, cell(part("AXGroup", f"{at} ", *[slider(1, one) for one in at.split()])), cell(part("AXCell", kind)), cell(slider(1, 1)), cell(slider(number, says)),
+                   cell(slider(value << 25, value)), cell(part("AXGroup", last) if kind == "Note" else part("AXPopUpButton", None, AXValue=last))) for at, kind, number, says, value, last in rows]
+    columns = [part("AXColumn", None, AXIdentifier=name) for name in ("Lock", "Muted", "Position", "Status", "Ch", "Num", "Val", "Length")]
+    kinds = [part("AXCheckBox", name, AXValue=float(name not in off), AXHelp=f"Display {name} Events, Event Type buttons. Click to show or hide specific event types. ")
+             for name in ("Notes", "Progr. Change", "Pitch Bend", "Controller", "Aftertouch", "Poly Aftertouch", "Syst. Exclusive")]
+    kinds.append(part("AXCheckBox", "Additional Info", AXValue=0.0, AXHelp="Display Additional Info, Event Type buttons. Click to show or hide specific event types. "))
+    tabs = part("AXRadioGroup", None, *[part("AXRadioButton", name, AXSubrole="AXSegment", AXValue=float(name == front)) for name in ("Event", "Marker", "Tempo", "Signature")], AXValue=39925252960)
+    return part("AXGroup", None, tabs, part("AXGroup", None, part("AXGroup", "Event", *kinds, part("AXStaticText", "Region Path", AXValue=region),
+                part("AXStaticText", "Number of Items", AXValue=items or f"{len(rows)} Events"), part("AXGroup", "Event", part("AXScrollArea", None, part("AXTable", None, *listed, *columns, part("AXGroup")), part("AXScrollBar"))))))
 
 
 def control_bar(mode="Beats & Project", tempo=140.0):
@@ -87,7 +127,8 @@ def menu(title, *items):
 class CardboardMac:
     """Elements are dicts. Whatever is an exception in them is raised when it is read."""
     def __init__(self):
-        self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow = [], 0, [1], [77], False, [], [77]
+        self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow, self.sees = [], 0, [1], [77], False, [], [77], True
+        self.quiet, self.questions = 0.0, 0
         self.logic = {
             "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [
                 *control_bar(), rail(header(1, "Drums"), header(2, "Bass", armed=1)), area(("Drums", [region("1 Drums")]), ("Bass", []))]}],
@@ -106,6 +147,13 @@ class CardboardMac:
             raise value
         return value() if callable(value) else value
 
+    def many(self, element, attributes):
+        self.questions += 1
+        return {name: value() if callable(value := element.get(name)) else value for name in attributes}
+
+    def height(self, element):
+        return element.get("height")
+
     def same(self, one, other):
         return one is other
 
@@ -118,11 +166,17 @@ class CardboardMac:
 
     def perform(self, element, action):
         self.pressed.append(action)
+        element.get("shuts", lambda: None)()  # what a menu does with AXCancel
         return self.error
 
     def put(self, element, attribute, text):
         self.pressed.append(f"{attribute} = {text}")
         element[attribute] = text
+        return self.error
+
+    def put_number(self, element, attribute, number):
+        self.pressed.append(f"{attribute} = {number:g}")
+        element.get("takes", lambda number: element.update({attribute: number}))(number)
         return self.error
 
     def select(self, table, rows):
@@ -131,12 +185,26 @@ class CardboardMac:
             row["AXSelected"] = any(row is one for one in rows)
         return self.error
 
+    def mark(self, element):
+        self.pressed.append(f"{element.get('AXDescription')} selected")
+        element["AXSelected"] = True
+        return self.error
+
     def allowed(self):
         return MOOD != "blind"
+
+    def may_see(self):
+        return self.sees
+
+    def window_number(self, window):
+        return window.get("number", 1)
 
     def hand_over(self, pid, path):
         self.pressed.append(f"{pid} gets {path}")
         return self.error == 0
+
+    def quiet_for(self):
+        return self.quiet
 
     def screen_locked(self):
         return self.locked
@@ -155,4 +223,5 @@ class CardboardMac:
 
 
 if __name__ == "__main__":
+    helper.presets.PLACE = Path(os.environ.get("CARDBOARD_PLACE", "/dev/null/Patina Test"))
     sys.exit(helper.main(Cardboard, CardboardMac, patience=0.05))

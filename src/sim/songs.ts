@@ -8,6 +8,7 @@
  * [guess].
  */
 import type { Times } from '../songs.js';
+import type { TimeLine } from '../timeline.js';
 import type { Saved, Shelf } from '../tools/new-song.js';
 import type { Clock, Control, DialogUi, Front } from '../wires.js';
 
@@ -40,13 +41,15 @@ export class SimSongs implements DialogUi, Shelf {
   /** Logic shows this instead of doing what it should: a question, or with `busy` a window that shows how far it is. */
   shows?: string;
   busy?: string;
+  /** The pictures of its window that Logic puts into a song. None here unless a test has some. */
+  picture?: Shelf['picture'];
   /** Every button that was pressed. */
   readonly pressed: string[] = [];
   open?: 'question' | 'busy' | 'save';
   private name = '';
 
-  /** `inFront` is Logic's own, to be changed here. `changed`: another song is open now, or none. */
-  constructor(private readonly clock: Clock, private readonly inFront: () => Front, private readonly changed: (song: SimSong | undefined) => void) {}
+  /** `inFront` is Logic's own, to be changed here. `changed`: another song is open now, or none; `fresh`: Logic has just made it. */
+  constructor(private readonly clock: Clock, private readonly inFront: () => Front, private readonly changed: (song: SimSong | undefined, fresh: boolean) => void) {}
 
   private get front(): Front {
     return this.inFront();
@@ -62,6 +65,10 @@ export class SimSongs implements DialogUi, Shelf {
     return file && { born: file.born, written: file.written };
   }
 
+  now(): number {
+    return this.clock.now();
+  }
+
   async list(folder: string): Promise<string[]> {
     return [...this.files.keys()].filter((path) => path.startsWith(`${folder}/`)).map((path) => path.slice(folder.length + 1));
   }
@@ -73,6 +80,18 @@ export class SimSongs implements DialogUi, Shelf {
 
   async clear(path: string): Promise<void> {
     this.files.delete(path);
+  }
+
+  async midi(path: string): Promise<Uint8Array> {
+    const midi = this.files.get(path)?.midi;
+    if (!midi) throw new Error('there is no such file');
+    return midi;
+  }
+
+  async timeLine(path: string): Promise<TimeLine> {
+    const song = this.files.get(path)?.song;
+    if (!song) throw new Error("its file can't be read");
+    return { tempos: song.tempos?.length ? song.tempos : [{ at: 0, bpm: song.tempo }], times: [{ at: 0, time: `${song.beats}/${song.unit}` }], markers: song.markers };
   }
 
   async read(path: string, markers: string[]): Promise<Saved | undefined> {
@@ -108,7 +127,7 @@ export class SimSongs implements DialogUi, Shelf {
       this.to(undefined, null);
       const { song, midi } = this.files.get(path)!;
       if (midi) this.put(NEW, { song: readSong(midi) });
-      this.show(song ?? this.files.get(NEW)!.song, midi ? NEW : path);
+      this.show(song ?? this.files.get(NEW)!.song, midi ? NEW : path, undefined, midi !== undefined);
       this.edited = midi !== undefined;
     });
   }
@@ -167,11 +186,11 @@ export class SimSongs implements DialogUi, Shelf {
   }
 
   /** Another song is in front, or none. macOS ends its path with a slash, and Finder may show all endings [measured]. */
-  show(song: SimSong | undefined, path: string | null, title = `${path!.replace(/^.*\//, '')} - Tracks`): void {
+  show(song: SimSong | undefined, path: string | null, title = `${path!.replace(/^.*\//, '')} - Tracks`, fresh = false): void {
     this.front.project = path && `${path}/`;
     this.front.title = title;
     this.edited = false;
-    this.changed(song);
+    this.changed(song, fresh);
   }
 }
 

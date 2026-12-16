@@ -37,8 +37,8 @@ function folder(files: string[] = []) {
 
 test('a name that is taken is refused, whatever its ending and its capitals', async () => {
   const { fake } = folder(['Porch Light.aif', 'Café.wav'.normalize('NFD'), 'Porch Light 2.wav', 'Split.L.wav']);
-  for (const [name, file] of [['porch light', 'Porch Light.aif'], ['Café', 'Café.wav'], ['Split', 'Split.L.wav']] as const) {
-    await assert.rejects(target(UP, name, fake), { message: `There is a "${file}" already in "/Bounces". Take another name. Nothing was done.` });
+  for (const [name, file, free] of [['porch light', 'Porch Light.aif', 'porch light 3'], ['Porch Light 2', 'Porch Light 2.wav', 'Porch Light 3'], ['Café', 'Café.wav', 'Café 2'], ['Split', 'Split.L.wav', 'Split 2']] as const) {
+    await assert.rejects(target(UP, name, fake), { message: `There is a "${file}" already in "/Bounces". Take another name, like "${free}". Nothing was done.` });
   }
   assert.deepEqual(await target(UP, 'Porch', fake), { folder: UP, name: 'Porch' });
   assert.deepEqual(await target(UP, 'Porch Light 3', fake), { folder: UP, name: 'Porch Light 3' });

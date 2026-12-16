@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { McplConnection } from '@animalabs/mcpl-core';
@@ -5,31 +6,56 @@ import type { Disk } from './bounce.js';
 import { Desk } from './desk.js';
 import { gather } from './events.js';
 import type { Listening } from './events.js';
+import { Lines } from './lines.js';
 import { whyNoEdits } from './logic.js';
 import type { Session } from './logic.js';
+import type { Instrument, Setting } from './instruments.js';
+import { withPacks } from './mac/packs.js';
 import { readSounds } from './mac/patches.js';
+import { readSettings, settingsAsSounds } from './mac/settings.js';
 import { readTexts } from './mac/texts.js';
 import type { Texts } from './mac/texts.js';
 import { MackieSurface } from './mackie.js';
 import { Mixer } from './mixer.js';
 import { NewsStand } from './news.js';
 import { OurTracks } from './ours.js';
+import { eyesOn } from './picture.js';
 import { Server } from './server.js';
+import { OurSongs } from './songs.js';
+import type { Patina } from './patina.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
-import { addTrackTool } from './tools/add-track.js';
+import { addTrackTool, notNow } from './tools/add-track.js';
+import { automateTool, canDraw } from './tools/automate.js';
 import type { Saw } from './tools/add-track.js';
 import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
+import { doTool } from './tools/do.js';
+import { canAddEffects, effectTool } from './tools/effect.js';
 import { findTool } from './tools/find.js';
+import { canImportAudio, importAudioTool } from './tools/import-audio.js';
+import type { Listen } from './tools/import-audio.js';
 import { listenTool } from './tools/listen.js';
+import { lookTool } from './tools/look.js';
 import { newSongTool } from './tools/new-song.js';
 import type { Shelf } from './tools/new-song.js';
+import { canLay, openPatinaTool } from './tools/open-patina.js';
+import { canPlayThrough, playThroughTool } from './tools/play-through.js';
+import { patinaTools } from './tools/patina.js';
+import { canReadKnobs, canTurnKnobs, knobsInWindows } from './plug-in.js';
+import { pluginTool } from './tools/plugin.js';
+import { canRead, readPartTool } from './tools/read-part.js';
+import { renamer } from './tools/rename.js';
 import { canRemove, removePartTool } from './tools/remove-part.js';
+import { saveTool } from './tools/save.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
+import { canShow, showTool } from './tools/show.js';
+import { Placed, soundTool } from './tools/sound.js';
 import { transportTool } from './tools/transport.js';
-import { writePartTool } from './tools/write-part.js';
+import { canPlace, keepIn } from './tools/place-part.js';
+import type { Keep } from './tools/place-part.js';
+import { placePartTool, writePartTool } from './tools/write-part.js';
 import type { Timed } from './tools/write-part.js';
 import { TrackList } from './tracklist.js';
 import { welcome } from './welcome.js';
@@ -46,18 +72,26 @@ const NEW_MS = 5000;
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, texts = readTexts, sounds = readSounds, before = '' }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, parts = {}, listen, texts = readTexts, sounds = () => [...withPacks(readSounds()), ...settingsAsSounds()], settings = readSettings, patina, before = '' }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
   /** Where bounces go; Logic's own folder for them if nothing is said. */
-  bounces?: { folder?: string; disk?: Disk };
+  bounces?: { folder?: string; disk?: Disk; about?: string };
+  /** Keeps the MIDI files that Logic takes in; next to Logic's songs if nothing is said, because its window mostly stands there. */
+  parts?: { keep?: Keep; read?(path: string): Promise<Uint8Array> };
   /** Where songs are saved; Logic's own folder for them if nothing is said. Without a shelf, no song can be made. */
   songs?: { folder?: string; shelf?: Shelf };
+  /** How audio files are measured. */
+  listen?: Listen;
   /** Where the names of Logic's commands come from. */
   texts?(): Texts;
   /** Which sounds there are. */
   sounds?(): Sound[];
+  /** Which settings an instrument has. */
+  settings?(instrument: Instrument): Setting[];
+  /** Another synthesizer, for sounds that are made as text. Its tools work without Logic, too. */
+  patina?: Patina;
   /** What the agent reads before the welcome. */
   before?: string;
 } = {}): Promise<void> {
@@ -67,7 +101,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const about = (session: () => Session) => ({ version: '0.0.1', instructions: (has: (tool: string) => boolean) => before + welcome(has), whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
   if ('problem' in wires) {
     const { problem } = wires;
-    const server = new Server(about(() => nothing));
+    const server = new Server(about(() => nothing)).add(...(patina ? patinaTools(patina) : []));
     return server.add(sessionTool(() => nothing, async () => [problem]), checkTool(async () => problem), findTool(texts, server, sounds)).serve(conn);
   }
 
@@ -75,18 +109,21 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const surface = new MackieSurface(wires.surface, () => clock.now());
   const desk = new Desk(surface, clock);
   const state = new State(clock);
-  const ours = new OurTracks();
-  const list = new TrackList(wires.ui, state, desk, clock, ours);
+  const tracks = new OurTracks();
+  const list = new TrackList(wires.ui, state, desk, clock, tracks);
+  state.onForget((track) => { if (track === undefined) tracks.forget(); });
   const mixer = new Mixer(surface, desk, wires.ui, clock);
-  state.onForget((track) => { if (track === undefined) ours.forget(); });
+  const lines = new Lines();
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
   const session = (): Session => (gone ? nothing : {
     ...state.session,
     transport: desk.transport,
     tempoAge: state.source('song', 'tempo')?.age,
+    tempoHere: list.tempoHere,
     tracks: state.session.tracks.map((track) => {
       const age = Math.max(...(['volumeDb', 'pan'] as const).map((field) => (track[field] === undefined ? 0 : state.source(track.number, field)?.age ?? 0)));
-      return age > NEW_MS ? { ...track, levelAge: age } : track;
+      const moves = lines.of(track, state.session);
+      return { ...track, ...(age > NEW_MS && { levelAge: age }), ...(moves.length && { moves }) };
     }),
   });
 
@@ -99,44 +136,84 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     gone = why;
     news.tell({ text: why, tags: ['logic:trouble'], level: 'quiet' });
   });
-  const look = () => server.between(async () => {
+  const lookOnce = async () => {
     const levels = mixer.levels();
     const problem = await list.read();
     // As ours, so that it is no news: automation moves faders too, and so does our own scale when it learns.
     for (const track of list.latest ? await levels(list.latest) : []) state.heard('surface', { track }, { ours: true });
     return problem;
-  }, () => list.old('An edit is under way'));
+  };
+  /** For a tool that is an edit itself. Everybody else waits for a moment between two edits. */
+  const lookNow = async () => {
+    const problem = await lookOnce();
+    // Worth two seconds only if there is a track that we know nothing of.
+    const blank = state.session.tracks.some(({ volumeDb, pan }) => volumeDb === undefined && pan === undefined);
+    return blank && await mixer.unclear() ? lookOnce() : problem;
+  };
+  const look = () => server.between(lookNow, () => list.old('An edit is under way'));
   const refresh = async () => {
     if (gone) return [gone, news.collect(flush)];
     const problem = await look();
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
-  const saw: Saw = (front, tracks, byUs, did) => list.saw(front, tracks, byUs, did);
+  const placed = new Placed();
+  const saw: Saw = (front, read, ours, did) => {
+    list.saw(front, read, ours, did);
+    const fresh = ours && read.tracks.find((track) => track.selected);
+    if (fresh) placed.note(front, fresh);
+  };
+  /** For every tool that changes a track: the last lines of its answer. */
+  const lookAt = eyesOn(wires.ui, session);
   // Logic never tells us the tempo, but its clock shows it while we play.
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
-    transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw, timed, ours),
+    transportTool(desk, list, session), addTrackTool(wires, saw, mixer),
+    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(join(homedir(), 'Music/Logic/logic-mcpl parts')), read: parts.read ?? ((path) => readFile(path)), lookAt, saw, ours: tracks }) : writePartTool(wires, desk, session, saw, timed, mixer, tracks),
     findTool(texts, server, sounds),
   );
+  if (wires.ui?.regions) server.add(lookTool(wires.ui, session, lookAt, look, songs.shelf));
   const left = new AbortController();
   if (wires.ui?.dialog) {
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
-    server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk }));
+    server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk, about: bounces.about }));
   }
-  if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
-    server.add(newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
-      folder: songs.folder ?? join(homedir(), 'Music/Logic'), shelf: songs.shelf, saw,
-      told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }),
-    }));
-  }
-  if (check) server.add(checkTool(async () => gone ?? check(), look));
-  desk.onTransport((seen, byUs) => {
-    if (seen.state === 'recording') ours.recording();
-    state.heard('surface', { transport: seen }, { ours: byUs });
+  if (canRead(wires.ui)) server.add(readPartTool(wires.ui, clock, session, saw));
+  if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock }, session, lookNow, lookAt));
+  if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
+  const turning = canTurnKnobs(wires.ui) ? wires.ui : undefined;
+  const knobs = turning && knobsInWindows(turning, async () => {
+    const front = await turning.front(), why = notNow(front);
+    if (why) throw new Error(why);
+    return front;
   });
-  server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true })));
-  if (canRemove(wires.ui)) server.add(removePartTool(wires.ui, clock, desk, mixer, ours, saw));
+  if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
+    const ours = new OurSongs(), folder = songs.folder ?? join(homedir(), 'Music/Logic');
+    server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf }, session, ours), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
+      folder, shelf: songs.shelf, ours, saw,
+      told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }), select: (which) => mixer.select(which),
+      cameWith: canRemove(wires.ui) ? (...came) => tracks.cameWith(...came) : undefined,
+    }));
+    const { patina } = songs.shelf;
+    if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, clock, session, refresh: lookNow, folder, disk: songs.shelf, read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
+  }
+  if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen));
+  if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, knobs, clock, time: () => session().timeSignature,
+    drew: (line) => lines.drew(line), lookAt }));
+  if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts }));
+  if (check) server.add(checkTool(async () => gone ?? check(), look));
+  if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
+  desk.onTransport((seen, ours) => {
+    if (seen.state === 'recording') tracks.recording();
+    state.heard('surface', { transport: seen }, { ours });
+  });
+  server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
+    (number) => session().tracks.find((track) => track.number === number)?.moves,
+    wires.ui?.rename && renamer({ ui: { ...wires.ui, rename: wires.ui.rename }, clock }, placed, (front, read, ours) => list.saw(front, read, ours))));
+  if (canRemove(wires.ui)) server.add(removePartTool(wires.ui, clock, desk, mixer, tracks, saw));
+  if (canReadKnobs(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
+  if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
+  if (canAddEffects(wires.ui)) server.add(effectTool({ ui: wires.ui, clock }, settings, mixer, session, lookAt));
   try {
     surface.hello();
     await server.serve(conn);

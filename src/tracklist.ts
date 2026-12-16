@@ -26,6 +26,9 @@ export function outOfSight(list: List): string | undefined {
   return gaps.join(', ') || undefined;
 }
 
+/** For a list that may go on below what can be seen of it. */
+export const MAY_GO_ON = "There may be tracks below the last one that Logic's window shows";
+
 /** What the song in front is called, by its file or else its window; undefined if neither can be read. */
 export function songName({ project, title }: Front): string | undefined {
   // "Untitled - Tracks": what comes after the dash is the window, not the project. [guess]
@@ -39,6 +42,8 @@ export class TrackList {
   /** What the last look saw. Undefined if it saw no list. */
   latest?: List;
   private reading?: Promise<string | undefined>;
+  /** What the control bar showed at the last look, if that saw it, and where the playhead stood then. */
+  private tempo?: { bpm: number; at: string | undefined };
 
   constructor(
     private readonly ui: UiWire | undefined,
@@ -67,22 +72,32 @@ export class TrackList {
       if (front.dialog) return this.old(`Logic shows a dialog, ${quoted(front.dialog, 200)}`);
       const list = await this.ui.tracks(front);
       this.saw(front, list);
+      const { state, position: at } = this.desk.transport;
+      const bpm = state === 'stopped' ? await this.ui.tempo?.(front).catch(() => undefined) : undefined; // not every display mode shows it
+      this.tempo = bpm === undefined ? undefined : { bpm, at };
       return list.all ? this.hidden(list) : 'The list of tracks could not be read to its end.';
     } catch (error) {
       return this.old(`Logic's window can't be read (${error instanceof Error ? error.message : String(error)})`);
     }
   }
 
+  /** The tempo at the playhead [guess: that Logic's control bar shows that one]. Undefined once the playhead is somewhere else. */
+  get tempoHere(): number | undefined {
+    const { state, position } = this.desk.transport;
+    return state === 'stopped' && position === this.tempo?.at ? this.tempo?.bpm : undefined;
+  }
+
   /** Also for a tool that has read the list itself. `ours`: all that is different since the last time is that tool's doing, and `did` is what it did. */
   saw(front: Front, list: List, ours = false, did?: Did): void {
     this.takeProject(front);
-    this.takeTracks(list.tracks, list.all && !endsShut(list), ours);
+    this.takeTracks(list.tracks, list.all && !endsShut(list) && !list.more, ours);
     this.ours?.saw(list, ours, did);
     this.readAt = this.clock.now();
     this.latest = list;
   }
 
   old(why: string): string {
+    this.tempo = undefined; // it may have been changed since, or another song is in front
     const list = this.readAt === undefined ? "hasn't been read yet" : `is from ${duration(this.clock.now() - this.readAt)} ago`;
     return `${why}, so the list of tracks ${list}.`;
   }
@@ -103,7 +118,10 @@ export class TrackList {
 
   private hidden(list: List): string | undefined {
     const numbers = outOfSight(list);
-    return numbers && `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and what is listed for them may be old.`;
+    return [
+      numbers && `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and what is listed for them may be old.`,
+      list.more && `${MAY_GO_ON}. Someone can scroll down to see.`,
+    ].filter(Boolean).join(' ') || undefined;
   }
 
   /**
