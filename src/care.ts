@@ -11,7 +11,7 @@ export type Care =
   /** Only with a yes that names what it will hit. */
   | { kind: 'yes'; because: string }
   /** One of our own tools does it, with more care than a menu can take. */
-  | { kind: 'ours'; tool: string }
+  | { kind: 'ours'; tool: string; because?: string | undefined }
   /** Not from here at all. */
   | { kind: 'never'; because: string };
 
@@ -21,6 +21,7 @@ const OURS: [RegExp, string][] = [
   [/^File > Save$/, 'logic_save'],
   [/^File > Bounce > Project or Section$/, 'logic_bounce'],
   [/^File > Import > Audio File$/, 'logic_import_audio'],
+  [/^Edit > Cut\/Insert Time > (?:Cut Section Between|Insert Silence at|Repeat Section Between) Locators$/, 'logic_section'],
   [/^Track > (?:.* > )?New Software Instrument Track$/, 'logic_add_track'],
   [/^(?:View|Mix|Window) > (?:Show|Hide|Open) (?:Mixer|Piano Roll|Smart Controls|Automation)$/, 'logic_show'],
   // Whatever begins or ends a take. But "Stop Button Options > Stop" and its like only set what a button does [measured].
@@ -84,10 +85,10 @@ const KNOWN = [
 export function careFor(path: string[], title = ''): Care {
   const names = path.map(bare), whole = names.join(' > ');
   const ours = OURS.find(([fits]) => fits.test(whole));
-  if (ours) return { kind: 'ours', tool: ours[1] };
+  const special = SPECIAL.find(([fits]) => fits.test(whole));
+  if (ours) return { kind: 'ours', tool: ours[1], because: special?.[1] };
   const never = NEVER.find(([fits]) => fits.test(whole));
   if (never) return { kind: 'never', because: never[1] };
-  const special = SPECIAL.find(([fits]) => fits.test(whole));
   if (special) return { kind: 'yes', because: special[1] };
   if (names[0] === 'Window' && names[1]?.includes(' - ')) {
     return title && songOf(names[1]) === songOf(title) ? { kind: 'free' } : { kind: 'yes', because: 'it brings another window to the front, perhaps another song' };

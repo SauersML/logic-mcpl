@@ -69,11 +69,12 @@ const REST = 'the rest';
 
 /** What is no command, but belongs on a shelf all the same: our own tools, and what elsewhere.ts explains. */
 export const BESIDE: Record<string, string[]> = {
-  'play, stop and go to a place': ['logic_transport', 'logic_play_through'],
-  'cycle and locators': ['logic_transport'],
+  'play, stop and go to a place': ['logic_transport', 'logic_playhead', 'logic_play_through'],
+  'cycle and locators': ['logic_locators', 'logic_transport'],
   'recording and punching in': ['logic_transport', 'logic_write_part'],
   'click and metronome': ['logic_transport'],
   'markers and arrangement': ['logic_markers', 'logic_look'],
+  'insert or cut time and sections': ['logic_section', 'logic_locators'],
   'make, copy and delete tracks': ['logic_add_track', 'logic_remove_part'],
   'regions: convert, parameters, drum replacement': ['logic_look'],
   'notes, velocity and articulation': ['logic_write_part', 'logic_read_part', 'logic_show'],
@@ -84,6 +85,7 @@ export const BESIDE: Record<string, string[]> = {
   'plug-ins, effects and channel strips': ['logic_effect', 'logic_send', 'logic_sound', 'logic_plugin', 'an effect'],
   'sends, buses and outputs': ['logic_send', 'a send'],
   'Library, loops and browsers': ['logic_sound', 'a sound'],
+  'select': ['logic_select'],
   'copy, paste, delete and undo': ['undo', 'logic_remove_part'],
   'import and add files': ['logic_import_audio'],
   'bounce, export and share': ['logic_bounce', 'the song as MIDI'],

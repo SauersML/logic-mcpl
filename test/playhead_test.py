@@ -199,6 +199,16 @@ class Playhead(unittest.TestCase):
         self.assertNotIsInstance(why.exception, Halfway)
         self.assertEqual(self.mac.pressed, [])
 
+    def test_logic_stays_behind_other_programs(self):
+        logic = self.mac.logic
+        logic.update(AXFrontmost=False, AXFocusedUIElement=None)
+        self.mac.quiet = 3600  # nobody is here, and still
+        self.assertEqual((self.go(5, 1, 1, 1), self.at, logic["AXFrontmost"]), ("pressed", (5, 1, 1, 1), False))
+        self.item["AXEnabled"] = lambda: logic["AXFrontmost"] is True
+        with self.assertRaisesRegex(Refused, "Position… is greyed out while Logic is in the background, and it isn't brought to the front for that$"):
+            self.go(6, 1, 1, 1)
+        self.assertEqual((self.mac.pressed, logic["AXFrontmost"]), ([], False))
+
 
 if __name__ == "__main__":
     unittest.main()

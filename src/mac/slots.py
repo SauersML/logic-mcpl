@@ -8,7 +8,7 @@ is open, without opening what is inside it [measured].
 import re
 from contextlib import contextmanager
 from dialog import choose, pressed
-from windows import METER, NOT_PRESSED, Halfway, Refused, Unread
+from windows import BEHIND, METER, NOT_PRESSED, Halfway, Refused, Unread
 
 # How Logic's help begins for each part. It comes from Apple's own list of these texts, so it is English only.
 STRIP, OUTPUT = "Left inspector channel strip.", "Right inspector channel strip."
@@ -102,7 +102,7 @@ def by_field(windows, seen, way, what, old, to):
     with windows.mac.asking():
         mac, (pid, app) = windows.mac, in_front(windows, seen)
         if mac.get(app, "AXFrontmost") is False:  # there the field would open unseen, for Logic says then that nothing has the keyboard
-            windows.forward(app, f"{what} can't be written")
+            raise Refused(f"{what} can't be written {BEHIND}")
         windows.press_item(pid, way, seen)  # whatever it answers, the field tells
         field = open_field(windows, app)
         if not field:

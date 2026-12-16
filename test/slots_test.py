@@ -258,23 +258,24 @@ class Slots(unittest.TestCase):
     def test_a_marker_gets_its_name_in_the_same_way(self):
         logic, field = self.mac.logic, {"AXRole": "AXTextField", "AXValue": "Marker 3", "shuts": lambda: logic.update(AXFocusedUIElement={"AXRole": "AXLayoutArea"})}
         logic["AXMenuBar"] = {"AXChildren": [menu("Navigate", {"AXTitle": "Rename Marker", "AXEnabled": True, "does": lambda: logic.update(AXFocusedUIElement=field)})]}
-        self.mac.quiet = 10
         with self.assertRaisesRegex(Halfway, r"^The field that Navigate > Rename Marker opened says 'Marker 3', not 'Marker 2'\. The name wasn't changed\.$"):
             slots.name_marker(self.windows, FRONT, "Marker 2", "Refrain")
         self.assertEqual(self.mac.pressed, ["Rename Marker", "AXCancel"])
         self.mac.pressed.clear()
         self.assertEqual(slots.name_marker(self.windows, FRONT, "Marker 3", "Refrain"), "pressed")
         self.assertEqual(self.mac.pressed, ["Rename Marker", "AXValue = Refrain", "AXConfirm"])
+        self.mac.pressed.clear()
+        logic["AXFrontmost"], self.mac.other["AXFrontmost"] = False, True
+        with self.assertRaisesRegex(Refused, "^A marker's name can't be written while Logic is in the background, and it isn't brought to the front for that$"):
+            slots.name_marker(self.windows, FRONT, "Marker 3", "Refrain")
+        self.assertEqual(self.mac.pressed, [])
 
-    def test_for_a_name_logic_comes_to_the_front_unless_somebody_is_here(self):
+    def test_for_a_name_logic_is_never_brought_to_the_front(self):
         self.with_tracks("Nylon", "Nylon", selected=1)
-        self.mac.logic["AXFrontmost"], self.mac.other["AXFrontmost"], self.mac.quiet = False, True, 9
-        with self.assertRaisesRegex(Refused, "^A track's name can't be written while another program is in front, and Logic only comes to the front when nobody has"):
+        self.mac.logic["AXFrontmost"], self.mac.other["AXFrontmost"], self.mac.quiet = False, True, 3600
+        with self.assertRaisesRegex(Refused, "^A track's name can't be written while Logic is in the background, and it isn't brought to the front for that$"):
             self.rename("Melody")
         self.assertEqual(self.mac.pressed, [])
-        self.mac.quiet = 10
-        self.assertEqual(self.rename("Melody"), "pressed")
-        self.assertEqual(self.mac.pressed, ["to the front", "Rename Track", "AXValue = Melody", "AXConfirm"])
 
     def test_a_name_that_does_not_arrive_leaves_no_field_open(self):
         self.with_tracks("Nylon", "Nylon", selected=1)

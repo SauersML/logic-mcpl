@@ -32,7 +32,7 @@ One JSON object on each line.
           {"id": 15, "do": "add", "seen": {...}, "slot": {"track": "Bass", "effects": ["Comp"]}, "item": ["Reverb", "ChromaVerb"]}
           {"id": 15, "do": "remove", "seen": {...}, "slot": {"track": "Bass", "effects": ["Comp", "Chroma"], "at": 1}}
           {"id": 15, "do": "rename", "seen": {...}, "track": {"number": 3, "name": "Inst 3"}, "to": "Bass"}
-          {"id": 15, "do": "name marker", "seen": {...}, "from": "Marker 3", "to": "Chorus"}, for the one at the playhead
+          {"id": 15, "do": "name_marker", "seen": {...}, "from": "Marker 3", "to": "Chorus"}, for the one at the playhead
           {"id": 16, "do": "knobs", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}}; "effect": 0 in it for the first effect. "only": {"name": "Cutoff", "row": 12} for one knob, "row" if it was read before. "keep": true leaves the window open
           {"id": 17, "do": "turn", "seen": {...}, "track": "Bass", "knob": {"name": "Cutoff", "row": 12}, "to": 242}, then {"do": "shut", "seen": {...}, "track": "Bass", "drawn": true}
           {"id": 21, "do": "still", "seen": {...}, "track": "Bass", "knob": {"name": "Cutoff", "row": 12}} says how it stands in that same window
@@ -49,7 +49,7 @@ import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, 
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
 sys.dont_write_bytecode = True  # nothing appears beside this program
-import by_path, dialog, lanes, playhead, plug_in, presets, sends, slots
+import by_path, dialog, lanes, playhead, plug_in, presets, sends, slots, tracks_menu
 from menus import menus
 from windows import Halfway, Mac, Refused, Unread, Windows
 
@@ -223,11 +223,31 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-PRESSES = ("menu", "track", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "name marker", "turn", "send", "level")  # the orders after which something may have happened
+PRESSES = ("menu", "track", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "name_marker", "turn", "send", "level")  # the orders after which something may have happened
+
+
+NOT_LOGIC = ("check", "offer")  # these never ask Logic
 
 
 def answer(windows, order, greeters):
-    """What to say to one order about Logic's windows."""
+    """What to say to one order about Logic's windows. All of them come through here, so here Logic is kept in the background."""
+    if order["do"] in NOT_LOGIC:
+        return done(windows, order, greeters)
+    beside(lambda: windows.remember())
+    said = done(windows, order, greeters)
+    beside(lambda: windows.stay())
+    return said
+
+
+def beside(what):
+    """Does it, and prints what goes wrong: that must never cost anybody their answer."""
+    try:
+        what()
+    except Exception:
+        traceback.print_exc()
+
+
+def done(windows, order, greeters):
     try:
         if order["do"] == "check":
             return {"result": condition(windows.mac, greeters)}
@@ -281,7 +301,7 @@ def answer(windows, order, greeters):
             return {"result": slots.remove(windows, order["seen"], order["slot"])}
         if order["do"] == "rename":
             return {"result": slots.rename(windows, order["seen"], order["track"], order["to"])}
-        if order["do"] == "name marker":
+        if order["do"] == "name_marker":
             return {"result": slots.name_marker(windows, order["seen"], order["from"], order["to"])}
         if order["do"] in ("insert", "load", "add"):
             return {"result": getattr(slots, order["do"])(windows, order["seen"], order["slot"], order["item"])}
@@ -301,12 +321,12 @@ def answer(windows, order, greeters):
             return {"result": presets.offer(order["sound"], order["plug_in"], order["inside"], presets.PLACE, presets.OLDER)}
         if order["do"] == "menus":
             return {"result": menus(windows, order["seen"], order.get("only"))}
-        return {"result": windows.menu(order["path"], order["seen"])}
+        return {"result": tracks_menu.press(windows, order["path"], order["seen"])}
     except Halfway as why:
         return {"error": str(why)}
     except (Unread, Refused) as why:
         nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "path": "The file was not opened", "open": "Nothing was opened",
-                   "insert": "Nothing was chosen", "load": "Nothing was chosen", "add": "Nothing was chosen", "remove": "Nothing was chosen", "rename": "Nothing was changed", "name marker": "Nothing was changed", "turn": "Nothing was turned", "send": "Nothing was chosen", "level": "Nothing was turned"}.get(order["do"], "Nothing was pressed")
+                   "insert": "Nothing was chosen", "load": "Nothing was chosen", "add": "Nothing was chosen", "remove": "Nothing was chosen", "rename": "Nothing was changed", "name_marker": "Nothing was changed", "turn": "Nothing was turned", "send": "Nothing was chosen", "level": "Nothing was turned"}.get(order["do"], "Nothing was pressed")
         return {"error": f"{why}. {nothing}." if order["do"] in PRESSES else str(why)}
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()
@@ -361,7 +381,11 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
     def look():  # beside the MIDI, because Logic may take seconds to answer
         windows = Windows(mac, leaving.is_set)
         while not leaving.is_set():
-            order = orders.get()
+            try:
+                order = orders.get(timeout=0.3 if windows.watching() else None)
+            except queue.Empty:
+                beside(windows.stay)
+                continue
             tell(id=order["id"], **answer(windows, order, greeters))
 
     threading.Thread(target=look, daemon=True).start()

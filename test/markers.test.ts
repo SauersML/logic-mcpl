@@ -113,10 +113,8 @@ test("a save writes them into the song's file", async () => {
   await hangUp();
 });
 
-test('in the real Logic it waits until somebody has tried it there', async () => {
-  for (const [untried, there] of [['', false], ['markers', false], ['markers,read,playhead', true]] as const) {
-    const { offered, hangUp } = await together('mcpl', undefined, undefined, await onTheMac(untried));
-    assert.equal((await offered()).includes('logic_markers'), there, untried);
-    await hangUp();
-  }
+test('in the real Logic it is not there, also unlocked, until its Marker List can be read', async () => {
+  const { offered, hangUp } = await together('mcpl', undefined, undefined, await onTheMac('markers,read,playhead'));
+  assert.equal((await offered()).includes('logic_markers'), false);
+  await hangUp();
 });

@@ -8,7 +8,7 @@ import type { Strip } from './logic.js';
 
 const QUARTER = 960;
 
-/** In whole bars of the song. */
+/** In bars of the song. One that was cut inside a bar has only a part of it, in whole beats. */
 export interface SimRegion { name: string; bar: number; bars: number }
 /** `it` is what makes it this region: its place and its name may change, and another can have the same. */
 interface Lying extends SimRegion { on: Strip; it: object }
@@ -83,7 +83,7 @@ export class SimList {
     const tracks = this.tracks();
     const row = track === undefined ? undefined : tracks[track - 1];
     if (track !== undefined && !(row && this.inSight(row))) throw new Error(`the tracks area shows no row for track ${track}`);
-    return tracks.flatMap((on, i) => ((row ?? on) === on && this.inSight(on) ? this.lying(on) : []).map((one) => told(one, i + 1, this.picked.some((other) => same(other, one)))));
+    return tracks.flatMap((on, i) => ((row ?? on) === on && this.inSight(on) ? this.lying(on) : []).map((one) => told(one, i + 1, this.picked.some((other) => same(other, one)), this.count().bar)));
   }
 
   /** Its regions are selected along with a track [measured]. */
@@ -107,7 +107,7 @@ export class SimList {
 
   choose(region: Region): void {
     const tracks = this.tracks();
-    const fits = tracks.flatMap((on, i) => this.lying(on).filter((one) => matches(told(one, i + 1, false), region)));
+    const fits = tracks.flatMap((on, i) => this.lying(on).filter((one) => matches(told(one, i + 1, false, this.count().bar), region)));
     if (fits.length !== 1) throw new Error(`${fits.length ? 'More than one region is' : 'No region is'} where this one was seen. Nothing was pressed.`);
     if (!this.stiff) this.pick([...this.picked, ...fits]); // the others stay selected [guess]
   }
@@ -144,8 +144,12 @@ export class SimList {
   }
 }
 
-const bars = (bar: number) => `${bar} ${bar === 1 ? 'bar' : 'bars'}`; // [measured]
-const told = ({ name, bar, bars: long }: Lying, track: number, selected: boolean): Region => ({ name, start: bars(bar), end: bars(bar + long), track, selected });
+/** "1 bar", "71 bars" [measured]. "28 bars 3 beats" is said so of notes [measured], and of regions it is a [guess]. */
+const words = (bar: number, whole: number) => {
+  const full = Math.floor(bar), beats = Math.round(((bar - full) * whole) / QUARTER);
+  return `${full} ${full === 1 ? 'bar' : 'bars'}${beats ? ` ${beats + 1} beats` : ''}`;
+};
+const told = ({ name, bar, bars: long }: Lying, track: number, selected: boolean, whole: number): Region => ({ name, start: words(bar, whole), end: words(bar + long, whole), track, selected });
 const same = (one: Lying, other: Lying) => one.it === other.it && one.on === other.on;
 const matches = (one: Region, other: Region) => one.name === other.name && one.track === other.track && one.start === other.start && one.end === other.end;
 
