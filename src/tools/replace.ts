@@ -16,7 +16,7 @@ import type { Taking } from '../take-out.js';
 import { findTrack, quoted } from '../view.js';
 import { eventsIn, isPlaceholder, unlike, weave } from '../weave.js';
 import type { Region, UiWire } from '../wires.js';
-import { sameProject } from './add-track.js';
+import { LIST_CUT, sameProject } from './add-track.js';
 import { barsOf, canPlace, listed as listOf, notYet, placeRegion, reasonOf } from './place-part.js';
 import type { Placing } from './place-part.js';
 import { rangeOf } from './read-part.js';
@@ -61,7 +61,7 @@ export async function replaceBars({ part: text, bars: asked, number, name, their
     const drag = await dragInTheWay(ui, front);
     if (drag) throw new Error(drag);
     const list = await ui.tracks(front);
-    if (!list.all) throw new Error("The track list couldn't be read to its end");
+    if (!list.all) throw new Error(LIST_CUT);
     placing.saw?.(front, list, false);
     const track = findTrack({ transport: {}, tracks: list.tracks, allTracksSeen: true }, { number, name });
     const it = `track ${number} ${quoted(track.name ?? name, 60)}`;

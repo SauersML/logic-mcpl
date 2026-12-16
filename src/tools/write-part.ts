@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 import { backToRest } from '../curves.js';
 import type { Desk } from '../desk.js';
 import { canList } from '../event-list.js';
+import { notAtRest, unsaid } from '../logic.js';
 import type { Part, Session, Track, Transport } from '../logic.js';
 import { takeTrack } from '../midi-in.js';
 import type { Mixer } from '../mixer.js';
@@ -38,7 +39,7 @@ export type Timed = (bpm: number | undefined) => void;
 export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>, ours?: OurTracks): Promise<string> {
   if (part.notes.length === 0) throw new Error('The part has no notes. Nothing was done.');
   const { ui } = wires;
-  if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. Nothing was done.");
+  if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. logic_check says how the person can allow it. Nothing was done.");
   const why = notReady(desk.transport);
   if (why) throw new Error(`${why}. Nothing was done.`);
   const seen = await ui.front();
@@ -49,7 +50,7 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   if (listening) throw new Error(`${listening}. Nothing was done.`);
 
   const added = await addTrack(wires, cancelled, saw, mixer);
-  if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No note was played. Look at the track list before you try again, or there may be two.`);
+  if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No note was played. Look with logic_session before you try again, or there may be two.`);
   const { track } = added;
   const called = `track ${track.number}${track.name === undefined ? '' : ` ${quoted(track.name, 60)}`}`;
   const empty = (reason: string) => new Error(`${reason}. The new ${called} is there and empty; no note was played.`);
@@ -65,7 +66,7 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   if (!start.confirmed) throw empty("Logic didn't show that it went to bar 1");
   await desk.readyToRecord().catch(refused); // first, so that nothing waits between the list and the press
   const list = await ui.tracks(now).catch(refused);
-  if (!list.all) throw empty("The track list couldn't be read to its end");
+  if (!list.all) throw empty("The track list couldn't be read to its end"); // without "try again": that would make a second track
   const [selected, ...more] = list.tracks.filter((one) => one.selected);
   if (!selected || more.length || selected.number !== track.number || selected.name !== track.name) throw empty("It isn't the one selected track, so the notes would go elsewhere");
   const other = othersListening(list.tracks.filter((one) => one !== selected)) ?? withoutHeader(list) ?? notReady(desk.transport);
@@ -145,9 +146,10 @@ function reasonOf(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/\.?( Nothing was (done|pressed))?\.?$/, '');
 }
 
-function notReady({ state, cycle }: Transport): string | undefined {
-  if (state !== 'stopped') return state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
-  if (cycle !== false) return cycle ? 'Cycle is on, and the take would go round; turn it off first' : "Logic hasn't said whether cycle is on";
+function notReady(transport: Transport): string | undefined {
+  const { cycle } = transport, running = notAtRest(transport);
+  if (running) return running;
+  if (cycle !== false) return cycle ? 'Cycle is on, and the take would go round; turn it off with logic_transport first' : unsaid('cycle is on');
   return undefined;
 }
 
@@ -189,10 +191,7 @@ export function placePartTool(means: Placing): Tool {
     const fromBar1 = bar === undefined && !placing.ui.playhead;
     return inReach({ ...takeTrack(bytes, part, { fromBar1 }), ...(bar !== undefined && { from: bar }) });
   };
-  const running = () => {
-    const { state } = placing.desk.transport;
-    return state === 'stopped' ? undefined : state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
-  };
+  const running = () => notAtRest(placing.desk.transport);
   const aside = automationAside(placing, running);
   /** Logic calls a new track after its sound, like every other with that sound. While it is still empty, it gets the part's name. Without that the notes go in all the same, and `says` tells of it. */
   const named = async ({ number, name }: { number: number; name: string }, wanted: string | undefined, cancelled: AbortSignal): Promise<{ called: string; says?: string }> => {
@@ -255,7 +254,7 @@ export function placePartTool(means: Placing): Tool {
         const why = running() ?? await notYet(placing.ui);
         if (why) throw new Error(`${why}. Nothing was done.`);
         const added = await addTrack(placing, cancelled, placing.saw, placing.mixer);
-        if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No notes were written. Look at the track list before you try again, or there may be two.`);
+        if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No notes were written. Look with logic_session before you try again, or there may be two.`);
         const { number, name: given } = added.track;
         if (given === undefined) throw new Error(`Track ${number} is new and empty, but Logic doesn't say what it is called. No notes were written.`);
         const { called, says } = await named({ number, name: given }, wanted, cancelled);
