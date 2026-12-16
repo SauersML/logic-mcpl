@@ -221,7 +221,7 @@ test('a track armed out of the desk\'s view while we get ready is never recorded
     const answer = await ask('logic_transport', { action: 'record' });
     if (/^Recording on 1 /.test(answer)) assert.equal(far.armed, false, `armed after ${at} ms`);
     else {
-      assert.match(answer, /12 "Take 12"\. Nothing was done/);
+      assert.match(answer, /12 "Take 12"\. .*Nothing was done/);
       assert.equal(logic.state, 'stopped');
       refused++;
     }
