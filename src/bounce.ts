@@ -3,7 +3,7 @@
  * finished, and what it is like. It only looks at the disk. Who presses
  * "Bounce" in Logic, we or the person, makes no difference here.
  */
-import { readdir, stat } from 'node:fs/promises';
+import { mkdir, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { UnfinishedError, kindOf, loudnessOf, measure } from './sound.js';
 import type { Sound } from './sound.js';
@@ -31,6 +31,8 @@ export interface Disk {
   /** Missing if there is no such file. */
   look(path: string): Promise<{ size: number; changed: number } | undefined>;
   measure(path: string): Promise<Sound>;
+  /** Makes a folder, and those above it. */
+  make?(folder: string): Promise<void>;
 }
 
 export const disk: Disk = {
@@ -43,6 +45,7 @@ export const disk: Disk = {
     return found && { size: found.size, changed: found.mtimeMs };
   },
   measure,
+  make: async (folder) => { await mkdir(folder, { recursive: true }); },
 };
 
 /** Where a bounce will go. Nothing by that name was there when this was made. */

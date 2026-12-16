@@ -50,6 +50,15 @@ test('a name that is no file name is refused, and so is a folder that nobody can
   await assert.rejects(target('/no/such/folder', 'x'), /"\/no\/such\/folder" isn't there, so nobody can tell whether the name is taken\. Nothing was done\.$/);
 });
 
+test('on a real disk: a folder is made with those above it, and one that is there stays as it is', async () => {
+  const folder = join(await mkdtemp(join(tmpdir(), 'logic-mcpl-bounce-')), 'Logic', 'Bounces');
+  await assert.rejects(target(folder, 'x'), /isn't there/);
+  await disk.make!(folder);
+  await writeFile(join(folder, 'Old.wav'), 'x');
+  await disk.make!(folder);
+  assert.deepEqual(await disk.list(folder), ['Old.wav']);
+});
+
 test('it is done only when the file has stopped growing and is complete', async () => {
   const { clock, write, wait, measured } = folder(['Old one.wav']);
   for (let at = 5000; at <= 20_000; at += 1000) write('Porch Light.wav', at, at);
