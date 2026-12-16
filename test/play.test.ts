@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { messagesOf } from '../src/curves.js';
 import { parsePart } from '../src/notes.js';
 import { playPart, type OnTime } from '../src/play.js';
 import { SimLogic, type SimOptions } from '../src/sim/logic.js';
@@ -38,6 +39,33 @@ for (const tempo of [61.3, 120, 174]) {
     });
   });
 }
+
+test('swells, bends and the pedal land where they are written, each before its note', async () => {
+  const logic = new SimLogic({ tracks: ['Ours'] });
+  const { desk } = atTheDesk(logic);
+  await logic.clock.pass(300);
+  const part = parsePart('2-3 | D3 E3 _ _ |\n2-3 bend | 0 _ ~ 2 |\n2-3 expression | 40 ~ 100 ~ |\n2-3 pedal | down |');
+  logic.record();
+  await logic.clock.finish(playPart(part, logic.wires, (listener) => desk.onTime(listener), () => undefined), 60_000);
+  const { controls, notes } = logic.tracks[0]!;
+  const want = messagesOf(part);
+  assert.equal(controls.length, want.length);
+  for (const [i, { at, bytes }] of controls.entries()) {
+    assert.deepEqual(bytes, want[i]!.bytes);
+    assert.ok(Math.abs(at - 3840 - want[i]!.at) <= 4, `${bytes} at ${at}`);
+  }
+  assert.equal(notes.length, 4);
+});
+
+test('a pedal that is down when something happens comes up again', async () => {
+  const sent: string[] = [];
+  await record('1-4 | C3 |\n1-4 pedal | down |', {}, (logic, cancel) => {
+    const { send } = logic.wires.keys;
+    logic.wires.keys.send = (message) => { sent.push(String(message)); send(message); };
+    logic.clock.after(3000, () => cancel.abort());
+  });
+  assert.deepEqual(sent, ['176,64,127', '144,60,90', '128,60,0', '176,64,0']);
+});
 
 test('a part further on waits for its bar', async () => {
   const { result, notes } = await record('5 | C3 . . D3 |');
@@ -156,11 +184,12 @@ test('when this computer is busy, each message still says when it was meant to c
   const busy: Clock = { now: () => logic.clock.now(), after: (ms, run) => logic.clock.after(ms + (i++ % 3) * 20, run) };
   const sent: { at: number; meant?: number }[] = [];
   const keys: MidiWire = { ...logic.wires.keys, send: (_, meant) => sent.push({ at: logic.clock.now(), meant }) };
-  const part = parsePart('1-2 | C3 C3 C3 C3 C3 C3 C3 C3 |'); // each ends where the next begins
+  const part = parsePart('1-2 | C3 C3 C3 C3 C3 C3 C3 C3 |\n1-2 pedal | down |'); // each ends where the next begins
   const trembling: OnTime = (listener) => desk.onTime((shown, at) => listener(shown, at + Math.sin(7 * i++)));
   const { latestMs } = await logic.clock.finish(playPart(part, { keys, clock: busy }, trembling, () => undefined));
   assert.ok(latestMs > 15, `${latestMs}`);
-  const times = part.notes.flatMap(({ start, length }) => [start || 10, start + length]).sort((a, b) => a - b); // the first beat is 5 ms late on purpose
+  const all = [...part.notes.flatMap(({ start, length }) => [start, start + length]), ...messagesOf(part).map(({ at }) => at)];
+  const times = all.map((at) => at || 10).sort((a, b) => a - b); // the first beat is 5 ms late on purpose
   assert.equal(sent.length, times.length);
   sent.forEach(({ at, meant }, n) => {
     assert.ok(Math.abs(meant! - barOne - times[n]! / 1.92) < 4, `message ${n}: meant for ${meant! - barOne} ms`);

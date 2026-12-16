@@ -3,6 +3,7 @@
  * us the tempo, but the time display shows bars, beats and ticks. From a few
  * of those and when they came, we know where Logic is at any moment.
  */
+import { messagesOf, PEDAL_UP } from './curves.js';
 import type { Part } from './logic.js';
 import { checkPart } from './notes.js';
 import type { Wires } from './wires.js';
@@ -132,14 +133,19 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
   const beat = (QUARTER * 4) / unit;
   const bar = beats * beat;
   const origin = (part.from - 1) * bar;
-  const events = part.notes.flatMap(({ start, length, pitch, velocity }) => [
-    { at: origin + start, on: 1, bytes: [0x90, pitch, velocity] },
-    { at: origin + start + length, on: 0, bytes: [0x80, pitch, 0] }, // at the same tick, an end goes before a beginning
-  ]).sort((a, b) => a.at - b.at || a.on - b.on);
+  // At the same tick: first what ends, then what bends, then what begins.
+  const events = [
+    ...messagesOf(part).map(({ at, bytes }) => ({ at: origin + at, order: 1, bytes })),
+    ...part.notes.flatMap(({ start, length, pitch, velocity }) => [
+      { at: origin + start, order: 2, bytes: [0x90, pitch, velocity] },
+      { at: origin + start + length, order: 0, bytes: [0x80, pitch, 0] },
+    ]),
+  ].sort((a, b) => a.at - b.at || a.order - b.order);
   const end = Math.max(origin + part.bars * bar, events.at(-1)?.at ?? 0);
 
   const follower = new Follower();
   const held = new Set<number>();
+  let pedal = false;
   const began = clock.now();
   let heardAt = began;
   let jumped: Shown | undefined;
@@ -177,8 +183,8 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
 
   let latestMs = 0;
   try {
-    for (const { at, on, bytes } of events) {
-      const meant = await until(at, on && at === 0 ? NOT_EARLY : 0);
+    for (const { at, bytes } of events) {
+      const meant = await until(at, at === 0 ? NOT_EARLY : 0);
       const late = clock.now() - meant;
       if (readings) { // before the first note: in another division, every one would be in the wrong place
         const { sixteenths, instead } = countsIn(readings, beat, bar);
@@ -190,13 +196,15 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
       }
       latestMs = Math.max(latestMs, late);
       keys.send(Uint8Array.from(bytes), meant); // if we are late, Logic can still know where it belongs
-      if (on) held.add(bytes[1]!);
-      else held.delete(bytes[1]!);
+      if (bytes[0] === 0x90) held.add(bytes[1]!);
+      else if (bytes[0] === 0x80) held.delete(bytes[1]!);
+      else if (bytes[0] === PEDAL_UP[0] && bytes[1] === PEDAL_UP[1]) pedal = bytes[2]! > 0;
     }
     await until(end);
     return { bpm: Math.round(follower.bpm * 10) / 10, latestMs, furthest: Math.round(follower.furthest) };
   } finally {
     deaf();
     for (const pitch of held) keys.send(Uint8Array.of(0x80, pitch, 0));
+    if (pedal) keys.send(Uint8Array.from(PEDAL_UP));
   }
 }
