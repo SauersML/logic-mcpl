@@ -173,7 +173,7 @@ test('only the one question that we know is answered with yes', async () => {
   await empty.ask('logic_add_track');
   const { regions } = empty.logic.wires.ui!;
   empty.logic.tracks[1]!.regions.push({ name: 'Hidden', from: 1, to: 2 });
-  empty.logic.wires.ui!.regions = async (seen) => (await regions!(seen)).filter(({ name }) => name !== 'Hidden');
+  empty.logic.wires.ui!.regions = async (seen, number) => (await regions!(seen, number)).filter(({ name }) => name !== 'Hidden');
   assert.match(await empty.remove(2, 'Inst 3'), /We answered "Cancel", because .*somebody has worked on it\./);
   assert.equal(empty.names().length, 4);
   await empty.hangUp();
