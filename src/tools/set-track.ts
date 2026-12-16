@@ -9,7 +9,8 @@ interface Asked { number: number; name: string; select?: true; volumeDb?: number
 /** Says what Logic shows now. Throws if that isn't what was asked for. */
 type Step = [what: string, set: () => Promise<string>];
 
-export function setTrackTool(mixer: Mixer): Tool {
+/** `tell` gets what Logic has confirmed, as facts about the track. */
+export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { number: number }) => void = () => {}): Tool {
   return {
     name: 'logic_set_track',
     description: "Set one track's volume, pan, mute or solo, or select it, several at once if you like. Takes a few seconds for each. "
@@ -28,7 +29,7 @@ export function setTrackTool(mixer: Mixer): Tool {
     required: ['number', 'name'],
     run: async (asked: Asked, cancelled) => {
       const track = `Track ${asked.number} ${quoted(asked.name, 60)}`;
-      const steps = stepsFor(asked, mixer, cancelled);
+      const steps = stepsFor(asked, mixer, cancelled, (fact) => tell({ number: asked.number, ...fact }));
       if (steps.length === 0) throw new Error('Give at least one of select, volumeDb, pan, mute and solo. Nothing was done.');
       const said: string[] = [];
       for (const [i, [, set]] of steps.entries()) {
@@ -53,15 +54,39 @@ export function setTrackTool(mixer: Mixer): Tool {
 class Unsure extends Error {}
 
 /** A solo ends first and begins last: while one is on, the desk can't tell what is muted. */
-function stepsFor({ number, name, select, volumeDb, pan, mute, solo }: Asked, mixer: Mixer, cancelled: AbortSignal): Step[] {
+function stepsFor({ number, name, select, volumeDb, pan, mute, solo }: Asked, mixer: Mixer, cancelled: AbortSignal, tell: (fact: Partial<Track>) => void): Step[] {
   const which = { number, name, cancelled };
   const steps: Step[] = [];
-  const soloStep: Step = ['solo', async () => switched(await mixer.setSolo(which, solo!), 'solo', ['not soloed', 'soloed'])];
+  /** Passes the change on, once Logic has confirmed it. */
+  const told = <C extends Change<unknown>>(change: C, fact: Partial<Track>): C => {
+    if (change.confirmed) tell(fact);
+    return change;
+  };
+  const soloStep: Step = ['solo', async () => {
+    const change = await mixer.setSolo(which, solo!);
+    return switched(told(change, { solo: change.after }), 'solo', ['not soloed', 'soloed']);
+  }];
   if (select) steps.push(['select', async () => chosen(await mixer.select(which))]);
   if (solo === false) steps.push(soloStep);
-  if (volumeDb !== undefined) steps.push(['volume', async () => volume(await mixer.setVolume(which, volumeDb), volumeDb)]);
-  if (pan !== undefined) steps.push(['pan', async () => turned(await mixer.setPan(which, pan), pan)]);
-  if (mute !== undefined) steps.push(['mute', async () => switched(await mixer.setMute(which, mute), 'mute', ['not muted', 'muted'])]);
+  if (volumeDb !== undefined) {
+    steps.push(['volume', async () => {
+      const change = await mixer.setVolume(which, volumeDb);
+      const { after, about } = change;
+      return volume(told(change, { volumeDb: after ?? about, volumeAbout: after === undefined }), volumeDb);
+    }]);
+  }
+  if (pan !== undefined) {
+    steps.push(['pan', async () => {
+      const change = await mixer.setPan(which, pan);
+      return turned(told(change, { pan: change.after }), pan);
+    }]);
+  }
+  if (mute !== undefined) {
+    steps.push(['mute', async () => {
+      const change = await mixer.setMute(which, mute);
+      return switched(told(change, { mute: change.after }), 'mute', ['not muted', 'muted']);
+    }]);
+  }
   if (solo === true) steps.push(soloStep);
   return steps;
 }

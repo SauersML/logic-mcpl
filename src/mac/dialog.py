@@ -187,7 +187,7 @@ def choose(windows, button, called, wanted, unfold=None):
     # Another error says nothing: one such button gave an error, and its menu was open [measured].
     menu, items, item, why = None, [], None, ""
     try:
-        for _ in range(10):
+        for _ in range(20):
             windows.sleep(0.2)
             menu = menu_at(mac, button) or menu
             items = mac.get(menu, "AXChildren") or [] if menu else []
@@ -199,10 +199,18 @@ def choose(windows, button, called, wanted, unfold=None):
         items, item = [], None
     if item and not windows.leaving():
         return "unknown" if mac.press(item) else "pressed"
-    closed = menu and not mac.perform(menu, "AXCancel")
-    if not closed or not items:
+    if not menu or mac.perform(menu, "AXCancel") or not items or not gone(windows, button):
         return "unknown"
     raise Refused(f"{called} {why}" if why else "The client has left")
+
+
+def gone(windows, button):
+    """Whether its menu isn't there any more."""
+    windows.sleep(0.3)
+    try:
+        return not menu_at(windows.mac, button)
+    except Unread:
+        return False
 
 
 def plainly(mac, items, wanted):

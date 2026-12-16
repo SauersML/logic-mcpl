@@ -118,6 +118,7 @@ class CardboardMac:
 
     def perform(self, element, action):
         self.pressed.append(action)
+        element.get("shuts", lambda: None)()  # what a menu does with AXCancel
         return self.error
 
     def put(self, element, attribute, text):
@@ -133,6 +134,10 @@ class CardboardMac:
 
     def allowed(self):
         return MOOD != "blind"
+
+    def hand_over(self, pid, path):
+        self.pressed.append(f"{pid} gets {path}")
+        return self.error == 0
 
     def screen_locked(self):
         return self.locked

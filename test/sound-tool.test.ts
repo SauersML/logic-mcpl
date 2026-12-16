@@ -44,7 +44,7 @@ test('settings come from the disk, and what the person saved is found but never 
   assert.equal(ask('Kazoo'), `Sculpture has no setting called "Kazoo". Its folders: ${PLUCKED}, 09 Bowed Instruments, 14 Surround Synth.`);
   assert.doesNotMatch(ask('Big Harp') as string, /Secret/);
   assert.deepEqual(ask('Secret Harp'), { name: 'Secret Harp', place: [], own: true });
-  assert.deepEqual(readSettings(instrumentCalled('../Sculpture'), app, own), []);
+  assert.deepEqual(readSettings({ name: '../Sculpture' }, app, own), []);
   const sounds = settingsAsSounds(app);
   assert.deepEqual(sounds.filter(({ here }) => !here).map(({ name }) => name), ['Upright'], 'its recordings may be missing');
   assert.deepEqual(sounds.find(({ name }) => name === 'Solo Cello')!.place, ['Sculpture', '09 Bowed Instruments']);

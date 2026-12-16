@@ -2,7 +2,7 @@
 """logic-mcpl's hands and eyes on this Mac. Node can't open MIDI ports or look at windows by itself, so this does it.
 
 Started by wires.ts, not by a person. Needs Python 3.9 or newer and nothing to install. It opens no network
-connection, writes no file and starts no program.
+connection, writes no file and starts no program, except macOS's own /usr/bin/open to hand Logic a song.
 
 One JSON object on each line.
     in    {"to": "surface", "bytes": "905e7f", "at": 81234.5}
@@ -11,9 +11,10 @@ One JSON object on each line.
           {"id": 3, "do": "tracks", "seen": {what front answered}}
           {"id": 4, "do": "check"}
           {"id": 5, "do": "tempo", "seen": {what front answered}}
-          {"id": 6, "do": "regions", "seen": {what front answered}}
-          {"id": 7, "do": "strip", "seen": {what front answered}}
-          {"id": 8, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
+          {"id": 6, "do": "regions", "seen": {what front answered}, "track": 3}; without a track, those of all tracks
+          {"id": 7, "do": "open", "path": "/Music/A.logicx", "seen": {what front answered}}
+          {"id": 8, "do": "strip", "seen": {what front answered}}
+          {"id": 9, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
           {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
@@ -198,7 +199,7 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-PRESSES = ("menu", "change", "push", "pick", "insert", "load")  # the orders after which something may have happened
+PRESSES = ("menu", "change", "push", "pick", "open", "insert", "load")  # the orders after which something may have happened
 
 
 def answer(windows, order, greeters):
@@ -208,8 +209,10 @@ def answer(windows, order, greeters):
             return {"result": condition(windows.mac, greeters)}
         if order["do"] == "front":
             return {"result": windows.front()}
-        if order["do"] in ("tracks", "tempo", "regions"):
+        if order["do"] in ("tracks", "tempo"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
+        if order["do"] == "regions":
+            return {"result": windows.regions(order["seen"], order.get("track"))}
         if order["do"] == "controls":
             return {"result": dialog.controls(windows)}
         if order["do"] == "change":
@@ -218,13 +221,16 @@ def answer(windows, order, greeters):
             return {"result": dialog.push(windows, order["seen"], order["which"])}
         if order["do"] == "pick":
             return {"result": dialog.pick(windows, order["seen"], order["path"])}
+        if order["do"] == "open":
+            return {"result": windows.open(order["path"], order["seen"])}
         if order["do"] == "strip":
             return {"result": slots.look(windows, order["seen"])}
         if order["do"] in ("insert", "load"):
             return {"result": getattr(slots, order["do"])(windows, order["seen"], order["slot"], order["item"])}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
-        nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "insert": "Nothing was chosen", "load": "Nothing was chosen"}.get(order["do"], "Nothing was pressed")
+        nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "open": "Nothing was opened",
+                   "insert": "Nothing was chosen", "load": "Nothing was chosen"}.get(order["do"], "Nothing was pressed")
         return {"error": f"{why}. {nothing}." if order["do"] in PRESSES else str(why)}
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()

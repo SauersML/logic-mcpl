@@ -1,10 +1,10 @@
 """What helper.py works out by itself. mac.test.ts runs this; it needs no Mac."""
-import ctypes, os, struct, sys, threading, unittest
+import ctypes, os, struct, subprocess, sys, tempfile, threading, unittest
 
 sys.dont_write_bytecode = True
 from cardboard import CardboardMac, area, control_bar, header, helper, rail, region, song
 import dialog
-from windows import Refused, Unread, Windows
+from windows import Mac, Refused, Unread, Windows
 
 
 class Pieces(unittest.TestCase):
@@ -80,6 +80,16 @@ class Knocking(unittest.TestCase):
 
     def test_a_greeting_that_comes_as_we_close_does_not_count(self):
         self.assertEqual(self.knock(greets_at=2, late=True)[-1], "greeted")
+
+
+@unittest.skipUnless(sys.platform == "darwin", "asks macOS")
+class Programs(unittest.TestCase):
+    def test_which_program_has_a_number(self):
+        mac = Mac()
+        with subprocess.Popen(["/bin/sleep", "20"]) as child:
+            self.assertEqual(mac.program(child.pid), "/bin/sleep")
+            child.kill()
+        self.assertEqual(mac.program(2 ** 31 - 1), "")
 
 
 class Condition(unittest.TestCase):
@@ -225,6 +235,32 @@ class Looking(unittest.TestCase):
         self.gone = True
         self.refused("client has left")
 
+    def test_a_song_is_handed_over_once_and_on_the_same_terms(self):
+        with tempfile.TemporaryDirectory() as folder:
+            song, letter = f"{folder}/Night Bus.logicx", f"{folder}/letter.pdf"
+            for path in (song, letter):
+                open(path, "w").close()
+            self.assertEqual(self.windows.open(song, HOME), "pressed")
+            self.mac.error = 1
+            self.assertEqual(self.windows.open(song, HOME), "unknown")
+            self.assertEqual(self.mac.pressed, [f"77 gets {song}"] * 2)
+            self.mac.pressed.clear()
+            for path in (letter, f"{folder}/None.mid", "Night Bus.logicx", "-a", ""):
+                with self.assertRaisesRegex(Refused, "not the whole path"):
+                    self.windows.open(path, HOME)
+            with self.assertRaisesRegex(Refused, "not what was seen before .title"):
+                self.windows.open(song, {**HOME, "title": "Mine - Tracks"})
+            self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField"}
+            with self.assertRaisesRegex(Refused, "Someone is typing"):
+                self.windows.open(song, HOME)
+            self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXLayoutArea"}
+            self.gone = True
+            with self.assertRaisesRegex(Refused, "client has left"):
+                self.windows.open(song, HOME)
+            said = helper.answer(self.windows, {"do": "open", "path": song, "seen": HOME}, None)
+            self.assertEqual(said, {"error": "The client has left. Nothing was opened."})
+            self.assertEqual(self.mac.pressed, [])
+
 
 class Headers(unittest.TestCase):
     def setUp(self):
@@ -328,7 +364,7 @@ class Dialogs(unittest.TestCase):
         self.time += seconds
 
     def open_menu(self, *items):
-        self.kind["AXChildren"] = [{"AXRole": "AXMenu", "AXChildren": [
+        self.kind["AXChildren"] = [{"AXRole": "AXMenu", "shuts": lambda: self.kind.update(AXChildren=None), "AXChildren": [
             {"AXTitle": item, "AXEnabled": True, "does": lambda item=item: self.kind.update(AXValue=item, AXChildren=None)} for item in items or ("AIFF", "WAVE", "CAF")]}]
 
     def refused(self, why, do, *more):
@@ -669,6 +705,17 @@ class Song(unittest.TestCase):
             {"name": "Größe, “2” ", "start": "1 bar 3 beats", "end": "9 bars, 2 beats", "track": 3},
             {"name": "", "start": "9 bars", "end": "11 bars", "track": 3},
         ])
+
+    def test_the_regions_of_one_track(self):
+        self.window(area(("Bass", [region("one")]), ("Keys", []), ("Bass", [region("two"), region("three")])))
+        names = lambda number: [found["name"] for found in self.windows.regions(HOME, number)]
+        self.assertEqual([names(1), names(2), names(3)], [["one"], [], ["two", "three"]])
+        self.fails(lambda seen: self.windows.regions(seen, 4), "no row for track 4$")
+
+    def test_a_region_of_another_track_that_cannot_be_read_does_not_matter(self):
+        self.window(area(("Bass", [region("one")]), ("Keys", [{**region("odd"), "AXHelp": None}])))
+        self.assertEqual([found["name"] for found in self.windows.regions(HOME, 1)], ["one"])
+        self.fails(lambda seen: self.windows.regions(seen, 2), "as expected")
 
     def test_a_region_in_a_lane_without_a_track_is_still_told(self):
         lanes = area(("Bass", []))

@@ -11,10 +11,9 @@ SETTINGS = "Settings pop-up menu. Choose a plug-in setting. You can also save pl
 
 
 class Paper(CardboardMac):
-    """With menus that open and close, and buttons whose answer can be an error although they work."""
+    """With buttons whose answer can be an error although they work. AXCancel tells the truth."""
     def perform(self, element, action):
-        self.pressed.append(action)
-        element.get("shuts", lambda: None)()
+        super().perform(element, action)
         return 0
 
 
