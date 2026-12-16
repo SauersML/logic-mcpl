@@ -42,7 +42,7 @@ export interface Strip {
   notes: SimNote[];
   /** Controllers and bends that were recorded, in the order they came. That they are kept as notes are is a [guess]. */
   controls: { at: number; bytes: number[] }[];
-  /** How loud it gets in which bar, with its fader at 0. The output has its own; nothing is added up here. */
+  /** How loud it gets in which bar, with its fader at 0, besides its notes. The output has its own. */
   sounds: { bar: number; db: number }[];
 }
 
@@ -551,12 +551,19 @@ export class SimLogic {
     tick();
   }
 
+  /** A note is as loud as a tone in pretend.ts, and even a short one is seen. The output gets the loudest note; nothing is added up. */
   private hear(): void {
-    const now = Math.floor(this.position / this.bar) + 1;
+    const { position } = this;
+    const now = Math.floor(position / this.bar) + 1;
     const soloed = this.tracks.some((track) => track.solo);
+    let loudest = -Infinity;
     for (const one of [...this.tracks, this.stereoOut]) {
       if (one.mute || (soloed && !one.solo && this.isTrack(one))) continue;
-      for (const { bar, db } of one.sounds) if (bar === now) this.peaks.set(one, Math.max(this.peaks.get(one) ?? -Infinity, db + one.volumeDb));
+      const notes = one.notes.filter(({ at, length }) => at <= position && position < at + Math.max(length, 240));
+      const from = [...one.sounds.filter(({ bar }) => bar === now).map(({ db }) => db), ...notes.map(({ velocity }) => 20 * Math.log10(0.12 * velocity / 127)), ...(one === this.stereoOut ? [loudest] : [])];
+      const db = Math.max(...from) + one.volumeDb;
+      if (this.isTrack(one)) loudest = Math.max(loudest, db);
+      if (db > -Infinity) this.peaks.set(one, Math.max(this.peaks.get(one) ?? -Infinity, db));
     }
   }
 

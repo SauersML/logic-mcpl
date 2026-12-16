@@ -44,8 +44,8 @@ test('it plays to the end of the bar, stops, and says what clipped and what was 
   const { logic, play, heard, hangUp } = await setUp();
   const began = logic.clock.now();
   const answer = await play(4);
-  assert.match(answer, /^Played bars 1-4 and stopped\. The playhead is at "5 1 1 \d+" now\. /);
-  assert.equal(answer.replace(/ The playhead is at "[\d ]+" now\./, ''), [
+  assert.match(answer, /^Played bars 1-4 and stopped\. The playhead is at "5 1 1 \d+" now, so the beginning of bar 5 counts too\. /);
+  assert.equal(answer.replace(/ The playhead is at "[\d ]+" now, so the beginning of bar 5 counts too\./, ''), [
     'Played bars 1-4 and stopped. Clipped: 2 "Deluxe Classic" +0.4, "Stereo Out" +1.2. Silent: 3 "Deluxe Classic", 4 "Voice" (muted).',
     '',
     'Peaks in dB, as they stand in the Mixer:',
@@ -67,13 +67,21 @@ test('it can begin at any bar, and then tells only what was in those', async () 
   const { logic, play, hangUp } = await setUp();
   const began = logic.clock.now();
   const answer = await play(5, 4);
-  assert.match(answer, /^Played bars 4-5 and stopped\. The playhead is at "6 1 1 \d+" now\. Clipped: "Stereo Out" \+1\.2\. .*\n {2}2 {2}"Deluxe Classic" {2}-20\.0\n/s);
+  assert.match(answer, /^Played bars 4-5 and stopped\. The playhead is at "6 1 1 \d+" now, so the beginning of bar 6 counts too\. Clipped: "Stereo Out" \+1\.2\. .*\n {2}2 {2}"Deluxe Classic" {2}-20\.0\n/s);
   assert.ok(logic.clock.now() - began < 6000, 'two bars take four seconds');
   assert.match(await play(4, 4), /^Played bar 4 and stopped\./);
   assert.match(await play(3, 4), /^lastBar 3 comes before firstBar 4\. Nothing was played\.$/);
   logic.wires.ui!.playhead = async () => 'unknown';
   assert.match(await play(5, 3), /^Logic didn't show that it went to bar 3\. Nothing was played\.$/);
   assert.equal(logic.state, 'stopped');
+  await hangUp();
+});
+
+test('in the simulated Logic written notes can be heard, too', async () => {
+  const { logic, play, hangUp } = await setUp({ tracks: [{ name: 'Bass', volumeDb: -6, notes: [{ at: 3840 + 960, length: 60, pitch: 40, velocity: 127 }] }, 'Keys'] });
+  logic.stereoOut.sounds = [];
+  assert.match(await play(1), /Silent: 1 "Bass", 2 "Keys", "Stereo Out"\./);
+  assert.match(await play(2), /Silent: 2 "Keys"\.\n\n.*\n {2}1 {2}"Bass" +-24\.4\n.*\n {5}"Stereo Out" +-24\.4$/);
   await hangUp();
 });
 

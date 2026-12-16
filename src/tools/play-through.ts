@@ -130,7 +130,9 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
       if (why === 'cancelled') throw new Error(`Cancelled in bar ${bar}, and stopped.`);
 
       const { position } = desk.transport;
-      const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now.`;
+      // Stop comes a moment after the bar line, and a first note there may be the loudest of all.
+      const over = position?.startsWith(`${lastBar + 1} `) ? `, so the beginning of bar ${lastBar + 1} counts too` : '';
+      const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now${over}.`;
       const part = why === 'stopped' ? `Only in part: it was stopped in bar ${bar}, not by this call.` : why === 'still' ? `Only in part: Logic's clock stood still in bar ${bar}, so we stopped it.` : '';
       const played = `${part || `Played bar${lastBar === firstBar ? ` ${lastBar}` : `s ${firstBar}-${lastBar}`} and stopped.`}${playhead}`;
       const heard = await levels(home).catch((error) => { throw new Error(`${played} The levels can't be read: ${reasonOf(error)}.`); });
