@@ -81,9 +81,33 @@ test('chords have names, and black keys the ones of the key', () => {
     '1 | A2 G#2 {Am} {E}:100 |', // A minor, with its leading note
     '1 | E3 B3 D#3 G3 |\n2 | A3 C4 B3 D#4 |', // E minor, also without its F#
     '1 | (C2 G2) (C3 E3 G3) (C2 E2 G2 Bb4) . |', // two notes, an octave higher, one more on top
+    '1 | {D} {A} {F#} {Bm} |\n2 | {Gm} {D} _ _ |', // D major: the same key is A# in one bar and Bb in the next
+    '1 | {Em} (D#2 A2 G3) {C} (D#2 A2) |', // a B7 without its B
+    '1 | {C} {G7} {Fm} {C} |\n2 | {C} {E} {Am} {Bb} |\n3 | {B7} {Em} {Ab} {C} |',
   ]) assert.equal(back(text), text);
   assert.equal(back('1 | (C2:80 E2 G2) |'), '1 | (C2:80 E2 G2) |');
   assert.equal(printPart(parsePart('1 | {Bbmaj7} |'), { flats: false }), '1 | {A#maj7} |');
+});
+
+test('a waltz comes back as its helper wrote it, all of it or only its end', () => {
+  const guitar = `time 3/4
+vel 38
+14 | Bb1:52 G2 D3:41 G3:46 D3 G2:34 |
+15 | A1:50 A2:37 D3:40 F#3:43 D3:37 A2:33 |
+16 | B1:48 A2:35 D#3:39 F#3:42 D#3:36 A2:32 |
+17 | {A}~22 (A2 C#3 F#3)~22 (A2 D3 F#3):34 |
+18 | (D2 A2 D3 F#3)~90 |
+14-16 pedal | down |
+17 pedal | down _ down |
+18 pedal | down |`;
+  // The pedal is up before bar 14, or goes down with each bar before, too.
+  for (const pedal of ['', '11-13 pedal | down |\n']) {
+    const part = parsePart(`time 3/4\nvel 38\n11-13 | D2 A2 D3 F#3 D3 A2 |\n${pedal}${guitar.split('\n').slice(2).join('\n')}`), below = dice(5);
+    // Played in live, each note a tick late or not, and the pedal a tick late.
+    const track = { notes: part.notes.map((n) => ({ ...n, start: n.start + below(2) })), messages: messagesOf(part).map((m) => ({ ...m, at: m.at + 1 })) };
+    const { text } = textOf(heardIn(track, 3 * 2880, { from: 14, bars: 5, time: '3/4' }), {}, 12);
+    assert.equal(text.replace(/~2[1-3]/g, '~22').replace(/~(89|91)/g, '~90'), guitar);
+  }
 });
 
 test('a rolled chord comes back as one', () => {
