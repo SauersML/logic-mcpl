@@ -90,7 +90,7 @@ test('nothing is touched if the wish can\'t be granted, or Logic is busy', async
     assert.match(await ask('logic_new_song', { ...HARD, name: 'New', ...wish }), why);
     assert.deepEqual([songs.files.size, songs.pressed, logic.tracks.length, logic.front.dialog], [2, [], 2, null]);
   };
-  await refused({ name: 'goes hard' }, /^There is a "Goes Hard\.logicx" already in "\/Music\/Logic"\. Take another name\. Nothing was done\.$/);
+  await refused({ name: 'goes hard' }, /^There is a "Goes Hard\.logicx" already in "\/Music\/Logic"\. Take another name, like "goes hard 2"\. Nothing was done\.$/);
   await refused({ name: 'New.logicx' }, /^Leave the ending of the name away, Logic adds it\. Nothing was done\.$/);
   await refused({ name: 'a/b' }, /^"a\/b" can't be the file's name: .*Nothing was done\.$/);
   await refused({ time: '4/5' }, /^"4\/5" is not a time signature\. Write it like 4\/4 or 6\/8\. Nothing was done\.$/);
