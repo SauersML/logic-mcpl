@@ -49,6 +49,49 @@ test('a new song shows where it slows down, and says that this is from its file'
   await hangUp();
 });
 
+test('automation steps aside for a look, once for each, and is there again', async () => {
+  const { ask, hangUp, logic } = await together('mcpl', { tracks: ['Strings', 'Piano'] });
+  const ui = logic.wires.ui!, pane = ui.pane!, pressed: boolean[] = [];
+  ui.pane = (seen, which, shown) => { pressed.push(shown); return pane(seen, which, shown); };
+  logic.scores.push({ name: 'Melody', bar: 1, bars: 4, on: logic.tracks[1]! });
+  logic.show(); await logic.clock.pass(5000);
+  assert.match(await ask('logic_look'), /2 "Piano" +\[===/);
+  assert.deepEqual(pressed, [], 'nothing is in the way');
+
+  logic.automation.shown = true;
+  assert.match(await ask('logic_look'), /2 "Piano" +\[===/);
+  assert.deepEqual([pressed.splice(0), logic.automation.shown], [[false, true], true]);
+  const both = await Promise.all([ask('logic_look'), ask('logic_look', { track: 2 })]);
+  assert.match(both[0]!, /2 "Piano" +\[===/);
+  assert.match(both[1]!, /regions: "Melody" bars 1-4/);
+  assert.deepEqual([pressed.splice(0), logic.automation.shown], [[false, true, false, true], true], 'one after the other');
+
+  const front = ui.front.bind(ui), dialog = 'Save changes?';
+  ui.front = async () => ({ ...await front(), dialog });
+  assert.match(await ask('logic_look'), /^The regions can't be seen: Logic shows a dialog, "Save changes\?"/);
+  assert.deepEqual([pressed, logic.automation.shown], [[], true]);
+  ui.front = front;
+  await hangUp();
+});
+
+test('a look takes nothing away from a tool that is at work', async () => {
+  const { ask, hangUp, logic } = await together('mcpl', { tracks: ['Strings', 'Piano'] });
+  const ui = logic.wires.ui!, pane = ui.pane!, pressed: boolean[] = [];
+  logic.show(); await logic.clock.pass(5000);
+  logic.automation.shown = true;
+  let looked: string | undefined;
+  ui.pane = async (seen, which, shown) => {
+    pressed.push(shown);
+    void ask('logic_look').then((said) => { looked = said; });
+    for (let ms = 0; ms < 1000 && !looked; ms++) await new Promise<void>((go) => { logic.clock.after(1, go); });
+    return pane(seen, which, shown);
+  };
+  await ask('logic_show', { what: 'mixer' });
+  assert.match(looked!, /^The regions can't be seen: Automation is shown over the tracks, and then Logic doesn't tell what lies there\. Nothing was done\.$/);
+  assert.deepEqual([pressed, logic.automation.shown], [[true], true]);
+  await hangUp();
+});
+
 test('one track is a picture of what could be seen of it', async () => {
   const { ask, hangUp } = await studio(() => WALTZ);
   assert.equal(await ask('logic_look', { track: 2, name: 'nylon' }), [

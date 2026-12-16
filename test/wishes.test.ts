@@ -7,11 +7,11 @@ type Words = (place: number) => string;
 const hertz: Words = (place) => { const hz = 20 * 1000 ** place; return hz < 1000 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(2)} kHz`; };
 const row = (...words: string[]): Words => (place) => words[Math.min(words.length - 1, Math.floor(place * words.length))]!;
 
-/** A knob with so many steps, and every place it was turned to. */
-function knob(shows: Words, place: number, steps = 1000) {
+/** A knob with so many steps, and every place it was turned to. `told`: the steps it seems to have, or none. */
+function knob(shows: Words, place: number, steps = 1000, told: number | undefined = steps) {
   const turns: number[] = [], stand = (at: number): Stand => ({ place: at, shows: shows(at) });
   return { turns, wish: (wish: string, turn?: (at: number, turns: number[]) => Stand | undefined, cancelled?: AbortSignal): Promise<Fulfilled<Stand>> => fulfil({
-    now: stand(place), step: 1 / steps,
+    now: stand(place), ...told && { step: 1 / told },
     async turn(there) {
       const at = Math.round(there * steps) / steps;
       turns.push(at);
@@ -50,6 +50,20 @@ test('Output Volume as it was measured, with its 84 steps', async () => {
   assert.deepEqual((await down.wish('-11 dB')).after, { place: 38 / 84, shows: '-11.0 dB' });
   const near = await knob(volume, 47 / 84, 84).wish('-12 dB'); // there is -11.0 and -12.8
   assert.deepEqual([near.done, near.back, near.after?.shows], [false, undefined, '-12.8 dB']);
+});
+
+test('a knob without steps, wherever it stands, and one whose steps nobody knew', async () => {
+  const cents: Words = (place) => `${(place * 16384).toFixed(3)} ct`;
+  for (const from of [5000, 5000.1, 5000.4, 5000.5, 5000.9]) for (const wish of [-2.2, -1.2, -0.8, 0.7, 1.2]) {
+    const { turns, wish: to } = knob(cents, from / 16384, 2 ** 40, 0);
+    assert.equal((await to(`${(from + wish).toFixed(3)} ct`)).done, true, `${wish} from ${from}`);
+    assert.ok(turns.length <= 30, `${wish} from ${from} took ${turns.length} turns`);
+  }
+  const pitch: Words = (place) => `${(place * 48 - 24).toFixed(1)} st`; // from -24 to 24, and it stands at 0: that looks like 48 whole steps
+  assert.equal((await knob(pitch, 0.5, 2 ** 40, 48).wish('3.4 st')).after?.shows, '3.4 st');
+  const hidden = knob((place) => `${Math.round(place * 20) * 3} dB`, 0.33, 20, 0), { done, after, back } = await hidden.wish('26 dB');
+  assert.deepEqual([done, after?.shows, back], [false, '27 dB', undefined]);
+  assert.ok(hidden.turns.length <= 20, `${hidden.turns.length} turns until it was clear that there is nothing between 24 and 27 dB`);
 });
 
 test('what a knob does not have', async () => {

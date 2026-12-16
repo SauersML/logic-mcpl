@@ -67,6 +67,9 @@ export function openPatinaTool({ ui, knobs, clock, session, refresh, folder, dis
   /** logic_automate shows automation, and the person is to see its lines at the end. Before each look at the regions it has to go. */
   const aside = automationAside({ ui, clock }, () => (session().transport.state === 'stopped' ? undefined : 'Logic is running'));
 
+  /** Our own older sounds that had to make room in this call. */
+  let replaced: string[] = [];
+
   /** What is in front, if it is this song and Logic may be touched. */
   const calm = async (home: string, cancelled: AbortSignal): Promise<Front> => {
     if (cancelled.aborted) throw new Error('Cancelled');
@@ -141,7 +144,8 @@ export function openPatinaTool({ ui, knobs, clock, session, refresh, folder, dis
     const drawn: Lane[] = [], kept: Lane[] = [], without: string[] = [], again: string[] = [];
     if (isPlayed(track)) {
       if (!full) {
-        const { makerName, name: plugIn } = track.plugIn, place = await ui.offer(track.sound, track.plugIn, song.name);
+        const { makerName, name: plugIn } = track.plugIn, { place, older } = await ui.offer(track.sound, track.plugIn, song.name);
+        if (older) replaced.push(`The sound ${quoted(place.at(-1)!, 60)} was put there anew, and the older one of ours is kept as ${quoted(older, 300)}.`);
         // What Logic puts into a new track may go, and an earlier try with the same plug-in. Anything else is somebody's.
         const { instrument } = await ui.strip.look(await calm(home, cancelled)), replaces = !mine.length && instrument === GIVEN ? GIVEN : plugIn;
         await use('logic_sound', { track: seat.number, name: seat.name, sound: ['AU Instruments', makerName, plugIn, ...place].join(' > '), replaces }, cancelled);
@@ -224,6 +228,7 @@ export function openPatinaTool({ ui, knobs, clock, session, refresh, folder, dis
     required: ['path'],
     run: ({ path, goOn }: { path: string; goOn?: boolean }, cancelled) => aside.during(async () => {
       const refuse = (why: string): never => { throw new Error(`${why}. Nothing was done.`); };
+      replaced = [];
       const song = await read(path).catch((error) => refuse(`${quoted(path, 300)} can't be laid out: ${reasonOf(error)}`));
       const home = join(folder, `${song.name}.logicx`), called = quoted(song.name, 100);
       const front = await ui.front().catch((error) => refuse(reasonOf(error)));
@@ -244,7 +249,7 @@ export function openPatinaTool({ ui, knobs, clock, session, refresh, folder, dis
           const names = (some: PatinaTrack[]) => some.map(({ name }) => quoted(name, 60)).join(', ');
           const [ready, later] = [song.tracks.slice(0, done.length), song.tracks.slice(done.length + 1)], why = reasonOf(error);
           throw new Error(`Only in part: ${called} is open in Logic. ${ready.length ? `Finished and saved: ${names(ready)}` : 'None of its tracks is finished'}. It stopped at ${quoted(track.name, 60)}: ${why}. `
-            + `${later.length ? `Not begun: ${names(later)}. ` : ''}${/^Unknown|still may|may still/.test(why) ? 'That may still come, so look first. Then' : 'Once nothing is in the way,'} call this again with the same path, and it goes on from there.`);
+            + `${later.length ? `Not begun: ${names(later)}. ` : ''}${/^Unknown|still may|may still/.test(why) ? 'That may still come, so look first. Then' : 'Once nothing is in the way,'} call this again with the same path, and it goes on from there.${replaced.map((one) => ` ${one}`).join('')}`);
         }
       }
       const { tracks, holding } = await survey(home, cancelled).catch(() => ({ tracks: [] as Seat[], holding: () => [] as number[] }));
@@ -253,6 +258,7 @@ export function openPatinaTool({ ui, knobs, clock, session, refresh, folder, dis
       return [
         made ?? `${called} was open already, with ${done.filter(({ fresh }) => !fresh).length} of these tracks in it.`,
         `All ${song.tracks.length} tracks of Patina's song are in it now, and it is saved. Nobody has listened to it.`,
+        ...replaced,
         ...empty.map(({ number, name }) => `Track ${number} ${quoted(name, 60)} is empty and not from Patina, perhaps left from a try that failed. The person can delete it.`), '',
         ...done.map(({ said }) => said), ...(song.leftOut.length ? ['', `Left out of the whole song: ${song.leftOut.map((one) => quoted(one, 120)).join(', ')}.`] : []),
       ].join('\n');

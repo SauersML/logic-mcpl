@@ -311,7 +311,7 @@ export class SimLogic {
         offer: async (sound, { name }, song) => {
           const place = ['logic-mcpl', song, basename(sound, '.aupreset')];
           this.slots.offer(name, place.join(' > '));
-          return place;
+          return { place };
         },
         open: async (path, seen) => {
           this.mustBeInFront(seen);

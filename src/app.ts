@@ -169,7 +169,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(join(homedir(), 'Music/Logic/logic-mcpl parts')), read: parts.read ?? ((path) => readFile(path)), lookAt, saw }) : writePartTool(wires, desk, session, saw, timed, mixer),
     findTool(texts, server, sounds),
   );
-  if (wires.ui?.regions) server.add(lookTool(wires.ui, session, lookAt, look, songs.shelf));
+  if (wires.ui?.regions) server.add(lookTool({ ui: wires.ui, clock, server }, session, lookAt, look, songs.shelf));
   const left = new AbortController();
   if (wires.ui?.dialog) {
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');

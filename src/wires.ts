@@ -137,9 +137,10 @@ export interface UiWire {
   /**
    * Puts a sound where the plug-in's own menu offers it, and says where in that
    * menu it is. Nothing happens in the song, and Logic isn't asked. Rejects,
-   * saying why, if nothing was put there. A second time is no harm.
+   * saying why, if nothing was put there. A second time is no harm. `older`: an
+   * earlier sound of ours had to make room, and this file is it now.
    */
-  offer?(sound: string, plugIn: { name: string }, song: string): Promise<string[]>;
+  offer?(sound: string, plugIn: { name: string }, song: string): Promise<Offered>;
   /** Missing in the real Logic. */
   understudy?: Understudy;
   /** Missing where the slots of a channel strip can't be reached yet. */
@@ -287,6 +288,8 @@ export interface MenuItem {
   /** Its shortcut, such as "⌥⌘S". People can change them. */
   keys?: string;
 }
+
+export interface Offered { place: string[]; older?: string }
 
 /** What is written on the selected track. */
 export interface Marks {
