@@ -15,10 +15,15 @@ const LASTS_MS = 150;
 
 /** Guess. A fader that moved this recently may still be in somebody's hand. */
 const RESTING_MS = 500;
+/** Guess. After this long, what we pressed for may as well be somebody else's doing. */
+const OURS_MS = 5000;
 
 type Button = 'play' | 'stop' | 'cycle' | 'click';
 /** These undo each other, so while one is unanswered the other can't be trusted either. */
 const MOVES: Button[] = ['play', 'stop'];
+
+type Field = keyof Transport;
+const FIELDS: Field[] = ['state', 'position', 'cycle', 'click'];
 
 export class Desk {
   private last: Promise<unknown> = Promise.resolve();
@@ -28,10 +33,19 @@ export class Desk {
   /** When a fader last moved without us, by strip. */
   private readonly moved = new Map<number, number>();
 
+  private readonly listeners: ((seen: Partial<Transport>, ours: boolean) => void)[] = [];
+  private seen: Transport = {};
+  private told: Transport = {};
+  /** Stops the timer that waits for a field to be still. */
+  private readonly settling = new Map<Field, () => void>();
+  /** What we last pressed for. */
+  private readonly asked = new Map<Field, { value: unknown; until: number }>();
+
   constructor(private readonly surface: MackieSurface, private readonly clock: Clock) {
     surface.onHeard((heard, ours) => {
       if (heard.kind === 'fader' && !ours) this.moved.set(heard.strip, clock.now());
       for (const look of [...this.waiting]) look();
+      this.follow();
     });
   }
 
@@ -42,6 +56,17 @@ export class Desk {
       cycle: this.surface.isLit('cycle'),
       click: this.surface.isLit('click'),
     };
+  }
+
+  /**
+   * Called with each thing that changed in the transport, once it has been
+   * still for a moment: Logic sends its lights one by one. `undefined` means
+   * that we no longer know. The position is unknown while it moves; ask
+   * `transport` for it then. `ours` means that we pressed for exactly this. If
+   * not, it need not be a person: a song also stops at its end.
+   */
+  onTransport(listener: (seen: Partial<Transport>, ours: boolean) => void): void {
+    this.listeners.push(listener);
   }
 
   /** Does nothing if it is playing: a second press would jump back to where playback started (seen in Logic 13). */
@@ -125,6 +150,8 @@ export class Desk {
       if (before === wanted) return { before, after: before, confirmed: true };
 
       const lit = this.surface.isLit(button);
+      const field = button === 'cycle' || button === 'click' ? button : 'state';
+      this.asked.set(field, { value: wanted, until: this.clock.now() + OURS_MS });
       this.surface.press(button);
       const confirmed = await this.shown(() => read() === wanted);
       if (!confirmed) void this.awaitAnswer(button, lit);
@@ -138,6 +165,27 @@ export class Desk {
     let answered = false;
     while (!answered) answered = await this.shown(() => this.surface.isLit(button) === !lit, Infinity);
     this.unanswered.delete(button);
+  }
+
+  private follow(): void {
+    const now = this.transport;
+    for (const field of FIELDS) {
+      if (now[field] === this.seen[field]) continue;
+      this.settling.get(field)?.();
+      this.settling.set(field, this.clock.after(LASTS_MS, () => this.tell(field, now[field])));
+      if (field === 'position') this.tell(field, undefined);
+    }
+    this.seen = now;
+  }
+
+  private tell(field: Field, value: Transport[Field]): void {
+    if (this.told[field] === value) return;
+    const seen = { [field]: value } as Partial<Transport>;
+    this.told = { ...this.told, ...seen };
+    const asked = this.asked.get(field);
+    const ours = asked !== undefined && asked.value === value && this.clock.now() <= asked.until;
+    if (value !== undefined) this.asked.delete(field);
+    for (const listener of this.listeners) listener(seen, ours);
   }
 
   /** Tool calls can overlap; the desk has one pair of hands. */
