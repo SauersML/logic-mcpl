@@ -218,7 +218,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
         const line = { track: seat.number, name: seat.name, what: lane.knob, ...(!lane.on && { plugin: track.plugIn.name }), curve: lineText(withinReach(lane), song.frame.time), ...(lane.points.length > SHORT && { canWait: true }) };
         const call = `logic_automate ${JSON.stringify(line)}`, key = keyOf(lane);
         try {
-          await use('logic_automate', { ...line, keep: true }, cancelled); // an agent may have made it better since
+          await use('logic_automate', { ...line }, cancelled);
           drawn.push(lane);
           halves.delete(key);
           if (isVolume(lane) && lane.points.some(([, db]) => db > HIGHEST)) without.push(`its volume above ${HIGHEST} dB, because Logic's fader ends there`);

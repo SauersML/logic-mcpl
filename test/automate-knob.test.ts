@@ -294,7 +294,7 @@ test('a knob may follow its line late, and an old point is seen all the same', a
     const now = await still(...what);
     return last = last && logic.clock.now() - jumped < 1000 ? last : now;
   };
-  assert.match(await draw('1 420 Hz ~ 4 900 Hz', { keep: true }), /moves already where you want to draw: 0\.42 kHz at 1\.1, 2 kHz at 4\.1\. .* Nothing was drawn/);
+  assert.match(await draw('1 420 Hz ~ 4 900 Hz'), /moves already where you want to draw: 0\.42 kHz at 1\.1, 2 kHz at 4\.1\. .* Nothing was drawn/);
   assert.deepEqual(line(), old);
   await hangUp();
 });
@@ -375,24 +375,6 @@ test("Retro Synth's volume goes in the whole steps it has, and nothing else move
   assert.match(said, /"Oscillator 1 Shape \(knob 1\)": 0\.000 \(0 % of its range\)\n"Oscillator 1 Shape \(knob 2\)": 0\.400 \(40 % of its range\)\n/);
   assert.match(await ask('logic_plugin', { track: 1, name: 'Lead', plugin: 'Comp' }), /"Output Volume": 10 \(12 % of its range\)$/m);
   await hangUp();
-});
-
-test("a knob's line is drawn anew with one window, and its old corners lie on the new way", async () => {
-  const { count, line, draw, hangUp } = await pad();
-  await draw(FOUR);
-  const said = await draw('1 420 Hz ~ 4 3.36 kHz');
-  assert.match(said, /Before, the line there was: 1\.1 0\.42 kHz ~ 2\.1 2 kHz ~ 3\.1 0\.42 kHz ~ 4\.1 2 kHz, and stays there to the end of the song\. To have it back, draw that again\./);
-  assert.doesNotMatch(said, /nearest places/, 'nobody has asked for the values between');
-  assert.deepEqual([line(), count.opened], [[[1, '420 Hz'], [2, '840 Hz'], [3, '1.7 kHz'], [4, '3.4 kHz']], 2]);
-  await hangUp();
-});
-
-test('of a new point for an old corner nobody hears which place is nearest', async () => {
-  const { line, drawn } = await studio(undefined, 1000);
-  await line({ curve: '9 100 Hz ~ 11 640 Hz ~ 13 100 Hz' });
-  const said = await line({ curve: '9 100 Hz ~ 13 640 Hz' });
-  assert.deepEqual(drawn().filter(([bar]) => bar === 11), [[11, '252 Hz']], 'halfway in pitch, that is 253 Hz');
-  assert.doesNotMatch(said, /252/);
 });
 
 test('a straight line goes evenly in the lane, not in numbers', () => {

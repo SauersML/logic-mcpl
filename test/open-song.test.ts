@@ -41,8 +41,8 @@ test('a song of ours is closed and opened anew: all that was saved is there, and
   assert.deepEqual([song(), points()], before);
   assert.deepEqual(before[1], [[1, -12], [3, -3], [5, -9]]);
 
-  assert.match(await draw('1 -10 ~ 3 -2 ~ 5 -8'), /Before, the line there was: /, 'so a line can still be corrected');
-  assert.deepEqual(points(), [[1, -10], [3, -2], [5, -8]]);
+  assert.match(await draw('1 -10 ~ 3 -2 ~ 5 -8'), /moves already .* It is our own line\. /, 'so it is still known whose line that is');
+  assert.deepEqual(points(), before[1]);
   assert.match(await ask('logic_remove_part', { track: 2, name: song()[1]![0] }), /Nothing was done|undo|taken/i);
   await hangUp();
 });

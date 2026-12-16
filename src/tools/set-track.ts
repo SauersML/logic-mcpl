@@ -58,7 +58,7 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
 
 /** Nobody would hear the change, and look for the mistake somewhere else. */
 const goesBack = (what: string) => `logic_automate has drawn a line for its ${what}: when the song plays, that counts, and not what was set now. `
-  + "To change that, write those bars anew with logic_automate. To be rid of the line, the person can take its points out, in Logic's Mix menu or by hand on the track.";
+  + "To change that or to be rid of the line, the person can take its points out, in Logic's Mix menu or by hand on the track. Then logic_automate can draw it anew.";
 
 const mayGoBack = (what: string) => `logic_automate has drawn a line for its ${what}. It may be gone by now, but if it is still there, it counts when the song plays, and not what was set now.`;
 

@@ -61,7 +61,7 @@ test('a line that may have been taken back only may be followed, until it is dra
   assert.match(await bass(), /\(volume may follow a line\)/);
   assert.match(await ask('logic_session'), /Where it says "may", something was undone since/);
   const shorter = { ...line, curve: '3 -3 ~ 4 -6' };
-  assert.match(await ask('logic_automate', shorter), /^As we have left it, the volume of track 2 "Bass" still moves after the last place you have written/, 'it is still there');
+  assert.match(await ask('logic_automate', shorter), /^The volume of track 2 "Bass" moves already where you want to draw/, 'it is still there');
   assert.match(await bass(), /\(volume may follow a line\)/);
   assert.match(await ask('logic_set_track', { track: 2, name: 'Bass', volumeDb: -3 }), / logic_automate has drawn a line for its volume\. It may be gone by now, but if it is still there, it counts/);
 
