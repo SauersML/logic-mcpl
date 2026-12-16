@@ -11,6 +11,7 @@
  * catch us contradicting what we already know.
  */
 
+import { basename } from 'node:path';
 import { GIVEN } from '../instruments.js';
 import type { Track } from '../logic.js';
 import type { Control, DialogUi, Front, MenuBar, MenuItem, Pane, Peak, Wires } from '../wires.js';
@@ -221,7 +222,8 @@ export class SimLogic {
       // No track is selected in a song that Logic has just made of a MIDI file [measured]. That it is the output then is a [guess].
       this.selected = (fresh ? undefined : this.tracks[0]) ?? this.stereoOut;
       if (song) [this.tempos, this.bar] = [song.tempos?.length ? song.tempos : [{ at: 0, bpm: song.tempo }], song.beats * 4 * QUARTER / song.unit];
-      this.audio.length = 0;
+      // Each has a region: the one of our own file is "Notes", from bar 1 to 2 [measured]. In a file from elsewhere it is another name [guess].
+      this.audio.splice(0, Infinity, ...song ? this.tracks.map((on) => ({ name: 'Notes', bar: 1, bars: 1, on })) : []);
       this.scores = [];
       this.place = 0;
       this.show();
@@ -298,6 +300,11 @@ export class SimLogic {
           return 'pressed';
         },
         strip: this.slots,
+        offer: async (sound, { name }, song) => {
+          const place = ['logic-mcpl', song, basename(sound, '.aupreset')];
+          this.slots.offer(name, place.join(' > '));
+          return place;
+        },
         open: async (path, seen) => {
           this.mustBeInFront(seen);
           this.clock.after(200, () => this.songs.take(path));

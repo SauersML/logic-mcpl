@@ -24,8 +24,8 @@ const [LOWEST, HIGHEST] = [-60, 6];
 /** So far apart, two volumes are not the same. */
 const NEAR_DB = 0.15;
 
-type LayUi = UiWire & Required<Pick<UiWire, 'regions' | 'tempo' | 'strip' | 'understudy'>>;
-export const canLay = (ui: UiWire | undefined): ui is LayUi => ui?.regions !== undefined && ui.tempo !== undefined && ui.strip !== undefined && ui.understudy !== undefined;
+type LayUi = UiWire & Required<Pick<UiWire, 'regions' | 'tempo' | 'strip' | 'offer' | 'understudy'>>;
+export const canLay = (ui: UiWire | undefined): ui is LayUi => ui?.regions !== undefined && ui.tempo !== undefined && ui.strip !== undefined && ui.offer !== undefined && ui.understudy !== undefined;
 
 export interface Means {
   ui: LayUi;
@@ -135,7 +135,7 @@ export function openPatinaTool({ ui, knobs, clock, session, refresh, folder, dis
     const drawn: Lane[] = [], kept: Lane[] = [], without: string[] = [], again: string[] = [];
     if (isPlayed(track)) {
       if (!full) {
-        const { makerName, name: plugIn } = track.plugIn, place = await ui.understudy.offer(track.sound, track.plugIn, song.name);
+        const { makerName, name: plugIn } = track.plugIn, place = await ui.offer(track.sound, track.plugIn, song.name);
         // What Logic puts into a new track may go, and an earlier try with the same plug-in. Anything else is somebody's.
         const { instrument } = await ui.strip.look(await calm(home, cancelled)), replaces = !mine.length && instrument === GIVEN ? GIVEN : plugIn;
         await use('logic_sound', { track: seat.number, name: seat.name, sound: ['AU Instruments', makerName, plugIn, ...place].join(' > '), replaces }, cancelled);

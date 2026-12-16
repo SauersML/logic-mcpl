@@ -23,7 +23,8 @@ export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
       ...wishes('effect, plug-in, plugin, reverb, delay, echo, eq, equalizer, compressor, compression, sidechain, limiter, distortion, chorus effect, de-esser', 'insert', 'add'),
       ...wishes('boomy, muddy, harsh, too sharp, hiss, hum, noise, breaths, breaths too loud, s sounds, guitar amp, amp sound, frequency spectrum, too quiet in places, uneven volume'),
     ],
-    help: `Not a command: an effect goes into an empty Audio FX slot of the track's channel strip, in the Mixer. ${BY_HAND}`,
+    help: has('logic_effect') ? "logic_effect puts one into the free Audio FX slot of a track's channel strip, with one of its settings. How strong it is, the person sets in the effect's window."
+      : `Not a command: an effect goes into an empty Audio FX slot of the track's channel strip, in the Mixer. ${BY_HAND}`,
   },
   {
     name: 'a sound',
@@ -84,6 +85,7 @@ export const TOOLS: Record<string, string[]> = {
   logic_read_part: ['read notes', 'see notes', 'show notes', 'which notes', 'what did i write', 'notes on track', 'look at melody', 'change notes', 'edit notes', 'fix wrong note'],
   logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'pan left', 'pan right', 'more to left', 'more to right', 'mute track', 'solo track', 'fader'],
   logic_plugin: ['plug-in settings', 'plugin parameters', 'read knobs', 'which plug-ins', 'which effects'],
+  logic_effect: ['put effect on track', 'audio effect slot'],
   logic_sound: ['choose instrument', 'change instrument', 'choose sound', 'load preset', 'load plug-in setting', 'software instrument slot', 'instrument slot'],
   logic_import_audio: ['import stems', 'add stems', 'stems', 'import audio', 'import wav', 'add audio file', 'bring in audio', 'drag in audio', 'load samples into song'],
   logic_play_through: ['play song through', 'play whole song', 'how loud is each track', 'how loud is bar', 'hear bars', 'peak of each track', 'track levels', 'what clips', 'is anything clipping', 'which track is silent', 'does every track sound'],

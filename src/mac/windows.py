@@ -471,7 +471,8 @@ class Windows:
                     return True
             return False
 
-        lines = [part for role, part, _ in self.parts(pid, is_editor) if role == "AXCheckBox" and self.called(part) == AUTOMATION]
+        # In the bar above the tracks it has no name, only a help text: "Show/Hide Automation   A" [measured].
+        lines = [part for role, part, _ in self.parts(pid, is_editor) if role == "AXCheckBox" and (self.called(part) or get(part, "AXHelp") or "").startswith(AUTOMATION)]
         found = {}
         for name, switch in (("Piano Roll", tabs.get("Piano Roll")), ("Automation", lines[0] if len(lines) == 1 else None)):
             if switch:
@@ -504,7 +505,13 @@ class Windows:
             pid = self.logic()
             self.must_be_in_front(pid, seen)
             app = self.mac.app(pid)
-            lanes = get(self.group(app, AREA, "no tracks area"), "AXChildren")
+            tracks = self.group(app, AREA, "no tracks area")
+            try:
+                lanes = get(tracks, "AXChildren")
+            except Unread:
+                if self.view_switches(pid).get("Automation", (None, False))[1]:  # then it is error -25200, every time [measured]
+                    raise Unread("Logic doesn't say which regions there are while it shows automation in the tracks area; hide that first") from None
+                raise
             if lanes is None:
                 raise Unread("Logic didn't say what is in the tracks area")
             if number is not None:
@@ -776,9 +783,10 @@ class Windows:
                 if left < 0:
                     break
                 role = get(element, "AXRole")
-                if role == "AXGroup" and (get(element, "AXDescription") or "").strip() == name:
+                called = (get(element, "AXDescription") or "").strip() if role == "AXGroup" else ""
+                if called == name:
                     return element
-                if role not in ("AXLayoutItem", "AXTable", "AXOutline", "AXBrowser"):
+                if role not in ("AXLayoutItem", "AXTable", "AXOutline", "AXBrowser") and called != AREA:
                     below += get(element, "AXChildren") or []
             level = below
         raise Unread(f"the front window shows {missing}, or Logic isn't in English")
