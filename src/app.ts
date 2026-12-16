@@ -5,11 +5,13 @@ import type { Listening } from './events.js';
 import { whyNoEdits } from './logic.js';
 import type { Session } from './logic.js';
 import { MackieSurface } from './mackie.js';
+import { Mixer } from './mixer.js';
 import { NewsStand } from './news.js';
 import { Server } from './server.js';
 import { State } from './state.js';
 import { listenTool } from './tools/listen.js';
 import { sessionTool } from './tools/session.js';
+import { setTrackTool } from './tools/set-track.js';
 import { transportTool } from './tools/transport.js';
 import { TrackList } from './tracklist.js';
 import type { Wires } from './wires.js';
@@ -33,6 +35,7 @@ export async function serve(conn: McplConnection, wires?: Wires, { log, listenin
   const { clock } = wires;
   const surface = new MackieSurface(wires.surface, () => clock.now());
   const desk = new Desk(surface, clock);
+  const mixer = new Mixer(surface, desk, wires.ui, clock);
   const state = new State(clock);
   const list = new TrackList(wires.ui, state, desk, clock);
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
@@ -45,7 +48,7 @@ export async function serve(conn: McplConnection, wires?: Wires, { log, listenin
     const problem = await server.between(() => list.read(), () => list.old('An edit is under way'));
     return [problem, news.collect(flush)];
   };
-  server.add(sessionTool(session, refresh), transportTool(desk), listenTool(news, () => server.mayPush));
+  server.add(sessionTool(session, refresh), transportTool(desk), setTrackTool(mixer), listenTool(news, () => server.mayPush));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   try {
     surface.hello();
