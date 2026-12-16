@@ -11,6 +11,8 @@ export interface Sound {
   lufs?: number;
   /** The level over time from left to right, one sign for each equal stretch: "▁▃▅▇", and "." for silence. */
   picture: string;
+  /** Its samples are floating-point numbers: what goes over 0 dB isn't cut off in it. */
+  float?: true;
   /** How big the file is. */
   bytes?: number;
 }
@@ -38,6 +40,7 @@ const SIGNS = '▁▂▃▄▅▆▇█';
 interface Wave {
   channels: number;
   sampleRate: number;
+  float: boolean;
   frames: number;
   /** The whole file. */
   size: number;
@@ -78,9 +81,9 @@ export async function measureAll(paths: string[], columns = 40): Promise<{ each:
       }
       for (const x of sum ?? []) peak = Math.max(peak, Math.abs(x));
     }
-    const each = waves.map(({ channels, sampleRate, frames, size }, i): Sound => {
+    const each = waves.map(({ channels, sampleRate, float, frames, size }, i): Sound => {
       const meter = meters[i]!;
-      return { seconds: frames / sampleRate, channels, sampleRate, peakDb: decibels(meter.peak), lufs: meter.lufs(), picture: meter.picture(columns), bytes: size };
+      return { seconds: frames / sampleRate, channels, sampleRate, peakDb: decibels(meter.peak), lufs: meter.lufs(), picture: meter.picture(columns), ...(float && { float }), bytes: size };
     });
     return { each, ...(alike && { peakDb: decibels(peak) }) };
   } finally {
@@ -127,7 +130,7 @@ async function openWave(path: string): Promise<Wave> {
     const frame = channels * bits / 8;
     const frames = Math.floor(length / frame);
     return {
-      channels, sampleRate: format.readUInt32LE(4), frames, size,
+      channels, sampleRate: format.readUInt32LE(4), float: kind === 3, frames, size,
       read: async (from, count) => {
         const samples = new Float64Array(count * channels);
         const bytes = await read(at + from * frame, Math.max(0, Math.min(count, frames - from)) * frame);

@@ -106,7 +106,7 @@ test('if the song ends sooner, the answer says which lastBar goes through, and i
     const { ask, hangUp, bounce } = await studio();
     bounce.settings['End:'] = end;
     const answer = await ask('logic_bounce', { name: 'Two Knocks', lastBar: 20 });
-    assert.match(answer, / With lastBar: 17 the call would go through, if no note comes after that bar\. Otherwise select a track that has notes from bar 1 to bar 20 with logic_set_track, and send the call again\.$/);
+    assert.match(answer, / With lastBar: 17 the call would go through, if no note comes after that bar\. Otherwise the person can choose Edit > Select All in Logic, or you select a track that has notes from bar 1 to bar 20 with logic_set_track\. Then send the call again\.$/);
     assert.match(await ask('logic_bounce', { name: 'Two Knocks', lastBar: 17 }), /^Bounced to /, end);
     await hangUp();
   }
@@ -361,7 +361,21 @@ test('a part of the song only if it was asked for, and a song may begin before b
   assert.match(await ask('logic_bounce', { name: 'Chorus', firstBar: 5, lastBar: 34 }), /^Bounced to [^]*It goes from bar 5 to the beginning of bar 35\.$/);
   bounce.settings['Start:'] = '-1 1 1 1';
   bounce.settings['End:'] = '35 1 1 120';
+  assert.match(await ask('logic_bounce', { name: 'From the pickup', firstBar: -1 }), /^Bounced to [^]*It goes from bar -1 to within bar 35\. You gave/);
+  bounce.settings['Start:'] = '1 1 1 1';
+  assert.match(await ask('logic_bounce', { name: 'Without the pickup', firstBar: 0 }), /^"Start" is at bar 1, so the beginning would be missing\. /);
+  bounce.settings['Start:'] = '-1 1 1 1';
   assert.match(await ask('logic_bounce', { name: 'All' }), /^Bounced to [^]*It goes from bar -1 to within bar 35\. You gave no last bar, so make sure that the song has nothing after that\.$/);
+  await hangUp();
+});
+
+test('in 32-bit float only if that was asked for, and the next one is 24-bit again', async () => {
+  const { ask, hangUp, bounce } = await studio();
+  assert.match(await ask('logic_bounce', { name: 'To measure', lastBar: 34, float: true }), /^Bounced to [^]*Changed in the Bounce window: .*Bit Depth "32-bit float" \(it was "24-bit"\)/);
+  assert.match(await ask('logic_bounce', { name: 'To give away', lastBar: 34 }), /^Bounced to [^]*Changed in the Bounce window: Bit Depth "24-bit" \(it was "32-bit float"\)\./);
+  assert.deepEqual(bounce.made.map(({ settings }) => settings['Bit Depth:']), ['32-bit float', '24-bit']);
+  bounce.stubborn = 'Bit Depth:';
+  assert.match(await ask('logic_bounce', { name: 'Not so', lastBar: 34, float: true }), /^"Bit Depth:" should be "32-bit float", but it shows "24-bit"\. Nothing was bounced, and the window is closed again\./);
   await hangUp();
 });
 
