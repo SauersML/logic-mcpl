@@ -71,6 +71,9 @@ interface Survey { tracks: Seat[]; holding(titles?: string[]): number[] }
 /** A track of ours as it is now. `fresh`: this call has made it, or finished it. `whole`: a later call has nothing to do on it. */
 interface Laid extends Seat { said: string; fresh: boolean; whole: boolean; /** Its sound, its fader or its pan isn't as in Patina. */ off: boolean }
 
+/** The track is in the song and saved. Only the look at it afterwards didn't come about. */
+class NotLookedAt extends Error {}
+
 /**
  * Lays a whole Patina song out in Logic. It is made of the other tools: this
  * file only knows in which order. What is there already is read from Logic each
@@ -248,12 +251,16 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     await use('logic_save', { name: song.name }, cancelled);
     if (fresh) begun = undefined; // one that was finished before says nothing about the one that wasn't
 
-    if (!fresh || drawn.length) await refresh(); // somebody may have moved its fader since, or now its line does
-    const { instrument, effects } = await ui.strip.look(await calm(home, cancelled));
-    await aside.hide();
-    const picture = await lookAt(seat, { ...inWords(drawn, song), ...(fresh && !kept.length && !drawn.length && { lines: [] }), ...(fresh && !isPlayed(track) && { notes: [] }), effects, ...(instrument && { sound: { instrument, ...(setting !== undefined && { setting }) } }) });
-    const { off, lines } = remarks(track, seat, instrument, { notes, drawn, kept, left, without, again, fresh });
-    return { ...seat, fresh, off, whole: !again.length && !kept.some((lane) => halves.has(keyOf(lane))), said: [picture, ...lines].join('\n') };
+    try {
+      if (!fresh || drawn.length) await refresh(); // somebody may have moved its fader since, or now its line does
+      const { instrument, effects } = await ui.strip.look(await calm(home, cancelled));
+      await aside.hide();
+      const picture = await lookAt(seat, { ...inWords(drawn, song), ...(fresh && !kept.length && !drawn.length && { lines: [] }), ...(fresh && !isPlayed(track) && { notes: [] }), effects, ...(instrument && { sound: { instrument, ...(setting !== undefined && { setting }) } }) });
+      const { off, lines } = remarks(track, seat, instrument, { notes, drawn, kept, left, without, again, fresh });
+      return { ...seat, fresh, off, whole: !again.length && !kept.some((lane) => halves.has(keyOf(lane))), said: [picture, ...lines].join('\n') };
+    } catch (error) {
+      throw new NotLookedAt(reasonOf(error));
+    }
   };
 
   /** What isn't as in Patina, and what Logic doesn't do of it. It goes below the picture that every tool gives of a track. */
@@ -340,10 +347,11 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
           if (!same && laid.whole) before.set(track.name, { ...laid, at: clock.now() });
         } catch (error) {
           const names = (some: PatinaTrack[]) => some.map(({ name }) => quoted(name, 60)).join(', ');
-          const [ready, later] = [wanted.slice(0, done.length), wanted.slice(done.length + 1)], why = reasonOf(error);
+          const saved = error instanceof NotLookedAt, why = reasonOf(error);
+          const [ready, later] = [wanted.slice(0, done.length + Number(saved)), wanted.slice(done.length + 1)];
           // With goOn, an earlier server may have finished some that this one hasn't looked at.
           const none = goOn ? 'None of its tracks was finished in this call; some may have been before' : 'None of its tracks is finished';
-          throw new Error(`Only in part: ${called} is open in Logic. ${ready.length ? `Finished and saved: ${names(ready)}` : none}. It stopped at ${quoted(track.name, 60)}: ${why}. `
+          throw new Error(`Only in part: ${called} is open in Logic. ${ready.length ? `Finished and saved: ${names(ready)}` : none}. It stopped ${saved ? `before it could look at ${quoted(track.name, 60)} again` : `at ${quoted(track.name, 60)}`}: ${why}. `
             + `${later.length ? `${goOn ? 'Not looked at in this call' : 'Not begun'}: ${names(later)}. ` : ''}${/^Unknown|still may|may still/.test(why) ? 'That may still come, so look first. Then' : 'Once nothing is in the way,'} call this again with the same path, and it goes on from there.${[...replaced, ...(zoomed ? [IN_SIGHT] : [])].map((one) => ` ${one}`).join('')}`);
         }
       }

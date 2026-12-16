@@ -248,6 +248,25 @@ test('it says which tracks are ready, where it stopped and what is left', async 
   await hangUp();
 });
 
+test('a track that is saved is told as finished, also if it stops before it has looked at it again', async () => {
+  const names = ['"pad"', '"sub"', '"rain (audio)"'];
+  for (const nth of [1, 3]) {
+    let saves = 0;
+    const { open, song, hangUp } = await visit(undefined, ({ wires }) => {
+      const ui = wires.ui!, { menu } = ui, strip = ui.strip!, look = strip.look.bind(strip);
+      ui.menu = async (path, seen) => { if (path.join(' > ') === 'File > Save') saves++; return menu(path, seen); };
+      strip.look = async (seen) => (saves === nth ? Promise.reject(new Error("The inspector can't be read")) : look(seen));
+    });
+    const left = names.slice(nth);
+    assert.equal(await open(), `Only in part: "Pad and Sub" is open in Logic. Finished and saved: ${names.slice(0, nth).join(', ')}. It stopped before it could look at ${names[nth - 1]} again: The inspector can't be read. `
+      + `${left.length ? `Not begun: ${left.join(', ')}. ` : ''}Once nothing is in the way, call this again with the same path, and it goes on from there.`);
+    saves = 10; // it can be read again
+    assert.match(await open(), new RegExp(`^"Pad and Sub" was open already, with ${nth} of these tracks in it\\.\nAll 3 tracks`));
+    assert.deepEqual(await song(), WHOLE);
+    await hangUp();
+  }
+});
+
 test('while something is left to do, a finished track is told as it was then, and not looked at again', async () => {
   for (const renamed of [false, true]) {
     const looked: string[] = [];
