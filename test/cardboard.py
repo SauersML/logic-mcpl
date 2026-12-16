@@ -4,9 +4,12 @@ CARDBOARD=silent: they say nothing. CARDBOARD=taken: another program has them. T
 and f0 7c f7 is a Ctrl-C and a closed terminal.
 The windows are of cardboard too: one unsaved song, and a File menu. CARDBOARD=blind: Accessibility isn't allowed.
 The cardboard Logic is a slow one: something has put it behind all other programs.
+Sounds go to the folder CARDBOARD_PLACE, and older ones beside it. Without it there is none, so that no test can reach
+the real one.
 """
 import os, signal, sys, time
 from contextlib import contextmanager
+from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "mac"))
@@ -126,7 +129,7 @@ class CardboardMac:
     """Elements are dicts. Whatever is an exception in them is raised when it is read."""
     def __init__(self):
         self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow, self.sees = [], 0, [1], [77], False, [], [77], True
-        self.quiet = 0.0
+        self.quiet, self.questions = 0.0, 0
         self.logic = {
             "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [
                 *control_bar(), rail(header(1, "Drums"), header(2, "Bass", armed=1)), area(("Drums", [region("1 Drums")]), ("Bass", []))]}],
@@ -144,6 +147,10 @@ class CardboardMac:
         if isinstance(value, Exception):
             raise value
         return value() if callable(value) else value
+
+    def many(self, element, attributes):
+        self.questions += 1
+        return {name: value() if callable(value := element.get(name)) else value for name in attributes}
 
     def height(self, element):
         return element.get("height")
@@ -166,6 +173,11 @@ class CardboardMac:
     def put(self, element, attribute, text):
         self.pressed.append(f"{attribute} = {text}")
         element[attribute] = text
+        return self.error
+
+    def put_number(self, element, attribute, number):
+        self.pressed.append(f"{attribute} = {number:g}")
+        element.get("takes", lambda number: element.update({attribute: number}))(number)
         return self.error
 
     def select(self, table, rows):
@@ -212,4 +224,6 @@ class CardboardMac:
 
 
 if __name__ == "__main__":
+    helper.presets.PLACE = Path(os.environ.get("CARDBOARD_PLACE", "/dev/null/Patina Test"))
+    helper.presets.OLDER = helper.presets.PLACE.parent.parent.parent / "older sounds"
     sys.exit(helper.main(Cardboard, CardboardMac, patience=0.05))

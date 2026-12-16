@@ -45,6 +45,16 @@ test('eight stems become eight tracks below the selected one, in their order', a
   await hangUp();
 });
 
+test('automation steps aside for the files, too', async () => {
+  const { add, hangUp, logic, audio } = await studio();
+  logic.automation.shown = true;
+  assert.match(await add({ files: paths(['6 Lead', '7 Bells']) }), /^Added all 2 files: /);
+  assert.deepEqual([logic.automation.shown, audio().length], [true, 2]);
+  assert.match(await add({ files: paths(['6 Lead']) }), /^The song has a region "6 Lead" already/);
+  assert.equal(logic.automation.shown, true);
+  await hangUp();
+});
+
 test('the files go to the playhead, so that is brought to bar 1, and has to stand at any other bar', async () => {
   const { add, hangUp, logic, audio } = await studio();
   logic.stop(); logic.locate(5 * BAR); await logic.clock.pass(1000); // the desk shows no bar before something has moved
@@ -118,7 +128,7 @@ test('the window goes to the folder of the files if it offers it, and is closed 
   const far = await studio();
   far.imports.folder = '/Users/someone/Desktop';
   const said = await far.add();
-  assert.match(said, /^Stopped at "1 Drums": the file can't be chosen in Logic's import window: it stands in another folder than "Stems", and doesn't offer that one\. The window is closed again\. Track 3 is new and empty\. .*"\/Music\/Stems\/1 Drums\.wav".*No other file is in\. Still to come: "1 Drums", /);
+  assert.match(said, /^Stopped at "1 Drums": the file can't be chosen in Logic's import window: The window doesn't show the folder "Stems"\. The window is closed again\. Track 3 is new and empty\. .*"\/Music\/Stems\/1 Drums\.wav".*No other file is in\. Still to come: "1 Drums", /);
   assert.doesNotMatch(said, /Desktop|diary/, 'where the person has been is nobody\'s business');
   assert.equal(far.imports.open, undefined);
   await far.hangUp();

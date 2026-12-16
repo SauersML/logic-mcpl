@@ -58,6 +58,12 @@ export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home
   const picked = async () => (await ui.regions(await here())).filter(({ selected }) => selected);
   /** What the list shows, or why that can't be told. */
   const shown = async () => ui.events(await here()).catch((error: Error) => error);
+  /** Waits for it. If it doesn't come because somebody has, that is the reason. */
+  const wait = async (ask: () => Promise<boolean>, otherwise: string): Promise<void> => {
+    if (await until(clock, SELECTS_MS, cancelled, async () => (await ask()) || undefined)) return;
+    await here();
+    throw new Error(otherwise);
+  };
 
   /**
    * The list follows the selection with a delay, and regions on two tracks can
@@ -67,19 +73,19 @@ export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home
    */
   const select = async (region: Lying): Promise<void> => {
     const only = (some: Region[]) => some.length === 1 && sameRegion(some[0]!, region);
-    if ((await picked()).length) {
-      await ui.menu(['Edit', 'Select', 'Deselect All'], await here());
-      if (!await until(clock, SELECTS_MS, cancelled, async () => ((await picked()).length ? undefined : true))) throw new Error('Logic was asked to select nothing, and there are still regions selected');
-    }
-    const gone = await until(clock, SELECTS_MS, cancelled, async () => {
+    const some = (await picked()).length > 0;
+    // Also if none is seen to be selected: one that is scrolled out of the window may be, and the list would show both, or neither.
+    await ui.menu(['Edit', 'Select', 'Deselect All'], await here()).catch((error: Error) => { if (some) throw error; });
+    if (some) await wait(async () => !(await picked()).length, 'Logic was asked to select nothing, and there are still regions selected');
+    let failed = 0;
+    await wait(async () => {
       const list = await shown();
-      return list instanceof Error || list?.region !== region.name ? true : undefined;
-    });
-    if (!gone) throw new Error(`Nothing is selected, and the Event List still shows a region ${quoted(region.name, 60)}. So it can't be told whose notes these are`);
+      // One look can fail while the old region is still there. What isn't a list of events fails every time.
+      failed = list instanceof Error ? failed + 1 : 0;
+      return list instanceof Error ? failed > 1 : list?.region !== region.name;
+    }, `Nothing is selected, and the Event List still shows a region ${quoted(region.name, 60)}. So it can't be told whose notes these are`);
     await ui.choose(await here(), region);
-    if (!await until(clock, SELECTS_MS, cancelled, async () => (only(await picked()) ? true : undefined))) {
-      throw new Error(`Logic was asked to select the region ${quoted(region.name, 60)} and no other, and it can't be seen that it did`);
-    }
+    await wait(async () => only(await picked()), `Logic was asked to select the region ${quoted(region.name, 60)} and no other, and it can't be seen that it did`);
   };
 
   const listOf = async (region: Lying): Promise<EventList> => {

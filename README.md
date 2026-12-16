@@ -31,11 +31,11 @@ swing 58 1/8
 1-8 hat   | x:80 x:50 x:80 x:50 x:80 x:50 x:80 x:50 |
 ```
 
-> Played 104 notes, C1 to F#1, into bars 1-8 of the new track 1 "Inst 1", at 120 bpm.
+> 104 notes are on track 1 "Deluxe Classic", bars 1-8: one region, which opens in the Piano Roll. They were not played.
 
 Chords go by name, `1-8 | {Dm7} _ _ . {Dm7}' . . . |`, and swells, bends and vibrato are lines too. Every answer says what Logic shows now:
 
-> Track 2 "Inst 2": volume -8.0 dB (was about 0.0), pan L15 (was C).
+> Track 2 "Deluxe Classic": volume -8.0 dB (was about 0.0), pan L15 (was C).
 
 ## Where it stands
 
@@ -45,16 +45,18 @@ Everything here works in the pretended Logic. That one is made from public docum
 |---|---|
 | Connect, and see where the playhead stands | yes |
 | Make a new song with a tempo, time signature and markers | not yet |
-| See the tracks: names, muted, soloed, armed, selected | not yet |
+| See the tracks: names, muted, soloed, armed, selected | not yet through the server. The part of it that reads Logic's window has read three tracks there, started by a script of ours |
+| See the song as a map, and open the piano roll or the Mixer | not yet |
 | See and set volume, pan, mute and solo | not yet |
 | Play, stop and record | not yet |
 | Write a part | not yet |
 | Bounce to a WAVE file | not yet |
+| Save a song where it already is, with a picture of its window if you like | not yet |
 | Find a command or a sound by what it does | yes; it only reads Logic's own files |
 
-**Only with `--pretend` so far:** choosing a track's sound, and volume and pan that move during the song (automation).
+**Only with `--pretend` so far, until it has been tried in the real Logic:** choosing a track's sound, putting an effect such as a reverb on it, one room or echo that several tracks share, volume and pan that move during the song (automation), notes put onto a track without playing them, getting them back as text, another name for a track, bringing in audio files, reading and turning the knobs of a plug-in, and any other command of Logic's menu bar.
 
-**Not possible yet:** effects and sends, getting notes back as text, and changing the tempo of a song that is there. The first two are being built.
+**Not possible yet:** taking an effect or a send out again, and changing the tempo of a song that is there.
 
 It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way for the server to speak first. So your agent hears it when you record or change something. With an ordinary MCP client all tools still work, and what happened waits for the agent's next look.
 

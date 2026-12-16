@@ -1,22 +1,22 @@
 /** Automation lines: how they are written, and how they get into the simulated Logic. It says nothing about what the real one does. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LINE_NOTATION, marksOf, parseLine } from '../src/automation.js';
+import { LINE_NOTATION, marksOf, parseLine, SCALES } from '../src/automation.js';
 import type { SimLogic, SimOptions } from '../src/sim/logic.js';
 import { together } from './together.js';
 
 const BAR = 3840;
 
 /** An agent, and a person's song. The playhead stands at bar 3, and the first track is selected. */
-async function studio(change: (logic: SimLogic) => void = () => {}, options: SimOptions = { tracks: ['Drums', { name: 'Bass', volumeDb: -4 }, 'Strings'] }) {
-  const all = await together('mcpl', options);
+async function studio(change: (logic: SimLogic) => void = () => {}, options: SimOptions = { tracks: ['Drums', { name: 'Bass', volumeDb: -4 }, 'Strings'] }, prepare?: (logic: SimLogic) => void) {
+  const all = await together('mcpl', options, undefined, prepare);
   const { logic } = all;
   logic.wires.ui!.regions = async () => [{ name: 'Song', start: '1 bar', end: '49 bars', track: 1 }];
   await logic.wires.ui!.playhead!(logic.front, 3);
   await logic.clock.pass(5000);
   change(logic);
   await logic.clock.pass(5000);
-  const drawn = (track: number, lane: 'Volume' | 'Pan' = 'Volume') => logic.automation.line(logic.tracks[track - 1]!, lane).map(({ at, value }) => [at, value]);
+  const drawn = (track: number, lane = 'Volume') => logic.automation.line(logic.tracks[track - 1]!, lane).map(({ at, value }) => [at, value]);
   const whole = (args: object = {}) => all.ask('logic_automate', { track: 2, name: 'Bass', what: 'volume', curve: '5-6 | -12 ~ | ~ 0 |', ...args });
   /** What is said about the line, without the picture of the track. */
   const line = async (args?: object) => (await whole(args)).split('\n\n')[0]!;
@@ -95,7 +95,7 @@ test('what moves already is left as it is', async () => {
 });
 
 test('nothing is touched if the call is wrong', async () => {
-  const { line, drawn, hangUp, logic } = await studio();
+  const { line, drawn, hangUp, logic } = await studio(undefined, undefined, ({ slots }) => { Object.assign(slots, { turn: undefined }); }); // so far, nothing turns knobs in the real Logic
   const before = logic.position;
   assert.equal(await line({ what: 'filter cutoff' }), 'Only volume and pan can move with this tool yet, not "filter cutoff". Nothing was done.');
   assert.match(await line({ what: 'gain' }), /You may mean volume\. Nothing was done\.$/);
@@ -249,7 +249,7 @@ test('a fade-in before a fade-out, when nobody can tell where the song ends', as
 
 test('too many corners for one call', async () => {
   const { line, drawn, hangUp } = await studio();
-  assert.match(await line({ curve: '1-16 | -12 ~ 0 _ |' }), /^This line has 65 corners, and each takes about four seconds\. 48 are the most in one call: write fewer bars at a time\. Nothing was drawn\./);
+  assert.match(await line({ curve: '1-16 | -12 ~ 0 _ |' }), /^This line has 65 corners, and each takes about four seconds\. 50 are the most in one call: write fewer bars at a time\. Nothing was drawn\./);
   assert.deepEqual(drawn(2), []);
   await hangUp();
 });
@@ -299,21 +299,21 @@ test('a song whose time is known needs no time in the line', async () => {
 
 test('every example in the notation works', () => {
   const [fade, places, more, ...bars] = LINE_NOTATION.split('\n').filter((line) => /^ {2}\d/.test(line));
-  assert.deepEqual(parseLine('volume', fade!).stretches, [{ from: 12 * BAR, points: [{ at: 12 * BAR, value: 0, glides: true }, { at: 16 * BAR, value: -Infinity, glides: false }] }]);
-  assert.equal(parseLine('volume', places!).stretches[0]!.points.length, 5);
-  assert.deepEqual(parseLine('volume', more!).stretches.map(({ from, until }) => [from / BAR + 1, until! / BAR + 1]), [[9, 17]]);
-  assert.equal(parseLine('volume', '9.3.2.21 -6').stretches[0]!.from, 8 * BAR + 2 * 960 + 240 + 20);
-  const { stretches } = parseLine('volume', bars.join('\n'));
+  assert.deepEqual(parseLine(SCALES.volume, fade!).stretches, [{ from: 12 * BAR, points: [{ at: 12 * BAR, value: 0, glides: true }, { at: 16 * BAR, value: -Infinity, glides: false }] }]);
+  assert.equal(parseLine(SCALES.volume, places!).stretches[0]!.points.length, 5);
+  assert.deepEqual(parseLine(SCALES.volume, more!).stretches.map(({ from, until }) => [from / BAR + 1, until! / BAR + 1]), [[9, 17]]);
+  assert.equal(parseLine(SCALES.volume, '9.3.2.21 -6').stretches[0]!.from, 8 * BAR + 2 * 960 + 240 + 20);
+  const { stretches } = parseLine(SCALES.volume, bars.join('\n'));
   assert.deepEqual(stretches.map(({ from, until }) => [from / BAR + 1, until === undefined ? undefined : until / BAR + 1]), [[9, undefined]]);
-  const two = parseLine('volume', '17- | 0 _ ~ ~ | -6 |').stretches[0]!;
+  const two = parseLine(SCALES.volume, '17- | 0 _ ~ ~ | -6 |').stretches[0]!;
   assert.deepEqual([two.until, two.points.at(-1)], [undefined, { at: 17 * BAR, value: -6, glides: false }]);
-  assert.deepEqual(marksOf(parseLine('volume', '1 | -12 0 ~ ~ |').stretches[0]!, () => -4).map(({ value }) => value), [-12, -12, 0, 0, -12, -4]);
-  assert.equal(parseLine('volume', '1-8 | -12 ~ 0 _ |').stretches[0]!.points.filter(({ glides }) => glides).length, 8);
+  assert.deepEqual(marksOf(parseLine(SCALES.volume, '1 | -12 0 ~ ~ |').stretches[0]!, () => -4).map(({ value }) => value), [-12, -12, 0, 0, -12, -4]);
+  assert.equal(parseLine(SCALES.volume, '1-8 | -12 ~ 0 _ |').stretches[0]!.points.filter(({ glides }) => glides).length, 8);
 });
 
 test('mistakes are named with their place', () => {
   const said = (what: 'volume' | 'pan', text: string) => {
-    try { parseLine(what, text); } catch (error) { return (error as Error).message; }
+    try { parseLine(SCALES[what], text); } catch (error) { return (error as Error).message; }
     return 'fine';
   };
   assert.match(said('volume', '5 | 20% ~ 0 _ |'), /^line 1, bar 5: "20%" is not a volume\. Write dB/);
@@ -330,11 +330,11 @@ test('mistakes are named with their place', () => {
   assert.match(said('volume', '5.5 0'), /^there is no place 5\.5: beats in a bar go from 1 to 4 in 4\/4\. If the song is in another time, begin with a line like: time 3\/4$/);
   assert.match(said('volume', '13 | 0 ~ 17 | -inf'), /has 3 cells, .*places, like 13 0 ~ 17 -inf, are written without any \|$/);
   for (const [text, pan] of [['30L', -30], ['left 30', -30], ['20 right', 20], ['R20', 20], ['center', 0], ['centre', 0], ['C', 0]] as const) {
-    assert.equal(parseLine('pan', `5 ${text}`).stretches[0]!.points[0]!.value, pan, text);
+    assert.equal(parseLine(SCALES.pan, `5 ${text}`).stretches[0]!.points[0]!.value, pan, text);
   }
-  assert.deepEqual(parseLine('volume', '1-8 | -6 _ | -6 |').again, []);
-  assert.deepEqual(parseLine('volume', '1-8 | -6 ~ | -12 |').again, ['The pattern of 2 bars comes 4 times in bars 1-8; one slope over all of them is written as places']);
-  assert.deepEqual(parseLine('pan', '1-2 | L30 R30 |').again, ['The pattern of one bar comes 2 times in bars 1-2']);
+  assert.deepEqual(parseLine(SCALES.volume, '1-8 | -6 _ | -6 |').again, []);
+  assert.deepEqual(parseLine(SCALES.volume, '1-8 | -6 ~ | -12 |').again, ['The pattern of 2 bars comes 4 times in bars 1-8; one slope over all of them is written as places']);
+  assert.deepEqual(parseLine(SCALES.pan, '1-2 | L30 R30 |').again, ['The pattern of one bar comes 2 times in bars 1-2']);
   assert.match(said('volume', '5 0, 4 -6, 7 20%'), /^"4 -6" is not after the place before it\n"20%" is not a volume/);
   assert.match(said('volume', '5 0 ~'), /^the last ~ leads nowhere/);
   assert.match(said('volume', '~ 5 0'), /^a ~ needs a place before it/);
@@ -347,6 +347,6 @@ test('mistakes are named with their place', () => {
 });
 
 test('three corners of one height are two', () => {
-  const { stretches: [stretch] } = parseLine('volume', '1-4 | -6 |');
+  const { stretches: [stretch] } = parseLine(SCALES.volume, '1-4 | -6 |');
   assert.deepEqual(marksOf(stretch!, () => -6), [{ at: 0, value: -6 }, { at: 4 * BAR, value: -6 }]);
 });

@@ -6,8 +6,11 @@
 /** What people ask for and can't have without a tool of its own. `by` is the tool that brings it, once there is one. */
 const WISHES: { what: string; by?: string }[] = [
   { what: 'choosing the sound of a track', by: 'logic_sound' },
+  { what: 'reading the knobs of instruments and effects', by: 'logic_plugin' },
   { what: 'setting the tempo of a song that is there' },
-  { what: 'effects and sends' },
+  { what: 'adding an effect', by: 'logic_effect' },
+  { what: 'one room or echo for several tracks, with sends to a bus', by: 'logic_send' },
+  { what: 'changing or removing an effect' },
   { what: 'a track volume that changes during the song', by: 'logic_automate' },
   { what: 'bringing in audio files', by: 'logic_import_audio' },
   { what: 'bouncing the song to a file', by: 'logic_bounce' },
@@ -16,15 +19,40 @@ const WISHES: { what: string; by?: string }[] = [
   { what: 'hearing the music' },
   { what: 'seeing regions', by: 'logic_look' },
   { what: 'seeing notes', by: 'logic_read_part' },
-  { what: 'taking back a part or removing a track' },
+  { what: 'taking back a part or removing a track', by: 'logic_do' }, // Delete Track is in a menu, and logic_do asks before it
   { what: "and whatever else is only in Logic's menus, such as cutting, copying, stacks, colors and undo", by: 'logic_do' },
 ];
 
 /** The tools that WISHES has been checked against. A test asks for each new one, so that nothing here gets out of date. */
 export const CHECKED = [
-  'logic_session', 'logic_listen', 'logic_transport', 'logic_check', 'logic_find', 'logic_add_track', 'logic_write_part', 'logic_set_track',
-  'logic_bounce', 'logic_sound', 'logic_new_song', 'logic_look', 'logic_play_through', 'logic_save', 'logic_automate', 'logic_show', 'logic_import_audio', 'logic_read_part',
-  'patina_sounds', 'patina_render', 'patina_listen', // for Patina's own songs, so nothing about Logic changes
+  // One on each line: so two new tools don't get in each other's way.
+  'logic_session',
+  'logic_listen',
+  'logic_transport',
+  'logic_check',
+  'logic_find',
+  'logic_add_track',
+  'logic_write_part',
+  'logic_set_track',
+  'logic_bounce',
+  'logic_sound',
+  'logic_new_song',
+  'logic_look',
+  'logic_play_through',
+  'logic_save',
+  'logic_automate',
+  'logic_show',
+  'logic_import_audio',
+  'logic_do',
+  'logic_plugin',
+  'logic_read_part',
+  'logic_effect',
+  'logic_send',
+  'logic_open_patina_song',
+  // For Patina's own songs, so nothing about Logic changes.
+  'patina_sounds',
+  'patina_render',
+  'patina_listen',
 ];
 
 /** `has` tells which tools this server offers. */

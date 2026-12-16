@@ -71,7 +71,7 @@ class Mac:
             (cf, "CFBooleanGetValue", c_bool, c_void_p), (cf, "CFArrayGetCount", c_long, c_void_p),
             (cf, "CFArrayCreate", c_void_p, c_void_p, c_void_p, c_long, c_void_p),
             (cf, "CFArrayGetValueAtIndex", c_void_p, c_void_p, c_long),
-            (cf, "CFNumberGetValue", c_bool, c_void_p, c_long, c_void_p),
+            (cf, "CFNumberGetValue", c_bool, c_void_p, c_long, c_void_p), (cf, "CFNumberCreate", c_void_p, c_void_p, c_long, c_void_p),
             (cf, "CFDictionaryGetValue", c_void_p, c_void_p, c_void_p), (cf, "CFRelease", None, c_void_p),
             (cf, "CFEqual", c_bool, c_void_p, c_void_p),
             (ax, "AXIsProcessTrusted", c_bool), (ax, "AXUIElementCreateApplication", c_void_p, c_int32),
@@ -79,7 +79,8 @@ class Mac:
             (ax, "AXUIElementPerformAction", c_int32, c_void_p, c_void_p),
             (ax, "AXUIElementSetAttributeValue", c_int32, c_void_p, c_void_p, c_void_p),
             (ax, "AXUIElementSetMessagingTimeout", c_int32, c_void_p, c_float),
-            (ax, "AXValueGetValue", c_bool, c_void_p, c_uint32, c_void_p),
+            (ax, "AXValueGetValue", c_bool, c_void_p, c_uint32, c_void_p), (ax, "AXValueGetTypeID", c_long), (ax, "AXValueGetType", c_uint32, c_void_p),
+            (ax, "AXUIElementCopyMultipleAttributeValues", c_int32, c_void_p, c_void_p, c_uint32, POINTER(c_void_p)),
             (ax, "CGSessionCopyCurrentDictionary", c_void_p), (ax, "CGPreflightScreenCaptureAccess", c_bool),
             (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32),
             (ax, "CGEventSourceSecondsSinceLastEventType", c_double, c_int32, c_uint32),
@@ -87,7 +88,7 @@ class Mac:
             function = getattr(lib, name)
             function.restype, function.argtypes = result, arguments
         self.types = {}
-        for kind in ("String", "Boolean", "Array", "Number"):
+        for kind in ("String", "Boolean", "Array", "Number", "Null"):
             get_id = getattr(cf, f"CF{kind}GetTypeID")
             get_id.restype = c_long
             self.types[get_id()] = kind
@@ -128,7 +129,7 @@ class Mac:
             return number.value
         if kind == "Array":
             return [self.value(self.cf.CFArrayGetValueAtIndex(ref, i)) for i in range(self.cf.CFArrayGetCount(ref))]
-        return ref
+        return None if kind == "Null" else ref
 
     def get(self, element, attribute):
         """One attribute, or None if it has no value or doesn't exist. Anything else that goes wrong raises Unread."""
@@ -139,6 +140,27 @@ class Mac:
         if error:
             raise Unread(f"Logic did not say what {attribute} is (error {error})", error)
         return self.value(self.own(out.value))
+
+    def many(self, element, attributes):
+        """Several attributes with one question to Logic, for long lists. {attribute: as get() says it}. What Logic can't say is an Unread, not raised."""
+        keeping = ctypes.addressof(c_void_p.in_dll(self.cf, "kCFTypeArrayCallBacks"))
+        names = self.own(self.cf.CFArrayCreate(None, (c_void_p * len(attributes))(*map(self.name, attributes)), len(attributes), keeping))
+        out = c_void_p()
+        error = self.ax.AXUIElementCopyMultipleAttributeValues(element, names, 0, byref(out))
+        if error:
+            raise Unread(f"Logic did not say what {', '.join(attributes)} are (error {error})", error)
+        answers = self.own(out.value)
+        return {name: self.answered(name, self.cf.CFArrayGetValueAtIndex(answers, i)) for i, name in enumerate(attributes)}
+
+    def answered(self, attribute, ref):
+        """In such an answer an error stands in the place of the value."""
+        if ref and self.cf.CFGetTypeID(ref) == self.ax.AXValueGetTypeID() and self.ax.AXValueGetType(ref) == 5:  # kAXValueTypeAXError
+            error = c_int32()
+            self.ax.AXValueGetValue(ref, 5, byref(error))
+            if error.value in (-25205, -25212):
+                return None
+            return Unread(f"Logic did not say what {attribute} is (error {error.value})", error.value)
+        return self.value(ref)
 
     def height(self, element):
         """Where it begins and ends on the screen, from the top and in points, or None."""
@@ -164,6 +186,10 @@ class Mac:
     def put(self, element, attribute, text):
         """Writes a text into an attribute, without the keyboard. The error, 0 for none."""
         return self.ax.AXUIElementSetAttributeValue(element, self.name(attribute), self.own(self.cf.CFStringCreateWithCString(None, text.encode(), 0x08000100)))
+
+    def put_number(self, element, attribute, number):
+        """The error, 0 for none; whether it is so has to be read."""
+        return self.ax.AXUIElementSetAttributeValue(element, self.name(attribute), self.own(self.cf.CFNumberCreate(None, 13, byref(c_double(number)))))
 
     def select(self, table, rows):
         """Makes these the selected rows of a list. The error, 0 for none; whether it is so has to be read."""
@@ -445,7 +471,8 @@ class Windows:
                     return True
             return False
 
-        lines = [part for role, part, _ in self.parts(pid, is_editor) if role == "AXCheckBox" and self.called(part) == AUTOMATION]
+        # In the bar above the tracks it has no name, only a help text: "Show/Hide Automation   A" [measured].
+        lines = [part for role, part, _ in self.parts(pid, is_editor) if role == "AXCheckBox" and (self.called(part) or get(part, "AXHelp") or "").startswith(AUTOMATION)]
         found = {}
         for name, switch in (("Piano Roll", tabs.get("Piano Roll")), ("Automation", lines[0] if len(lines) == 1 else None)):
             if switch:
@@ -478,7 +505,13 @@ class Windows:
             pid = self.logic()
             self.must_be_in_front(pid, seen)
             app = self.mac.app(pid)
-            lanes = get(self.group(app, AREA, "no tracks area"), "AXChildren")
+            tracks = self.group(app, AREA, "no tracks area")
+            try:
+                lanes = get(tracks, "AXChildren")
+            except Unread:
+                if self.view_switches(pid).get("Automation", (None, False))[1]:  # then it is error -25200, every time [measured]
+                    raise Unread("Automation is shown over the tracks, and then Logic doesn't tell what lies there") from None
+                raise
             if lanes is None:
                 raise Unread("Logic didn't say what is in the tracks area")
             if number is not None:
@@ -502,9 +535,8 @@ class Windows:
                     name, place = get(item, "AXDescription"), REGION.match(get(item, "AXHelp") or "")
                     if name is None or not place:
                         raise Unread("a region doesn't say its name and place as expected")
-                    picked = get(item, "AXSelected")
                     found.append({"name": name, "start": place[1], "end": place[2], **({"track": int(track[1])} if track else {}),
-                                  **({"selected": bool(picked)} if picked is not None else {})})
+                                  **({"selected": selected} if (selected := get(item, "AXSelected")) in (True, False) else {})})
             if before != outline():
                 raise Unread("the regions changed while they were read")
             return found
@@ -751,9 +783,10 @@ class Windows:
                 if left < 0:
                     break
                 role = get(element, "AXRole")
-                if role == "AXGroup" and (get(element, "AXDescription") or "").strip() == name:
+                called = (get(element, "AXDescription") or "").strip() if role == "AXGroup" else ""
+                if called == name:
                     return element
-                if role not in ("AXLayoutItem", "AXTable", "AXOutline", "AXBrowser"):
+                if role not in ("AXLayoutItem", "AXTable", "AXOutline", "AXBrowser") and called != AREA:
                     below += get(element, "AXChildren") or []
             level = below
         raise Unread(f"the front window shows {missing}, or Logic isn't in English")
@@ -780,7 +813,8 @@ class Windows:
         return found[0]
 
     def look(self, pid):
-        """What is in front. What is left out could not be read."""
+        """What is in front. What is left out could not be read. With a plug-in's window in front it is told as well: the Edit
+        menu is another one then, without Select, and Undo is the plug-in's [measured]."""
         if self.mac.screen_locked():  # then Logic seems to have one nameless, empty window [measured]
             raise Unread("The screen is locked")
         get, app = self.mac.get, self.mac.app(pid)
@@ -798,6 +832,8 @@ class Windows:
             dialogs = [dialog for window in windows for dialog in self.dialogs_in(window)]
             front["dialog"] = " / ".join(self.words(dialog) for dialog in dialogs) if dialogs else None
             main = self.main_of(windows)
+            if any(get(window, "AXMain") and self.is_plug_in(window) for window in windows):
+                front["plugIn"] = True
             if not windows:
                 front.update(title="", project=None)
             elif main is not None and main not in dialogs:

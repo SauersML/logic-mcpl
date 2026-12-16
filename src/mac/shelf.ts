@@ -13,8 +13,10 @@ import { mkdtemp, readFile, readdir, rmdir, unlink, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { readPatina } from '../patina-folder.js';
 import { midiAt, songDisk } from '../songs.js';
 import type { Shelf } from '../tools/new-song.js';
+import { timeLineIn } from './project-data.js';
 
 export const shelf: Shelf = {
   ...songDisk,
@@ -34,6 +36,15 @@ export const shelf: Shelf = {
   },
 
   midi: midiAt,
+
+  patina: readPatina,
+
+  async timeLine(path) {
+    const all = (await readdir(join(path, 'Alternatives')).catch(() => [])).filter((name) => /^\d+$/.test(name));
+    if (all.length > 1) throw new Error("it has several alternatives, and its file doesn't tell which one is open");
+    const data = await readFile(join(path, 'Alternatives', all[0] ?? '000', 'ProjectData')).catch(() => { throw new Error("its file can't be read"); });
+    return timeLineIn(data, (text) => richTexts(text)[0]);
+  },
 
   async read(path, markers) {
     const inside = join(path, 'Alternatives', '000'); // a new song has only this one

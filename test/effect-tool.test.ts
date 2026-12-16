@@ -1,0 +1,101 @@
+/** Effects: their names, and logic_effect against the simulated Logic. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { EFFECTS } from '../src/effects.js';
+import { isLogics } from '../src/instruments.js';
+import type { Instrument, Setting } from '../src/instruments.js';
+import { addedTo, effectCalled } from '../src/tools/effect.js';
+import { together } from './together.js';
+
+const SETTINGS: Record<string, Setting[]> = {
+  ChromaVerb: [{ name: 'Small Ambience', place: ['Ambiences'] }, { name: 'Large Ambience', place: ['Ambiences'] }, { name: 'Dark Hall', place: ['Halls'] }, { name: 'Secret Cave', place: [], own: true }],
+  'Tape Delay': [{ name: '1/8 Note Dotted', place: [] }],
+  EnVerb: [{ name: 'Large Ambience', place: [] }],
+};
+const settings = ({ name }: Instrument) => SETTINGS[name] ?? [];
+const start = (tracks: Parameters<typeof together>[1] = { tracks: ['Drums', 'Waltz'] }) => together('mcp', tracks, undefined, undefined, { settings, texts: () => ({ commands: [] }) });
+const WALTZ = { track: 2, name: 'Waltz' };
+
+test('an effect is known by its name, by its place in the menu, and by a setting that only one has', () => {
+  const ask = (said: string) => effectCalled(said, settings);
+  const is = (said: string, menu: string, name: string, ...path: string[]) => assert.deepEqual(ask(said), { instrument: { name, menu }, ...path.length && { path } }, said);
+  for (const said of ['ChromaVerb', 'chromaverb', 'Reverb > ChromaVerb']) is(said, 'Reverb', 'ChromaVerb');
+  for (const said of ['ChromaVerb > Ambiences > Small Ambience', 'Reverb > ChromaVerb > small ambience', 'Small Ambience']) is(said, 'Reverb', 'ChromaVerb', 'Ambiences', 'Small Ambience');
+  is('Distortion', 'Distortion', 'Distortion');
+  is('Distortion > Distortion', 'Distortion', 'Distortion');
+  is('Distortion > Grit', 'Amps and Pedals > Stompboxes > Distortion', 'Grit');
+  is('EQ > Vintage EQ Collection > Vintage Tube EQ', 'EQ > Vintage EQ Collection', 'Vintage Tube EQ');
+  is('Space Designer > Large Halls > Church', 'Reverb', 'Space Designer', 'Large Halls', 'Church'); // none on this disk, so the effect's own menu decides
+  is('Audio Units > Apple > AUReverb2', 'Audio Units > Apple', 'AUReverb2');
+  assert.equal(new Set(EFFECTS.map(({ menu, name }) => `${menu} > ${name}`)).size, EFFECTS.length);
+  assert.ok(EFFECTS.every(isLogics));
+});
+
+test('whoever asks for what is no effect hears what there is', () => {
+  const says = (said: string, answer: string) => assert.equal(effectCalled(said, settings), answer);
+  says('reverb', '"reverb" is a kind of effect. In it are: ChromaVerb, EnVerb, Quantec Room Simulator, SilverVerb, Space Designer. Say which.');
+  says('ChromaVerb > ?', 'ChromaVerb has no setting called "?". Its folders: Ambiences, Halls.');
+  says('ChromaVerb > Ambiences', '"Ambiences" is a folder of ChromaVerb. In it are: Small Ambience, Large Ambience. Say which.');
+  says('ChromaVerb > Bright Hall', 'ChromaVerb has no setting called "Bright Hall". Nearest: Halls > Dark Hall.');
+  says('Large Ambience', '"Large Ambience" is a setting of: ChromaVerb > Ambiences > Large Ambience; EnVerb > Large Ambience. Say which.');
+  says('hall reverb', 'No effect here is called "hall reverb". Nearest: ChromaVerb, EnVerb, Quantec Room Simulator, SilverVerb, Space Designer.');
+  says('Audio Units > AUReverb2', 'An Audio Unit needs its maker, too: "Audio Units > its maker > its name".');
+  assert.match(effectCalled('Kazoo', settings) as string, /^No effect here is called "Kazoo"\. The kinds are: Amps and Pedals, Delay, /);
+  assert.doesNotMatch(['cave', 'ChromaVerb > cave', 'ChromaVerb > ?'].map((said) => String(effectCalled(said, settings))).join(), /Secret/);
+});
+
+test('which one is new is only said if all others are as they were', () => {
+  for (const [before, now, at] of [[[], ['A'], 0], [['A'], ['A', 'B'], 1], [['A'], ['A', 'A'], 1], [['A'], ['B', 'A'], 0], [['A', 'B'], ['A', 'C', 'B'], 1],
+    [['A'], ['A'], undefined], [['A'], ['B'], undefined], [['A', 'B'], ['B', 'A', 'C'], undefined], [[], ['A', 'B'], undefined]] as const) {
+    assert.equal(addedTo([...before], [...now]), at, `${before} to ${now}`);
+  }
+});
+
+test('a waltz gets a room, and keeps what it had', async () => {
+  const { logic, ask, offered, hangUp } = await start({ tracks: ['Drums', { name: 'Waltz', effects: ['Comp'] }] });
+  assert.ok((await offered()).includes('logic_effect'));
+  const [said, picture] = (await ask('logic_effect', { ...WALTZ, effect: 'ChromaVerb > Ambiences > Small Ambience' })).split('\n\n');
+  assert.equal(said, 'Track 2 "Waltz" has "ChromaVerb" now, number 2 of its 2 effects. Its setting is "Small Ambience" (Ambiences). Nobody has listened.');
+  assert.match(picture!, /effects: "Comp"; "ChromaVerb"/);
+  assert.deepEqual([logic.tracks[1]!.effects, logic.tracks[1]!.instrument, logic.tracks[0]!.effects, logic.slots.chosen], [['Comp', 'ChromaVerb'], 'E-Piano', [], ['Reverb > ChromaVerb', 'Ambiences > Small Ambience']]);
+
+  assert.equal(await ask('logic_effect', { ...WALTZ, effect: 'ChromaVerb' }), 'Track 2 "Waltz" has "ChromaVerb" already. Nothing was added. If it shall have a second one, ask again with another: true.');
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'ChromaVerb > Dark Hall', another: true }), /number 3 of its 3 effects\. Its setting is "Dark Hall" \(Halls\)/);
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Tape Delay' }), /^Track 2 "Waltz" has "Tape Delay" \(its slot says "Tape Dly"\) now, number 4 of its 4 effects\. It is as Logic starts it\. Nobody has listened\./);
+  await hangUp();
+});
+
+test('an audio track can have one, too', async () => {
+  const { logic, ask, hangUp } = await start({ tracks: [{ name: 'Voice', kind: 'audio' }] });
+  assert.match(await ask('logic_effect', { track: 1, name: 'Voice', effect: 'Compressor' }), /^Track 1 "Voice" has "Compressor" now, its only effect\. It is as Logic starts it\./);
+  assert.deepEqual(logic.tracks[0]!.effects, ['Compressor']);
+  await hangUp();
+});
+
+test('if anything speaks against it, nothing is added', async () => {
+  const { logic, ask, hangUp } = await start();
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'reverb' }), /Say which\. Nothing was added\.$/);
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Test Oscillator' }), /plays a loud tone at once.*Nothing was added\.$/);
+  assert.match(await ask('logic_effect', { ...WALTZ, name: 'Tango', effect: 'EnVerb' }), /Nothing was added\.$/);
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Audio Units > Apple > AUKazoo' }), /The effect slot's menu offers no 'Audio Units > Apple > AUKazoo'\. Nothing was chosen\. Nothing was added\.$/);
+  logic.front.typing = true;
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'EnVerb' }), /typing in Logic.*Nothing was added\.$/);
+  logic.front.typing = false;
+  await ask('logic_transport', { action: 'play' });
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'EnVerb' }), /could interrupt what is playing\. Stop first\. Nothing was added\.$/);
+  assert.deepEqual([logic.tracks.map(({ effects }) => effects), logic.slots.chosen], [[[], []], []]);
+  await hangUp();
+});
+
+test('what nobody has seen is unknown, and half of it is told as half', async () => {
+  const { logic, ask, hangUp } = await start();
+  logic.slots.stubborn = 'insert';
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'EnVerb' }), /^Unknown: "EnVerb" was chosen once for Track 2 "Waltz", but the strip of "Waltz" shows no effects\. It may still come\. Look before you try again, or it is there twice\.$/);
+  logic.slots.stubborn = 'load';
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'ChromaVerb > Small Ambience' }), /^Only in part: Track 2 "Waltz" has "ChromaVerb" now, its only effect\. Unknown: the setting "Small Ambience" was chosen once, but the effect's window says "Default Preset"\. Look before you try again\.$/);
+  logic.slots.stubborn = undefined;
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Space Designer > Church' }), /^Only in part: .*"Space Designer" now, number 2 of its 2 effects\. It is as Logic starts it: the setting was not loaded\. The settings menu offers no 'Church'\.$/);
+  logic.slots.asksAfterSetting = 'Additional content is available. Download?';
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Tape Delay > 1/8 Note Dotted' }), /Its setting is "1\/8 Note Dotted"\. But now a dialog is open in Logic: "Additional content is available\. Download\?"\. Leave that to the person\.$/);
+  await hangUp();
+});

@@ -1,12 +1,14 @@
-import { basename, dirname, extname, isAbsolute } from 'node:path';
+import { basename, extname, isAbsolute } from 'node:path';
 import type { Desk } from '../desk.js';
+import { automationAside } from '../panes.js';
 import { measureAll } from '../sound.js';
 import type { Tool } from '../server.js';
 import { duration, quoted } from '../view.js';
-import type { Clock, Control, DialogUi, Front, UiWire } from '../wires.js';
+import type { Clock, Front, UiWire } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
-import { one } from './bounce.js';
+import { fileWindow, plain } from './file-window.js';
+import type { FilesUi } from './file-window.js';
 
 /**
  * Seen in Logic 13.0.1 on 16 Dec 2026, when eight stems went into a song this
@@ -15,16 +17,7 @@ import { one } from './bounce.js';
  * if the sample rate fits. The region is called like the file, and the track
  * stays "Audio 3". The window shows only the last name of its folder.
  */
-const LOGIC = {
-  menu: ['File', 'Import', 'Audio File…'],
-  open: { id: 'OKButton' },
-  where: { id: 'where popup' },
-  cancel: { kind: 'Button', name: 'Cancel' },
-};
-/** When to look for the import window, in ms. Guess. */
-const OPENS_MS = [500, 1000, 2000];
-/** Guess. How long the window needs to show another folder, or to go. */
-const SETTLE_MS = 500;
+const MENU = ['File', 'Import', 'Audio File…'];
 /** How often we look for the region, and for how long. A file of 35 MB took a few seconds. */
 const LOOK_EVERY_MS = 500;
 const ARRIVES_MS = 15_000;
@@ -84,7 +77,7 @@ async function lookAt({ files, tempo }: Args, listen: Listen): Promise<Look> {
 }
 
 /** Logic's windows, as far as this tool needs them. */
-type AudioUi = UiWire & Required<Pick<UiWire, 'tempo' | 'regions'>> & { dialog: DialogUi & Required<Pick<DialogUi, 'file'>> };
+type AudioUi = FilesUi<'file'> & Required<Pick<UiWire, 'tempo' | 'regions'>>;
 export const canImportAudio = (ui: UiWire | undefined): ui is AudioUi => ui?.tempo !== undefined && ui.regions !== undefined && ui.dialog?.file !== undefined;
 
 /** Where one file is now, and where it ends in Logic's own words. */
@@ -92,6 +85,8 @@ interface Placed { title: string; number: number; end: string }
 
 export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw = () => {}, listen: Listen = measureAll): Tool {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
+  const { opened, choose, letGo } = fileWindow(ui, clock, (...what) => ui.dialog.file(...what));
+  const aside = automationAside({ ui, clock }, () => (desk.transport.state === 'stopped' ? undefined : 'Logic is running'));
 
   /** Throws, with nothing pressed, if anything speaks against bringing in one more file now. */
   const mayGoOn = async ({ tempo }: Args, titles: string[]): Promise<Front> => {
@@ -129,7 +124,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
 
     const seen = await ui.front();
     if (!sameProject(seen, home)) throw new Left(`another project is in front now. ${empty}`);
-    await ui.menu(LOGIC.menu, seen).catch((error) => { throw new Left(`the import window can't be opened: ${reasonOf(error)}. ${empty}`); });
+    await ui.menu(MENU, seen).catch((error) => { throw new Left(`the import window can't be opened: ${reasonOf(error)}. ${empty}`); });
     const shown = await opened();
     if (!shown) throw new Left(`the import window was asked for once, and it can't be seen. ${empty}`);
     await choose(shown, file).catch(async (error) => {
@@ -163,48 +158,17 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     throw new Left(`it was chosen once for track ${number}, and after ${duration(ARRIVES_MS)} ${why}. It still may come`);
   };
 
-  /** The import window as it is now, and nothing if it isn't that. */
-  const look = async (): Promise<Control[] | undefined> => {
-    const list = await ui.dialog.controls().catch(() => undefined);
-    return list && one(list, LOGIC.open) !== undefined && one(list, LOGIC.where) !== undefined ? list : undefined;
-  };
-
-  /** Waits for the window that our press has opened. */
-  const opened = async (): Promise<Control[] | undefined> => {
-    for (const wait of OPENS_MS) {
-      await pause(wait);
-      const list = await look();
-      if (list) return list;
-    }
-    return undefined;
-  };
-
-  /** Goes to the file's folder once if the window shows another and offers this one, and brings the file in. */
-  const choose = async (shown: Control[], file: string): Promise<void> => {
-    const folder = basename(dirname(file));
-    const where = one(shown, LOGIC.where)!;
-    let now = shown;
-    if (plain(String(shown[where]!.value)) !== plain(folder)) {
-      await ui.dialog.set(shown, where, folder).catch(() => { throw new Error(`it stands in another folder than ${quoted(folder, 100)}, and doesn't offer that one`); });
-      await pause(SETTLE_MS);
-      now = await look() ?? shown;
-    }
-    await ui.dialog.file(now, file);
-  };
-
-  /** Presses Cancel in our import window, once. Whether nothing is open any more. */
-  const letGo = async (): Promise<boolean> => {
-    const list = await look();
-    const cancel = list && one(list, LOGIC.cancel);
-    if (list && cancel !== undefined) await ui.dialog.press(list, cancel).catch(() => {});
-    await pause(SETTLE_MS);
-    return ui.front().then(({ dialog }) => dialog === null, () => false);
-  };
-
   const run = async (args: Args, cancelled: AbortSignal): Promise<string> => {
     const began = clock.now();
-    const { titles, bars, text, peakDb } = await lookAt(args, listen);
-    if (args.check) return `${text}\nNothing was done.`;
+    const look = await lookAt(args, listen);
+    if (args.check) return `${look.text}\nNothing was done.`;
+    return aside.during(async () => {
+      await aside.hide().catch((error) => { throw new Error(`${reasonOf(error)}. No file was brought in.`); });
+      return bringAll(args, look, began, cancelled);
+    });
+  };
+
+  const bringAll = async (args: Args, { titles, bars, text, peakDb }: Look, began: number, cancelled: AbortSignal): Promise<string> => {
     const done: Placed[] = [];
     /** What is in, and what isn't. */
     const soFar = () => {
@@ -267,9 +231,6 @@ const placed = (done: Placed[], bar = 1) => `${done.map(({ title, number }) => `
 
 /** "1 bar" is 1. Anything after the bar means that it isn't at its beginning. */
 const barOf = (place: string) => Number(/^\s*(-?\d+) bars?\s*$/.exec(place)?.[1] ?? NaN);
-
-/** macOS can write an "é" in two ways. */
-const plain = (text: string) => text.normalize('NFC');
 
 function reasonOf(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/\.?( Nothing was (done|pressed|changed))?\.?$/, '');

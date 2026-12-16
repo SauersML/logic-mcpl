@@ -7,6 +7,8 @@ import { together } from './together.js';
 const region = (track: number, name: string, start: number, end: number): Region => ({ name, track, start: start === 1 ? '1 bar' : `${start} bars`, end: `${end} bars` });
 const WALTZ = [region(1, 'steel', 1, 46), region(2, 'nylon', 5, 13), region(2, 'nylon', 13, 46), region(3, 'cello', 17, 46)];
 
+const THREE = "tempo changes, time signatures and markers. They stand in the song's file, and";
+
 /** An agent and a simulated Logic with these regions. */
 async function studio(regions: () => Region[]) {
   return together('mcpl', { tracks: ['steel', 'nylon', 'cello'], tempo: 78 }, undefined, (logic) => { logic.wires.ui!.regions = async (_, number) => regions().filter(({ track }) => number === undefined || track === number); });
@@ -21,7 +23,72 @@ test('the whole song is a map', async () => {
     '3 "cello"  ................[============================',
     '',
     'One sign is a bar. A region begins at "[". What is scrolled out of Logic\'s window may be missing.',
+    '',
+    `Not known: ${THREE} this song has never been saved under a name of its own.`,
   ].join('\n'));
+  await hangUp();
+});
+
+test('a new song shows where it slows down, and says that this is from its file', async () => {
+  const { ask, hangUp, logic } = await together('mcpl', { tracks: ['Keys'] });
+  const last = async () => (await ask('logic_look')).split('\n\n').at(-1)!.replace(/saved \d+ s ago/, 'saved N s ago');
+  await ask('logic_new_song', { name: 'Quiet Waltz', tempo: 88, time: '3/4', tempoChanges: [{ bar: 15, tempo: 86 }, { bar: 17, tempo: 62 }], markers: [{ bar: 1, name: 'A' }, { bar: 17, name: 'Last chord' }] });
+  assert.equal(await last(), [
+    'Tempo: 88 bpm, bar 15 86, bar 17 62.',
+    'Time signature: 3/4.',
+    'Markers: bar 1 "A", bar 17 "Last chord".',
+    "These three are from the song's file, saved N s ago. What was changed since then isn't in them.",
+  ].join('\n'));
+  assert.doesNotMatch(await ask('logic_look', { track: 1 }), /Tempo|Markers/);
+  const { songs } = logic, { timeLine, times } = songs;
+  songs.timeLine = async () => { throw new Error("it has several alternatives, and its file doesn't tell which one is open."); };
+  assert.equal(await last(), `Not known: ${THREE} it has several alternatives, and its file doesn't tell which one is open.`);
+  Object.assign(songs, { timeLine, times: async () => ({ born: 0, written: 0 }) });
+  assert.equal(await last(), `Not known: ${THREE} nobody can tell when that was saved.`);
+  songs.times = times;
+  await hangUp();
+});
+
+test('automation steps aside for a look, once for each, and is there again', async () => {
+  const { ask, hangUp, logic } = await together('mcpl', { tracks: ['Strings', 'Piano'] });
+  const ui = logic.wires.ui!, pane = ui.pane!, pressed: boolean[] = [];
+  ui.pane = (seen, which, shown) => { pressed.push(shown); return pane(seen, which, shown); };
+  logic.scores.push({ name: 'Melody', bar: 1, bars: 4, on: logic.tracks[1]! });
+  logic.show(); await logic.clock.pass(5000);
+  assert.match(await ask('logic_look'), /2 "Piano" +\[===/);
+  assert.deepEqual(pressed, [], 'nothing is in the way');
+
+  logic.automation.shown = true;
+  assert.match(await ask('logic_look'), /2 "Piano" +\[===/);
+  assert.deepEqual([pressed.splice(0), logic.automation.shown], [[false, true], true]);
+  const both = await Promise.all([ask('logic_look'), ask('logic_look', { track: 2 })]);
+  assert.match(both[0]!, /2 "Piano" +\[===/);
+  assert.match(both[1]!, /regions: "Melody" bars 1-4/);
+  assert.deepEqual([pressed.splice(0), logic.automation.shown], [[false, true, false, true], true], 'one after the other');
+
+  const front = ui.front.bind(ui), dialog = 'Save changes?';
+  ui.front = async () => ({ ...await front(), dialog });
+  assert.match(await ask('logic_look'), /^The regions can't be seen: Logic shows a dialog, "Save changes\?"/);
+  assert.deepEqual([pressed, logic.automation.shown], [[], true]);
+  ui.front = front;
+  await hangUp();
+});
+
+test('a look takes nothing away from a tool that is at work', async () => {
+  const { ask, hangUp, logic } = await together('mcpl', { tracks: ['Strings', 'Piano'] });
+  const ui = logic.wires.ui!, pane = ui.pane!, pressed: boolean[] = [];
+  logic.show(); await logic.clock.pass(5000);
+  logic.automation.shown = true;
+  let looked: string | undefined;
+  ui.pane = async (seen, which, shown) => {
+    pressed.push(shown);
+    void ask('logic_look').then((said) => { looked = said; });
+    for (let ms = 0; ms < 1000 && !looked; ms++) await new Promise<void>((go) => { logic.clock.after(1, go); });
+    return pane(seen, which, shown);
+  };
+  await ask('logic_show', { what: 'mixer' });
+  assert.match(looked!, /^The regions can't be seen: Automation is shown over the tracks, and then Logic doesn't tell what lies there\. Nothing was done\.$/);
+  assert.deepEqual([pressed, logic.automation.shown], [[true], true]);
   await hangUp();
 });
 
@@ -42,7 +109,7 @@ test('regions that cannot be seen are never called none', async () => {
   assert.match(await ask('logic_look', { track: 1 }), /not looked at: sound, effects, regions \(someone began to type\), notes, lines$/);
   logic.wires.ui!.regions = async () => [];
   assert.match(await ask('logic_look', { track: 1 }), /regions: none\n/);
-  assert.match(await ask('logic_look'), /\n\nNo regions in sight\. What is scrolled out of Logic's window may be missing\.$/);
+  assert.match(await ask('logic_look'), /\n\nNo regions in sight\. What is scrolled out of Logic's window may be missing\.\n\nNot known: tempo changes/);
   await hangUp();
 });
 
@@ -118,10 +185,10 @@ test('a long song gets fewer signs, and a place that we cannot read is said', ()
   assert.match(pictureOf({ number: 1, name: 'A' }, {}, many), /"r5" bar 6; and 3 more/);
 });
 
-test('in the simulated Logic, what was played in and what was brought in is on the map', async () => {
+test('in the simulated Logic, what was written and what was brought in is on the map', async () => {
   const listen = async (files: string[]) => ({ each: files.map(() => ({ seconds: 24, rate: 48000, channels: 2 })), peakDb: -1 }) as never;
   const { ask, hangUp, logic } = await together('mcpl', { tracks: ['Keys'], tempo: 120 }, undefined, undefined, { listen });
-  assert.match(await ask('logic_write_part', { part: '3-4 | A1 . A1 A1 . G1 . E1 |' }), /^Played 10 notes/);
+  assert.match(await ask('logic_write_part', { part: '3-4 | A1 . A1 A1 . G1 . E1 |' }), /^10 notes are on track 2/);
   Object.assign(logic.imports, { folder: '/Stems', bars: 12, disk: { '/Stems': ['1 Drums.wav'] } });
   assert.match(await ask('logic_import_audio', { files: ['/Stems/1 Drums.wav'], tempo: 120 }), /^Added the file: "1 Drums" on track 3, from bar 1\./);
   assert.match(await ask('logic_look'), /\n1 "Keys" +\.{12}\n2 "Inst 2" +\.\.\[=\.{8}\n3 "Audio 1" +\[={11}\n/);

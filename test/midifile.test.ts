@@ -18,10 +18,11 @@ test('a repeated note ends before it starts again', () => {
   assert.equal(written('1 | C3 C3 |'), file('00 903c5a  8f00 803c00  00 903c5a  8f00 803c00'));
 });
 
-test('silence at the start is held only when asked', () => {
+test('silence at either end is held only when asked', () => {
   assert.equal(written('1 | . C3 |', false), file('8f00 903c5a  8f00 803c00'));
   assert.equal(written('1 | . C3 |', true), file('00 b06e00  8f00 903c5a  8f00 803c00'));
   assert.equal(written('1 | C3 |', true), written('1 | C3 |', false));
+  assert.equal(written('1 | C3 . |', true), file('00 903c5a  8f00 803c00  8e7f b06e00').replace(/00ff2f00$/, '01ff2f00'));
 });
 
 test('silence at the end counts, and the time signature stays out of the file', () => {

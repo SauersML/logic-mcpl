@@ -15,7 +15,7 @@ test('a part that was played in is read back as it was written, can be written a
   logic.regions.front = 'Marker';
   let text = PART;
   for (const number of [2, 3]) {
-    assert.match(await ask('logic_write_part', { part: text }), /^Played 8 notes/);
+    assert.match(await ask('logic_write_part', { part: text }), /^8 notes/);
     const answer = await read(number, `Inst ${number}`);
     assert.match(answer, new RegExp(`^Track ${number} "Inst ${number}", bars 1-2: 8 notes\\.\\n\\n`));
     text = answer.split('\n\n')[1]!;
@@ -23,6 +23,15 @@ test('a part that was played in is read back as it was written, can be written a
   }
   assert.deepEqual([logic.panes['List Editors'], logic.regions.front, logic.front.dialog], [false, 'Marker', null]);
   assert.equal(await read(1, 'Drums'), 'Track 1 "Drums" has no notes: nothing lies on it.');
+  await hangUp();
+});
+
+test('automation steps aside while the notes are read, and comes back', async () => {
+  const { logic, ask, read, hangUp } = await setUp();
+  await ask('logic_write_part', { part: PART });
+  logic.automation.shown = true;
+  assert.match(await read(2, 'Inst 2'), /bars 1-2: 8 notes\.\n\n/);
+  assert.equal(logic.automation.shown, true);
   await hangUp();
 });
 
@@ -92,6 +101,49 @@ test('a region of the same name on another track is never read instead', async (
   assert.match(await read(2, 'Bass'), /\n1 \| C1 C1 \. \|/);
   logic.regions.lagsMs = Infinity;
   assert.match(await read(1, 'Lead'), /^Track 1 "Lead": Nothing is selected, and the Event List still shows a region "Part"\. So it can't be told whose notes these are\. Nothing in the song was changed\.$/);
+  await hangUp();
+});
+
+test('one look that fails doesn\'t mean that the list has let go, and somebody who comes meanwhile is the reason', async () => {
+  const part = [{ name: 'Part', bar: 1, bars: 1 }];
+  const { logic, read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes: at(0, 960), regions: part }, { name: 'Bass', notes: at(0, 960).map((note) => ({ ...note, pitch: 36 })), regions: part }] });
+  logic.pane('List Editors', true);
+  logic.regions.withTrack(logic.tracks[1]!);
+  await logic.clock.pass(1000);
+  logic.regions.lagsMs = 1800;
+  const { events, menu } = logic.wires.ui!;
+  let fails = false;
+  logic.wires.ui!.menu = async (path, seen) => {
+    fails ||= path.at(-1) === 'Deselect All';
+    return menu!(path, seen);
+  };
+  logic.wires.ui!.events = async (seen) => {
+    if (!fails) return events!(seen);
+    fails = false;
+    throw new Error('No answer in time (-25204)');
+  };
+  assert.match(await read(1, 'Lead'), /\n1 \| C3 C3 \. \|/);
+  logic.regions.lagsMs = Infinity;
+  logic.wires.ui!.events = async (seen) => {
+    const list = await events!(seen);
+    logic.front.typing = true;
+    return list;
+  };
+  assert.match(await read(2, 'Bass'), /^Track 2 "Bass": Someone is typing in Logic\./);
+  await hangUp();
+});
+
+test('a selected region that nobody can see doesn\'t come between, nor does a new name for the track', async () => {
+  const { logic, read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes: at(0, 960) }, { name: 'Bass', notes: at(960) }] });
+  const { regions } = logic.wires.ui!;
+  logic.regions.withTrack(logic.tracks[1]!);
+  logic.wires.ui!.regions = async (seen, track) => (await regions!(seen, track)).filter((one) => one.track === 1); // "Bass" is below the window
+  assert.match(await read(1, 'Lead'), /\n1 \| C3 C3 \. \|/);
+  logic.wires.ui!.regions = regions!;
+  logic.regions.withTrack(logic.tracks[1]!);
+  logic.tracks[1]!.name = 'Solo Cello';
+  assert.deepEqual(logic.regions.regions().map(({ name, selected }) => [name, selected]), [['Lead', false], ['Solo Cello', true]]);
+  assert.match(await read(1, 'Lead'), /\n1 \| C3 C3 \. \|/);
   await hangUp();
 });
 

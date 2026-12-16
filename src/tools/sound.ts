@@ -1,4 +1,4 @@
-import { GIVEN, instrumentCalled, isLogics, pathOf, saysSo, soundCalled } from '../instruments.js';
+import { GIVEN, instrumentCalled, isLogics, letters, pathOf, saysSo, soundCalled } from '../instruments.js';
 import type { Instrument, Setting } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
@@ -22,6 +22,12 @@ export class Placed {
     this.known.set(key(front, number, name), { holds, ...what !== undefined && { what } });
   }
 
+  /** What we have put there stays ours when the track gets another name. */
+  renamed(front: Front, { number, name }: { number: number; name: string }, to: string): void {
+    const known = this.known.get(key(front, number, name));
+    if (known && this.known.delete(key(front, number, name))) this.known.set(key(front, number, to), known);
+  }
+
   isOurs(front: Front, { number, name }: { number: number; name?: string }, holds: string, what?: string): boolean {
     const known = this.known.get(key(front, number, name));
     return known?.holds === holds && (what === undefined || known.what === what);
@@ -32,33 +38,40 @@ const key = ({ project, title }: Front, number: number, name = '') => [project ?
 
 type Asked = { track: number; name: string; sound: string; replaces?: string };
 
-/** `settings`: which ones an instrument has. */
-export function soundTool(
-  { ui, clock }: { ui: UiWire & { strip: StripUi }; clock: Clock }, settings: (instrument: Instrument) => Setting[],
-  mixer: Pick<Mixer, 'select'>, session: () => Session, placed: Placed, lookAt: LookAt, saw: Saw = () => {},
-): Tool {
-  const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
+/** Waits for the strip to be as it should be. Says why, if nobody can tell; `else_`: what it shows instead. */
+export function stripWatch({ ui, clock }: { ui: UiWire & { strip: StripUi }; clock: Clock }, else_: (strip: Strip) => string) {
+  return watch({ ui, clock }, (now) => ui.strip.look(now), else_);
+}
 
-  /** The strip, as soon as it is as it should be, or why nobody can tell. */
-  async function whenIt(is: (strip: Strip) => boolean, home: Front, cancelled: AbortSignal): Promise<{ now: Front; strip: Strip } | string> {
+/** The same for anything that `read` finds in the inspector. */
+export function watch<T>({ ui, clock }: { ui: UiWire; clock: Clock }, read: (now: Front) => Promise<T>, else_: (strip: T) => string) {
+  return async (is: (strip: T) => boolean, home: Front, cancelled: AbortSignal): Promise<{ now: Front; strip: T } | string> => {
     let missing = '';
     for (const wait of LOOKS) {
-      await pause(wait);
+      await new Promise<void>((resolve) => clock.after(wait, resolve));
       if (cancelled.aborted) return 'the call was cut off before anyone looked';
       try {
         const now = await ui.front();
         const why = notNow(now);
         if (why) return `${lowered(why)}. Leave that to the person`;
         if (!sameProject(now, home)) return 'another project is in front now';
-        const strip = await ui.strip.look(now);
+        const strip = await read(now);
         if (is(strip)) return { now, strip };
-        missing = `the slot of ${quoted(strip.name, 60)} says ${holding(strip.instrument)}`;
+        missing = else_(strip);
       } catch (error) {
         missing = `the channel strip can't be read (${whyOf(error)})`;
       }
     }
     return missing;
-  }
+  };
+}
+
+/** `settings`: which ones an instrument has. */
+export function soundTool(
+  { ui, clock }: { ui: UiWire & { strip: StripUi }; clock: Clock }, settings: (instrument: Instrument) => Setting[],
+  mixer: Pick<Mixer, 'select'>, session: () => Session, placed: Placed, lookAt: LookAt, saw: Saw = () => {},
+): Tool {
+  const whenIt = stripWatch({ ui, clock }, ({ name, instrument }) => `the slot of ${quoted(name, 60)} says ${holding(instrument)}`);
 
   /**
    * After a setting: what the track is called now, for Logic gives a track that still has its name from Logic the name of the
@@ -82,7 +95,7 @@ export function soundTool(
     name: 'logic_sound',
     description: 'Choose the sound of a software instrument track. logic_find with among: "sounds" tells which there are: copy its line as it stands. '
       + 'A sound is an instrument of Logic with one of its own settings. It selects the track. The notes and the effects stay as they are. '
-      + 'A track that still has its name from Logic gets the name of the sound. '
+      + 'A setting gives its name to a track that still has its name from Logic. An instrument alone renames nothing, so a track can go on being called after a sound that it no longer has. '
       + 'An Audio Unit works too: its name in Logic\'s menu, or "AU Instruments > maker > name > preset". Only while Logic is stopped. '
       + 'The answer says what the slot says afterwards. Nobody has listened: whether it fits, the person hears.',
     effect: 'edits',
@@ -130,6 +143,7 @@ export function soundTool(
       const renamed = (name: string | undefined) => (name === undefined || name === asked.name ? '' : ` The track is called ${quoted(name, 60)} now.`);
       const short = letters(strip.instrument) === letters(wanted.name) ? '' : ` (its slot says ${quoted(strip.instrument!, 40)})`;
       const instrument = `${track} has ${quoted(wanted.name, 60)}${short} ${there ? 'already' : 'now'}${there || held === null ? '' : `, in place of ${quoted(held, 40)}`}.`;
+      const begun = there ? instrument : `Only in part: ${instrument}`;
       const silent = wanted.samples ? ' It plays recordings from a download of its own. If this Mac doesn\'t have them, it is silent.' : '';
       const picture = async (shown: Strip | undefined, setting?: string) => `\n\n${await lookAt(
         { number: asked.track, ...shown && { name: shown.name } },
@@ -137,13 +151,13 @@ export function soundTool(
       )}`;
       if (!path) return `${instrument}${renamed(strip.name)}${silent} Nobody has listened.${await picture(strip)}`;
 
-      if (cancelled.aborted) throw new Error(`${instrument} Then the call was cut off, before the setting was chosen.`);
+      if (cancelled.aborted) throw new Error(`${begun} Then the call was cut off, before the setting was chosen.`);
       const name = path.at(-1)!;
       const { took, shows } = await ui.strip.load(now, { track: strip.name, holds: strip.instrument! }, path)
-        .catch((error: unknown) => { throw new Error(`${instrument}${renamed(strip.name)} The setting was not loaded: ${whyOf(error).replace(/ ?Nothing was chosen\.$/, '').replace(/\.?$/, '.')}`); });
+        .catch((error: unknown) => { throw new Error(`${begun}${renamed(strip.name)} The setting was not loaded: ${whyOf(error).replace(/ ?Nothing was chosen\.$/, '').replace(/\.?$/, '.')}`); });
       const { now: after, asks } = await afterwards(asked.track, strip.instrument!, wanted.name), called = renamed(after?.name);
       if (letters(shows) !== letters(name)) {
-        throw new Error(`${instrument}${called} Unknown: the setting ${quoted(name, 60)} was chosen once, but ${shows ? `the instrument's window says ${quoted(shows, 60)}` : `nobody could read what came of it${took === 'unknown' ? ', and Logic didn\'t answer' : ''}`}. ${asks ? `And ${lowered(asks)}. Leave that to the person.` : 'Look before you try again.'}`);
+        throw new Error(`${begun}${called} Unknown: the setting ${quoted(name, 60)} was chosen once, but ${shows ? `the instrument's window says ${quoted(shows, 60)}` : `nobody could read what came of it${took === 'unknown' ? ', and Logic didn\'t answer' : ''}`}. ${asks ? `And ${lowered(asks)}. Leave that to the person.` : 'Look before you try again.'}`);
       }
       const done = `${instrument} Its setting is ${quoted(name, 60)}${path.length > 1 ? ` (${path.slice(0, -1).join(' > ')})` : ''}.`;
       if (asks) throw new Error(`Only in part: ${done} But now ${lowered(asks)}. Leave that to the person.`);
@@ -153,6 +167,5 @@ export function soundTool(
 }
 
 /** To go on in a sentence with what notNow() says. */
-const lowered = (why: string) => why.replace(/^[AS]/, (letter) => letter.toLowerCase());
+export const lowered = (why: string) => why.replace(/^[AS]/, (letter) => letter.toLowerCase());
 const holding = (label: string | null | undefined) => (label ? quoted(label, 40) : 'nothing');
-const letters = (text: string | null | undefined) => (text ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');

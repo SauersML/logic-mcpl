@@ -15,7 +15,13 @@ export interface Sound {
   here: boolean;
   /** It is one of this instrument's own settings, not a patch: no effects come with it. */
   instrument?: string;
+  /** An agent has made this setting here, with this server. It isn't Apple's, and it isn't the person's either. */
+  ours?: true;
+  /** Apple's packs that bring it, if it isn't here. */
+  packs?: Pack[];
 }
+
+export interface Pack { name: string; /** The download. */ bytes: number }
 
 export type Tags = Pick<Sound, 'words' | 'plugIns' | 'stack'> & { needs?: string[] };
 

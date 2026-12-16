@@ -2,7 +2,8 @@
 import { pointsOf, type Scale, type ShapeCell } from './curves.js';
 import type { Point } from './logic.js';
 import { cellsOf, meter, NotationError, type Cell } from './notes.js';
-import { decibels, panned } from './view.js';
+import { likeThese, read } from './readings.js';
+import { decibels, panned, quoted } from './view.js';
 
 export type Moving = 'volume' | 'pan';
 
@@ -31,9 +32,16 @@ const LAST_BAR = 9999;
 
 const numberIn = (text: string) => (/^[+-]?\d+(\.\d+)?$/.test(text) ? Number(text) : NaN);
 
-export const SCALES: Record<Moving, Scale & { /** As people write it. */ say(value: number): string }> = {
+export interface LineScale extends Scale {
+  /** As people write it, and as read() takes it again. */
+  say(value: number): string;
+  /** What may stand apart from its number, as in "-6 dB". */
+  unit?: string;
+}
+
+export const SCALES: Record<Moving, LineScale> = {
   volume: {
-    called: 'volume',
+    called: 'volume', unit: 'dB\\b',
     read(text) {
       const bare = text.replace(/\s*dB$/i, '');
       if (/^-(inf|oo|∞)$/i.test(bare)) return -Infinity;
@@ -58,6 +66,37 @@ export const SCALES: Record<Moving, Scale & { /** As people write it. */ say(val
   },
 };
 
+const UNIT = '[a-z%µ°]';
+const notNumber = (text: string, like: string) => new Error(`"${text}" is not a number. Write ${like}; ~ glides to the next one, and _ stays`);
+
+/** For a first look at what is written, before anybody knows what the knob shows. */
+export const ANY_KNOB: LineScale = {
+  called: 'knob', unit: UNIT, say: String,
+  read(text) {
+    const reading = read(text);
+    if (!reading) throw notNumber(text, 'what the knob would show there, like 900 Hz or 45 %');
+    return reading.value;
+  },
+};
+
+/** A knob's values in its plug-in's own words. If it shows "640 Hz" now, then "1.2 kHz" and "900" are fine, and "45 %" is a mistake. */
+export function knobScale(name: string, shows: string): LineScale {
+  const now = read(shows);
+  if (!now) throw new Error(`${quoted(name, 60)} shows ${quoted(shows, 60)}, and only a knob that shows a number can move with this tool yet`);
+  const { size, say } = likeThese(shows);
+  const like = `a value of ${quoted(name, 60)} as it shows them itself: now it shows ${quoted(shows, 60)}`;
+  return {
+    called: quoted(name, 60), unit: UNIT, say,
+    read(text) {
+      const reading = read(text);
+      if (!reading) throw notNumber(text, like);
+      if (!reading.unit) return reading.value * size;
+      if (reading.unit !== now.unit) throw new Error(`"${text}" has another unit. Write ${like}`);
+      return reading.value;
+    },
+  };
+}
+
 /** Bars without a gap between them. Ticks count from bar 1. */
 export interface Stretch {
   from: number;
@@ -77,14 +116,14 @@ export interface Written {
 }
 
 /** Reads a line, in either way of writing it. `time` is the song's, if the text doesn't say it. Throws a NotationError that names every mistake. */
-export function parseLine(what: Moving, text: string, time = '4/4'): Written {
+export function parseLine(what: LineScale, text: string, time = '4/4'): Written {
   return text.includes('|') ? parseBars(what, text, time) : parsePlaces(what, text, time);
 }
 
 const TO_THE_END = 'stays there to the end of the song';
 
 /** "9 -12 ~ 13 0, 17 as before". A new line is as good as a comma. It also reads what stretchText() has written. */
-function parsePlaces(what: Moving, text: string, time: string): Written {
+function parsePlaces(what: LineScale, text: string, time: string): Written {
   const wrong: string[] = [];
   let written = '';
   for (const raw of text.split('\n')) {
@@ -128,7 +167,7 @@ function parsePlaces(what: Moving, text: string, time: string): Written {
         continue;
       }
       if (!mine) stretches.push(mine = { from: at, points: [] });
-      mine.points.push({ at, value: SCALES[what].read(value), glides });
+      mine.points.push({ at, value: what.read(value), glides });
     } catch (error) {
       wrong.push((error as Error).message);
     }
@@ -149,14 +188,15 @@ function placed(where: string, { bar, beat }: Pick<Written, 'bar' | 'beat'>, tim
   return (bars - 1) * bar + (beats - 1) * beat + (sixteenths - 1) * 240 + ticks - 1;
 }
 
-function parseBars(what: Moving, text: string, time: string): Written {
+function parseBars(what: LineScale, text: string, time: string): Written {
   const wrong: string[] = [];
   const cells: ShapeCell[] = [];
   const again: string[] = [];
   let open: number | undefined; // the bar from which on it goes to the end of the song
 
+  const apart = what.unit && new RegExp(`(\\d) +(?=${what.unit})`, 'gi');
   for (const [i, raw] of text.split('\n').entries()) {
-    const line = raw.trim().replace(/(\d)\s+dB\b/gi, '$1dB');
+    const line = apart ? raw.trim().replace(apart, '$1') : raw.trim();
     if (!line || line.startsWith('#')) continue;
     let at = `line ${i + 1}`;
     try {
@@ -211,7 +251,7 @@ function parseBars(what: Moving, text: string, time: string): Written {
   for (const run of runs(cells)) {
     const [from, until] = [run[0]!.start, run.at(-1)!.end];
     try {
-      stretches.push({ from, until: open !== undefined && until === open * bar ? undefined : until, points: pointsOf(SCALES[what], run, 0, until) });
+      stretches.push({ from, until: open !== undefined && until === open * bar ? undefined : until, points: pointsOf(what, run, 0, until) });
     } catch (error) {
       wrong.push((error as Error).message);
     }
@@ -266,12 +306,42 @@ export function marksOf({ from, until, points }: Stretch, old: (at: number) => n
 const TOLD = 16;
 
 /** A stretch as places, in the notation above: "13.1 0.0 dB ~ 16.4 -∞ dB, 17.1 as before (0.0 dB)". So it can be written on another track as it is. */
-export function stretchText(what: Moving, { points, until }: Stretch, old: (at: number) => number, written: Pick<Written, 'bar' | 'beat'>): string {
-  const { say } = SCALES[what];
+export function stretchText({ say }: LineScale, { points, until }: Stretch, old: (at: number) => number, written: Pick<Written, 'bar' | 'beat'>): string {
   const told = points.filter(({ value, glides }, i) => glides || value !== points[i - 1]?.value || points[i - 1]!.glides);
   const text = told.slice(0, TOLD).map(({ at, value }, i) => `${i === 0 ? '' : told[i - 1]!.glides ? ' ~ ' : ', '}${placeText(at, written)} ${say(value)}`).join('');
   const more = told.length > TOLD ? `, and so on, ${told.length} places in all` : '';
   return `${text}${more}${points.at(-1)!.glides ? ' ~ ' : ', '}${until === undefined ? `and ${TO_THE_END}` : `${placeText(until, written)} as before (${say(old(until))})`}`;
+}
+
+/** A line from elsewhere, as a song of Patina's has it. */
+export interface Lane {
+  /** The knob, as its plug-in calls it. On the track's own strip: volume in dB, or pan from -64 to 63. */
+  knob: string;
+  on?: string;
+  unit?: string;
+  /** [tick from bar 1, value]. Between two of them it goes straight, so a jump is two that are one tick apart. */
+  points: readonly (readonly [at: number, value: number])[];
+}
+
+/** The same line in the notation above. */
+export function lineText({ knob, on, unit, points }: Lane, time: string): string {
+  const { bar, beats } = meter(time);
+  const say = on === 'strip' ? onStrip(knob) : (value: number) => `${Number(value.toFixed(4))}${unit ? ` ${unit}` : ''}`;
+  let text = '';
+  for (const [i, [at, value]] of points.entries()) {
+    const [before, after] = [points[i - 1], points[i + 1]];
+    if (before?.[1] === value && after?.[0] === at + 1) continue; // it stays until just before a jump: the comma says that
+    const jumps = i > 1 && at === points[i - 1]![0] + 1 && points[i - 1]![1] === points[i - 2]![1];
+    text += `${i === 0 ? '' : jumps ? ', ' : ' ~ '}${placeText(at, { bar, beat: bar / beats })} ${say(value)}`;
+  }
+  return `time ${time}\n${text}`;
+}
+
+/** Below what a fader shows is silence, and a pan has whole numbers only. */
+function onStrip(knob: string): (value: number) => string {
+  if (knob === 'volume') return (db) => SCALES.volume.say(db < -60 ? -Infinity : db);
+  if (knob === 'pan') return (pan) => SCALES.pan.say(Math.round(pan));
+  throw new Error(`On a track's strip volume and pan can move, not ${quoted(knob)}`);
 }
 
 /** "13.1" for a beat; "13.1.3" and "13.1.3.20" where that isn't enough. */

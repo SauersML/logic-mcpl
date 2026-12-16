@@ -1,18 +1,71 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { McplConnection } from '@animalabs/mcpl-core';
 import { serve } from '../src/app.js';
+import { readSettings } from '../src/mac/settings.js';
 import { macWires, realClock } from '../src/mac/wires.js';
 import { SimLogic } from '../src/sim/logic.js';
+import { canLay } from '../src/tools/open-patina.js';
 
 const here = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 /** The real helper, but its ports are of cardboard and say back whatever is sent. */
 const cardboard = () => macWires([here('./cardboard.py')]);
+process.env.LOGIC_MCPL_UNTRIED = 'do'; // logic_do's wire is read below
 const hex = (message: Uint8Array) => Buffer.from(message).toString('hex');
+
+test('what nobody has tried in the real Logic is there only for whoever tries it', async () => {
+  const there = async (untried: string) => {
+    const before = process.env.LOGIC_MCPL_UNTRIED;
+    process.env.LOGIC_MCPL_UNTRIED = untried;
+    const { ui, close } = await cardboard();
+    process.env.LOGIC_MCPL_UNTRIED = before;
+    close();
+    return [canLay(ui) && 'a whole song', ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.dialog?.file && 'import', ui!.dialog?.midiFile && 'notes', ui!.offer && 'patina', ui!.events && 'read'].filter(Boolean).join();
+  };
+  assert.equal(await there(''), '');
+  assert.equal(await there('sound,import'), 'sound,import');
+  assert.equal(await there('do'), 'do');
+  assert.equal(await there('notes'), 'notes');
+  assert.equal(await there('patina'), 'patina');
+  assert.equal(await there('sound,notes'), 'sound,notes');
+  assert.equal(await there('sound,notes,patina'), 'a whole song,sound,notes,patina');
+  assert.equal(await there('read'), 'read');
+});
+
+test('a sound for one plug-in goes to where logic_sound finds it, and none for any other', async (t) => {
+  const presets = join(await mkdtemp(join(tmpdir(), 'logic-mcpl-')), 'Presets'), sound = here('./pad-and-sub/sounds/Pad and Sub pad.aupreset');
+  const before = process.env.LOGIC_MCPL_UNTRIED;
+  Object.assign(process.env, { LOGIC_MCPL_UNTRIED: 'patina', CARDBOARD_PLACE: join(presets, 'Sauers', 'Patina Test') });
+  const { ui, close } = await cardboard();
+  delete process.env.CARDBOARD_PLACE;
+  const nowhere = await cardboard();
+  process.env.LOGIC_MCPL_UNTRIED = before;
+  t.after(() => Promise.all([close(), nowhere.close()]));
+  const place = ['logic-mcpl', 'Night Bus'], name = 'Pad and Sub pad', plugIn = { name: 'Patina Test' };
+  for (const _ of 'ab') assert.deepEqual(await ui!.offer!(sound, plugIn, 'Night Bus'), { place: [...place, name] });
+  assert.deepEqual(readSettings({ name: 'Patina Test', menu: 'AU Instruments > Sauers > Patina Test' }, '', '', [presets]), [{ name, place }]);
+  assert.deepEqual(await readFile(join(presets, 'Sauers', 'Patina Test', ...place, `${name}.aupreset`)), await readFile(sound));
+
+  // A newer one of the same name, and the older one is still somewhere.
+  const newer = join(presets, `${name}.aupreset`), bytes = await readFile(sound);
+  await writeFile(newer, `${bytes.toString()}\n`);
+  const { older } = await ui!.offer!(newer, plugIn, 'Night Bus');
+  assert.match(older!, /\/older sounds\/Pad and Sub pad [0-9a-f]{8}\.aupreset$/);
+  assert.deepEqual([await readFile(older!), await readFile(join(presets, 'Sauers', 'Patina Test', ...place, `${name}.aupreset`))], [bytes, await readFile(newer)]);
+
+  await assert.rejects(ui!.offer!(sound, { name: 'Patina' }, 'Night Bus'), /^Error: Sounds may only be put there for Patina Test, not for Patina$/);
+  await assert.rejects(ui!.offer!(sound, plugIn, '../Night Bus'), /can't be the name of a folder for sounds$/);
+  await assert.rejects(ui!.offer!(here('./pad-and-sub/song.json'), plugIn, 'Night Bus'), /is no sound for Patina Test$/);
+  await assert.rejects(nowhere.ui!.offer!(sound, plugIn, 'Night Bus'), /can't be read, so nobody knows which are ours$/);
+  assert.deepEqual(await readdir(join(presets, 'Sauers')), ['Patina Test']);
+});
 
 test('the helper works out times, packets and pieces of SysEx', () => {
   const { status, stderr } = spawnSync('python3', [here('./helper_test.py')], { encoding: 'utf8' });
@@ -21,6 +74,16 @@ test('the helper works out times, packets and pieces of SysEx', () => {
 
 test('the helper reads a channel strip and chooses in its menus', () => {
   const { status, stderr } = spawnSync('python3', [here('./slots_test.py')], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+});
+
+test('sounds for Patina Test are put into one folder, and can all be taken back', () => {
+  const { status, stderr } = spawnSync('python3', [here('./presets_test.py')], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+});
+
+test('the helper reads the knobs of a plug-in', () => {
+  const { status, stderr } = spawnSync('python3', [here('./plug_in_test.py')], { encoding: 'utf8' });
   assert.equal(status, 0, stderr);
 });
 

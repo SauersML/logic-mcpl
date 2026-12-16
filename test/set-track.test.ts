@@ -7,6 +7,7 @@ import { Mixer } from '../src/mixer.js';
 import { SimLogic, type SimOptions, type Strip } from '../src/sim/logic.js';
 import { setTrackTool } from '../src/tools/set-track.js';
 import type { MidiWire } from '../src/wires.js';
+import { together } from './together.js';
 
 const BAND = ['Kick', 'Bass', 'Lead Vocal', 'Strings'];
 const TWINS = ['Kick', 'Deluxe Classic', 'Deluxe Classic', 'Deluxe Classic', 'Bass'];
@@ -303,12 +304,12 @@ test('a drum kit brings a stack of tracks, and the eight before them can still b
 
 test('in a long song the desk goes where the selection goes, and only what is near it can be set', async () => {
   const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES, ...PORCH]);
-  await assert.rejects(clock.finish(set(18, { mute: true })), /Select the track in Logic and ask again. Nothing was done/);
+  await assert.rejects(clock.finish(set(18, { mute: true })), /Ask again with select: true in logic_set_track\. If that doesn't settle it, the person can select the track in Logic\. Nothing was done/);
   logic.select(logic.tracks[17]!);
   await clock.pass(3000);
   assert.equal(await clock.finish(set(18, { mute: true })), 'Track 18 "Nylon Plucked Bass": muted.');
   const before = pushed.length;
-  await assert.rejects(clock.finish(set(2, { mute: true })), /Select the track in Logic and ask again. Nothing was done/, 'its double is in view');
+  await assert.rejects(clock.finish(set(2, { mute: true })), /Ask again with select: true in logic_set_track\. If that doesn't settle it, the person can select the track in Logic\. Nothing was done/, 'its double is in view');
   assert.equal(pushed.length, before);
   assert.deepEqual(logic.tracks.flatMap((track, i) => (track.mute ? [i + 1] : [])), [18]);
 });
@@ -332,7 +333,7 @@ test('tracks that the list does not have are never taken for those of the same n
       logic.show();
       await clock.pass(1000);
     }
-    await assert.rejects(clock.finish(set(wanted, { mute: true })), /Select the track in Logic and ask again. Nothing was done/, what);
+    await assert.rejects(clock.finish(set(wanted, { mute: true })), /Ask again with select: true in logic_set_track\. If that doesn't settle it, the person can select the track in Logic\. Nothing was done/, what);
     assert.deepEqual(pushed, [], what);
   }
 });
@@ -510,7 +511,7 @@ test('an order that proves nothing: it says so and leaves all as it is', async (
     const { tracks, all } = await read(seen);
     return { tracks: [...tracks, { ...tracks[0]!, number: 7, selected: false }], all };
   };
-  await assert.rejects(clock.finish(set(5, { mute: true })), /Select the track in Logic and ask again. Nothing was done/);
+  await assert.rejects(clock.finish(set(5, { mute: true })), /Ask again with select: true in logic_set_track\. If that doesn't settle it, the person can select the track in Logic\. Nothing was done/);
   assert.deepEqual(pushed, []);
   logic.select(logic.tracks[4]!);
   await clock.pass(3000);
@@ -631,4 +632,33 @@ test('a first value on the desk, and Logic has another scale, writes only the ol
 
   const deaf = await start(-7.3, undefined, (logic) => { logic.gremlin = (_, where) => (where === 'logic' ? 'lost' : 'arrives'); });
   assert.match(deaf.said, /^Unknown: volume was sent/);
+});
+
+test('a track gets a name, and what was ours on it stays ours', async () => {
+  const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums'] });
+  assert.match(await ask('logic_add_track'), /^Track 2 "Inst 2" is new/);
+  assert.equal(await ask('logic_set_track', { track: 2, name: 'Inst 2', newName: ' Melody ' }), 'Track 2 "Inst 2": selected already, called "Melody" now.');
+  assert.deepEqual(logic.tracks.map(({ name }) => name), ['Drums', 'Melody']);
+  assert.match(await ask('logic_session'), /"Melody"/);
+  assert.match(await ask('logic_sound', { track: 2, name: 'Melody', sound: 'ES2' }), /^Track 2 "Melody" has "ES2" now, in place of "E-Piano"\./, 'nobody has to say what it replaces');
+  assert.match(await ask('logic_sound', { track: 2, name: 'Melody', sound: 'Sculpture > Solo Cello' }), /Its setting is "Solo Cello"/);
+  assert.equal(logic.tracks[1]!.name, 'Melody', 'the name stays when a setting comes');
+  assert.match(await ask('logic_set_track', { track: 2, name: 'Inst 2', newName: 'Bass' }), /Nothing was done\.$/, 'the old name is no check any more');
+  await hangUp();
+});
+
+test('a name comes last, and it is said if two are the same, or if nobody can tell', async () => {
+  const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', 'Inst 2'] });
+  assert.match(await ask('logic_set_track', { track: 2, name: 'Inst 2', newName: 'Drums', mute: true }), /^Track 2 "Inst 2": selected, muted, called "Drums" now, as another track is, too\.$/);
+  assert.equal(await ask('logic_set_track', { track: 2, name: 'Drums', newName: 'Drums' }), 'Track 2 "Drums": selected already, called that already.');
+  for (const newName of ['  ', 'two\nlines']) assert.match(await ask('logic_set_track', { track: 2, name: 'Drums', newName }), /newName has to be one line with something in it\. Nothing was done\.$/);
+  logic.deaf.add('rename');
+  assert.match(await ask('logic_set_track', { track: 2, name: 'Drums', newName: 'Bass' }), /^Track 2 "Drums": selected already\. Unknown: the name "Bass" was given once, and the track list says "Drums"\. It may still come\./);
+  await hangUp();
+});
+
+test('where no name can be given, nobody is told that it can', async () => {
+  const { set, clock } = await studio();
+  assert.ok(!('newName' in setTrackTool({} as Mixer).args!));
+  await assert.rejects(clock.finish(set(2, { newName: 'Low End' })), /can't get another name from here yet\. Nothing was done\.$/);
 });

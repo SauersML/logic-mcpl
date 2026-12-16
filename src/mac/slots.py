@@ -6,6 +6,7 @@ menu as a click. Names there can be short: "E-Piano" for Vintage Electric Piano.
 is open, without opening what is inside it [measured].
 """
 import re
+from contextlib import contextmanager
 from dialog import choose
 from windows import NOT_PRESSED, Refused, Unread
 
@@ -34,62 +35,86 @@ def insert(windows, seen, slot, item):
     Logic then opens the instrument's window by itself [measured]. That one is closed again, and no other."""
     with windows.mac.asking():
         strip = as_seen(windows, seen, slot)
-        mac, before = windows.mac, named(windows, strip)
-        took = choose(windows, strip.menu_button, "The instrument slot's menu", item, lambda menu: the_one(mac, menu, item))
-        try:
-            for _ in range(6):
-                windows.sleep(1)
-                windows.wait_until_steady(strip.pid)
-                fresh = [window for window in named(windows, strip) if not any(mac.same(window, one) for one in before)]
-                for window in fresh:
-                    close(windows, strip.pid, window)
-                if fresh:
-                    break
-        except Unread:  # then it stays open, and that harms nothing
-            pass
-        return took
+        return from_menu(windows, strip, strip.menu_button, "The instrument slot's menu", item)
+
+
+def add(windows, seen, slot, item):
+    """The same in the free effect slot. What is in the others stays: one more comes, after them [guess]."""
+    with windows.mac.asking():
+        strip = as_seen(windows, seen, slot)
+        if not strip.free:
+            raise Refused("The channel strip shows no free effect slot")
+        return from_menu(windows, strip, strip.free, "The effect slot's menu", item)
+
+
+def from_menu(windows, strip, button, called, item):
+    mac, before = windows.mac, named(windows, strip)
+    took = choose(windows, button, called, item, lambda menu: the_one(mac, menu, item))
+    try:
+        for _ in range(6):
+            windows.sleep(1)
+            windows.wait_until_steady(strip.pid)
+            fresh = [window for window in named(windows, strip) if not any(mac.same(window, one) for one in before)]
+            for window in fresh:
+                close(windows, strip.pid, window)
+            if fresh:
+                break
+    except Unread:  # then it stays open, and that harms nothing
+        pass
+    return took
 
 
 def load(windows, seen, slot, item):
-    """The same for one of the instrument's own settings, in its window. Afterwards the window is closed again.
-    {"took": "pressed" or "unknown", "shows": what the window says it has now}
-
-    A plug-in's window carries only the name of the track, and several tracks can have one name. So whatever is open under
-    this name is closed first, and the one that then comes out of our slot is the right one."""
+    """The same for one of the plug-in's own settings, in its window. Afterwards the window is closed again.
+    {"took": "pressed" or "unknown", "shows": what the window says it has now}"""
     with windows.mac.asking():
         strip = as_seen(windows, seen, slot)
-        if not strip.open_button:
-            raise Refused("The instrument slot is empty")
-        pid, mac = strip.pid, windows.mac
-        for window in named(windows, strip):
-            close(windows, pid, window)
-        if named(windows, strip):
-            raise Refused(f"A plug-in window called {strip.name!r} doesn't close")
-        error = mac.press(strip.open_button)
-        if error in NOT_PRESSED:
-            raise Refused(f"macOS would not open the instrument's window (error {error})")
-        for _ in range(5):
-            windows.sleep(1)
-            windows.wait_until_steady(pid)
-            if found := named(windows, strip):
-                break
-        if len(found) != 1:
-            raise Refused(f"The instrument's window {'came more than once' if found else 'did not come'}")
-        try:
-            button = settings_button(mac, found[0])
-            windows.must_be_in_front(pid, seen)  # nobody has begun to type meanwhile, and Logic asks nothing
+        with its_window(windows, strip, slot) as window:
+            mac, button = windows.mac, settings_button(windows.mac, window)
+            windows.must_be_in_front(strip.pid, seen)  # nobody has begun to type meanwhile, and Logic asks nothing
             took = choose(windows, button, "The settings menu", item, lambda menu: the_one(mac, menu, item, whole=True))
             try:
                 windows.sleep(1)
-                windows.wait_until_steady(pid)
+                windows.wait_until_steady(strip.pid)
                 return {"took": took, "shows": shown(mac.get, button)}
             except Unread:  # it is chosen all the same
                 return {"took": took}
-        finally:
-            try:
+
+
+@contextmanager
+def its_window(windows, strip, slot, keep=False):
+    """The window of the plug-in in this slot, for as long as it is needed. Then it is closed again. With `keep` it stays, unless something goes wrong.
+
+    A plug-in's window carries only the name of the track, and several tracks can have one name. So whatever is open under
+    this name is closed first, and the one that then comes out of our slot is the right one."""
+    effect, pid = slot.get("effect"), strip.pid
+    what, button = ("instrument", strip.open_button) if effect is None else ("effect", strip.open_buttons[effect])
+    if not button:
+        raise Refused(f"The {what} slot is empty")
+    for window in named(windows, strip):
+        close(windows, pid, window)
+    if named(windows, strip):
+        raise Refused(f"A plug-in window called {strip.name!r} doesn't close")
+    error = windows.mac.press(button)
+    if error in NOT_PRESSED:
+        raise Refused(f"macOS would not open the {what}'s window (error {error})")
+    for _ in range(5):
+        windows.sleep(1)
+        windows.wait_until_steady(pid)
+        if found := named(windows, strip):
+            break
+    if len(found) != 1:
+        raise Refused(f"The {what}'s window {'came more than once' if found else 'did not come'}")
+    stays = False
+    try:
+        yield found[0]
+        stays = keep
+    finally:
+        try:
+            if not stays:
                 close(windows, pid, found[0])
-            except Unread:  # then it stays open, and that harms nothing
-                pass
+        except Unread:  # then it stays open, and that harms nothing
+            pass
 
 
 def in_front(windows, seen):
@@ -103,9 +128,17 @@ def as_seen(windows, seen, slot):
     strip = Strip(windows, *in_front(windows, seen))
     if strip.name != slot["track"]:
         raise Refused(f"The inspector shows {strip.name!r}, not {slot['track']!r}")
-    if not strip.has_instrument:
+    effect = slot.get("effect")
+    if "effects" in slot:
+        if strip.effects != slot["effects"]:
+            raise Refused(f"The effects are {strip.effects!r}, not {slot['effects']!r}")
+    elif effect is not None:
+        holds = strip.effects[effect] if 0 <= effect < len(strip.effects) else None
+        if holds is None or holds != slot["holds"]:
+            raise Refused(f"Effect {effect + 1} is {holds!r}, not {slot['holds']!r}")
+    elif not strip.has_instrument:
         raise Refused("This track has no instrument slot")
-    if strip.instrument != slot["holds"]:
+    elif strip.instrument != slot["holds"]:
         raise Refused(f"The instrument slot shows {strip.instrument!r}, not {slot['holds']!r}")
     windows.must_be_in_front(strip.pid, seen)  # reading the strip took a while
     if windows.leaving():
@@ -117,7 +150,7 @@ class Strip:
     """What the left strip in the inspector shows."""
     def __init__(self, windows, pid, app):
         get, self.pid, self.app = windows.mac.get, pid, app
-        self.name = self.instrument = self.menu_button = self.open_button = None
+        self.name = self.instrument = self.menu_button = self.open_button = self.free = None
         self.has_instrument, filled, empty = False, [], None
         for part in get(find_strip(windows, app), "AXChildren") or []:
             role = get(part, "AXRole")
@@ -131,6 +164,9 @@ class Strip:
                 about = get(part, "AXHelp") or ""
                 if about.startswith(EMPTY_INSTRUMENT):
                     empty = part
+                elif about.startswith(EMPTY_AUDIO):
+                    if not filled or not self.free:  # from the bottom up: the one right below the last effect, so that no gap is left
+                        self.free = part
                 elif about.startswith(EMPTY_MIDI):  # only a track with an instrument has one, and it comes right after
                     self.has_instrument = True
                     if empty:
@@ -142,6 +178,7 @@ class Strip:
         if not isinstance(self.name, str):
             raise Unread("Logic didn't say which track the strip belongs to")
         self.effects = [what for what, *_ in reversed(filled)]
+        self.open_buttons = [button for *_, button in reversed(filled)]  # of the effects, in the same order
 
 
 def find_strip(windows, app):
@@ -202,7 +239,7 @@ def settings_button(mac, window):
     fits = [one for one in mac.get(window, "AXChildren") or [] if mac.get(one, "AXRole") == "AXPopUpButton"
             and not called(mac.get, one) and not mac.get(one, "AXHelp")]
     if len(fits) != 1:
-        raise Refused(f"The instrument's window has {len(fits)} buttons that could be the one for its settings")
+        raise Refused(f"The plug-in's window has {len(fits)} buttons that could be the one for its settings")
     return fits[0]
 
 
