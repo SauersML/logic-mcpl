@@ -40,13 +40,13 @@ async function turned(ui: Turnable, seen: Front, track: string, knob: PlugInKnob
     return { before: knob, after, done: after !== undefined && same(says(after), kind === 'CheckBox' ? says({ ...knob, value: onOrOff(wish) }) : wish), ...after === undefined && { unknown: true }, saw: [] };
   }
   if (typeof value !== 'number' || low === undefined || high === undefined || !(high > low)) throw new Error(`Logic doesn't say how far ${quoted(knob.name, 60)} goes. Nothing was turned.`);
-  // Logic's own knobs count in whole steps, Output Volume from 0 to 84 [measured]. One that doesn't is halved 14 times at most.
+  // Logic's own knobs count in whole steps, Output Volume from 0 to 84 [measured]. One of another maker can stand on a whole number by chance.
   const whole = [value, low, high].every(Number.isInteger) && high - low > 1;
   const stand = (one: PlugInKnob): Standing => ({ knob: one, shows: one.shows ?? String(one.value), place: ((one.value as number) - low) / (high - low) });
   const { before, after, ...rest } = await fulfil<Standing>({
-    now: stand(knob), step: whole ? 1 / (high - low) : 1 / 16384,
+    now: stand(knob), ...whole && { step: 1 / (high - low) },
     async turn(place) {
-      const there = low + place * (high - low), now = await to(whole ? Math.round(there) : there);
+      const there = low + place * (high - low), step = Math.round(there), now = await to(Math.abs(there - step) < 1e-6 ? step : there);
       return now && stand(now);
     },
   }, wish, cancelled);

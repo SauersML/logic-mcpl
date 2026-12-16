@@ -263,7 +263,8 @@ test("Retro Synth's volume goes in the whole steps it has, and nothing else move
   assert.match(await ask('logic_automate', { ...line, plugin: 'RetroSyn', curve: '9 -20 dB ~ 11 40 dB' }), /^The knob "Output Volume" \("RetroSyn"\) didn't get to 40 dB: it shows "-20\.0 dB", as before\. Nothing was drawn/);
   const lead = logic.tracks[0]!, volume = lead.knobs!.find(({ name }) => name === 'Output Volume')!;
   assert.deepEqual(logic.automation.line(lead, 'RetroSyn > Output Volume').map(({ at, value }) => [at, volume.shows(value)]), [[0, '-38.0 dB'], [2 * BAR, '-11.0 dB']]);
-  assert.ok(logic.slots.moves.every(Number.isInteger));
+  // Halves are looks between two steps, for -37.5 dB. It comes to rest on whole ones.
+  assert.ok(logic.slots.moves.every((to) => Number.isInteger(Number(to) * 2)) && Number.isInteger(volume.place * 84), String(logic.slots.moves));
   const said = await ask('logic_plugin', { track: 1, name: 'Lead', plugin: 'RetroSyn' });
   assert.match(said, /"Oscillator 1 Shape \(knob 1\)": 0\.000\n"Oscillator 1 Shape \(knob 2\)": 0\.400\n/);
   assert.match(await ask('logic_plugin', { track: 1, name: 'Lead', plugin: 'Comp' }), /"Output Volume": 10$/m);
