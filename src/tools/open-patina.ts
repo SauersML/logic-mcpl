@@ -268,14 +268,16 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
 
   /** What isn't as in Patina, and what Logic doesn't do of it. It goes below the picture that every tool gives of a track. */
   const remarks = (track: PatinaTrack, { number, name }: Seat, instrument: string | null | undefined, { notes, drawn, kept, left, strays, without, again, fresh }: { notes?: string; drawn: Lane[]; kept: Lane[]; left: string[]; /** One of `kept` is another line than Patina's. */ strays: boolean; without: string[]; again: string[]; fresh: boolean }): { off: boolean; lines: string[] } => {
-    const { volumeDb, pan } = session().tracks.find((one) => one.number === number) ?? {};
+    const { volumeDb, volumeUnder = Infinity, volumeOver = -Infinity, pan } = session().tracks.find((one) => one.number === number) ?? {};
     const rides = (knob: string) => [...drawn, ...kept].some((lane) => lane.on && lane.knob === knob); // then it stands wherever its line is
+    const wanted = onFader(track.volumeDb), hidden = volumeDb === undefined && (volumeUnder < Infinity || volumeOver > -Infinity) && !rides('volume');
+    const beyond = wanted > volumeUnder + NEAR_DB || wanted < volumeOver - NEAR_DB;
     const off = [
       isPlayed(track) && instrument !== track.plugIn.name && `it has ${quoted(track.plugIn.name, 60)} there`,
-      volumeDb !== undefined && !rides('volume') && Math.abs(volumeDb - onFader(track.volumeDb)) > NEAR_DB && `it is at ${decibels(track.volumeDb)} dB there`,
+      (hidden ? beyond : volumeDb !== undefined && !rides('volume') && Math.abs(volumeDb - wanted) > NEAR_DB) && `it is at ${decibels(track.volumeDb)} dB there`,
       pan !== undefined && !rides('pan') && pan !== track.pan && `its pan is ${panned(track.pan)} there`,
     ].filter(Boolean);
-    const rest = track.volumeDb - onFader(track.volumeDb);
+    const rest = track.volumeDb - wanted;
     const missing = [...track.leftOut, ...without, ...(rest ? [`${decibels(Math.abs(rest))} dB ${rest > 0 ? 'more' : 'less'} volume, because Logic's fader ends there`] : [])];
     return { off: off.length > 0 || strays, lines: [
       ...(namesOf(track).includes(name) ? [] : [`  in Patina it is called ${quoted(track.name, 60)}`]),
@@ -283,6 +285,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
       ...(notes ? [`  ${notes}`] : []),
       ...(fresh ? [] : ['  was there already, and what was on it was left as it is']),
       ...(off.length ? [`  not as in Patina: ${off.join('; ')}`] : []),
+      ...(hidden && !beyond ? [`  its fader: at ${decibels(track.volumeDb)} dB in Patina, and here nobody knows it exactly until logic_set_track has set it`] : []),
       ...left.map((one) => `  ${one}`),
       ...(missing.length ? [`  left out: ${missing.map((one) => quoted(one, 240)).join(', ')}`] : []),
       ...again.map((call) => `  to draw it once that is mended: ${call}`),

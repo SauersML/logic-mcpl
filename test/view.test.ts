@@ -29,6 +29,13 @@ test('a session at a glance', () => {
 4  "Choir"    ▁    -∞  C    solo`.trimStart());
 });
 
+test('a fader whose volume nobody knows is no number that looks like one', () => {
+  const tracks = [known(1, { volumeAbout: true }), known(2, { volumeDb: undefined, volumeUnder: -9 }), known(3, { volumeDb: undefined, volumeOver: 0 }), known(4, { volumeDb: undefined })];
+  const look = viewSession({ transport: {}, tracks, allTracksSeen: true });
+  assert.deepEqual(look.split('\n').slice(3, 8), ['#  track  fader dB  pan', '1  "T1"    ▆ ≈-6.0  C', '2  "T2"      <-9.0  C', '3  "T3"       >0.0  C', '4  "T4"          ?  C']);
+  assert.match(look, /\n\n< and > only say that the fader stands lower or higher than that\./);
+});
+
 test('a tempo from an earlier take says how old it is', () => {
   const song = (more: Partial<Session>) => viewSession({ transport: {}, tracks: [], ...more }).split('\n')[0];
   assert.equal(song({ tempo: 96, tempoAge: 200_000 }), 'Project ?  96 bpm (measured 3 min 20 s ago)  meter ?  key ?');
