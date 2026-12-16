@@ -11,10 +11,11 @@ export const LINE_NOTATION = `Values: volume in dB, 6 at most, like 0 or -4.5, a
 
 Write a line that moves slowly as places: bar, or bar.beat, and the value there. ~ is one straight slope to the next place, a comma stays until there and jumps. After the last place it stays to the end of the song, or goes back to what it was with "as before":
 
+  13 0 ~ 17 -inf
   1 -3 ~ 20.2 -3.5 ~ 25.3 -0.5 ~ 28 -4, 31 -3
   9 -12 ~ 13 0, 17 as before
 
-20.2 is bar 20, beat 2, and not a fifth of a bar; 20.2.3 is its third sixteenth.
+The first fades out over four bars and stays silent. 20.2 is bar 20, beat 2, and not a fifth of a bar; 20.2.3 is its third sixteenth.
 
 Write a pattern in bars. The cells in a bar share it equally, as in logic_write_part. It stays on a number for that cell, and on through _. It moves only in ~ cells, to the next number:
 
@@ -46,8 +47,9 @@ export const SCALES: Record<Moving, Scale & { /** As people write it. */ say(val
   pan: {
     called: 'pan',
     read(text) {
-      const [, side, far] = /^([LR])(\d+)$/i.exec(text) ?? [];
-      const pan = /^c$/i.test(text) ? 0 : side ? Number(far) * (/l/i.test(side) ? -1 : 1) : numberIn(text);
+      const [, before, a, b, after] = /^(?:(l|left|r|right) *(\d+)|(\d+) *(l|left|r|right))$/i.exec(text) ?? [];
+      const [side, far] = [before ?? after, a ?? b];
+      const pan = /^(c|cent(er|re)|middle)$/i.test(text) ? 0 : side ? Number(far) * (/l/i.test(side) ? -1 : 1) : numberIn(text);
       if (!Number.isInteger(pan)) throw new Error(`"${text}" is not a pan. Write L30, R20 or C; ~ glides to the next one, and _ stays`);
       if (pan < -64 || pan > 63) throw new Error(`${text} is outside L64 to R63`);
       return pan;
@@ -70,6 +72,8 @@ export interface Written {
   bar: number;
   beat: number;
   stretches: Stretch[];
+  /** What was written once and comes several times, in words. */
+  again?: string[];
 }
 
 /** Reads a line, in either way of writing it. `time` is the song's, if the text doesn't say it. Throws a NotationError that names every mistake. */
@@ -113,7 +117,7 @@ function parsePlaces(what: Moving, text: string, time: string): Written {
       }
       const [, where, value] = /^(\d+(?:\.\d+){0,3})\s+(\S.*)$/.exec(piece) ?? [];
       if (!where || !value) throw new Error(`"${piece}" is not a place with a value. Write 13.2 -6 for bar 13, beat 2; or write whole bars, like 13 | -6 ~ 0 _ |`);
-      const at = placed(where, song);
+      const at = placed(where, song, time);
       if (at <= last) throw new Error(`"${piece}" is not after the place before it`);
       last = at;
       if (/^as before\b/.test(value)) {
@@ -136,11 +140,11 @@ function parsePlaces(what: Moving, text: string, time: string): Written {
 }
 
 /** "13.2.1.20" in ticks. */
-function placed(where: string, { bar, beat }: Pick<Written, 'bar' | 'beat'>): number {
+function placed(where: string, { bar, beat }: Pick<Written, 'bar' | 'beat'>, time: string): number {
   const [bars = 1, beats = 1, sixteenths = 1, ticks = 1] = where.split('.').map(Number);
   const most = [LAST_BAR, bar / beat, Math.ceil(beat / 240), 240];
   for (const [i, n] of [bars, beats, sixteenths, ticks].entries()) {
-    if (n < 1 || n > most[i]!) throw new Error(`there is no place ${where}: ${['bars', 'beats in a bar', 'sixteenths in a beat', 'ticks in a sixteenth'][i]} go from 1 to ${most[i]}${i === 1 ? '. Another time signature is written first, like: time 3/4' : ''}`);
+    if (n < 1 || n > most[i]!) throw new Error(`there is no place ${where}: ${['bars', 'beats in a bar', 'sixteenths in a beat', 'ticks in a sixteenth'][i]} go from 1 to ${most[i]}${i === 1 ? ` in ${time}. If the song is in another time, begin with a line like: time ${time === '3/4' ? '4/4' : '3/4'}` : ''}`);
   }
   return (bars - 1) * bar + (beats - 1) * beat + (sixteenths - 1) * 240 + ticks - 1;
 }
@@ -148,6 +152,7 @@ function placed(where: string, { bar, beat }: Pick<Written, 'bar' | 'beat'>): nu
 function parseBars(what: Moving, text: string, time: string): Written {
   const wrong: string[] = [];
   const cells: ShapeCell[] = [];
+  const again: string[] = [];
   let open: number | undefined; // the bar from which on it goes to the end of the song
 
   for (const [i, raw] of text.split('\n').entries()) {
@@ -175,11 +180,15 @@ function parseBars(what: Moving, text: string, time: string): Written {
         open = to;
       }
       const { beats, bar: ticks } = meter(time);
+      const times = (to - from + 1) / written.length;
+      if (times > 1 && new Set(m[4]!.split(/[\s|[\]]+/).filter((cell) => cell && cell !== '_')).size > 1) {
+        again.push(`The pattern of ${written.length === 1 ? 'one bar' : `${written.length} bars`} comes ${times} times in bars ${from}-${to}`);
+      }
       for (let bar = from; bar <= to; bar++) {
         at = `line ${i + 1}, bar ${bar}`;
         const row = cellsOf(written[(bar - from) % written.length]!);
         if (!row.length) throw new Error('is empty. To leave it as it is, leave the bar out');
-        if (beats % row.length && row.length % beats) throw new Error(`has ${row.length} cells, which don't fit ${beats} beats. Count again, or put uneven groups in [ ]`);
+        if (beats % row.length && row.length % beats) throw new Error(`has ${row.length} cells, which don't fit ${beats} beats. Count again, or put uneven groups in [ ]. Between | | there are only values; places, like 13 0 ~ 17 -inf, are written without any |`);
         const fill = (group: Cell[], start: number, length: number): void => {
           for (const [k, cell] of group.entries()) {
             const [a, b] = [start + (length * k) / group.length, start + (length * (k + 1)) / group.length];
@@ -208,7 +217,7 @@ function parseBars(what: Moving, text: string, time: string): Written {
     }
   }
   if (wrong.length) throw new NotationError(wrong.join('\n'));
-  return { bar, beat: bar / beats, stretches };
+  return { bar, beat: bar / beats, stretches, again };
 }
 
 /** The cells of bars that follow each other. Two lines for the same bar stay together, so that this is noticed. */
