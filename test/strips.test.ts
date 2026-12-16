@@ -47,6 +47,15 @@ test('twins between two names of their own are certain only if none is missing o
   assert.deepEqual(numbersOf(stripsOf(['Kick', DC, DC, DC, DC, 'Bass']), listOf(song), true), [_, _, _, _, _, _]);
 });
 
+test('two names that may be shortened to the same letters are twins as well', () => {
+  const song = ['Kick', 'Verse Lead Vocal', 'Bass', 'Chorus Lead Vocal', 'Piano'];
+  assert.deepEqual(stripsOf(song).map(({ label }) => label), ['Kick', 'LedVcl', 'Bass', 'LedVcl', 'Piano']);
+  assert.deepEqual(numbersOf(stripsOf(song), listOf(song), false), [_, 2, 3, 4, _]);
+  // The first of them is deleted after the list was read. The other one is still the list's number 4, and never taken for number 2.
+  const oneGone = stripsOf(['Kick', 'Bass', 'Chorus Lead Vocal', 'Piano']);
+  assert.deepEqual(numbersOf(oneGone, listOf(song), true), [_, _, 4, _]);
+});
+
 test('if the window and the desk disagree about what is selected, nothing near it is certain', () => {
   const song = ['Kick', DC, DC, DC, 'Bass'];
   assert.deepEqual(numbersOf(stripsOf(song, 1), listOf(song, 0), true), [_, _, _, _, _]);
