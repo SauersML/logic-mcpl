@@ -21,8 +21,10 @@ export type Answer = string | ContentBlock[];
 export interface Tool {
   name: string;
   description: string;
-  /** `destroys`: something may be lost, so the tool also needs an argument that says so. */
-  effect: 'reads' | 'changes' | 'destroys';
+  /** A tool that edits is refused while the person records. Checked once, as the call starts: a slow edit looks again itself. */
+  effect: 'reads' | 'edits';
+  /** For a tool that edits: the calls that are fine during a take all the same, such as "stop". */
+  duringTake?(args: any): boolean;
   /** A JSON Schema for each argument. Any other argument is refused. */
   args?: Record<string, JsonSchema>;
   required?: string[];
@@ -46,7 +48,13 @@ export class Server {
   private conn?: McplConnection;
   private grant = emptyGrantState();
 
-  constructor(private readonly about: { version: string; instructions?: string; log?: (line: string) => void }) {}
+  constructor(private readonly about: {
+    version: string;
+    instructions?: string;
+    /** Asked before every edit: why nothing may be edited now ("A take is running"), or undefined if it may. */
+    whyNoEdits(): string | undefined;
+    log?(line: string): void;
+  }) {}
 
   add(...tools: Tool[]): this {
     for (const tool of tools) {
@@ -161,14 +169,19 @@ export class Server {
   private async call(name: unknown, args: unknown): Promise<{ content: ContentBlock[]; isError?: true }> {
     const tool = this.tools.get(String(name));
     if (!tool) throw new RpcError(-32602, `Unknown tool: ${String(name)}`);
-    const wrong = validateJson(schemaOf(tool), args);
-    if (wrong) return { content: [textContent(`${wrong}. Nothing was done.`)], isError: true };
     try {
+      const no = validateJson(schemaOf(tool), args) ?? this.refusal(tool, args);
+      if (no) return { content: [textContent(`${no}. Nothing was done.`)], isError: true };
       const answer = await tool.run(args);
       return { content: typeof answer === 'string' ? [textContent(answer)] : answer };
     } catch (error) {
       return { content: [textContent(messageOf(error))], isError: true };
     }
+  }
+
+  private refusal(tool: Tool, args: unknown): string | undefined {
+    if (tool.effect === 'reads' || tool.duringTake?.(args)) return undefined;
+    return this.about.whyNoEdits();
   }
 
   private log(where: string, error: unknown): void {
@@ -185,7 +198,7 @@ function listed(tool: Tool): unknown {
     name: tool.name,
     description: tool.description,
     inputSchema: schemaOf(tool),
-    annotations: { readOnlyHint: tool.effect === 'reads', destructiveHint: tool.effect === 'destroys' },
+    annotations: { readOnlyHint: tool.effect === 'reads' },
   };
 }
 

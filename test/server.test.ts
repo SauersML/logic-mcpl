@@ -12,7 +12,8 @@ const take = { text: 'Recording stopped: Vocals, bars 9 to 17.', tags: ['logic:t
 async function connect(client: 'mcp' | 'mcpl', ...tools: Tool[]) {
   const up = new PassThrough();
   const down = new PassThrough();
-  const server = new Server({ version: '1.2.3' }).add(...tools);
+  let whyNot: string | undefined;
+  const server = new Server({ version: '1.2.3', whyNoEdits: () => whyNot }).add(...tools);
   const served = server.serve(McplConnection.fromStreams(up, down));
   const host = McplConnection.fromStreams(down, up);
 
@@ -31,6 +32,7 @@ async function connect(client: 'mcp' | 'mcpl', ...tools: Tool[]) {
   return {
     server, host, hello, events,
     refuse: () => { accepted = false; },
+    record: (on: boolean) => { whyNot = on ? 'A take is running' : undefined; },
     ask: (name: string, params?: unknown) => host.sendRequest(name, params) as Promise<any>,
     call: (name: string, args?: unknown) => host.sendRequest('tools/call', { name, arguments: args }) as Promise<any>,
     allow: (policy: object = {}) =>
@@ -42,7 +44,7 @@ async function connect(client: 'mcp' | 'mcpl', ...tools: Tool[]) {
 const louder: Tool = {
   name: 'louder',
   description: 'Turn it up.',
-  effect: 'changes',
+  effect: 'edits',
   args: { db: { type: 'number', maximum: 6 } },
   required: ['db'],
   run: ({ db }) => `Up ${db} dB.`,
@@ -55,7 +57,7 @@ test('a plain MCP client gets the tools and is never sent an event', async () =>
 
   const { tools } = await ask('tools/list');
   assert.equal(tools[0].name, 'louder');
-  assert.deepEqual(tools[0].annotations, { readOnlyHint: false, destructiveHint: false });
+  assert.deepEqual(tools[0].annotations, { readOnlyHint: false });
   assert.deepEqual(await call('louder', { db: 3 }), { content: [{ type: 'text', text: 'Up 3 dB.' }] });
 
   assert.equal(await server.push(take), false);
@@ -139,6 +141,31 @@ test('wrong arguments are refused before the tool runs', async () => {
   await hangUp();
 });
 
+test('while the person records, tools can look and stop, and nothing else', async () => {
+  const ran: string[] = [];
+  const { call, record, hangUp } = await connect('mcp',
+    { name: 'session', description: 'Look.', effect: 'reads', run: () => { ran.push('session'); return 'Recording.'; } },
+    {
+      name: 'transport', description: 'Play or stop.', effect: 'edits', args: { action: { enum: ['play', 'stop'] } },
+      duringTake: ({ action }) => action === 'stop',
+      run: ({ action }) => { ran.push(action); return action; },
+    },
+    { ...louder, run: () => { ran.push('louder'); return 'Louder.'; } });
+
+  record(true);
+  const refused = { content: [{ type: 'text', text: 'A take is running. Nothing was done.' }], isError: true };
+  assert.deepEqual(await call('louder', { db: 1 }), refused);
+  assert.deepEqual(await call('transport', { action: 'play' }), refused);
+  await call('session');
+  await call('transport', { action: 'stop' });
+  assert.deepEqual(ran, ['session', 'stop']);
+
+  record(false);
+  await call('louder', { db: 1 });
+  assert.deepEqual(ran, ['session', 'stop', 'louder']);
+  await hangUp();
+});
+
 test('a tool that fails says why, and the server carries on', async () => {
   const { ask, call, hangUp } = await connect('mcp', {
     ...louder, args: {}, required: [], run: async () => { throw new Error('Logic did not move the fader.'); },
@@ -153,5 +180,6 @@ test('a tool that fails says why, and the server carries on', async () => {
 });
 
 test('two tools cannot share a name', () => {
-  assert.throws(() => new Server({ version: '0' }).add(louder, louder), /louder/);
+  const server = new Server({ version: '0', whyNoEdits: () => undefined });
+  assert.throws(() => server.add(louder, louder), /louder/);
 });
