@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { State } from '../src/state.js';
+import type { Transport } from '../src/logic.js';
 import type { Change } from '../src/state.js';
 
 function listen() {
@@ -30,43 +31,25 @@ test('learning something is not a change, and a change says from what to what', 
   ]);
 });
 
-test('what we no longer know is unknown, not changed', () => {
+test('what we no longer know is unknown, and a change behind a dialog is still a change', () => {
   const { state, changes } = listen();
-  state.heard('surface', { track: { number: 1, mute: true } });
-  state.heard('surface', { track: { number: 1, mute: undefined } });
-  assert.equal(state.session.tracks[0]!.mute, undefined);
-  state.heard('surface', { track: { number: 1, mute: false } });
+  const show = (now: Transport['state']) => state.heard('surface', { transport: { state: now } });
+  show('recording');
+  show(undefined);
+  assert.equal(state.session.transport.state, undefined);
+  show('recording');
   assert.deepEqual(changes, []);
+  show(undefined);
+  show('stopped');
+  assert.deepEqual(changes, [{ place: 'transport', field: 'state', before: 'recording', after: 'stopped', ours: false }]);
 });
 
-test('a change is ours if we announced it: that value, once, and not for long', () => {
-  const { state, changes, wait } = listen();
-  const mute = (on: boolean) => state.heard('surface', { track: { number: 1, mute: on } });
-  const ours = () => changes.map((change) => change.ours);
-  mute(false);
-
-  state.expect({ track: { number: 1, mute: true } });
-  mute(true); // ours
-  mute(false); // someone took it back
-  mute(true); // and muted it again
-  assert.deepEqual(ours(), [true, false, false]);
-
-  state.expect({ track: { number: 1, mute: false } });
-  wait(5001);
-  mute(false);
-  assert.equal(ours().at(-1), false);
-
-  const never = state.expect({ track: { number: 1, mute: true } });
-  never();
-  mute(true);
-  assert.equal(ours().at(-1), false);
-
-  state.expect({ track: { number: 2, mute: false } });
-  mute(false);
-  assert.equal(ours().at(-1), false);
-
-  state.heard('surface', { track: { number: 1, mute: true } }, { ours: true });
-  assert.equal(ours().at(-1), true);
+test('a change is ours only if the driver says so', () => {
+  const { state, changes } = listen();
+  state.heard('surface', { track: { number: 1, volumeDb: 0 } });
+  state.heard('surface', { track: { number: 1, volumeDb: -3 } }, { ours: true });
+  state.heard('surface', { track: { number: 1, volumeDb: -6 } });
+  assert.deepEqual(changes.map((change) => change.ours), [true, false]);
 });
 
 test('every fact remembers who told us and when', () => {

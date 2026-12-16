@@ -22,52 +22,37 @@ export interface Facts {
 export interface Change {
   place: Place;
   field: string;
+  /** The last value we knew. */
   before: unknown;
   after: unknown;
   /** Not ours doesn't mean a person did it: automation moves faders too. */
   ours: boolean;
 }
 
-interface Expected { place: Place; field: string; value: unknown; until: number }
-
 export class State {
   readonly session: Session = { transport: {}, tracks: [] };
-  private readonly told = new Map<string, { from: Source; at: number }>();
+  /** `last` outlives a time of not knowing, as while a dialog covers the lights. */
+  private readonly told = new Map<string, { from: Source; at: number; last: unknown }>();
   private readonly listeners: ((change: Change) => void)[] = [];
-  private expected: Expected[] = [];
 
   constructor(private readonly clock: Clock) {}
 
   /**
-   * Logic showed something. Listeners hear what changed from one known value
-   * to another; learning something for the first time is not a change.
+   * Logic showed something. Listeners hear what is different from the last
+   * value we knew; learning something for the first time is not a change.
+   * `ours`: this is what we just asked for.
    */
   heard(from: Source, facts: Facts, { ours = false } = {}): void {
     const at = this.clock.now();
     const changes: Change[] = [];
     for (const { place, field, value } of each(facts)) {
-      const target = this.at(place);
-      const before = target[field];
-      target[field] = value;
-      this.told.set(`${place} ${field}`, { from, at });
-      const expected = this.wasExpected(place, field, value, at);
-      if (before !== undefined && value !== undefined && !Object.is(before, value)) {
-        changes.push({ place, field, before, after: value, ours: ours || expected });
-      }
+      const key = `${place} ${field}`;
+      const before = this.told.get(key)?.last;
+      this.at(place)[field] = value;
+      this.told.set(key, { from, at, last: value === undefined ? before : value });
+      if (before !== undefined && value !== undefined && !Object.is(before, value)) changes.push({ place, field, before, after: value, ours });
     }
     for (const change of changes) for (const listener of this.listeners) listener(change);
-  }
-
-  /**
-   * Call this just before asking Logic for a change: when Logic then shows
-   * exactly these values, the change is ours. Each counts once, and only for
-   * `ms`. Call what it returns if nothing was sent after all.
-   */
-  expect(facts: Facts, ms = 5000): () => void {
-    const until = this.clock.now() + ms;
-    const mine = [...each(facts)].map((fact) => ({ ...fact, until }));
-    this.expected.push(...mine);
-    return () => { this.expected = this.expected.filter((e) => !mine.includes(e)); };
   }
 
   /** Who told us, and how many milliseconds ago. */
@@ -81,7 +66,6 @@ export class State {
     const { session, told } = this;
     session.tracks = session.tracks.filter((t) => track !== undefined && t.number !== track);
     for (const key of told.keys()) if (track === undefined || key.startsWith(`${track} `)) told.delete(key);
-    this.expected = this.expected.filter((e) => track !== undefined && e.place !== track);
     if (track !== undefined) return;
     for (const key of Object.keys(session)) if (key !== 'tracks') delete (session as unknown as Record<string, unknown>)[key];
     session.transport = {};
@@ -102,13 +86,6 @@ export class State {
       session.tracks.sort((a, b) => a.number - b.number);
     }
     return track as unknown as Record<string, unknown>;
-  }
-
-  private wasExpected(place: Place, field: string, value: unknown, now: number): boolean {
-    this.expected = this.expected.filter((e) => e.until >= now);
-    const found = this.expected.findIndex((e) => e.place === place && e.field === field && Object.is(e.value, value));
-    if (found >= 0) this.expected.splice(found, 1);
-    return found >= 0;
   }
 }
 
