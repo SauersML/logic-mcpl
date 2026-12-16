@@ -131,6 +131,7 @@ class CardboardMac:
     def __init__(self):
         self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow, self.sees = [], 0, [1], [77], False, [], [77], True
         self.quiet, self.questions, self.up = 0.0, 0, []  # `up`: the menus that are open on the screen
+        self.other = {"AXFrontmost": False}  # another program, with the number 5
         self.logic = {
             "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [
                 *control_bar(), rail(header(1, "Drums"), header(2, "Bass", armed=1)), area(("Drums", [region("1 Drums")]), ("Bass", []))]}],
@@ -215,15 +216,20 @@ class CardboardMac:
         return self.pids
 
     def bring(self, app):
-        self.pressed.append("to the front")
-        app.get("comes", lambda: app.update(AXFrontmost=True))()
+        """Only one program can be in front."""
+        self.pressed.append("to the front" if app is self.logic else "the other to the front")
+        other = self.other if app is self.logic else self.logic
+        app.get("comes", lambda: (app.update(AXFrontmost=True), other.update(AXFrontmost=False)))()
         return self.error
+
+    def front_program(self):
+        return self.pids[0] if self.logic["AXFrontmost"] else 5 if self.other["AXFrontmost"] else None
 
     def lowered(self, pid):
         return pid in self.slow
 
     def app(self, pid):
-        return self.logic
+        return self.other if pid == 5 else self.logic
 
     def menus(self, app, pid):
         return list(self.up)

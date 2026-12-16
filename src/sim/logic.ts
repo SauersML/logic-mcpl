@@ -172,6 +172,10 @@ export class SimLogic {
 
   /** Another program is in front, and somebody is at the Mac or not. Then Logic greys out what saves [measured]. */
   behind?: 'quiet' | 'busy';
+  /** Logic was brought to the front, and the other program hasn't come back yet. */
+  brought = false;
+  /** The other program doesn't come back. */
+  shy = false;
 
   /** Which parts of the window are open. Only one of them at a time [guess]. */
   readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'List Editors': false, 'Smart Controls': false };
@@ -276,7 +280,15 @@ export class SimLogic {
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
       ui: {
-        front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => {
+        front: async () => this.look(), menu: (path, seen) => this.menu(path, seen),
+        back: async () => {
+          if (!this.brought) return undefined;
+          this.brought = false;
+          if (this.shy) return "Logic was brought to the front for this and is still there: the program that was in front before doesn't come back by itself.";
+          this.behind = 'quiet';
+          return undefined;
+        },
+        tracks: async (seen) => {
           if (this.front.dialog) throw new Error('A dialog is open in Logic');
           return this.list(seen);
         },
@@ -857,6 +869,7 @@ export class SimLogic {
     if (this.behind && this.isGrey(name)) {
       if (this.behind === 'busy') throw new Error(`The menu item ${name} is greyed out while another program is in front, and Logic only comes to the front when nobody has touched this Mac for 10 seconds. Nothing was pressed.`);
       this.behind = undefined;
+      this.brought = true;
     }
     if (!item.on || this.isGrey(name)) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
     const does: Record<string, () => void> = {

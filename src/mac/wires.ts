@@ -133,6 +133,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
   const ui: UiWire = {
     front: () => ask<Front>({ do: 'front' }),
     menu: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'menu', path, seen }, 'unknown'),
+    back: async () => (await ask<string | null>({ do: 'back' })) ?? undefined,
     tracks: (seen) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen }),
     tempo: (seen) => ask<number>({ do: 'tempo', seen }),
     regions: (seen, track) => ask<Region[]>({ do: 'regions', seen, track }),

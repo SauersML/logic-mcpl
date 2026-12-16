@@ -277,6 +277,8 @@ def answer(windows, order, greeters):
             return {"result": slots.rename(windows, order["seen"], order["track"], order["to"])}
         if order["do"] in ("insert", "load", "add"):
             return {"result": getattr(slots, order["do"])(windows, order["seen"], order["slot"], order["item"])}
+        if order["do"] == "back":
+            return {"result": windows.back()}
         if order["do"] == "offer":  # Logic isn't asked, and shows it when its plug-in's menu is opened the next time [guess]
             return {"result": presets.offer(order["sound"], order["plug_in"], order["inside"], presets.PLACE, presets.OLDER)}
         if order["do"] == "menus":
