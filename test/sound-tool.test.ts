@@ -63,8 +63,9 @@ test('a sound is known by the line of logic_find, or by its name if there is onl
   assert.equal(typeof ask(listed!), 'object', 'whatever is listed can be asked for');
   for (const said of ['Sculpture', 'Synthesizer > Sculpture']) assert.deepEqual(ask(said), { instrument: instrumentCalled('Sculpture') }, said);
   assert.deepEqual(ask('AU Instruments > Sauers > Alchemy'), { instrument: { name: 'Alchemy', menu: 'AU Instruments > Sauers' } });
+  assert.deepEqual(ask('AU Instruments > Sauers > Patina Test > Warehouse'), { instrument: { name: 'Patina Test', menu: 'AU Instruments > Sauers' }, path: ['Warehouse'] }, 'only its menu knows');
   assert.equal(ask('Solo Cello'), 'Several sounds are called "Solo Cello": Retro Synth > 02 Synth Pads > Solo Cello; Sculpture > 09 Bowed Instruments > Solo Cello. Say which, with what stands before it.');
-  assert.equal(ask('Synthesizer > Bass > Slow Cello'), 'No sound of an instrument here is called "Synthesizer > Bass > Slow Cello". Nearest: Retro Synth > 02 Synth Pads > Solo Cello; Sculpture > 09 Bowed Instruments > Solo Cello.');
+  assert.equal(ask('Synthesizer > Bass > Slow Cello'), 'No sound of an instrument here is called "Synthesizer > Bass > Slow Cello". Nearest: Retro Synth > 02 Synth Pads > Solo Cello; Sculpture > 09 Bowed Instruments > Solo Cello. A preset of an Audio Unit is "AU Instruments > its maker > its name > the preset".');
   assert.deepEqual(ask('Patina'), { instrument: { name: 'Patina' }, nearest: 'logic_find with among: "sounds" tells which there are.' }, 'perhaps an Audio Unit');
   assert.doesNotMatch(JSON.stringify(ask('Big Harp')), /Secret/);
   assert.deepEqual(ask('Studio Bass > Upright'), { instrument: instrumentCalled('Studio Bass'), path: ['Upright'] });
@@ -76,6 +77,23 @@ test('a sound is known by the line of logic_find, or by its name if there is onl
   const lines = settingsAsSounds(app, own).map(({ place, name }) => [...place, name].join(' > '));
   assert.ok(lines.includes('Sculpture > logic-mcpl > Waltz Cello'), 'what we made ourselves may be listed');
   assert.doesNotMatch(lines.join(), /Secret/);
+});
+
+test("an Audio Unit's presets are read where macOS keeps them, and only what we made is found without being the person's", (t) => {
+  const { app, own } = shelf(t), units = join(own, 'Presets');
+  for (const file of ['Sauers/Patina Test/logic-mcpl/Clocks/pad', 'Sauers/Patina Test/Secret Pad', 'Sauers/Patina/pad', 'Apple/AUSampler/pad']) put(join(units, `${file}.aupreset`));
+  const read = (instrument: { name: string; menu?: string }) => readSettings(instrument, app, own, [units, join(own, 'nowhere')]);
+  const test = { name: 'Patina Test', menu: 'AU Instruments > Sauers' };
+  assert.deepEqual(read(test).sort((a, b) => a.name.localeCompare(b.name)), [{ name: 'pad', place: ['logic-mcpl', 'Clocks'] }, { name: 'Secret Pad', place: [], own: true }]);
+  assert.deepEqual(read({ ...test, menu: 'AU Instruments > Apple' }), []);
+  for (const name of ['..', '../Sauers/Patina']) assert.deepEqual(read({ name }), [], name);
+
+  const ask = (said: string) => soundCalled(said, read), path = ['logic-mcpl', 'Clocks', 'pad'];
+  for (const said of ['AU Instruments > Sauers > Patina Test > pad', 'AU Instruments > Sauers > Patina Test > logic-mcpl > Clocks > pad']) assert.deepEqual(ask(said), { instrument: test, path }, said);
+  assert.deepEqual(ask('Patina Test > pad'), { instrument: { name: 'Patina Test' }, path }, 'its maker may be left out if the disk knows it');
+  assert.deepEqual(ask('Patina Test > Secret Pad'), { instrument: { name: 'Patina Test' }, path: ['Secret Pad'] });
+  assert.deepEqual(ask('Patina Test > Warehouse'), { instrument: { name: 'Patina Test' }, path: ['Warehouse'] }, 'one that it brings itself');
+  assert.match(ask('Patina Next > pad') as string, /^No sound .* A preset of an Audio Unit is "AU Instruments > /);
 });
 
 const DAWN = { track: 2, name: 'Nylon', sound: 'Nylon Fingered Guitar' };
@@ -127,6 +145,25 @@ test('an empty slot is filled, and an Audio Unit is found by its name in the men
   assert.match(await ask('logic_sound', { track: 1, name: 'Lead', sound: 'Studio Piano' }), /It plays recordings from a download of its own/);
   await hangUp();
 });
+
+for (const most of [20, 6]) {
+  test(`Patina Test is not taken for Patina, with ${most} letters in the slot`, async () => {
+    const { logic, ask, hangUp } = await studio([{ name: 'pad', instrument: null }, { name: 'sub', instrument: 'Patina' }]);
+    logic.slots.most = most;
+    const label = 'Patina Test'.slice(0, most), pad = { track: 1, name: 'pad', sound: 'AU Instruments > Sauers > Patina Test > pad' };
+    assert.match(await ask('logic_sound', pad), /^Track 1 "pad" has "Patina Test"( \(its slot says "Patina"\))? now\. Its setting is "pad"\. Nobody has listened\./);
+    assert.deepEqual(logic.slots.chosen, ['AU Instruments > Sauers > Patina Test', 'logic-mcpl > Clocks > pad']);
+    assert.match(await ask('logic_sound', { ...pad, sound: 'AU Instruments > Sauers > Patina Test > Warehouse' }), /^Track 1 "pad" has "Patina Test".* already\. Its setting is "Warehouse"\./);
+    assert.equal(logic.slots.chosen.length, 3, 'the plug-in itself was not put in again');
+    assert.equal(logic.tracks[0]!.instrument, label);
+
+    const sub = { track: 2, name: 'sub', sound: 'AU Instruments > Sauers > Patina Test' };
+    assert.equal(await ask('logic_sound', sub), 'Track 2 "sub" has "Patina" in its instrument slot, and it didn\'t get that from you. Nothing was changed. If it may go, ask again with replaces: "Patina".');
+    const replaced = await ask('logic_sound', { ...sub, replaces: 'Patina' });
+    assert.match(replaced, most === 6 ? /^Unknown: "Patina Test" was chosen once for Track 2 "sub", but the slot of "sub" says "Patina"\./ : /^Track 2 "sub" has "Patina Test" now, in place of "Patina"\./);
+    await hangUp();
+  });
+}
 
 test('nothing is touched if the call makes no sense', async () => {
   const { logic, ask, hangUp } = await studio(['Steel', 'Nylon', { name: 'Voice', kind: 'audio' }]);
