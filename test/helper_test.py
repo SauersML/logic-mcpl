@@ -3,7 +3,7 @@ import contextlib, ctypes, io, os, re, struct, subprocess, sys, tempfile, thread
 
 sys.dont_write_bytecode = True
 from cardboard import CardboardMac, area, control_bar, event_list, header, helper, menu, rail, region, roll, song, strip
-import dialog
+import by_path, dialog
 from menus import menus
 from windows import Mac, Refused, Unread, Windows
 
@@ -996,6 +996,145 @@ class Files(unittest.TestCase):
         self.later = lambda: setattr(self.mac, "error", -25204)
         self.assertEqual(dialog.pick(self.windows, dialog.controls(self.windows), "/Users/x/Stems/1 Drums.wav"), "unknown")
         self.assertEqual(self.mac.pressed, ["1 selected", "Open"])
+
+
+class ByPath(unittest.TestCase):
+    """The same window, and Cmd+Shift+G in it. What that opens is pieced together from what others say, not seen by us."""
+    row, group, meanwhile = Files.row, Files.group, Files.meanwhile
+    PATH, ASKS = "/Users/x/Music/Stems/1 Drums.wav", "key 5 with 0x120000"
+
+    def setUp(self):
+        Files.setUp(self)
+        self.sheet = {"AXRole": "AXSheet", "AXParent": self.window}
+        self.field = {"AXRole": "AXTextField", "AXValue": "/old", "AXParent": {"AXRole": "AXGroup", "AXParent": self.sheet}}
+        self.mac.logic["AXFocusedWindow"] = self.window
+        self.mac.keyed = self.keyed
+        self.there = {"/Users/x/Music/Stems": self.list["AXChildren"]}  # what the window shows once it is in a folder
+        self.esc = True
+
+    def keyed(self, key, flags):
+        self.mac.keys[1] += 1  # the session counts ours, and the devices don't
+        if (key, flags) == (by_path.G, by_path.COMMAND | by_path.SHIFT):
+            self.mac.logic["AXFocusedUIElement"] = self.field
+        elif key == by_path.RETURN:
+            self.arrive()
+        elif key == by_path.ESCAPE and self.esc:
+            self.mac.logic["AXFocusedUIElement"] = self.list
+
+    def arrive(self):
+        folder, _, name = self.field["AXValue"].rpartition("/")
+        self.mac.logic["AXFocusedUIElement"] = self.list
+        self.where["AXValue"], self.list["AXChildren"] = folder.rpartition("/")[2], self.there[folder]
+        for row in self.list["AXChildren"]:
+            row["AXSelected"] = name in dialog.names_in(self.mac.get, row)
+
+    def pick(self, path=PATH):
+        return by_path.pick(self.windows, dialog.controls(self.windows), path)
+
+    def test_how_the_window_sorts_and_what_it_shows_does_not_matter(self):
+        files = ("letter to my lawyer.pdf", "1 Drums.wav", "2 Sub.wav")
+        for why, folder, now, then in (
+            ("grouped by date", "Stems", self.group(*files), self.group(*files)),
+            ("sorted another way, with the heading out of sight", "Stems", [self.row(name, AXDisclosureLevel=1) for name in files[::-1]], [self.row(name, AXDisclosureLevel=1) for name in files[::-1]]),
+            ("the file is out of sight", "Stems", [self.row(files[0])], [self.row(name) for name in files]),
+            ("another folder, with none of ours above it", "Private", [self.row("diary.txt")], [self.row(name) for name in files]),
+        ):
+            with self.subTest(why):
+                self.setUp()
+                self.where["AXValue"], self.list["AXChildren"], self.there["/Users/x/Music/Stems"] = folder, now, then
+                if why != "grouped by date":
+                    with self.assertRaises(Refused):
+                        dialog.pick(self.windows, dialog.controls(self.windows), self.PATH)  # the list alone doesn't find it
+                self.mac.pressed = []
+                self.assertEqual(self.pick(), "pressed")
+                self.assertEqual(self.mac.pressed, [self.ASKS, f"AXValue = {self.PATH}", "key 36", "Open"])
+
+    def test_a_field_that_can_be_confirmed_needs_no_return(self):
+        self.field.update(actions=["AXConfirm", "AXShowMenu"], shuts=self.arrive)
+        self.assertEqual(self.pick(), "pressed")
+        self.assertEqual(self.mac.pressed, [self.ASKS, f"AXValue = {self.PATH}", "AXConfirm", "Open"])
+
+    def test_no_key_is_pressed_unless_logic_is_in_front_and_nobody_types(self):
+        for why, change in (
+            ("Logic stands behind another program", lambda: self.mac.logic.update(AXFrontmost=False)),
+            ("another window of Logic is in front", lambda: self.mac.logic.update(AXFocusedWindow=self.mac.logic["AXWindows"][1])),
+            ("nobody knows which window is", lambda: self.mac.logic.update(AXFocusedWindow=None)),
+            ("somebody looks for a file", lambda: self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField", "AXWindow": self.window})),
+            ("a key went down just now", lambda: setattr(self.mac, "last_key", 0.5)),
+            ("macOS doesn't allow it", lambda: setattr(self.mac, "may_type", False)),
+            ("the client has left", lambda: setattr(self, "gone", True)),
+        ):
+            with self.subTest(why):
+                self.setUp()
+                change()
+                self.assertEqual(self.pick(), "no")
+                self.assertEqual(self.mac.pressed, [])
+
+    def test_if_something_else_opens_it_is_closed_and_the_list_is_left(self):
+        self.mac.keyed = lambda key, flags: None
+        self.assertEqual((self.pick(), self.mac.pressed), ("no", [self.ASKS]))
+        for why, change in (
+            ("not in a sheet", lambda: self.field.update(AXParent=self.window)),
+            ("a search", lambda: self.field.update(AXSubrole="AXSearchField")),
+        ):
+            with self.subTest(why):
+                self.setUp()
+                change()
+                self.assertEqual((self.pick(), self.mac.pressed), ("no", [self.ASKS, "key 53"]))
+        self.setUp()
+        self.mac.put = lambda element, attribute, text: 0  # the field keeps what it had
+        self.assertEqual((self.pick(), self.mac.pressed), ("no", [self.ASKS, "key 53"]))
+        self.setUp()
+        self.arrive = lambda: None  # Return does nothing
+        self.assertEqual((self.pick(), self.mac.pressed[2:]), ("no", ["key 36", "key 53"]))
+        self.setUp()
+        self.arrive, self.esc = lambda: None, False
+        with self.assertRaisesRegex(Refused, "still open"):
+            self.pick()
+
+    def test_the_wrong_file_is_never_opened(self):
+        for why, change in (
+            ("another one is selected", lambda: self.list["AXChildren"][3].update(AXSelected=True)),
+            ("two are", lambda: [row.update(AXSelected=True) for row in self.list["AXChildren"][2:]]),
+            ("none is", lambda: self.list["AXChildren"][2].update(AXSelected=False)),
+            ("it is another folder", lambda: self.where.update(AXValue="Music")),
+        ):
+            with self.subTest(why):
+                self.setUp()
+                there = type(self).arrive.__get__(self)
+                self.arrive = lambda there=there, change=change, why=why: (there(), why.startswith("another one") and self.list["AXChildren"][2].update(AXSelected=False), change())
+                self.assertEqual(self.pick(), "no")
+                self.assertNotIn("Open", self.mac.pressed)
+
+    def test_a_list_that_never_renews_itself(self):
+        """As Logic's own does. Whether the path leads to a file that isn't in it, nobody knows yet."""
+        path = "/Users/x/Stems/3 New.wav"
+        with self.assertRaisesRegex(Refused, "no '3 New.wav'. It never shows a file that is newer"):
+            dialog.pick(self.windows, dialog.controls(self.windows), path)
+        self.there["/Users/x/Stems"] = self.list["AXChildren"]
+        self.assertEqual(self.pick(path), "no")
+        self.assertNotIn("Open", self.mac.pressed)
+        self.there["/Users/x/Stems"] = [*self.list["AXChildren"], self.row("3 New.wav")]
+        self.assertEqual(self.pick(path), "pressed")
+
+    def test_if_a_person_types_we_stop_and_leave_the_field_to_them(self):
+        for source in (0, 1):  # on the keyboard itself, or from another Mac
+            with self.subTest(source):
+                self.setUp()
+
+                def types(source=source):
+                    self.mac.keys[source] += 2
+                    self.later = lambda: None
+                self.later = types
+                with self.assertRaisesRegex(Refused, "Someone has typed meanwhile.*Esc closes it"):
+                    self.pick()
+                self.assertEqual(self.mac.pressed, [self.ASKS, f"AXValue = {self.PATH}"])
+
+    def test_only_a_whole_path_will_do(self):
+        for path in ("Stems/1 Drums.wav", "/1 Drums.wav", "/Users/x/Stems/", "", "/Users/x/Stems/../1 Drums.wav"):
+            with self.assertRaisesRegex(Refused, "not the whole path"):
+                self.pick(path)
+        self.assertEqual(self.mac.pressed, [])
 
 
 class Song(unittest.TestCase):

@@ -132,6 +132,7 @@ class CardboardMac:
         self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow, self.sees = [], 0, [1], [77], False, [], [77], True
         self.quiet, self.questions, self.up = 0.0, 0, []  # `up`: the menus that are open on the screen
         self.other = {"AXFrontmost": False}  # another program, with the number 5
+        self.keys, self.last_key, self.keyed, self.may_type = [100, 200], 60.0, lambda key, flags: None, True  # `keyed`: what Logic does with a key
         self.logic = {
             "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [
                 *control_bar(), rail(header(1, "Drums"), header(2, "Bass", armed=1)), area(("Drums", [region("1 Drums")]), ("Bass", []))]}],
@@ -171,6 +172,22 @@ class CardboardMac:
         self.pressed.append(action)
         element.get("shuts", lambda: None)()  # what a menu does with AXCancel
         return self.error
+
+    def actions(self, element):
+        return element.get("actions", [])
+
+    def key(self, pid, key, flags=0):
+        self.pressed.append(f"key {key}" + (f" with {flags:#x}" if flags else ""))
+        self.keyed(key, flags)
+
+    def may_press_keys(self):
+        return self.may_type
+
+    def keys_pressed(self):
+        return tuple(self.keys)
+
+    def since_a_key(self):
+        return self.last_key
 
     def put(self, element, attribute, text):
         self.pressed.append(f"{attribute} = {text}")

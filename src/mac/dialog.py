@@ -14,6 +14,8 @@ PRIVATE = ("AXOutline", "AXBrowser", "AXList", "AXGrid", "AXMenu")
 FILES = ("save-panel", "open-panel")  # what macOS calls the windows in which a table, too, would show files
 MOST = 600  # elements in one dialog, files in one list
 OPENS = ("Open", "Import")  # what Logic 13.0.1 calls that button, for audio and for MIDI files [measured]
+# Measured in 13.0.1, with files written while Logic ran.
+OLD = "It never shows a file that is newer than its first look at a folder, until Logic is started again"
 NAME_FIELD = "saveAsNameTextField"  # macOS calls it that in every save window, and nothing else
 
 
@@ -51,10 +53,7 @@ def pick(windows, seen, path):
     """In a window for opening a file: selects this one file, looks whether it is so, and presses the button once. If the
     window shows a folder above the file's, it first goes down, folder by folder, in the same way [measured]. It never goes
     up. What else is in a list is never told. Refused means that the file wasn't opened; the window may show another folder."""
-    *above, name = path.split("/")
-    folders = above[1:]
-    if above[:1] != [""] or not folders or not all(folders) or not name or {".", ".."} & {*folders, name}:
-        raise Refused("That is not the whole path of a file in a folder")
+    *folders, name = whole(path)
     with windows.mac.asking():
         unchanged(windows, seen)
         shown = shelf(windows)[0]
@@ -68,6 +67,14 @@ def pick(windows, seen, path):
         return take(windows, folders[-1], name)
 
 
+def whole(path):
+    """The folders on the way to a file, and its name."""
+    start, *parts = path.split("/")
+    if start or len(parts) < 2 or not all(parts) or {".", ".."} & {*parts}:
+        raise Refused("That is not the whole path of a file in a folder")
+    return parts
+
+
 def take(windows, folder, name):
     """Selects the row with this name and presses the button, if the window shows this folder then and nothing else is selected."""
     mac, get = windows.mac, windows.mac.get
@@ -75,7 +82,7 @@ def take(windows, folder, name):
     _, rows, table, _ = shelf(windows, folder)
     ours = called(get, rows, name)
     if len(ours) != 1:
-        raise Refused(f"The window shows {'more than one' if ours else 'no'} {name!r}")
+        raise Refused(f"The window shows more than one {name!r}" if ours else f"The window shows no {name!r}. {OLD}")
     error = mac.select(table, ours)
     if error in NOT_PRESSED:
         raise Refused(f"macOS would not select {name!r} (error {error})")
@@ -85,11 +92,17 @@ def take(windows, folder, name):
     chosen = [row for row in rows if get(row, "AXSelected") is True]
     if len(chosen) != 1 or not any(row is chosen[0] for row in called(get, rows, name)):
         raise Refused(f"{name!r} should be selected, and nothing else, but that isn't so")
+    return open_it(windows, button)
+
+
+def open_it(windows, button):
+    """Presses the button once. What is selected has to be right by then."""
+    get = windows.mac.get
     if get(button, "AXTitle") not in OPENS or get(button, "AXEnabled") is False:
         raise Refused("The button that opens it can't be pressed, or has another name")
     if windows.leaving():
         raise Refused("The client has left")
-    return pressed(mac.press(button), "the button")
+    return pressed(windows.mac.press(button), "the button")
 
 
 def settled(windows, folder, name):

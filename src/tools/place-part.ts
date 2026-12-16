@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { mkdir, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Desk } from '../desk.js';
 import { notAtRest } from '../logic.js';
@@ -46,11 +47,40 @@ const PATIENCE_MS = 10_000;
 type PlaceUi = FilesUi<'midiFile'> & Required<Pick<UiWire, 'regions' | 'panes'>>;
 export const canPlace = (ui: UiWire | undefined): ui is PlaceUi => ui?.regions !== undefined && ui.panes !== undefined && ui.dialog?.midiFile !== undefined;
 
-/** Writes a MIDI file under a name that isn't taken yet, and says its whole path. */
-export type Keep = (title: string, bytes: Uint8Array) => Promise<string>;
+/**
+ * Logic's window for opening a file shows the files that were in a folder when it first looked there, and never one that came
+ * later, until Logic is started again [measured in 13.0.1]. If one that it knows is written over, Logic reads what is in it now
+ * [measured]. So every part goes over this one, and only the first of all can come too late.
+ */
+export const HAND = 'logic-mcpl part.mid';
+
+export interface Kept {
+  /** Under a name of its own that wasn't taken yet: this one stays, for whoever has to find the notes again. */
+  file: string;
+  /** The same once more, for Logic. The next part goes over it. */
+  hand: string;
+}
+
+/** Writes a MIDI file, and says the whole paths. */
+export type Keep = (title: string, bytes: Uint8Array) => Promise<Kept>;
 
 export function keepIn(folder: string): Keep {
+  const once = keepOnce(folder), hand = join(folder, HAND);
   return async (title, bytes) => {
+    const file = await once(title, bytes);
+    // It has to stay the same file, and if it is only a link to another one, that isn't ours.
+    const there = await open(hand, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW);
+    try {
+      await there.writeFile(bytes);
+    } finally {
+      await there.close();
+    }
+    return { file, hand };
+  };
+}
+
+function keepOnce(folder: string) {
+  return async (title: string, bytes: Uint8Array): Promise<string> => {
     await mkdir(folder, { recursive: true });
     const name = title.replace(/[/:\\\p{Cc}]/gu, ' ').replace(/^\.+/, '').trim().slice(0, 60) || 'Part';
     for (let i = 1; ; i++) {
@@ -228,7 +258,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   const itself = drag && (onTop || first.regions.some(({ track }) => track === number)) ? await dragInTheWay({ drag }, home, !onTop) : undefined;
   if (itself) throw new Error(`${itself}. Nothing was done.`);
   if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
-  const file = await keep(`${load.name} ${bars}`, load.bytes).catch((error) => { throw new Error(`The MIDI file for Logic can't be written: ${reasonOf(error)}. Nothing was done.`); });
+  const { file, hand } = await keep(`${load.name} ${bars}`, load.bytes).catch((error) => { throw new Error(`The MIDI file for Logic can't be written: ${reasonOf(error)}. Nothing was done.`); });
 
   /** The playhead at the first bar, and the track selected. Returns the song as it is then. */
   const ready = async (): Promise<Song> => {
@@ -253,7 +283,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     left = "It isn't clear whether anything has changed in the song";
     const shown = await files.opened();
     if (!shown) throw new Error("Logic's import window was asked for once, and it can't be seen");
-    await files.choose(shown, file).catch(async (error) => {
+    await files.choose(shown, hand).catch(async (error) => {
       const closed = await files.letGo();
       if (closed) left = 'Nothing has changed in the song';
       throw new Error(`The file can't be chosen in Logic's import window: ${reasonOf(error)}. ${closed ? 'The window is closed again' : 'The window may still be open, and then nothing else works in Logic until someone presses Cancel there'}`);
