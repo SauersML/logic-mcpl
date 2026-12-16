@@ -502,7 +502,7 @@ class Windows:
                 lanes = get(tracks, "AXChildren")
             except Unread:
                 if self.view_switches(pid).get("Automation", (None, False))[1]:  # then it is error -25200, every time [measured]
-                    raise Unread("Logic doesn't say which regions there are while it shows automation in the tracks area; hide that first") from None
+                    raise Unread("Automation is shown over the tracks, and then Logic doesn't tell what lies there") from None
                 raise
             if lanes is None:
                 raise Unread("Logic didn't say what is in the tracks area")

@@ -1040,7 +1040,7 @@ class Song(unittest.TestCase):
         self.lines(0.0)
         self.assertEqual([found["name"] for found in self.windows.regions(HOME)], ["one"])
         self.lines(1.0)
-        self.fails(self.windows.regions, "while it shows automation in the tracks area; hide that first$")
+        self.fails(self.windows.regions, "Automation is shown over the tracks")
         self.lines(0.0)
         self.mac.logic["AXWindows"][1]["AXChildren"][-1]["AXChildren"][-1]["AXChildren"][0]["AXChildren"] = Unread("Logic did not say what AXChildren is (error -25204)")
         self.fails(self.windows.regions, "error -25204")  # something else, in Logic's own words
