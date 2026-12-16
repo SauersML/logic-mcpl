@@ -39,7 +39,7 @@ One JSON object on each line.
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
           {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed,
-          and for playhead that OK was not, unless it says so
+          and for playhead that it wasn't moved, unless it says where it stands now
 `at` is in milliseconds on the clock that Node's process.hrtime() reads too. Going in it may be missing. It is the
 moment a note was meant for: the note leaves at once, and says that it was played then.
 When the input ends, whatever is still held is let go, and the ports close.
