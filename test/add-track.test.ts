@@ -27,19 +27,25 @@ test('it works in an empty project, and among tracks with the same name', async 
 });
 
 test('it never takes someone\'s own track for the new one', async () => {
-  const twin = setUp(['Inst 2']);
-  twin.logic.addTrack = () => {
-    twin.logic.tracks.splice(1, 0, { ...twin.logic.tracks[0]!, notes: [] }); // the old one stays selected
-  };
-  assert.match(String(await twin.add()), /^Unknown: .*tracks 1 and 2 have the same name/);
-
-  const elsewhere = setUp(['Inst 2', 'Inst 2', 'Bass']);
-  elsewhere.logic.select(elsewhere.logic.tracks[2]!);
-  elsewhere.logic.addTrack = () => {
-    elsewhere.logic.tracks.splice(2, 0, { ...elsewhere.logic.tracks[0]!, notes: [] });
-    elsewhere.logic.select(elsewhere.logic.tracks[0]!); // the person clicks one of theirs
-  };
-  assert.match(String(await elsewhere.add()), /^Unknown: .*tracks 1 and 2 and 3 have the same name/);
+  const own = (logic: SimLogic, name: string) => ({ ...logic.tracks[0]!, name, notes: [] });
+  const cases: [string, string[], (logic: SimLogic) => void, RegExp][] = [
+    ['a file dragged in while Logic is slow', ['Drums', 'Bass'], (logic) => logic.tracks.splice(1, 0, own(logic, 'Take 7')), /changed in another way/],
+    ['the same, dropped at the end and selected', ['Drums', 'Bass'], (logic) => logic.select(logic.tracks[logic.tracks.push(own(logic, 'Take 7')) - 1]!), /not where a new one would be/],
+    ['a new one with the name of the old', ['Inst 2'], (logic) => logic.tracks.splice(1, 0, own(logic, 'Inst 2')), /not where a new one would be/],
+    ['another song that was never saved, with one track more', ['Drums'], (logic) => {
+      logic.front.title = 'Untitled 2 - Tracks';
+      logic.tracks.push(own(logic, 'My Solo'));
+      logic.select(logic.tracks[1]!);
+    }, /another project is in front/],
+  ];
+  for (const [what, tracks, instead, why] of cases) {
+    const { logic, add, presses } = setUp(tracks);
+    logic.addTrack = () => instead(logic);
+    const answer = String(await add());
+    assert.match(answer, /^Unknown: /, what);
+    assert.match(answer, why, what);
+    assert.equal(presses(), 1);
+  }
 });
 
 test('nothing is pressed when someone types, a dialog is open, the menus are closed or the call was cancelled', async () => {
@@ -57,7 +63,13 @@ test('nothing is pressed when someone types, a dialog is open, the menus are clo
   const half = setUp(['Drums']);
   half.logic.typingAfter = 0;
   await assert.rejects(half.add(), /couldn't be read to its end. Nothing was done/);
-  for (const { presses, names } of [typing, dialog, cancelled, half]) assert.deepEqual([presses(), names()], [0, ['Drums']]);
+  const blind = setUp(['Drums']);
+  delete blind.logic.front.typing;
+  await assert.rejects(blind.add(), /can't be seen whether someone is typing in Logic. Nothing was done/);
+  const nowhere = setUp(['Drums']);
+  nowhere.logic.select(nowhere.logic.stereoOut);
+  await assert.rejects(nowhere.add(), /not exactly one is selected. Nothing was done/);
+  for (const { presses, names } of [typing, dialog, cancelled, half, blind, nowhere]) assert.deepEqual([presses(), names()], [0, ['Drums']]);
 
   const closed = addTrackTool({ clock: typing.logic.clock }).run({}, new AbortController().signal);
   await assert.rejects(Promise.resolve(closed), /Accessibility isn't allowed/);
@@ -70,14 +82,14 @@ test('when the result can\'t be seen the answer is "unknown", after one press', 
 
   const asked = setUp(['Drums']);
   asked.logic.addTrack = () => asked.logic.openDialog('Choose a track type', ['Create', 'Cancel']);
-  assert.match(String(await asked.add()), /^Unknown: .*Logic has opened a dialog: "Choose a track type"/);
+  assert.match(String(await asked.add()), /^Unknown: .*A dialog is open in Logic: "Choose a track type"/);
 
   const busy = setUp(['Drums', 'Bass']);
   busy.logic.addTrack = () => {
     SimLogic.prototype.addTrack.call(busy.logic);
     busy.logic.tracks.at(-1)!.name = 'Sub Bass'; // the person renames one at the same moment
   };
-  assert.match(String(await busy.add()), /^Unknown: .*more than one way/);
+  assert.match(String(await busy.add()), /^Unknown: .*changed in another way/);
   const away = setUp(['Drums']);
   away.logic.addTrack = () => {
     away.logic.front.project = '/Songs/Other.logicx';
@@ -88,6 +100,6 @@ test('when the result can\'t be seen the answer is "unknown", after one press', 
     half.logic.typingAfter = 1;
     SimLogic.prototype.addTrack.call(half.logic);
   };
-  assert.match(String(await half.add()), /^Unknown: .*someone is typing/);
+  assert.match(String(await half.add()), /^Unknown: .*Someone is typing/);
   for (const { presses } of [slow, asked, busy, away, half]) assert.equal(presses(), 1);
 });
