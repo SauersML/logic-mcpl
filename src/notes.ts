@@ -54,11 +54,14 @@ Two lines for the same bar sound together. Before the bars you may put:
   time 6/8
   vel 80
   late 40
+  swing 58 1/16
 
-time is for counting the cells, 4/4 if not given. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given. late plays the whole part 40 ticks behind the beat, curves too; late -15 pushes ahead of it. For one line only it goes before the first |, as in 1-8 snare late 15 | . . x . . . x . |. All of it adds up, a note's own +10 too.`;
+time is for counting the cells, 4/4 if not given. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given. late plays the whole part 40 ticks behind the beat, curves too; late -15 pushes ahead of it. For one line only it goes before the first |, as in 1-8 snare late 15 | . . x . . . x . |. All of it adds up, a note's own +10 too. swing moves every second sixteenth (with 1/8: every second eighth) to 58% of its pair. The note before lasts until then, and finer ones make room: 50 is straight, 67 a triplet feel, 75 the most. Triplets and other groups in [ ] that aren't on that grid stay even.`;
 
 const QUARTER = 960;
 const VELOCITY = 90;
+/** Nobody means to be later than this, in ticks. More is a slip of the finger. */
+const LATEST = QUARTER;
 const LAST_BAR = 9999;
 
 const CHORDS: Record<string, number[]> = {
@@ -128,9 +131,11 @@ function place(tick: number, from: number, time: string): string {
 /** Throws if the notes can't be a MIDI part. The same pitch twice at once can't: nobody knows which one a note-off ends. */
 export function checkPart(part: Part): void {
   const last = new Map<number, Note>();
+  const over = part.bars * meter(part.time).bar;
   for (const n of [...part.notes].sort((a, b) => a.start - b.start)) {
     const name = `${pitchName(n.pitch)} at ${place(Math.max(0, n.start), part.from, part.time)}`;
     if (n.start < 0) throw new Error(`${name} is ${-n.start} ticks before the part begins. ${part.from > 1 ? `Give it room with a silent bar: ${part.from - 1} | . |` : 'Nothing can come before bar 1, so take the minus away, or give this note a plus'}`);
+    if (n.start >= over) throw new Error(`${name} starts after the part's last bar. Make it less late, or write another bar`);
     if (n.length < 1) throw new Error(`${name} has no length`);
     const before = last.get(n.pitch);
     if (before && before.start + before.length > n.start) {
@@ -161,9 +166,33 @@ function cellsOf(text: string): Cell[] {
   return top;
 }
 
-/** A note or chord as written; `end` moves when it is held. */
+/** Off-beats that come later than written: `step` is the note that swings, in ticks, and `share` where it comes in its pair. */
+interface Swing { text: string; step: number; share: number }
+
+function swingOf(text: string): Swing {
+  const m = /^(\d+(?:\.\d+)?)%?\s+1\/(8|16)$/.exec(text);
+  if (!m) throw new Error(`"swing ${text}" doesn't say how much and which notes. Write it like swing 58 1/16, or swing 67 1/8`);
+  const share = Number(m[1]);
+  if (share < 50 || share > 75) throw new Error(`swing ${m[1]} is outside 50 (straight) to 75`);
+  return { text, step: (QUARTER * 4) / Number(m[2]), share: share / 100 };
+}
+
+/** Where a place in a bar comes with swing. Before and after the late note, finer ones share the room there is, so nothing overlaps. */
+function swung(tick: number, bar: number, { step, share }: Swing): number {
+  const inPair = (tick % bar) % (2 * step);
+  return tick - inPair + 2 * (inPair <= step ? inPair * share : step * share + (inPair - step) * (1 - share));
+}
+
+/** Whether cells of this length can swing: they are as long as the note that swings, some of them long, or halves or quarters of it. Triplets aren't. */
+function onGrid(length: number, cells: number, { step }: Swing): boolean {
+  return Number.isInteger(length / (step * cells)) || Number.isInteger(Math.log2((step * cells) / length));
+}
+
+/** A note or chord as written; `end` moves when it is held. `on` and `off` are where that comes with swing. */
 interface Event {
   text: string;
+  on: number;
+  off: number;
   /** `until` is where the same pitch comes again. */
   pitches: Array<{ pitch: number; velocity: number; until?: number }>;
   start: number;
@@ -173,7 +202,7 @@ interface Event {
   exact?: number;
 }
 
-function eventOf(token: string, start: number, end: number, velocity: number, lane?: number): Event {
+function eventOf(token: string, start: number, end: number, velocity: number, lane?: number): Omit<Event, 'on' | 'off'> {
   const what = HEAD.exec(token)?.[0];
   if (what === undefined) {
     pitchOf(token);
@@ -215,6 +244,7 @@ export function parsePart(text: string): Part {
   let time = '4/4';
   let velocity = VELOCITY;
   let late = 0;
+  let swing: Swing | undefined;
   let first = Infinity;
   let last = 0;
 
@@ -223,12 +253,13 @@ export function parsePart(text: string): Part {
     if (!line || line.startsWith('#')) continue;
     let at = `line ${i + 1}`;
     try {
-      const setting = /^(time|vel|late)\s+(\S+)$/.exec(line);
+      const setting = /^(time|vel|late|swing)\s+([^|]+)$/.exec(line);
       if (setting) {
         if (last) throw new Error(`"${line}" must come before the first bar${setting[1] === 'late' ? `. For one line only, write it there: 9 ${line} | A1 . A1 . |` : ''}`);
         if (setting[1] === 'late') {
-          if (!/^[+-]?\d+$/.test(setting[2]!)) throw new Error(`"${setting[2]}" is not a number of ticks. Write it like late 40, or late -15 for early`);
-          late = Number(setting[2]);
+          late = latenessOf(setting[2]!);
+        } else if (setting[1] === 'swing') {
+          swing = swingOf(setting[2]!);
         } else if (setting[1] === 'time') {
           meter(setting[2]!);
           time = setting[2]!;
@@ -244,6 +275,7 @@ export function parsePart(text: string): Part {
       const called = lazy ? lazy[1]! : m[3]!;
       const name = called.toLowerCase();
       const shape = SHAPES.find((one) => one === name);
+      const lineLate = lazy ? latenessOf(lazy[2]!) : 0;
       const lane = name === '' || shape ? undefined : Object.hasOwn(DRUMS, name) ? DRUMS[name] : laneOf(called);
       if (shape && lazy) throw new Error(`${shape} can't be late by itself, it goes with the whole part. Write late ${lazy[2]} before the first bar`);
       const written = m[4]!.replace(/\|\s*$/, '').split('|');
@@ -266,34 +298,42 @@ export function parsePart(text: string): Part {
         if (beats % cells.length && cells.length % beats) {
           throw new Error(`has ${cells.length} cells, which don't fit ${beats} beats. Count again, or put uneven groups in [ ]`);
         }
-        const fill = (row: Cell[], start: number, length: number): void => {
+        /** `on` and `off` are where `start` and the end of the row come with swing. What isn't on its grid is spread evenly between them. */
+        const fill = (row: Cell[], start: number, length: number, on: number, off: number): void => {
+          const swings = swing && onGrid(length, row.length, swing) ? swing : undefined;
+          const comes = (k: number, tick: number) => (k > 0 && k < row.length && swings ? swung(tick, ticks, swings) : on + (off - on) * k / row.length);
           for (const [k, cell] of row.entries()) {
             const a = start + length * k / row.length;
             const b = start + length * (k + 1) / row.length;
-            if (typeof cell !== 'string') fill(cell, a, b - a);
-            else if (shape) shapes.set(shape, [...shapes.get(shape) ?? [], { text: cell, start: Math.round(a), end: Math.round(b), line: i, at }]);
+            const [begins, ends] = [comes(k, a), comes(k + 1, b)];
+            if (typeof cell !== 'string') fill(cell, a, b - a, begins, ends);
+            else if (shape) shapes.set(shape, [...shapes.get(shape) ?? [], { text: cell, start: Math.round(begins), end: Math.round(ends), line: i, at }]);
             else if (cell === '.') held.set(voice, undefined);
             else if (cell === '_') {
               const e = held.get(voice);
               if (!e || e.end !== Math.round(a)) throw new Error(`the _ on beat ${beatOf(Math.round(a), time)} has no note before it to hold`);
               if (e.exact !== undefined) throw new Error(`${e.text} has an exact length, so _ can't hold it`);
               e.end = Math.round(b);
+              e.off = Math.round(ends);
             } else {
               if (Math.round(b) <= Math.round(a)) throw new Error('has more cells than there are ticks');
-              const e = eventOf(cell, Math.round(a), Math.round(b), velocity, lane);
-              e.late += late + Number(lazy?.[2] ?? 0);
+              const e = { ...eventOf(cell, Math.round(a), Math.round(b), velocity, lane), on: Math.round(begins), off: Math.round(ends) };
+              e.late += late + lineLate;
               held.set(voice, e);
               events.push(e);
             }
           }
         };
-        fill(cells, bar * ticks, ticks);
+        fill(cells, bar * ticks, ticks, bar * ticks, (bar + 1) * ticks);
       }
     } catch (e) {
       wrong.push(`${at}: ${(e as Error).message}`);
     }
   }
   if (!wrong.length && !last) wrong.push('There are no bars. Write at least one: 9 | A1 . A1 . |');
+  const beat = meter(time).bar / meter(time).beats;
+  if (swing && swing.step >= beat) wrong.push(`swing ${swing.text} doesn't fit ${time}: what swings has to be shorter than a beat there${beat > QUARTER / 4 ? ', like 1/16' : ''}`);
+
   const origin = first * meter(time).bar;
   const curves: Curve[] = [];
   for (const [shape, cells] of shapes) {
@@ -310,14 +350,14 @@ export function parsePart(text: string): Part {
   for (const e of [...events].sort((a, b) => b.start - a.start)) {
     for (const p of e.pitches) {
       const after = next.get(p.pitch);
-      if (after && e.end <= after.start && e.start + e.late < after.start + after.late) p.until = after.start + after.late;
+      if (after && e.end <= after.start && e.on + e.late < after.on + after.late) p.until = after.on + after.late;
       next.set(p.pitch, e);
     }
   }
 
   const notes = events.flatMap((e) => e.pitches.map(({ pitch, velocity, until = Infinity }) => ({
-    start: e.start - origin + e.late,
-    length: e.exact ?? Math.min(e.short ? Math.max(1, Math.floor((e.end - e.start) / 2)) : e.end - e.start, until - e.start - e.late),
+    start: e.on - origin + e.late,
+    length: e.exact ?? Math.min(e.short ? Math.max(1, Math.floor((e.off - e.on) / 2)) : e.off - e.on, until - e.on - e.late),
     pitch,
     velocity,
   })));
@@ -328,6 +368,12 @@ export function parsePart(text: string): Part {
     throw new NotationError((e as Error).message);
   }
   return part;
+}
+
+function latenessOf(text: string): number {
+  if (!/^[+-]?\d+$/.test(text)) throw new Error(`"${text}" is not a number of ticks. Write it like late 40, or late -15 for early`);
+  if (Math.abs(Number(text)) > LATEST) throw new Error(`late ${text} is more than a quarter note, which is ${QUARTER} ticks`);
+  return Number(text);
 }
 
 function laneOf(name: string): number {
