@@ -50,12 +50,35 @@ const CLICKS = 63;
 
 /** The fader at 0 dB (seen in Logic 12.3). */
 const UNITY = 12443;
-/** Guess. Logic's scale is not known, only that the top is +6 dB. */
-export const guessDb = (fader: number) => (fader >= UNITY ? (6 * (fader - UNITY)) / (FADER_TOP - UNITY) : 40 * Math.log10(fader / UNITY));
-export const guessFader = (db: number) => (db >= 0 ? UNITY + (db / 6) * (FADER_TOP - UNITY) : UNITY * 10 ** (db / 40));
+/** The lowest fader that Logic has written a volume for. */
+const LOWEST = { db: -9, fader: 8178 };
+/** Two straight lines meet here. Ten faders between -9 and 0 dB lie on them, at most 0.03 dB off (seen in Logic 13). */
+const BEND = { db: -5, fader: 10450 };
+/** Guess. Below that a tenth of the height is this many dB less, so that the scale has no corner there. */
+const TENTH = 33.6;
+/** Our own scale. It is Logic's from -9 to 0 dB, and a guess below and above, but for the top at +6 dB. */
+export const guessDb = (fader: number) => {
+  if (fader >= UNITY) return (6 * (fader - UNITY)) / (FADER_TOP - UNITY);
+  if (fader >= BEND.fader) return (BEND.db * (UNITY - fader)) / (UNITY - BEND.fader);
+  if (fader >= LOWEST.fader) return LOWEST.db + ((BEND.db - LOWEST.db) * (fader - LOWEST.fader)) / (BEND.fader - LOWEST.fader);
+  return LOWEST.db + TENTH * Math.log10(fader / LOWEST.fader);
+};
+export const guessFader = (db: number) => {
+  if (db >= 0) return UNITY + (db / 6) * (FADER_TOP - UNITY);
+  if (db >= BEND.db) return UNITY - (db / BEND.db) * (UNITY - BEND.fader);
+  if (db >= LOWEST.db) return LOWEST.fader + ((db - LOWEST.db) / (BEND.db - LOWEST.db)) * (BEND.fader - LOWEST.fader);
+  return LOWEST.fader * 10 ** ((db - LOWEST.db) / TENTH);
+};
 
 /** One height of a fader in dB: on our own scale, and as Logic wrote it. */
 interface Height { ours: number; logic: number }
+const NONE: Height = { ours: 0, logic: 0 };
+/** If Logic writes something this far from our scale where that is measured, this Logic has another one. In dB. */
+const ANOTHER = 0.3;
+/** Between two heights that Logic has written, a volume can be told if they are no further apart than this. In dB. */
+const APART = 5;
+/** Logic writes tenths, so two heights say how steep its scale is only if they are this far apart. In dB. */
+const STEEP = 3;
 
 type Control = 'volume' | 'pan' | 'mute' | 'solo';
 /** A track by its number in Logic's list, and its name as a check. */
@@ -70,11 +93,11 @@ export interface Moved<T> extends Change<T> {
   /** Why we stopped on the way. */
   why?: string;
 }
-/** `after` is only what Logic itself has written, in dB. `about` is where the fader stands by our own scale. */
+/** `after` is only what Logic itself has written, in dB. `about` is where the fader stands by our own scale. It is missing where nobody knows how far that is from Logic's, and so is `before`. */
 export interface Volume extends Moved<number> { about?: number }
 
 /** What the desk shows of a track. */
-export type Level = Pick<Track, 'number' | 'volumeDb' | 'volumeAbout' | 'pan'>;
+export type Level = Pick<Track, 'number' | 'volumeDb' | 'volumeAbout' | 'volumeUnder' | 'volumeOver' | 'pan'>;
 /** Logic's list of tracks, as the window shows it. */
 export type List = Awaited<ReturnType<UiWire['tracks']>>;
 
@@ -103,7 +126,7 @@ export class Mixer {
   private headerAt = -Infinity;
   /** Until when Logic may still act on a push that it hasn't answered. */
   private readonly late = new Map<Control | 'select', number>();
-  private heights: Height[] = [{ ours: 0, logic: 0 }];
+  private heights: Height[] = [NONE];
 
   constructor(
     private readonly surface: MackieSurface,
@@ -155,7 +178,7 @@ export class Mixer {
       this.learn({ ours: guessDb(after), logic: written });
       return Math.abs(written - db) < 0.15;
     });
-    const about = (fader: number | undefined) => (fader === undefined ? undefined : this.toDb(fader));
+    const about = (fader: number | undefined) => (fader === undefined ? undefined : this.volumeAt(fader).volumeDb);
     return { ...change, before: known ? about(change.before) : undefined, after: change.confirmed ? written : undefined, about: about(change.after) };
   }
 
@@ -201,9 +224,11 @@ export class Mixer {
   /**
    * Fader and pan of each track that is in the desk's view for certain. It only
    * looks, and only while Logic is stopped: automation moves faders. Call it
-   * before the list is read, and what it returns with that list.
+   * before the list is read, and what it returns with that list. `guess`: a
+   * volume even where only our own scale says it. It is good enough to compare
+   * two looks, and nobody should read it.
    */
-  levels(): (list: List) => Promise<Level[]> {
+  levels(guess = false): (list: List) => Promise<Level[]> {
     const { stirs } = this;
     const clear = () => this.desk.transport.state === 'stopped' && this.showsLevels();
     return async (list) => {
@@ -213,9 +238,8 @@ export class Mixer {
         const { value } = this.surface.strip(i);
         const fader = this.told(i);
         if (number === undefined || !clear()) return [];
-        const [height, pan] = [fader === undefined ? undefined : guessDb(fader), numberIn(value)];
-        const known = height === -Infinity || this.heights.some(({ ours }) => Math.abs(ours - height!) < SAME);
-        return [{ number, ...(fader !== undefined && { volumeDb: this.toDb(fader), volumeAbout: !known }), ...(pan !== undefined && { pan }) }];
+        const pan = numberIn(value);
+        return [{ number, ...(fader !== undefined && (guess ? { volumeDb: this.toDb(fader) } : this.volumeAt(fader))), ...(pan !== undefined && { pan }) }];
       });
     };
   }
@@ -474,6 +498,20 @@ export class Mixer {
     this.heights = [...this.heights.filter(apart), height];
   }
 
+  /** What can be said about a fader there. What can't is there as undefined, because it may have been known before. */
+  private volumeAt(fader: number): Record<'volumeDb' | 'volumeUnder' | 'volumeOver', number | undefined> & { volumeAbout: boolean } {
+    const db = guessDb(fader), measured = (ours: number) => ours >= LOWEST.db && ours <= 0;
+    const ours = !this.heights.some((one) => measured(one.ours) && Math.abs(one.ours - one.logic) > ANOTHER);
+    const told = [NONE, ...this.heights];
+    const known = [...told, ...(ours ? [{ ours: LOWEST.db, logic: LOWEST.db }] : [])].sort((one, other) => one.ours - other.ours);
+    const written = db === -Infinity || told.some((one) => Math.abs(one.ours - db) < SAME);
+    const [under, over] = [known.find((one) => one.ours > db), known.findLast((one) => one.ours < db)];
+    if (written || (ours && measured(db)) || (under && over && under.logic - over.logic <= APART)) {
+      return { volumeDb: this.toDb(fader), volumeAbout: !written, volumeUnder: undefined, volumeOver: undefined };
+    }
+    return { volumeDb: undefined, volumeAbout: false, volumeUnder: db < 0 ? under!.logic : undefined, volumeOver: db < 0 ? undefined : over!.logic }; // 0 dB is always known
+  }
+
   private toFader(db: number): number {
     return Math.max(0, Math.min(FADER_TOP, Math.round(guessFader(across(this.heights, 'logic', 'ours', db)))));
   }
@@ -483,10 +521,11 @@ export class Mixer {
   }
 }
 
-/** From one scale to the other, on the line through the two nearest heights we know. */
+/** From one scale to the other, on the line between the two heights around it that we know. Outside of them it goes on as steep as it was. */
 function across(heights: Height[], from: keyof Height, to: keyof Height, db: number): number {
-  const [a, b] = [...heights].sort((one, other) => Math.abs(one[from] - db) - Math.abs(other[from] - db));
+  const [a, ...more] = [...heights].sort((one, other) => Math.abs(one[from] - db) - Math.abs(other[from] - db));
   if (!a) return db;
+  const b = more.find((one) => one[from] > db !== a[from] > db) ?? more.find((one) => Math.abs(one[from] - a[from]) >= STEEP);
   return a[to] + (db - a[from]) * (b ? (a[to] - b[to]) / (a[from] - b[from]) : 1);
 }
 

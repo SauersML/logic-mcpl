@@ -155,6 +155,9 @@ test('what a tool has just confirmed is said in the same words, and a failed loo
     '  notes: 24 in bars 5-12, A2 to E3; 1 in bar 13, all D3',
     '  lines: volume in bars 5-12, -20.0 dB to -8.0 dB',
   ].join('\n'));
+  const strip = (more: object) => pictureOf({ number: 3, name: 'cello', ...more }, {}, []).split('\n')[0];
+  assert.deepEqual([strip({ volumeDb: -8, volumeAbout: true }), strip({ volumeUnder: -9 }), strip({ volumeOver: 0, pan: 0 })],
+    ['Track 3 "cello": volume about -8.0 dB', 'Track 3 "cello": volume under -9.0 dB', 'Track 3 "cello": volume over 0.0 dB, pan C']);
   const blind = eyesOn({ front: async () => { throw new Error('The screen is locked'); }, regions: async () => [] } as never, () => ({ transport: {}, tracks: [] }));
   assert.equal(await blind({ number: 3, name: 'cello' }), 'Track 3 "cello"\n  not looked at: sound, effects, regions (The screen is locked), notes, lines');
 });

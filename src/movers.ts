@@ -87,7 +87,7 @@ export function onTheStrip(what: Moving, mixer: Pick<Mixer, 'levels' | 'setVolum
     room: () => within,
     between: what === 'volume' ? inHeights : (...way) => Math.round(along(...way)),
     async read({ number }, front) {
-      const levels = mixer.levels();
+      const levels = mixer.levels(true);
       const level = (await levels(await ui.tracks(await front()))).find((one) => one.number === number);
       const value = what === 'volume' ? level?.volumeDb : level?.pan;
       return value === undefined ? undefined : { value, within };
