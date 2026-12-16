@@ -1,0 +1,308 @@
+import type { Note, Part } from './logic.js';
+
+const DRUMS: Record<string, number> = {
+  kick: 36, rim: 37, snare: 38, clap: 39, 'low-tom': 45, hat: 42, 'pedal-hat': 44, 'open-hat': 46, 'mid-tom': 47,
+  crash: 49, 'high-tom': 50, ride: 51, tambourine: 54, cowbell: 56, shaker: 70,
+};
+
+/** What an agent reads before it writes a part. The tests check that its examples work. */
+export const NOTATION = `One line per bar, or per run of bars. Bars are the song's bar numbers.
+
+  9 | A1 . A1 A1 . G1 . E1 |
+  10 | F1 _ _ _ G1 _ _ _ |
+
+The cells in a bar share it equally: 8 cells in 4/4 are eighths, 4 are quarters, 1 is the whole bar.
+  .            silence
+  _            hold the note before, also over a bar line
+  A1  F#2  Bb0 a note. C3 is middle C, as Logic names it
+  (A2 C3 E3)   notes together
+  {Am7}        a chord by name, its root between C2 and B2. {C/E} puts E in the bass
+  [A2 B2 C3]   notes one after another inside one cell, here a triplet
+After a note or chord, in this order:
+  :110         velocity (1 to 127); an accent is a higher one
+  '            short: half its length.  =470  exactly 470 ticks long (960 to a quarter)
+  +80  -20     80 ticks late, 20 early: x x+80 x x+80 swings. If the same note comes just before, it ends there
+Repeat bars by giving a range. Two bars written for 9-16 play four times; a range they don't fill evenly is an error:
+
+  9-16 | C2 _ G1 _ | C2 _ Bb1 G1 |
+
+Drums, or any single pitch (F#1), can have a line each. x is a hit:
+
+  1-4 kick | x . . . x . . . |
+  1-4 snare | . . x . . . x . |
+  1-4 hat | x:70 x:50 x:70 x:50 x:70 x:50 x:70 x:50 |
+
+The drum names: ${Object.keys(DRUMS).join(', ')}.
+
+Two lines for the same bar sound together. Before the bars you may put:
+
+  time 6/8
+  vel 80
+
+They set the time signature (4/4 if not given) and the velocity of notes without one (90 if not given).`;
+
+const QUARTER = 960;
+const VELOCITY = 90;
+const LAST_BAR = 9999;
+
+const CHORDS: Record<string, number[]> = {
+  '': [0, 4, 7], m: [0, 3, 7], 5: [0, 7], 6: [0, 4, 7, 9], m6: [0, 3, 7, 9], 7: [0, 4, 7, 10], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10],
+  m7b5: [0, 3, 6, 10], dim: [0, 3, 6], dim7: [0, 3, 6, 9], aug: [0, 4, 8], sus2: [0, 2, 7], sus4: [0, 5, 7], '7sus4': [0, 5, 7, 10],
+  add9: [0, 4, 7, 14], 9: [0, 4, 7, 10, 14], maj9: [0, 4, 7, 11, 14], m9: [0, 3, 7, 10, 14],
+};
+const STEPS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+const HEAD = /^(?:\([^()]*\)|\{[^{}]*\}|x|[A-G][#b]?-?\d)/;
+const MARKS = /^(?::(\d+))?(?:(')|=(\d+))?([+-]\d+)?$/;
+
+/** The text has mistakes. The message names each one: line, bar, cell, and what to write instead. */
+export class NotationError extends Error {}
+
+function pitchName(pitch: number): string {
+  return `${NAMES[pitch % 12]}${Math.floor(pitch / 12) - 2}`;
+}
+
+function step(letter: string, sign = ''): number {
+  return STEPS[letter]! + (sign === '#' ? 1 : sign === 'b' ? -1 : 0);
+}
+
+function pitchOf(name: string): number {
+  const m = /^([A-G])([#b]?)(-?\d)$/.exec(name);
+  if (!m) throw new Error(`"${name}" is not a note. Write a letter A to G, # or b if needed, and an octave: F#2`);
+  const pitch = step(m[1]!, m[2]) + (Number(m[3]) + 2) * 12;
+  if (pitch < 0 || pitch > 127) throw new Error(`${name} is outside MIDI's range, C-2 to G8`);
+  return pitch;
+}
+
+function chordOf(name: string): number[] {
+  const m = /^([A-G])([#b]?)([^/]*)(?:\/([A-G])([#b]?))?$/.exec(name);
+  const shape = m && Object.hasOwn(CHORDS, m[3]!) ? CHORDS[m[3]!] : undefined;
+  if (!m || !shape) throw new Error(`I don't know the chord {${name}}. After the root I know: ${Object.keys(CHORDS).filter(Boolean).join(' ')}. Or write its notes: (A2 C3 E3)`);
+  const root = 48 + (step(m[1]!, m[2]) + 12) % 12;
+  const notes = shape.map((s) => root + s);
+  if (!m[4]) return notes;
+  const bass = 36 + (step(m[4], m[5]) + 12) % 12;
+  return [bass, ...notes];
+}
+
+function velocityOf(text: string | undefined, otherwise: number): number {
+  const v = text === undefined ? otherwise : Number(text);
+  if (v < 1 || v > 127) throw new Error(`velocity ${v} is outside 1 to 127`);
+  return v;
+}
+
+/** Ticks in a bar, and how many beats it has. */
+function meter(time: string): { beats: number; bar: number } {
+  const m = /^(\d{1,2})\/(1|2|4|8|16|32)$/.exec(time);
+  if (!m || Number(m[1]) < 1) throw new Error(`"${time}" is not a time signature. Write it like 4/4 or 6/8`);
+  return { beats: Number(m[1]), bar: Number(m[1]) * (QUARTER * 4 / Number(m[2])) };
+}
+
+function beatOf(tick: number, time: string): number {
+  const { beats, bar } = meter(time);
+  return Number((1 + (tick % bar) * beats / bar).toFixed(2));
+}
+
+/** Where a tick is, in words. */
+function place(tick: number, from: number, time: string): string {
+  return `bar ${from + Math.floor(tick / meter(time).bar)}, beat ${beatOf(tick, time)}`;
+}
+
+/** Throws if the notes can't be a MIDI part. The same pitch twice at once can't: nobody knows which one a note-off ends. */
+export function checkPart(part: Part): void {
+  const last = new Map<number, Note>();
+  for (const n of [...part.notes].sort((a, b) => a.start - b.start)) {
+    const name = `${pitchName(n.pitch)} at ${place(Math.max(0, n.start), part.from, part.time)}`;
+    if (n.start < 0) throw new Error(`${name} is ${-n.start} ticks before the part begins`);
+    if (n.length < 1) throw new Error(`${name} has no length`);
+    const before = last.get(n.pitch);
+    if (before && before.start + before.length > n.start) {
+      throw new Error(`${name} starts while the ${pitchName(n.pitch)} from ${place(before.start, part.from, part.time)} still sounds. Shorten that one or leave one out`);
+    }
+    last.set(n.pitch, n);
+  }
+}
+
+type Cell = string | Cell[];
+
+function cellsOf(text: string): Cell[] {
+  const top: Cell[] = [];
+  const open: Cell[][] = [top];
+  for (const token of text.match(/\([^()]*\)[^\s\]]*|\{[^{}]*\}[^\s\]]*|\[|\]|[^\s[\]]+/g) ?? []) {
+    const here = open.at(-1)!;
+    if (token === '[') {
+      const inner: Cell[] = [];
+      here.push(inner);
+      open.push(inner);
+    } else if (token === ']') {
+      if (open.length === 1) throw new Error('there is a ] without a [');
+      if (here.length === 0) throw new Error('[ ] is empty');
+      open.pop();
+    } else here.push(token);
+  }
+  if (open.length > 1) throw new Error('there is a [ without a ]');
+  return top;
+}
+
+/** A note or chord as written; `end` moves when it is held. */
+interface Event {
+  text: string;
+  /** `until` is where the same pitch comes again. */
+  pitches: Array<{ pitch: number; velocity: number; until?: number }>;
+  start: number;
+  end: number;
+  late: number;
+  short: boolean;
+  exact?: number;
+}
+
+function eventOf(token: string, start: number, end: number, velocity: number, lane?: number): Event {
+  const what = HEAD.exec(token)?.[0];
+  if (what === undefined) {
+    pitchOf(token);
+    throw new Error(`I can't read "${token}"`);
+  }
+  const m = MARKS.exec(token.slice(what.length));
+  if (!m) throw new Error(`I can't read "${token.slice(what.length)}" after ${what}. The order is velocity, length, timing: ${what}:110=470+12`);
+  const [, vel, short, exact, late] = m;
+  const own = velocityOf(vel, velocity);
+  let pitches: Event['pitches'];
+  if (lane !== undefined) {
+    if (what !== 'x') throw new Error(`"${what}" can't be on a line with a name; there, write x for a hit`);
+    pitches = [{ pitch: lane, velocity: own }];
+  } else if (what === 'x') {
+    throw new Error('x needs a line with a name, like: 9 kick | x . x . |');
+  } else if (what.startsWith('(')) {
+    const names = what.slice(1, -1).trim().split(/\s+/);
+    pitches = names.map((n) => {
+      const [name, v, ...rest] = n.split(':');
+      if (rest.length || v === '' || (v && !/^\d+$/.test(v))) throw new Error(`I can't read "${n}" in ${what}. Inside ( ) a note can only have a velocity`);
+      return { pitch: pitchOf(name!), velocity: velocityOf(v, own) };
+    });
+  } else if (what.startsWith('{')) {
+    pitches = chordOf(what.slice(1, -1).trim()).map((pitch) => ({ pitch, velocity: own }));
+  } else {
+    pitches = [{ pitch: pitchOf(what), velocity: own }];
+  }
+  if (exact !== undefined && Number(exact) < 1) throw new Error(`"${token}" has no length`);
+  return { text: token, pitches, start, end, late: Number(late ?? 0), short: short !== undefined, exact: exact === undefined ? undefined : Number(exact) };
+}
+
+export function parsePart(text: string): Part {
+  const wrong: string[] = [];
+  const events: Event[] = [];
+  /** The last event of each voice, so `_` can hold it. A voice is a line's name, and its place among the lines with that name in a bar. */
+  const held = new Map<string, Event | undefined>();
+  const linesIn = new Map<string, number>();
+  let time = '4/4';
+  let velocity = VELOCITY;
+  let first = Infinity;
+  let last = 0;
+
+  for (const [i, raw] of text.split('\n').entries()) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    let at = `line ${i + 1}`;
+    try {
+      const setting = /^(time|vel)\s+(\S+)$/.exec(line);
+      if (setting) {
+        if (last) throw new Error(`"${line}" must come before the first bar`);
+        if (setting[1] === 'time') {
+          meter(setting[2]!);
+          time = setting[2]!;
+        } else {
+          if (!/^\d+$/.test(setting[2]!)) throw new Error(`"${setting[2]}" is not a velocity`);
+          velocity = velocityOf(setting[2], VELOCITY);
+        }
+        continue;
+      }
+      const m = /^(\d+)(?:\s*-\s*(\d+))?\s*([^|]*?)\s*\|(.*)$/.exec(line);
+      if (!m) throw new Error(`"${line}" is not a bar. Start with its number: 9 | A1 . A1 . |`);
+      const name = m[3]!.toLowerCase();
+      const lane = name === '' ? undefined : Object.hasOwn(DRUMS, name) ? DRUMS[name] : laneOf(m[3]!);
+      const written = m[4]!.replace(/\|\s*$/, '').split('|');
+      const from = Number(m[1]);
+      const to = m[2] === undefined ? from + written.length - 1 : Number(m[2]);
+      if (from < 1 || to < from || to > LAST_BAR) throw new Error(`bars ${from}-${to} make no sense; the first bar is 1, the last I take is ${LAST_BAR}`);
+      if ((to - from + 1) % written.length) throw new Error(`${written.length} bars are written for bars ${from}-${to}, which is ${to - from + 1} bars: they don't fit a whole number of times. Change the range, or write the odd bar on its own line`);
+      first = Math.min(first, from);
+      last = Math.max(last, to);
+
+      const { beats, bar: ticks } = meter(time);
+      for (let bar = from; bar <= to; bar++) {
+        at = `line ${i + 1}, bar ${bar}`;
+        const nth = (linesIn.get(`${bar} ${name}`) ?? 0) + 1;
+        linesIn.set(`${bar} ${name}`, nth);
+        const voice = `${name} ${nth}`;
+        const cells = cellsOf(written[(bar - from) % written.length]!);
+        if (!cells.length) throw new Error('is empty. For a silent bar write .');
+        // A miscounted bar is the likeliest slip, and would shift everything in it.
+        if (beats % cells.length && cells.length % beats) {
+          throw new Error(`has ${cells.length} cells, which don't fit ${beats} beats. Count again, or put uneven groups in [ ]`);
+        }
+        const fill = (row: Cell[], start: number, length: number): void => {
+          for (const [k, cell] of row.entries()) {
+            const a = start + length * k / row.length;
+            const b = start + length * (k + 1) / row.length;
+            if (typeof cell !== 'string') fill(cell, a, b - a);
+            else if (cell === '.') held.set(voice, undefined);
+            else if (cell === '_') {
+              const e = held.get(voice);
+              if (!e || e.end !== Math.round(a)) throw new Error(`the _ on beat ${beatOf(Math.round(a), time)} has no note before it to hold`);
+              if (e.exact !== undefined) throw new Error(`${e.text} has an exact length, so _ can't hold it`);
+              e.end = Math.round(b);
+            } else {
+              if (Math.round(b) <= Math.round(a)) throw new Error('has more cells than there are ticks');
+              const e = eventOf(cell, Math.round(a), Math.round(b), velocity, lane);
+              held.set(voice, e);
+              events.push(e);
+            }
+          }
+        };
+        fill(cells, bar * ticks, ticks);
+      }
+    } catch (e) {
+      wrong.push(`${at}: ${(e as Error).message}`);
+    }
+  }
+  if (!wrong.length && !last) wrong.push('There are no bars. Write at least one: 9 | A1 . A1 . |');
+  if (wrong.length) throw new NotationError(wrong.join('\n'));
+
+  // Cells that don't overlap as written must not do so because one was moved early or late: the note before gives way.
+  const next = new Map<number, Event>();
+  for (const e of [...events].sort((a, b) => b.start - a.start)) {
+    for (const p of e.pitches) {
+      const after = next.get(p.pitch);
+      if (after && e.end <= after.start && e.start + e.late < after.start + after.late) p.until = after.start + after.late;
+      next.set(p.pitch, e);
+    }
+  }
+
+  const origin = first * meter(time).bar;
+  const notes = events.flatMap((e) => e.pitches.map(({ pitch, velocity, until = Infinity }) => ({
+    start: e.start - origin + e.late,
+    length: e.exact ?? Math.min(e.short ? Math.max(1, Math.floor((e.end - e.start) / 2)) : e.end - e.start, until - e.start - e.late),
+    pitch,
+    velocity,
+  })));
+  const part: Part = { from: first, bars: last - first + 1, time, notes: notes.sort(byTime) };
+  try {
+    checkPart(part);
+  } catch (e) {
+    throw new NotationError((e as Error).message);
+  }
+  return part;
+}
+
+function laneOf(name: string): number {
+  try {
+    return pitchOf(name);
+  } catch {
+    throw new Error(`I don't know the line name "${name}". Use a note like F#1, or one of: ${Object.keys(DRUMS).join(' ')}`);
+  }
+}
+
+function byTime(a: Note, b: Note): number {
+  return a.start - b.start || a.pitch - b.pitch;
+}
