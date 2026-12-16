@@ -15,7 +15,9 @@ import { meter } from '../notes.js';
 import { readPatina } from '../patina-folder.js';
 import { midiAt } from '../songs.js';
 import type { Shelf } from '../tools/new-song.js';
+import type { Keep } from '../tools/place-part.js';
 import type { Wires } from '../wires.js';
+import { PARTS } from './import.js';
 import { SimLogic } from './logic.js';
 import type { SimNote } from './logic.js';
 import { understudyIn } from './understudy.js';
@@ -36,12 +38,13 @@ export const PRETENDED = 'This Logic is only pretended: nobody\'s song is here, 
   + 'Don\'t tell anybody that something is in their Logic now. ';
 
 /** `folder` gets a folder "Bounces". `settings`: which ones an instrument has; those of the Logic on this Mac, as for the tools. */
-export function pretendLogic(folder: string, settings = readSettings): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk; about: string }; songs: { folder: string; shelf: Shelf } } {
+export function pretendLogic(folder: string, settings = readSettings): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk; about: string }; songs: { folder: string; shelf: Shelf }; parts: { keep: Keep } } {
   const logic = new SimLogic();
   logic.slots.settings = (instrument) => settings(instrument);
   const first = { tempo: 120, beats: 4, unit: 4, markers: [], tracks: 0 };
   logic.songs.put(FIRST, { song: first });
   logic.songs.show(first, FIRST);
+  logic.imports.folder = '/Music/Logic';
   const { clock, wires, bounce } = logic;
   const bounces = join(folder, 'Bounces');
   mkdirSync(bounces, { recursive: true });
@@ -55,10 +58,10 @@ export function pretendLogic(folder: string, settings = readSettings): { logic: 
   };
   void run();
 
-  /** Logic's import window stands in the folder with the song's sound files then, as if somebody had been there before. */
+  /** Logic's import window stands in the folder with the song's sound files then, as if somebody had been there before, and offers the one for our parts [guess]. */
   const laid = async (path: string) => {
     const song = await readPatina(path), folder = join(path, 'audio');
-    Object.assign(logic.imports, { folder, bars: song.bars, disk: { [folder]: song.tracks.flatMap((track) => ('audio' in track ? [basename(track.audio)] : [])) } });
+    Object.assign(logic.imports, { folder, offers: [folder, PARTS], bars: song.bars, disk: { ...logic.imports.disk, [folder]: song.tracks.flatMap((track) => ('audio' in track ? [basename(track.audio)] : [])) } });
     return song;
   };
 
@@ -67,6 +70,7 @@ export function pretendLogic(folder: string, settings = readSettings): { logic: 
   return {
     logic,
     songs: { folder: '/Music/Logic', shelf: Object.assign(logic.songs, { midi: midiAt, patina: laid }) },
+    parts: { keep: logic.imports.keep }, // nothing of this goes to the person's disk
     wires: {
       ...wires,
       ui: {

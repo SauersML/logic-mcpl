@@ -16,7 +16,8 @@ import type { Track } from '../logic.js';
 import type { Control, DialogUi, Front, MenuBar, MenuItem, Pane, Peak, Wires } from '../wires.js';
 import { laneOf, SimAutomation, type SimKnob } from './automation.js';
 import { SimBounce } from './bounce.js';
-import { SimImport } from './import.js';
+import { SimImport, TEMPO } from './import.js';
+import { readMidi, type HeldMidi } from './midi.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
 import { SimSlots } from './slots.js';
@@ -58,6 +59,9 @@ export interface Strip {
   sounds: { bar: number; db: number }[];
 }
 
+/** A region with notes. Where it ends is counted in bars of the song. */
+export interface Score { name: string; bar: number; bars: number; on: Strip; held?: HeldMidi; laid?: object[] }
+
 export interface SimOptions {
   /** Tracks from the top. A bare name is a software instrument. */
   tracks?: (string | (Partial<Strip> & { name: string }))[];
@@ -72,6 +76,8 @@ export interface SimOptions {
   /** How long Logic takes to answer, and how much later the second half of the answer comes. [guess] */
   answerMs?: number;
   apartMs?: number;
+  /** False where the helper on the Mac can't bring files in. Then parts are played live. */
+  files?: boolean;
 }
 
 /** What becomes of a message on its way. `late`: so many ms, and whatever comes after it waits too, because a MIDI port keeps the order. */
@@ -113,6 +119,15 @@ export class SimLogic {
   readonly imports: SimImport;
   /** The audio that was brought in. */
   readonly audio: { name: string; bar: number; bars: number; on: Strip }[] = [];
+  /** The regions with notes that were brought in, or that a test puts there. */
+  scores: Score[] = [];
+  /** Those of them that are selected, and what was cut last. */
+  private picked: Score[] = [];
+  private cutOut: Score[] = [];
+  /** Regions that stay selected beside the new one after an import. */
+  alsoPicked: Score[] = [];
+  /** Where a MIDI file goes: onto a track that Logic makes for it [measured], or onto the selected one, which nobody has seen. */
+  midiGoes: 'a track of its own' | 'the selected track' = 'a track of its own';
   /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
   readonly songs: SimSongs;
 
@@ -193,14 +208,15 @@ export class SimLogic {
       this.selected = (fresh ? undefined : this.tracks[0]) ?? this.stereoOut;
       if (song) [this.tempo, this.bar] = [song.tempo, song.beats * 4 * QUARTER / song.unit];
       this.audio.length = 0;
+      this.scores = [];
       this.place = 0;
       this.show();
     });
     this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show());
     this.imports = new SimImport(this.clock, () => {
       const { open } = this.imports;
-      this.front.dialog = open ? { files: 'Open File', question: 'Change Project Sample Rate?', working: 'Importing…' }[open] : null;
-    }, (name) => this.addAudio(name));
+      this.front.dialog = open ? { files: this.imports.title, question: 'Change Project Sample Rate?', tempo: TEMPO.join(' '), working: 'Importing…' }[open] : null;
+    }, (name, midi) => (midi ? this.addScore(midi) : this.addAudio(name)), () => this.scores.length + this.audio.length === 0);
     const simple: DialogUi = {
       controls: () => this.controls(),
       set: async () => { throw new Error('There is nothing in it that can be set. Nothing was changed.'); },
@@ -227,12 +243,16 @@ export class SimLogic {
           const place = (bar: number) => `${bar} ${bar === 1 ? 'bar' : 'bars'}`;
           if (number !== undefined && !this.tracks[number - 1]) throw new Error(`the tracks area shows no row for track ${number}`);
           // What was recorded on a track is one region with the track's name, in whole bars; a note may be a little early or late [guess].
-          const recorded = this.tracks.filter(({ notes }) => notes.length).map((on) => {
-            const [from, to] = [Math.min(...on.notes.map(({ at }) => at)), Math.max(...on.notes.map(({ at, length }) => at + length))].map((at) => at / this.bar) as [number, number];
+          const placed = new Set<object>(this.scores.flatMap(({ laid = [] }) => laid)); // those have a region already
+          const live = this.tracks.map((on) => ({ on, notes: on.notes.filter((note) => !placed.has(note)) })).filter(({ notes }) => notes.length);
+          const recorded = live.map(({ on, notes }) => {
+            const [from, to] = [Math.min(...notes.map(({ at }) => at)), Math.max(...notes.map(({ at, length }) => at + length))].map((at) => at / this.bar) as [number, number];
             const start = Math.floor(from + 0.1);
             return { name: on.name, bar: start + 1, bars: Math.max(1, Math.ceil(to - 0.1) - start), on };
           });
-          return [...this.audio, ...recorded].map(({ name, bar, bars, on }) => ({ name, start: place(bar), end: place(bar + bars), track: this.tracks.indexOf(on) + 1, selected: this.chosen.has(name) }))
+          return [...this.audio, ...this.scores, ...recorded].filter(({ on }) => this.tracks.includes(on)).map((one) => ({
+            name: one.name, start: place(one.bar), end: place(one.bar + one.bars), track: this.tracks.indexOf(one.on) + 1, selected: this.picked.some((picked) => picked === one) || this.chosen.has(one.name),
+          }))
             .filter(({ track }) => number === undefined || track === number);
         },
         peaks: async (seen) => this.levels(seen),
@@ -275,7 +295,7 @@ export class SimLogic {
         },
         dialog: {
           controls: () => dialog().controls(), set: (...change) => dialog().set(...change), press: (...press) => dialog().press(...press),
-          file: (seen, path) => this.imports.file(seen, path),
+          ...(options.files !== false && { file: (seen, path) => this.imports.file(seen, path), midiFile: (seen, path) => this.imports.file(seen, path) }),
         },
         more: { menus: async (seen, only) => this.menus(seen, only) },
       },
@@ -354,6 +374,7 @@ export class SimLogic {
   /** The surface follows to the bank that has the track [measured]. */
   select(target: Strip): void {
     if (target === this.selected) return; // no message for the same track again [measured]
+    this.picked = this.scores.filter(({ on }) => on === target); // its regions are selected with it [measured]
     this.selected = target;
     const index = this.strips.indexOf(target);
     if (!this.shown.includes(target)) this.first = Math.min(index - (index % 8), this.lastBank);
@@ -752,7 +773,11 @@ export class SimLogic {
         this.step = undefined;
         this.show();
       } },
-      'File > Import > Audio File…': () => this.imports.start(),
+      'File > Import > Audio File…': () => this.imports.start('audio'),
+      'File > Import > MIDI File…': () => this.imports.start('midi'),
+      'Edit > Select > Deselect All': () => { this.picked = []; },
+      'Edit > Cut': () => this.cut(),
+      'Edit > Paste': () => this.paste(),
       'Mix > Create Track Automation > Create 1 Automation Point for Visible Parameter': () => this.automation.point(this.selected, this.place),
     };
     if (!does[name] && !this.deaf.has(name)) throw new Error(`Nobody has said what ${name} does here.`);
@@ -778,12 +803,16 @@ export class SimLogic {
       { path: ['File', 'Save'], on: true, keys: '⌘S' },
       { path: ['File', 'Save As…'], on: true, keys: '⇧⌘S' },
       { path: ['File', 'Import', 'Audio File…'], on: true },
+      { path: ['File', 'Import', 'MIDI File…'], on: true },
       { path: ['File', 'Bounce', 'Project or Section…'], on: true, keys: '⌘B' },
       { path: ['File', 'Share', 'Mail…'], on: true },
       { path: ['Edit', this.vague ? 'Undo' : this.step ? `Undo ${this.step.name}` : 'Can’t Undo'], on: this.vague || this.step !== undefined, keys: '⌘Z' },
+      { path: ['Edit', 'Cut'], on: true, keys: '⌘X' },
+      { path: ['Edit', 'Paste'], on: true, keys: '⌘V' },
       { path: ['Edit', 'Undo …'], on: true, keys: '⌃⌥⌘Z' }, // so in Logic 13.0.1 [measured]; what it does, nobody knows
       { path: ['Edit', 'Delete'], on: true, keys: '⌫' },
       { path: ['Edit', 'Select', 'All'], on: true, keys: '⌘A' },
+      { path: ['Edit', 'Select', 'Deselect All'], on: true },
       { path: ['Edit', 'Transpose', '+1 Semitone'], on: track },
       { path: ['Track', 'New Software Instrument Track'], on: true, keys: '⌥⌘S' },
       { path: ['Track', 'New Audio Track'], on: true },
@@ -812,7 +841,7 @@ export class SimLogic {
       this.selected = this.tracks[at] ?? this.tracks.at(-1) ?? this.stereoOut;
       this.did('Delete Track', () => { this.tracks.splice(at, 0, track); this.selected = track; });
     };
-    if (track.notes.length) this.openDialog('There are regions on the track. Do you want to delete it?', ['Cancel', 'Delete'], 'Alert', (button) => button === 'Delete' && go());
+    if (track.notes.length || [...this.scores, ...this.audio].some(({ on }) => on === track)) this.openDialog('There are regions on the track. Do you want to delete it?', ['Cancel', 'Delete'], 'Alert', (button) => button === 'Delete' && go());
     else go();
   }
 
@@ -868,7 +897,51 @@ export class SimLogic {
 
   /** At the playhead, on the selected audio track, called like its file [measured]. */
   private addAudio(file: string): void {
+    this.songs.edited = true;
     if (this.selected.kind === 'audio') this.audio.push({ name: file.replace(/\.[^.]*$/, ''), bar: this.place / this.bar + 1, bars: this.imports.bars, on: this.selected });
+  }
+
+  /** Logic makes a track "GM Device 1" without an instrument for it, at the end. The new region is selected, and still the track from before [all measured]. */
+  private addScore(midi: Uint8Array): void {
+    const held = readMidi(midi);
+    let on = this.selected;
+    if (this.midiGoes === 'a track of its own') this.tracks.push(on = strip({ name: 'GM Device 1' })); // a second one is called the same [measured]
+    this.show();
+    this.place = Math.round(this.place / this.bar) * this.bar; // [manual]
+    const score: Score = { name: held.name, bar: this.place / this.bar + 1, bars: Math.floor(held.last / this.bar) + 1, on, held };
+    this.lay(score);
+    this.picked = [score, ...this.alsoPicked];
+  }
+
+  private cut(): void {
+    this.songs.edited = true;
+    this.cutOut = this.picked;
+    for (const { on, laid } of this.picked) {
+      on.notes = on.notes.filter((one) => !laid?.includes(one));
+      on.controls = on.controls.filter((one) => !laid?.includes(one));
+    }
+    this.scores = this.scores.filter((one) => !this.picked.includes(one));
+    this.picked = [];
+  }
+
+  /** One region goes to the selected track, at the playhead. Several go back to their old tracks [both measured]. */
+  private paste(): void {
+    const from = Math.min(...this.cutOut.map(({ bar }) => bar));
+    const alone = this.cutOut.length === 1;
+    this.picked = this.cutOut.map((one) => ({ ...one, on: alone ? this.selected : one.on, bar: this.place / this.bar + 1 + one.bar - from }));
+    this.picked.forEach((one) => this.lay(one));
+  }
+
+  /** The track then has the notes, just as if they had been played. */
+  private lay(score: Score): void {
+    const { on, held, bar } = score;
+    const later = <T extends { at: number }>(list: T[] = []) => list.map((one) => ({ ...one, at: one.at + Math.round((bar - 1) * this.bar) }));
+    const [notes, controls] = [later(held?.notes), later(held?.controls.filter(({ bytes }) => bytes[1] !== 110))]; // 110 only holds the place
+    on.notes.push(...notes);
+    on.controls.push(...controls);
+    score.laid = [...notes, ...controls];
+    this.songs.edited = true;
+    this.scores.push(score);
   }
 
   private isTrack(one: Strip): boolean {
