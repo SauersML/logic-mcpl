@@ -57,6 +57,17 @@ test('a saved song is read without Logic: all of it, one track, and its notes', 
   assert.match(await ask('logic_read_song', { song: 'Day Bus' }), /There is no saved song at /);
 });
 
+test('what is wrong with a saved song, and what this Mac lacks for it, is told before Logic opens it', async (t) => {
+  const { ask, lay } = await desk(t);
+  lay({ title: 'Far', unit: ['aufx', 'Far1', 'Some'] });
+  const far = await ask('logic_read_song', { song: 'Far' });
+  assert.match(far, /\| "Echo", "Far Away" by "Some" \|/);
+  assert.match(far, /\n\nNot found among this Mac's plug-ins: "Far Away" by "Some"\. The song may sound different without it\.\n/);
+  assert.doesNotMatch(far, /doesn't fit together/);
+  lay({ title: 'Cut', lets: 3 });
+  assert.match(await ask('logic_read_song', { song: 'Cut' }), /\n\nThe song's file doesn't fit together: list 23\/4 has 4 rows, but says that it has 3\. Logic would lose tracks, or put regions on others\.\n/);
+});
+
 test('a copy is made beside the song, and what differs is told', async (t) => {
   const { ask, lay, folder, keep } = await desk(t);
   lay({ title: 'Night Bus' });

@@ -53,8 +53,8 @@ export interface Line { of: string; knob: number; points: PointAt[] }
 /** `at` in ticks from bar 1. */
 export type PointAt = [at: number, value: number];
 
-/** `file` is a fingerprint: the same only if the song is still as it was then. */
-export interface SavedSong { file: string; savedBy: string; tracks: SavedTrack[]; others: SavedTrack[]; unknown: string[] }
+/** `file` is a fingerprint: the same only if the song is still as it was then. `absent`: plug-ins of the song that aren't found on this Mac. `wrong`: why Logic would lose something of it as it opens it, in whole sentences but for the last full stop. */
+export interface SavedSong { file: string; savedBy: string; tracks: SavedTrack[]; others: SavedTrack[]; unknown: string[]; absent: { name: string; maker: string }[]; wrong: string | null }
 export interface Difference { track?: number | null; called?: string; what: string; was: unknown; now: unknown }
 /** What to change on one track of a copy. `called` is its name, as a check. null is silence. */
 export interface Change { set: 'fader' | 'pan' | 'mute' | 'name'; track: number; called: string; to: number | boolean | string | null }
@@ -96,6 +96,13 @@ export function plugInText({ name, maker, off, values, more }: PlugIn, whole = f
     ? `: ${values.slice(0, MOST_VALUES).map((value) => value ?? '?').join(', ')}${values.length > MOST_VALUES ? ` and ${values.length - MOST_VALUES} more` : ''}${more ? ', and something that can\'t be read' : ''}`
     : ': its values can\'t be read';
   return `${quoted(name, 40)}${maker ? ` by ${quoted(maker, 10)}` : ''}${off ? ' (off)' : ''}${said}`;
+}
+
+/** Undefined if all are there. */
+export function absentText(absent: SavedSong['absent']): string | undefined {
+  if (!absent.length) return undefined;
+  const names = absent.map(({ name, maker }) => `${quoted(name, 40)} by ${quoted(maker, 10)}`).join(', ');
+  return `Not found among this Mac's plug-ins: ${names}. The song may sound different without ${absent.length === 1 ? 'it' : 'them'}.`;
 }
 
 /** One line of the overview. */

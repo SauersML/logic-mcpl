@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { SavedSong, SongFiles } from '../src/song-files.js';
 import { together } from './together.js';
 
 const OLD = { tempo: 90, beats: 3, unit: 4, markers: [], tracks: 2 };
@@ -79,6 +80,29 @@ test('a song that is there already: its tempo and time come from its file, and n
   assert.match(await open(far), /^"Far Away" is open, as it was saved \d+ s ago: its tempo changes on the way, 3\/4\. "Night Bus" is closed\./);
   assert.equal(inFront(), `${far}/`);
   assert.ok((await open('Solo')).endsWith(NOT_OURS), 'another song was in front since then, so nobody followed its tracks');
+  await hangUp();
+});
+
+test('a song that would lose tracks isn\'t opened unless that is wanted, and plug-ins that aren\'t here are told', async () => {
+  let said: Pick<SavedSong, 'wrong' | 'absent'> | Error = { wrong: 'The song has 4 tracks, but says that it has 3. Logic would lose some of them', absent: [] };
+  const files = { read: async () => { if (said instanceof Error) throw said; return { savedBy: 'Logic 13', tracks: [], others: [], unknown: [], ...said }; } } as unknown as SongFiles;
+  const more: Parameters<typeof together>[4] = {};
+  const { ask, hangUp, logic: { songs, clock, front } } = await together('mcpl', {}, undefined, (logic) => { more.songs = { folder: '/Music/Logic', shelf: logic.songs, files }; }, more);
+  songs.put(NIGHT_BUS, { song: OLD });
+  songs.put('/Music/Logic/Waltz.logicx', { song: OLD });
+  songs.show(OLD, NIGHT_BUS);
+  await clock.pass(1000);
+
+  const before = front.project;
+  assert.equal(await ask('logic_open_song', { song: 'Waltz' }), '"Waltz" wasn\'t opened. The song has 4 tracks, but says that it has 3. Logic would lose some of them. '
+    + 'If the song were saved then, what is lost would stay lost. With anyway: true it is opened all the same. Nothing was done.');
+  assert.equal(front.project, before);
+  assert.match(await ask('logic_open_song', { song: 'Waltz', anyway: true }), /^"Waltz" is open, /);
+
+  said = { wrong: null, absent: [{ name: 'Far Away', maker: 'Some' }] };
+  assert.match(await ask('logic_open_song', { song: 'Night Bus' }), /^"Night Bus" is open, [^]*\nNot found among this Mac's plug-ins: "Far Away" by "Some"\. The song may sound different without it\./);
+  said = new Error('This song was saved by a version of Logic whose files nobody here has read yet');
+  assert.match(await ask('logic_open_song', { song: 'Waltz' }), /^"Waltz" is open, /);
   await hangUp();
 });
 
