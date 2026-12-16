@@ -3,11 +3,11 @@ import type { Condition } from '../wires.js';
 
 const SETUP = 'Logic Pro > Control Surfaces > Setup';
 
-/** `look` reads the list of tracks, and says what was in the way or is out of sight. */
-export function checkTool(check: () => Promise<Condition | string>, look: () => Promise<string | undefined> = async () => undefined): Tool {
+/** `look` reads the list of tracks, and says what was in the way or is out of sight. `closed`: what this version can't do in the real Logic yet, a sentence for each. */
+export function checkTool(check: () => Promise<Condition | string>, look: () => Promise<string | undefined> = async () => undefined, closed: string[] = []): Tool {
   return {
     name: 'logic_check',
-    description: 'Which ways into Logic are open, and how the person can open the rest. For when something doesn\'t work, or everything shows "?". It changes nothing.',
+    description: 'Which ways into Logic are open, how the person can open the rest, and which tools are still closed. For when something doesn\'t work, or everything shows "?". It changes nothing.',
     effect: 'reads',
     run: async () => {
       const now = await check();
@@ -26,6 +26,9 @@ export function checkTool(check: () => Promise<Condition | string>, look: () => 
       }
       if (lowered.length) {
         lines.push(`Slow: something on this Mac has put ${list(lowered)} behind all other programs. The sound can drop out, and what we play can come late.`);
+      }
+      if (closed.length) {
+        lines.push("\nStill closed, because nobody has seen these work in the real Logic yet. Until then:", ...closed.map((one) => `- ${one}`));
       }
       return lines.join('\n');
     },

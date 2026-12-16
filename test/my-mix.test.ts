@@ -78,6 +78,13 @@ test('a look right after the first selection has the levels, too', async () => {
   await hangUp();
 });
 
+test('a look right after somebody has clicked on a track has them, too', async () => {
+  const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', { name: 'nylon', volumeDb: -20 }, 'Keys'] });
+  logic.select(logic.tracks[1]!);
+  assert.deepEqual(rows(await ask('logic_session')), ['1  "Drums"  0.0  C', '2  "nylon"  ≈-20.0  C  selected', '3  "Keys"  0.0  C']);
+  await hangUp();
+});
+
 test('out of the desk\'s view a level stays as it was last seen, with its age', async () => {
   const { logic, ask, hangUp } = await together('mcp', { tracks: Array.from({ length: 12 }, (_, i) => `Part ${i + 1}`) });
   await ask('logic_set_track', { track: 1, name: 'Part 1', volumeDb: -6 });
