@@ -21,6 +21,8 @@ import { SimImport, TEMPO } from './import.js';
 import { readMidi, type HeldMidi } from './midi.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
+import { SimList, listWires } from './list.js';
+import type { SimRegion } from './list.js';
 import { SimSlots } from './slots.js';
 import { onwards, secondsAt, tempoAt } from './tempos.js';
 import type { Tempo } from './tempos.js';
@@ -58,6 +60,8 @@ export interface Strip {
   knobs?: SimKnob[];
   /** Controllers and bends that were recorded, in the order they came. That they are kept as notes are is a [guess]. */
   controls: { at: number; bytes: number[] }[];
+  /** What lies on it, if that isn't one region with all of its notes. */
+  regions?: SimRegion[];
   /** How loud it gets in which bar, with its fader at 0, besides its notes. The output has its own. */
   sounds: { bar: number; db: number }[];
 }
@@ -124,14 +128,15 @@ export class SimLogic {
 
   /** Its bounce windows. */
   readonly bounce: SimBounce;
+  /** The regions, and the List Editors that show what is in one. */
+  readonly regions: SimList;
   /** Its import window for audio files. */
   readonly imports: SimImport;
   /** The audio that was brought in. */
   readonly audio: { name: string; bar: number; bars: number; on: Strip }[] = [];
   /** The regions with notes that were brought in, or that a test puts there. */
   scores: Score[] = [];
-  /** Those of them that are selected, and what was cut last. */
-  private picked: Score[] = [];
+  /** What was cut last. */
   private cutOut: Score[] = [];
   /** Regions that stay selected beside the new one after an import. */
   alsoPicked: Score[] = [];
@@ -152,7 +157,7 @@ export class SimLogic {
   readonly grey = new Set<string>();
 
   /** Which parts of the window are open. Only one of them at a time [guess]. */
-  readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'Smart Controls': false };
+  readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'List Editors': false, 'Smart Controls': false };
   /** What the editor shows if a track with notes is selected. */
   tab: 'Piano Roll' | 'Score' = 'Piano Roll';
 
@@ -183,8 +188,6 @@ export class SimLogic {
   private step?: { name: string; back(): void };
   /** Menu items that do nothing although they were pressed, by their path. With "rename", a new name doesn't come either. */
   readonly deaf = new Set<string>();
-  /** The names of the selected regions. */
-  readonly chosen = new Set<string>();
   private closed = false;
   private gone = false;
   private onTheWay = { surface: { count: 0, last: 0 }, logic: { count: 0, last: 0 } }; // messages held up, and when the last of them arrives
@@ -219,11 +222,13 @@ export class SimLogic {
       // No track is selected in a song that Logic has just made of a MIDI file [measured]. That it is the output then is a [guess].
       this.selected = (fresh ? undefined : this.tracks[0]) ?? this.stereoOut;
       if (song) [this.tempos, this.bar] = [song.tempos?.length ? song.tempos : [{ at: 0, bpm: song.tempo }], song.beats * 4 * QUARTER / song.unit];
-      this.audio.length = 0;
+      // Each has a region: the one of our own file is "Notes", from bar 1 to 2 [measured]. In a file from elsewhere it is another name [guess].
+      this.audio.splice(0, Infinity, ...song ? this.tracks.map((on) => ({ name: 'Notes', bar: 1, bars: 1, on })) : []);
       this.scores = [];
       this.place = 0;
       this.show();
     });
+    this.regions = new SimList(this.clock, () => this.tracks, () => ({ bar: this.bar, division: (QUARTER * 4) / this.division }), () => this.audio, () => this.scores);
     this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show());
     this.imports = new SimImport(this.clock, () => {
       const { open } = this.imports;
@@ -250,23 +255,6 @@ export class SimLogic {
           this.mustBeInFront(seen);
           return this.tempo;
         },
-        regions: async (seen, number) => {
-          this.mustBeInFront(seen);
-          const place = (bar: number) => `${bar} ${bar === 1 ? 'bar' : 'bars'}`;
-          if (number !== undefined && !this.tracks[number - 1]) throw new Error(`the tracks area shows no row for track ${number}`);
-          // What was recorded on a track is one region with the track's name, in whole bars; a note may be a little early or late [guess].
-          const placed = new Set<object>(this.scores.flatMap(({ laid = [] }) => laid)); // those have a region already
-          const live = this.tracks.map((on) => ({ on, notes: on.notes.filter((note) => !placed.has(note)) })).filter(({ notes }) => notes.length);
-          const recorded = live.map(({ on, notes }) => {
-            const [from, to] = [Math.min(...notes.map(({ at }) => at)), Math.max(...notes.map(({ at, length }) => at + length))].map((at) => at / this.bar) as [number, number];
-            const start = Math.floor(from + 0.1);
-            return { name: on.name, bar: start + 1, bars: Math.max(1, Math.ceil(to - 0.1) - start), on };
-          });
-          return [...this.audio, ...this.scores, ...recorded].filter(({ on }) => this.tracks.includes(on)).map((one) => ({
-            name: one.name, start: place(one.bar), end: place(one.bar + one.bars), track: this.tracks.indexOf(one.on) + 1, selected: this.picked.some((picked) => picked === one) || this.chosen.has(one.name),
-          }))
-            .filter(({ track }) => number === undefined || track === number);
-        },
         rename: async (seen, { number, name }, to) => {
           this.mustBeInFront(seen);
           const track = this.selected, { name: old, unnamed } = track;
@@ -279,6 +267,7 @@ export class SimLogic {
           return 'pressed';
         },
         peaks: async (seen) => this.levels(seen),
+        ...listWires(this.regions, () => this.panes['List Editors'], (seen) => this.mustBeInFront(seen), this.clock),
         panes: async (seen) => {
           this.mustBeInFront(seen);
           return { ...this.panes };
@@ -413,8 +402,8 @@ export class SimLogic {
 
   /** The surface follows to the bank that has the track [measured]. */
   select(target: Strip): void {
+    this.regions.withTrack(target);
     if (target === this.selected) return; // no message for the same track again [measured]
-    this.picked = this.scores.filter(({ on }) => on === target); // its regions are selected with it [measured]
     this.selected = target;
     const index = this.strips.indexOf(target);
     if (!this.shown.includes(target)) this.first = Math.min(index - (index % 8), this.lastBank);
@@ -725,20 +714,33 @@ export class SimLogic {
     tick();
   }
 
-  /** A note is as loud as a tone in pretend.ts, and even a short one is seen. The output gets the loudest note; nothing is added up. */
+  /**
+   * A note is as loud as a tone in pretend.ts, fades like one, and even a short
+   * one is seen. What sounds together is added up, so the output is about as
+   * loud as the bounce: one to three dB louder with several notes, because real
+   * waves don't all peak at once. If the output has `sounds` of its own in this bar, those count.
+   */
   private hear(): void {
-    const { position } = this;
-    const now = Math.floor(position / this.bar) + 1;
+    const { position, tempos } = this;
+    const bar = Math.floor(position / this.bar) + 1;
+    const now = secondsAt(tempos, position);
     const soloed = this.tracks.some((track) => track.solo);
-    let loudest = -Infinity;
-    for (const one of [...this.tracks, this.stereoOut]) {
-      if (one.mute || (soloed && !one.solo && this.isTrack(one))) continue;
-      const notes = one.notes.filter(({ at, length }) => at <= position && position < at + Math.max(length, 240));
-      const from = [...one.sounds.filter(({ bar }) => bar === now).map(({ db }) => db), ...notes.map(({ velocity }) => 20 * Math.log10(0.12 * velocity / 127)), ...(one === this.stereoOut ? [loudest] : [])];
-      const db = Math.max(...from) + one.volumeDb;
-      if (this.isTrack(one)) loudest = Math.max(loudest, db);
-      if (db > -Infinity) this.peaks.set(one, Math.max(this.peaks.get(one) ?? -Infinity, db));
+    const times = (db: number) => 10 ** (db / 20);
+    const sum = (all: number[]) => all.reduce((one, other) => one + other, 0);
+    const own = ({ sounds }: Strip) => Math.max(0, ...sounds.filter((sound) => sound.bar === bar).map(({ db }) => times(db))); // each is a peak already
+    const see = (one: Strip, level: number) => {
+      if (level > 0) this.peaks.set(one, Math.max(this.peaks.get(one) ?? -Infinity, 20 * Math.log10(level)));
+    };
+    const sides = [0, 0];
+    for (const track of this.tracks) {
+      if (track.mute || (soloed && !track.solo)) continue;
+      const notes = track.notes.filter(({ at, length }) => at <= position && position < at + Math.max(length, 240));
+      const level = times(track.volumeDb) * sum([own(track), ...notes.map(({ velocity, at }) => (0.12 * velocity / 127) * Math.exp(secondsAt(tempos, at) - now))]);
+      see(track, level);
+      [1 - track.pan / 64, 1 + track.pan / 64].forEach((side, i) => { sides[i]! += level * Math.min(1, side); });
     }
+    const given = own(this.stereoOut);
+    see(this.stereoOut, times(this.stereoOut.volumeDb) * (given || Math.max(...sides)));
   }
 
   private fromKeys(message: Uint8Array): void {
@@ -795,6 +797,7 @@ export class SimLogic {
       'Track > New Software Instrument Track': () => this.addTrack(),
       'Track > New Audio Track': () => this.addTrack('audio'),
       'File > Bounce > Project or Section…': () => this.bounce.start(),
+      'Edit > Select > Deselect All': () => this.regions.pick([]),
       'File > Close Project': () => this.songs.close(),
       'File > Save': () => this.songs.save(),
       'File > Save As…': () => this.songs.saveAs(),
@@ -815,7 +818,6 @@ export class SimLogic {
       } },
       'File > Import > Audio File…': () => this.imports.start('audio'),
       'File > Import > MIDI File…': () => this.imports.start('midi'),
-      'Edit > Select > Deselect All': () => { this.picked = []; },
       'Edit > Cut': () => this.cut(),
       'Edit > Paste': () => this.paste(),
       'Mix > Create Track Automation > Create 1 Automation Point for Visible Parameter': () => this.automation.point(this.selected, this.place),
@@ -827,7 +829,7 @@ export class SimLogic {
 
   /** Opens or closes a part of the window, as a person does with its switch. */
   pane(which: Pane, shown: boolean): void {
-    if (shown) Object.assign(this.panes, { Mixer: false, Editors: false, 'Smart Controls': false });
+    if (shown && which !== 'List Editors') Object.assign(this.panes, { Mixer: false, Editors: false, 'Smart Controls': false }); // those are below the tracks, the lists beside them
     this.panes[which] = shown;
   }
 
@@ -852,7 +854,7 @@ export class SimLogic {
       { path: ['Edit', 'Undo …'], on: true, keys: '⌃⌥⌘Z' }, // so in Logic 13.0.1 [measured]; what it does, nobody knows
       { path: ['Edit', 'Delete'], on: true, keys: '⌫' },
       { path: ['Edit', 'Select', 'All'], on: true, keys: '⌘A' },
-      { path: ['Edit', 'Select', 'Deselect All'], on: true },
+      { path: ['Edit', 'Select', 'Deselect All'], on: true, keys: '⇧D' },
       { path: ['Edit', 'Transpose', '+1 Semitone'], on: track },
       { path: ['Track', 'New Software Instrument Track'], on: true, keys: '⌥⌘S' },
       { path: ['Track', 'New Audio Track'], on: true },
@@ -951,26 +953,27 @@ export class SimLogic {
     this.place = Math.round(this.place / this.bar) * this.bar; // [manual]
     const score: Score = { name: held.name, bar: this.place / this.bar + 1, bars: Math.floor(held.last / this.bar) + 1, on, held };
     this.lay(score);
-    this.picked = [score, ...this.alsoPicked];
+    this.regions.pickOnly([score, ...this.alsoPicked]);
   }
 
   private cut(): void {
     this.songs.edited = true;
-    this.cutOut = this.picked;
-    for (const { on, laid } of this.picked) {
+    this.cutOut = this.scores.filter((one) => this.regions.isPicked(one)); // audio, and what was played live, stays: no test cuts that
+    for (const { on, laid } of this.cutOut) {
       on.notes = on.notes.filter((one) => !laid?.includes(one));
       on.controls = on.controls.filter((one) => !laid?.includes(one));
     }
-    this.scores = this.scores.filter((one) => !this.picked.includes(one));
-    this.picked = [];
+    this.scores = this.scores.filter((one) => !this.cutOut.includes(one));
+    this.regions.pick([]);
   }
 
   /** One region goes to the selected track, at the playhead. Several go back to their old tracks [both measured]. */
   private paste(): void {
     const from = Math.min(...this.cutOut.map(({ bar }) => bar));
     const alone = this.cutOut.length === 1;
-    this.picked = this.cutOut.map((one) => ({ ...one, on: alone ? this.selected : one.on, bar: this.place / this.bar + 1 + one.bar - from }));
-    this.picked.forEach((one) => this.lay(one));
+    const back = this.cutOut.map((one) => ({ ...one, on: alone ? this.selected : one.on, bar: this.place / this.bar + 1 + one.bar - from }));
+    back.forEach((one) => this.lay(one));
+    this.regions.pickOnly(back);
   }
 
   /** The track then has the notes, just as if they had been played. */

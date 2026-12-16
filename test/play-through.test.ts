@@ -5,6 +5,7 @@ import type { SimOptions } from '../src/sim/logic.js';
 import { canPlayThrough, playThroughTool } from '../src/tools/play-through.js';
 import { atTheDesk } from './at-the-desk.js';
 import { together } from './together.js';
+import { tones } from '../src/sim/pretend.js';
 
 const every = (db: number) => [1, 2, 3, 4, 5].map((bar) => ({ bar, db }));
 const BAND: SimOptions['tracks'] = [
@@ -90,7 +91,7 @@ test('a closed Mixer is opened for this, and what it pushed away comes back', as
   const { logic, play, hangUp } = await setUp();
   logic.pane('Editors', true);
   assert.match(await play(1), /^Played bar 1 and stopped\.[^]*"Stereo Out" .*\+1\.2\n\nThe Mixer was opened for this, and the window is as it was before\.$/);
-  assert.deepEqual(logic.panes, { Mixer: false, Editors: true, 'Smart Controls': false });
+  assert.deepEqual(logic.panes, { Mixer: false, Editors: true, 'List Editors': false, 'Smart Controls': false });
   await hangUp();
 });
 
@@ -247,5 +248,24 @@ test('it is only offered where the levels can be seen', async () => {
   assert.ok((await offered()).includes('logic_play_through'));
   assert.equal(canPlayThrough({ ...logic.wires.ui!, peaks: undefined }), false);
   assert.equal(canPlayThrough(undefined), false);
+  await hangUp();
+});
+
+test('the output is shown about as loud as the bounce has it', async () => {
+  const { ask, hangUp, logic } = await together('mcp', {});
+  const compare = async (parts: string[]) => {
+    for (const part of parts) assert.doesNotMatch(await ask('logic_write_part', { part }), /not complete|Nothing was done/);
+    const shown = Number(/"Stereo Out" +(-?[\d.]+)/.exec(await ask('logic_play_through', { firstBar: 1, lastBar: 2 }))?.[1]);
+    const wave = tones(logic, 1, 3);
+    let peak = 0;
+    for (let i = 44; i < wave.length; i += 3) peak = Math.max(peak, Math.abs(wave.readIntLE(i, 3)) / 2 ** 23);
+    const bounced = 20 * Math.log10(peak);
+    // It adds up the heights, and real waves don't all peak at the same moment.
+    assert.ok(shown > bounced - 1 && shown < bounced + 3, `the Mixer ${shown}, the bounce ${bounced.toFixed(1)}`);
+    return shown;
+  };
+  const alone = await compare(['1-2 | C3 _ _ _ |']);
+  const all = await compare(['1-2 | {Cmaj7} _ {F} _ |', 'vel 120\n1-2 | C1 . C1 . |']);
+  assert.ok(all > alone + 6, `${alone} alone, ${all} together`);
   await hangUp();
 });

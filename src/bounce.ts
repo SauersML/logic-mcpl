@@ -64,7 +64,10 @@ export async function target(folder: string, name: string, { list }: Pick<Disk, 
     throw new Error(`${quoted(folder, 300)} ${error.code === 'ENOENT' ? "isn't there" : "can't be read"}, so nobody can tell whether the name is taken. Nothing was done.`);
   });
   const taken = names.find((one) => isOf(one, name));
-  if (taken !== undefined) throw new Error(`There is a ${quoted(taken, 120)} already in ${quoted(folder, 300)}. Take another name. Nothing was done.`);
+  if (taken !== undefined) {
+    const free = nextTo(name).find((other) => !unfit(other) && !names.some((one) => isOf(one, other)));
+    throw new Error(`There is a ${quoted(taken, 120)} already in ${quoted(folder, 300)}. Take another name${free ? `, like ${quoted(free, 120)}` : ''}. Nothing was done.`);
+  }
   return { folder, name };
 }
 
@@ -127,6 +130,12 @@ function unfit(name: string): string | undefined {
 
 /** macOS doesn't tell capitals apart, and can write an "é" in two ways. */
 const plain = (text: string) => text.normalize('NFC').toLowerCase();
+
+/** "Hammer" is followed by "Hammer 2", and that by "Hammer 3". */
+function nextTo(name: string): string[] {
+  const [, plainly, number] = /^(.*?)(?: (\d{1,2}))?$/s.exec(name)!;
+  return Array.from({ length: 100 }, (_, i) => `${plainly} ${Number(number ?? 1) + 1 + i}`);
+}
 
 function isOf(file: string, name: string): boolean {
   return plain(file) === plain(name) || plain(file).startsWith(`${plain(name)}.`);

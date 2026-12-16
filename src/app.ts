@@ -30,6 +30,7 @@ import type { Saw } from './tools/add-track.js';
 import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { doTool } from './tools/do.js';
+import { canAddEffects, effectTool } from './tools/effect.js';
 import { findTool } from './tools/find.js';
 import { canImportAudio, importAudioTool } from './tools/import-audio.js';
 import type { Listen } from './tools/import-audio.js';
@@ -42,6 +43,7 @@ import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { patinaTools } from './tools/patina.js';
 import { canReadKnobs, canTurnKnobs, knobsInWindows } from './plug-in.js';
 import { pluginTool } from './tools/plugin.js';
+import { canRead, readPartTool } from './tools/read-part.js';
 import { renamer } from './tools/rename.js';
 import { saveTool } from './tools/save.js';
 import { sessionTool } from './tools/session.js';
@@ -172,6 +174,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk, about: bounces.about }));
   }
+  if (canRead(wires.ui)) server.add(readPartTool(wires.ui, clock, session, saw));
   if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock }, session, lookNow, lookAt));
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
   const turning = canTurnKnobs(wires.ui) ? wires.ui : undefined;
@@ -201,6 +204,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     wires.ui?.rename && renamer({ ui: { ...wires.ui, rename: wires.ui.rename }, clock }, placed)));
   if (canReadKnobs(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
+  if (canAddEffects(wires.ui)) server.add(effectTool({ ui: wires.ui, clock }, settings, mixer, session, lookAt));
   try {
     surface.hello();
     await server.serve(conn);

@@ -19,6 +19,8 @@ test('what a tool brings is no longer called impossible', () => {
   assert.match(welcome((tool) => tool !== 'logic_do'), /, and whatever else is only in Logic's menus, [^.]*undo\. If/);
   assert.doesNotMatch(without, /bouncing|choosing the sound|menus/);
   assert.match(without, /exporting single tracks/);
+  assert.doesNotMatch(without, /removing a track/, 'logic_do has Delete Track');
+  assert.match(welcome((tool) => tool !== 'logic_do'), /taking back a part or removing a track/);
 });
 
 test('without Logic there is no list of what is missing', () => {

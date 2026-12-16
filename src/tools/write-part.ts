@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { backToRest } from '../curves.js';
 import type { Desk } from '../desk.js';
+import { canList } from '../event-list.js';
 import type { Part, Session, Track, Transport } from '../logic.js';
 import { takeTrack } from '../midi-in.js';
 import type { Mixer } from '../mixer.js';
@@ -106,7 +107,8 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const moves = part.curves ? ` with ${part.curves.map(({ shape, called = shape }) => called).join(' and ')},` : '';
   const deaf = part.curves?.some(({ shape }) => shape === 'expression' || shape === 'mod') ? ' Not every instrument answers to expression or mod.' : '';
   const answer = `Played ${count}, ${range},${moves} into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${playhead} `
-    + (canShow(ui) ? `Nobody has checked the notes in Logic: logic_show with what: "piano roll" opens them for the person${ui.photo ? ', and then logic_look with picture: true shows them to you' : ''}.` : "Logic doesn't show us the notes, so listen to them.")
+    + (canList(ui) ? `Nobody has checked the notes in Logic: logic_read_part gives them back as text${canShow(ui) ? ', and logic_show with what: "piano roll" opens them for the person' : ''}.`
+      : canShow(ui) ? `Nobody has checked the notes in Logic: logic_show with what: "piano roll" opens them for the person${ui.photo ? ', and then logic_look with picture: true shows them to you' : ''}.` : "Logic doesn't show us the notes, so listen to them.")
     + " Its instrument was not chosen by us" + (ui?.strip ? ': logic_sound does that.' : '.') + deaf;
   if (still) throw new Error(`${still.trim()} ${answer}`); // the notes are there, but it isn't plainly done
   return answer;
