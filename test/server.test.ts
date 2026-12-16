@@ -8,12 +8,16 @@ import type { Tool } from '../src/server.js';
 
 const take = { text: 'Recording stopped: Vocals, bars 9 to 17.', tags: ['logic:take' as const] };
 
-/** A server and the client at the other end of its pipes. */
 async function connect(client: 'mcp' | 'mcpl', ...tools: Tool[]) {
-  const up = new PassThrough();
-  const down = new PassThrough();
   let whyNot: string | undefined;
   const server = new Server({ version: '1.2.3', whyNoEdits: () => whyNot }).add(...tools);
+  return { ...await plugIn(server, client), record: (on: boolean) => { whyNot = on ? 'A take is running' : undefined; } };
+}
+
+/** A client at the other end of the server's pipes. */
+async function plugIn(server: Server, client: 'mcp' | 'mcpl') {
+  const up = new PassThrough();
+  const down = new PassThrough();
   const served = server.serve(McplConnection.fromStreams(up, down));
   const host = McplConnection.fromStreams(down, up);
 
@@ -32,7 +36,6 @@ async function connect(client: 'mcp' | 'mcpl', ...tools: Tool[]) {
   return {
     server, host, hello, events,
     refuse: () => { accepted = false; },
-    record: (on: boolean) => { whyNot = on ? 'A take is running' : undefined; },
     ask: (name: string, params?: unknown) => host.sendRequest(name, params) as Promise<any>,
     call: (name: string, args?: unknown) => host.sendRequest('tools/call', { name, arguments: args }) as Promise<any>,
     allow: (policy: object = {}) =>
@@ -49,6 +52,29 @@ const louder: Tool = {
   required: ['db'],
   run: ({ db }) => `Up ${db} dB.`,
 };
+
+/** Tools that write down what they did. `slow` takes until `finish()` is called. */
+function desk() {
+  const log: string[] = [];
+  let end = () => {};
+  const session: Tool = { name: 'session', description: 'Look.', effect: 'reads', run: () => { log.push('session'); return 'Fine.'; } };
+  const transport: Tool = {
+    name: 'transport', description: 'Play or stop.', effect: 'edits', args: { action: { enum: ['play', 'stop'] } },
+    duringTake: ({ action }) => action === 'stop',
+    run: ({ action }) => { log.push(action); return action; },
+  };
+  const slow: Tool = {
+    name: 'slow', description: 'Import something long.', effect: 'edits',
+    run: async () => {
+      log.push('slow starts');
+      await new Promise<void>((resolve) => { end = resolve; });
+      log.push('slow ends');
+      return 'Imported.';
+    },
+  };
+  const loud: Tool = { ...louder, run: () => { log.push('louder'); return 'Louder.'; } };
+  return { log, finish: () => end(), tools: [session, transport, slow, loud] };
+}
 
 test('a plain MCP client gets the tools and is never sent an event', async () => {
   const { server, hello, ask, call, events, hangUp } = await connect('mcp', louder);
@@ -92,6 +118,19 @@ test('an MCPL host is sent events once it has allowed them, and not before', asy
   assert.notEqual(events[1]!.eventId, eventId);
   await hangUp();
   assert.equal(await server.push(take), false);
+});
+
+test('a new connection starts without the last one\'s right to push', async () => {
+  const first = await connect('mcpl');
+  await first.allow();
+  assert.equal(await first.server.push(take), true);
+  await first.hangUp();
+
+  const second = await plugIn(first.server, 'mcpl');
+  assert.equal(await first.server.push(take), false);
+  await second.ask('ping');
+  assert.equal(second.events.length, 0);
+  await second.hangUp();
 });
 
 test('without the right to push, the server says what is lost and stays quiet', async () => {
@@ -142,15 +181,8 @@ test('wrong arguments are refused before the tool runs', async () => {
 });
 
 test('while the person records, tools can look and stop, and nothing else', async () => {
-  const ran: string[] = [];
-  const { call, record, hangUp } = await connect('mcp',
-    { name: 'session', description: 'Look.', effect: 'reads', run: () => { ran.push('session'); return 'Recording.'; } },
-    {
-      name: 'transport', description: 'Play or stop.', effect: 'edits', args: { action: { enum: ['play', 'stop'] } },
-      duringTake: ({ action }) => action === 'stop',
-      run: ({ action }) => { ran.push(action); return action; },
-    },
-    { ...louder, run: () => { ran.push('louder'); return 'Louder.'; } });
+  const { log, tools } = desk();
+  const { call, record, hangUp } = await connect('mcp', ...tools);
 
   record(true);
   const refused = { content: [{ type: 'text', text: 'A take is running. Nothing was done.' }], isError: true };
@@ -158,12 +190,51 @@ test('while the person records, tools can look and stop, and nothing else', asyn
   assert.deepEqual(await call('transport', { action: 'play' }), refused);
   await call('session');
   await call('transport', { action: 'stop' });
-  assert.deepEqual(ran, ['session', 'stop']);
+  assert.deepEqual(log, ['session', 'stop']);
 
   record(false);
   await call('louder', { db: 1 });
-  assert.deepEqual(ran, ['session', 'stop', 'louder']);
+  assert.deepEqual(log, ['session', 'stop', 'louder']);
   await hangUp();
+});
+
+test('edits take turns, looking and stopping do not wait, and a take that starts meanwhile counts', async () => {
+  const { log, finish, tools } = desk();
+  const { call, record, hangUp } = await connect('mcp', ...tools);
+  const slow = call('slow');
+  const waiting = call('louder', { db: 1 });
+  await call('session');
+  await call('transport', { action: 'stop' });
+  assert.deepEqual(log, ['slow starts', 'session', 'stop']);
+
+  record(true);
+  finish();
+  assert.equal((await slow).isError, undefined);
+  assert.equal((await waiting).isError, true);
+  assert.deepEqual(log, ['slow starts', 'session', 'stop', 'slow ends']);
+
+  record(false);
+  await call('louder', { db: 1 });
+  assert.equal(log.at(-1), 'louder');
+  await hangUp();
+});
+
+test('after a hang-up, the edit under way ends and the next one never starts', async () => {
+  const { log, finish, tools } = desk();
+  const { call, hangUp } = await connect('mcp', ...tools);
+  const slow = call('slow');
+  const waiting = call('louder', { db: 1 });
+  await call('session');
+
+  let over = false;
+  const gone = hangUp().then(() => { over = true; });
+  await Promise.all([assert.rejects(slow), assert.rejects(waiting)]);
+  await new Promise(setImmediate);
+  assert.equal(over, false);
+
+  finish();
+  await gone;
+  assert.deepEqual(log, ['slow starts', 'session', 'slow ends']);
 });
 
 test('a tool that fails says why, and the server carries on', async () => {

@@ -21,14 +21,17 @@ export type Answer = string | ContentBlock[];
 export interface Tool {
   name: string;
   description: string;
-  /** A tool that edits is refused while the person records. Checked once, as the call starts: a slow edit looks again itself. */
+  /**
+   * Reads may overlap. Edits run one after another, and are refused while the
+   * person records. That is checked once, as an edit starts: a slow one looks again itself.
+   */
   effect: 'reads' | 'edits';
-  /** For a tool that edits: the calls that are fine during a take all the same, such as "stop". */
+  /** For a tool that edits: the calls that are fine during a take all the same, such as "stop". They never wait. */
   duringTake?(args: any): boolean;
   /** A JSON Schema for each argument. Any other argument is refused. */
   args?: Record<string, JsonSchema>;
   required?: string[];
-  /** Gets arguments that fit `args`. Throw to report a failure: the agent sees the message. Calls may overlap. */
+  /** Gets arguments that fit `args`. Throw to report a failure: the agent sees the message. */
   run(args: any): Answer | Promise<Answer>;
 }
 
@@ -47,11 +50,16 @@ export class Server {
   private readonly tools = new Map<string, Tool>();
   private conn?: McplConnection;
   private grant = emptyGrantState();
+  /** Settles when every edit so far has ended. */
+  private edits: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly about: {
     version: string;
     instructions?: string;
-    /** Asked before every edit: why nothing may be edited now ("A take is running"), or undefined if it may. */
+    /**
+     * Asked as each edit starts: why nothing may be edited now ("A take is
+     * running"). Not knowing whether Logic records is a reason too.
+     */
     whyNoEdits(): string | undefined;
     log?(line: string): void;
   }) {}
@@ -64,9 +72,10 @@ export class Server {
     return this;
   }
 
-  /** Serve one connection until it closes. */
+  /** Serve one connection until it closes and the edit under way, if any, has ended. */
   async serve(conn: McplConnection): Promise<void> {
     this.conn = conn;
+    this.grant = emptyGrantState();
     conn.on('error', (error) => this.log('connection', error));
     try {
       for (;;) {
@@ -78,6 +87,7 @@ export class Server {
       if (!(error instanceof ConnectionClosedError)) throw error;
     } finally {
       conn.close();
+      await this.edits;
     }
   }
 
@@ -170,18 +180,25 @@ export class Server {
     const tool = this.tools.get(String(name));
     if (!tool) throw new RpcError(-32602, `Unknown tool: ${String(name)}`);
     try {
-      const no = validateJson(schemaOf(tool), args) ?? this.refusal(tool, args);
-      if (no) return { content: [textContent(`${no}. Nothing was done.`)], isError: true };
-      const answer = await tool.run(args);
+      const wrong = validateJson(schemaOf(tool), args);
+      if (wrong) throw new Error(`${wrong}. Nothing was done.`);
+      const answer = await (tool.effect === 'reads' ? tool.run(args) : this.edit(tool, args));
       return { content: typeof answer === 'string' ? [textContent(answer)] : answer };
     } catch (error) {
       return { content: [textContent(messageOf(error))], isError: true };
     }
   }
 
-  private refusal(tool: Tool, args: unknown): string | undefined {
-    if (tool.effect === 'reads' || tool.duringTake?.(args)) return undefined;
-    return this.about.whyNoEdits();
+  private edit(tool: Tool, args: unknown): Promise<Answer> {
+    const { conn, edits } = this;
+    const run = async () => tool.run(args);
+    const done = tool.duringTake?.(args) ? run() : edits.then(() => {
+      const no = conn?.isClosed ? 'The client hung up' : this.about.whyNoEdits();
+      if (no) throw new Error(`${no}. Nothing was done.`);
+      return run();
+    });
+    this.edits = Promise.allSettled([edits, done]);
+    return done;
   }
 
   private log(where: string, error: unknown): void {
