@@ -96,6 +96,20 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     throw new Error(why);
   };
 
+  /** The output alone, from the inspector, if the Mixer can't be read. Empty if that can't be, either. */
+  const outputAlone = async (home: Front): Promise<string> => {
+    try {
+      const now = await ui.front();
+      if (!ui.output || notNow(now) || !sameProject(now, home) || desk.transport.state !== 'stopped') return '';
+      const { name, db, clipped } = await ui.output(now);
+      if (desk.transport.state !== 'stopped') return ''; // it may be from what plays now
+      const over = clipped && db !== undefined && db >= 0; // below 0 the light is still on from before
+      return ` Of the output alone: ${quoted(name, 60)} ${db === undefined ? 'was silent' : `got to ${signed(db)} dB`}${over ? ' and clipped' : ''}.`;
+    } catch {
+      return '';
+    }
+  };
+
   /** From the first look to the numbers. Throws, saying what happened, if it didn't come to that. */
   const listen = async (firstBar: number, lastBar: number, cancelled: AbortSignal): Promise<string> => {
     const home = await ui.front();
@@ -126,7 +140,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now${over}.`;
     const part = why === 'stopped' ? `Only in part: it was stopped in bar ${bar}, not by this call.` : why === 'still' ? `Only in part: Logic's clock stood still in bar ${bar}, so we stopped it.` : '';
     const played = `${part || `Played bar${lastBar === firstBar ? ` ${lastBar}` : `s ${firstBar}-${lastBar}`} and stopped.`}${playhead}`;
-    const heard = await levels(home).catch((error) => { throw new Error(`${played} The levels can't be read: ${reasonOf(error)}.`); });
+    const heard = await levels(home).catch(async (error) => { throw new Error(`${played} The levels can't be read: ${reasonOf(error)}.${await outputAlone(home)}`); });
     const answer = `${played} ${part ? 'Up to there: ' : ''}${report(heard, tracks)}${click ? ' The click was on, and may be part of the output\'s level.' : ''}\n\n${table(heard, tracks)}`;
     if (part) throw new Error(answer);
     return answer;

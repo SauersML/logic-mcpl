@@ -97,7 +97,7 @@ test('a closed Mixer is opened for this, and what it pushed away comes back', as
 
 test('somebody who touches the window or plays on meanwhile keeps it as it is', async () => {
   const cases: [what: string, during: (logic: SimLogic) => void, why: RegExp, panes: string[]][] = [
-    ['closed by them', (logic) => logic.pane('Mixer', false), /^Played bars 1-3 and stopped\. .* The levels can't be read: the Mixer isn't open any more\. The Mixer was opened for this, and somebody has closed it since\.$/, []],
+    ['closed by them', (logic) => logic.pane('Mixer', false), /^Played bars 1-3 and stopped\. .* The levels can't be read: the Mixer isn't open any more\. Of the output alone: "Stereo Out" got to \+1\.2 dB and clipped\. The Mixer was opened for this, and somebody has closed it since\.$/, []],
     ['another part opened', (logic) => logic.pane('Smart Controls', true), /somebody has closed it since\.$/, ['Smart Controls']],
     ['played on elsewhere', (logic) => logic.locate(40 * 3840), /^Only in part: .* The Mixer was opened for this, and is still open: Logic is running\.$/, ['Mixer']],
     ['stopped by them', (logic) => logic.stop(), /^Only in part: it was stopped in bar 2[^]*\n\nThe Mixer was opened for this, and the window is as it was before\.$/, []],
@@ -109,6 +109,14 @@ test('somebody who touches the window or plays on meanwhile keeps it as it is', 
     assert.deepEqual(Object.entries(logic.panes).flatMap(([pane, open]) => (open ? [pane] : [])), panes, what);
     await hangUp();
   }
+});
+
+test('without the Mixer, a light that was on before is not taken for a clip of the output', async () => {
+  const { logic, play, hangUp } = await setUp({ during: [[4000, (logic) => logic.pane('Mixer', false)]] });
+  logic.stereoOut.sounds = every(-9);
+  logic.stillLit.add(logic.stereoOut);
+  assert.match(await play(3), /the Mixer isn't open any more\. Of the output alone: "Stereo Out" got to -9\.0 dB\./);
+  await hangUp();
 });
 
 test('a Mixer that doesn\'t come or doesn\'t go is told', async () => {
