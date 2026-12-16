@@ -79,6 +79,42 @@ test('whoever wants a piano hears that none of the ready ones is acoustic', () =
   for (const said of ['warm electric piano', 'E-Piano', 'stage piano']) assert.doesNotMatch(ask(said), /No acoustic piano/, said);
 });
 
+/** Names as in Logic 13.0.1. */
+const STRINGS: Sound[] = [
+  ...[
+    'Retro Synth > 04 Synth Strings > Eerie Strings', 'Retro Synth > 04 Synth Strings > Retro Strings', 'ES1 > 04 Synth Strings > Warm Synth String', 'ES2 > 04 Synth Strings > Air Cello',
+    'Sculpture > 09 Bowed Instruments > Bowed Lead', 'Sculpture > 09 Bowed Instruments > Solo Bow', 'Sculpture > 09 Bowed Instruments > Solo Cello',
+  ].map((line) => setting(line)),
+  { ...plain, name: 'Studio Cellos', place: ['Strings', 'Studio Strings'], here: false },
+  { ...plain, name: 'Full Strings', place: ['Legacy', 'Orchestral', 'Strings'], here: false, packs: [{ name: 'Orchestral Instruments', bytes: 3.6e9 }] },
+];
+const [BOW, CELLO] = ['Sculpture > 09 Bowed Instruments > Solo Bow', 'Sculpture > 09 Bowed Instruments > Solo Cello'];
+
+test('strings are bowed ones, too, and the recorded ones are named with their download', () => {
+  for (const said of ['strings', 'string quartet', 'an orchestral string section', 'sad strings']) {
+    const answer = ask(said, 8, STRINGS);
+    assert.match(answer, /to decide: Strings > Studio Strings > Studio Cellos; Legacy > Orchestral > Strings > Full Strings \(in Apple's sound pack "Orchestral Instruments", 3\.6 GB\)\.\n/, said);
+    assert.match(answer, /\nBy their names, none that is ready is a recording of strings\. Nearest are bowed ones and synth strings:\n1\. /, said);
+    assert.deepEqual(lines(answer).slice(0, 4), [BOW, CELLO, 'Retro Synth > 04 Synth Strings > Eerie Strings', 'Retro Synth > 04 Synth Strings > Retro Strings'], said);
+    assert.equal(answer.includes('Solo Bow\n   Not known as "sad".\n'), said === 'sad strings', said);
+  }
+  assert.deepEqual(lines(ask('warm string ensemble', 3, STRINGS)), ['ES1 > 04 Synth Strings > Warm Synth String', BOW, CELLO], 'what is all of it comes first');
+  assert.equal(lines(ask('eerie strings', 3, STRINGS))[0], 'Retro Synth > 04 Synth Strings > Eerie Strings');
+});
+
+test('a cello is a cello first, then what else is bowed', () => {
+  const answer = ask('solo cello', 5, STRINGS);
+  assert.match(answer, /to decide: Strings > Studio Strings > Studio Cellos\.\n/);
+  assert.deepEqual(lines(answer), [CELLO, BOW, 'ES2 > 04 Synth Strings > Air Cello']);
+  assert.match(answer, /Solo Bow\n {3}Not known as "cello"\.\n/);
+  assert.deepEqual(lines(ask('cello', 5, STRINGS)), [CELLO, 'ES2 > 04 Synth Strings > Air Cello', BOW]);
+});
+
+test('whoever asks for synth strings or plucked ones means those', () => {
+  for (const said of ['synth strings', 'string machine', 'plucked strings', 'nylon strings', 'a string pad']) assert.doesNotMatch(ask(said, 5, STRINGS), /recording of strings/, said);
+  assert.doesNotMatch(ask('strings', 5, [...STRINGS, setting('Studio Strings > Quiet Violas')]), /recording of strings/, 'now there are some');
+});
+
 test('an instrument that is not ready has relatives that are', () => {
   const answer = ask('sad clarinet');
   assert.match(answer, /to decide: Legacy > Orchestral > Woodwinds > Clarinet Solo \(/);
