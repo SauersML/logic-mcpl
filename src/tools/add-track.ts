@@ -29,8 +29,12 @@ export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ou
  * has just made from a MIDI file [measured]. Then `mixer` selects the last one.
  * Hidden tracks and those in a closed stack aren't in the list, so the answer
  * speaks only of the tracks Logic shows.
+ *
+ * Those out of sight aren't in it either. If Logic scrolls to the new one, the
+ * list can be as long as before, so `room` is asked first to bring all in sight.
+ * It tells whether it has done something; then everything is read again.
  */
-export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}, mixer?: Pick<Mixer, 'select'>, kind: keyof typeof NEW_TRACK = 'instrument'): Promise<Added> {
+export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}, mixer?: Pick<Mixer, 'select'>, kind: keyof typeof NEW_TRACK = 'instrument', room?: (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>) => Promise<boolean>): Promise<Added> {
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. logic_check says how the person can allow it. Nothing was done.");
   let did = 'Nothing was done';
   const look = async () => {
@@ -42,6 +46,7 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
     return { seen, before };
   };
   let { seen, before } = await look();
+  if (await room?.(seen, before)) ({ seen, before } = await look());
   saw(seen, before, false);
   if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
 
@@ -138,20 +143,7 @@ function pause(clock: Clock, ms: number): Promise<void> {
 }
 
 export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixer?: Pick<Mixer, 'select'>): Tool {
-  /**
-   * Room in sight for one more track, and whether something was pressed for it. Logic lists only what is in sight, so if it scrolls to the
-   * new one, the list can be as long as before; and if the selected one is out of sight, nobody can tell where a new one would go.
-   */
-  const room = async (cancelled: AbortSignal): Promise<boolean> => {
-    const { ui, clock } = wires;
-    if (!ui) return false;
-    try {
-      const front = await ui.front();
-      return !notNow(front) && await makeRoom({ ui, clock }, front, await ui.tracks(front), 1, cancelled);
-    } catch {
-      return false; // addTrack says what is in the way
-    }
-  };
+  const { ui, clock } = wires;
   return {
     name: 'logic_add_track',
     description: 'Add an empty software instrument track below the selected one, or at the end if none is selected, for the person to play or record on. For notes you write you need none: '
@@ -159,9 +151,13 @@ export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixe
       + (wires.ui?.strip ? 'logic_sound gives it another.' : 'choosing one is not possible yet, so tell the person if it matters.'),
     effect: 'edits',
     run: async (_args, cancelled) => {
-      const zoomed = await room(cancelled), also = zoomed ? ` ${IN_SIGHT}` : '';
-      const added = await addTrack(wires, cancelled, saw, mixer).catch((error: Error) => {
-        throw zoomed ? new Error(`${error.message.replace('Nothing was done.', 'No track was added.')}${also}`) : error;
+      let also = '';
+      const added = await addTrack(wires, cancelled, saw, mixer, 'instrument', async (front, list) => {
+        if (!ui || !await makeRoom({ ui, clock }, front, list, 1, cancelled)) return false;
+        also = ` ${IN_SIGHT}`;
+        return true;
+      }).catch((error: Error) => {
+        throw also ? new Error(`${error.message.replace('Nothing was done.', 'No track was added.')}${also}`) : error;
       });
       if ('unknown' in added) throw new Error(`Unknown: the menu item was pressed once, but ${added.unknown}. Look with logic_session before you try again, or there may be two.${also}`);
       const { track: { number, name, selected }, first } = added;
