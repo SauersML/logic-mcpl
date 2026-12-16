@@ -169,6 +169,20 @@ test('a line for the fader that stopped halfway is left to the person, and said'
   await hangUp();
 });
 
+test('a line for the fader that was not begun costs only the line, and the next call draws it', async () => {
+  const { open, song, hangUp } = await visit(undefined, ({ wires }) => {
+    const ui = wires.ui!, { menu } = ui;
+    let points = 0;
+    ui.menu = async (path, seen) => (path.at(-1)!.startsWith('Create 1 Automation Point') && ++points === 1 ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : menu(path, seen));
+  });
+  const said = await open();
+  assert.match(said, /All 3 tracks[^]*Track 3 "Pad and Sub sub": volume -6\.0 dB(?:(?!Track 4)[^])*  left out: [^\n]*"how its volume moves \(The menu item is greyed out\. Nothing was drawn\.[^"]*\)"\n/);
+  assert.deepEqual((await song())[2]!.volume, undefined);
+  assert.doesNotMatch(await open(), /how its volume moves/);
+  assert.deepEqual((await song())[2]!.volume!.length, 3);
+  await hangUp();
+});
+
 test('where Logic has no room for a volume line, it is cut there, and said', async () => {
   const [pad, sub] = patina.tracks;
   assert.ok(isPlayed(sub!));
