@@ -362,6 +362,70 @@ test('after Cut nothing is pasted unless the right track is selected', async () 
   await hangUp();
 });
 
+/** Somebody does this at the very moment we choose that menu item, right before Logic acts on it. */
+function atThatMoment(logic: SimLogic, item: string, does: () => void): string[] {
+  const { menu } = logic.wires.ui!, chosen: string[] = [];
+  logic.wires.ui!.menu = async (path, seen) => {
+    if (path.at(-1) === item) does();
+    chosen.push(path.at(-1)!);
+    return menu(path, seen);
+  };
+  return chosen;
+}
+
+test('the empty track of the import only goes while the list is as it was and nothing else is selected', async () => {
+  for (const [does, why] of [
+    [({ tracks, select }) => select(tracks[2]!), "it isn't the one selected track"],
+    [({ tracks }) => { tracks[3]!.name = 'Mine'; }, "the track list isn't as it was when the notes came in"],
+    [({ tracks }) => { tracks.splice(2, 2, tracks[3]!, tracks[2]!); }, "the track list isn't as it was when the notes came in"],
+  ] as [(logic: { tracks: SimLogic['tracks']; select: SimLogic['select'] }) => void, string][]) {
+    const { write, hangUp, logic, names, scores } = await studio();
+    const chosen = atThatMoment(logic, 'Cut', () => {});
+    const { tracks } = logic.wires.ui!;
+    let done = false;
+    logic.wires.ui!.tracks = async (seen) => {
+      if (!done && chosen.includes('Cut') && !logic.tracks[3]!.notes.length) {
+        done = true;
+        does({ tracks: logic.tracks, select: (track) => logic.select(track) });
+      }
+      return tracks(seen);
+    };
+    assert.equal(await write(), `The empty track was left alone, because ${why}. ${CUT.slice(0, -1)}. That was track 4 "GM Device 1", and it hasn't been deleted from here.`);
+    assert.ok(done && !chosen.includes('Delete Track'));
+    assert.deepEqual([names().length, scores().length], [4, 1]);
+    await hangUp();
+  }
+});
+
+const MEANT = 'Track 4 "GM Device 1" was meant to go, the empty one that Logic had made for the notes, but track 3 "Bass" went: somebody must have selected it at that very moment. ';
+
+test('if another track goes in its place, that one is brought back at once, and stays the person\'s', async () => {
+  const { write, hangUp, logic, names, scores, ask } = await studio();
+  const chosen = atThatMoment(logic, 'Delete Track', () => logic.select(logic.tracks[2]!));
+  assert.equal(await write(), `${MEANT}Edit > Undo Delete Track has brought it back, and all tracks and regions are as they were. ${CUT} The empty track, "GM Device 1", is still in the list.`);
+  assert.deepEqual([names(), scores()], [['Strings', 'Piano', 'Bass', 'GM Device 1'], ['Melody: bars 1-4 on Piano, no notes']]);
+  assert.deepEqual(chosen.filter((item) => /Delete|Undo|Paste/.test(item)), ['Delete Track', 'Undo Delete Track']);
+  assert.match(await ask('logic_remove_part', { track: 3, name: 'Bass' }), / stays\. /);
+  assert.equal(names().length, 4);
+  await hangUp();
+});
+
+test('if Logic\'s last step is another one by then, nothing is undone, and the person has to hear of it', async () => {
+  const { write, hangUp, logic, names } = await studio();
+  const chosen = atThatMoment(logic, 'Delete Track', () => { logic.select(logic.tracks[2]!); logic.vague = true; });
+  assert.equal(await write(), `${MEANT}It isn't back: Logic has no menu item Edit > Undo Delete Track. Tell the person right away: Edit > Undo in Logic brings it back. ${CUT} The empty track, "GM Device 1", is still in the list.`);
+  assert.deepEqual([names(), chosen.includes('Paste')], [['Strings', 'Piano', 'GM Device 1'], false]);
+  await hangUp();
+});
+
+test('for a track with something on it Logic asks first, and nobody here says yes', async () => {
+  const { write, hangUp, logic, names, scores } = await studio();
+  atThatMoment(logic, 'Delete Track', () => logic.select(logic.tracks[1]!));
+  assert.match(await write(), /^A dialog is open in Logic, and only the person can answer it: "Delete Track and Regions\?.*If Logic asks whether a track and its regions should go, that is another track, and Cancel keeps it\.$/s);
+  assert.deepEqual([names(), scores().length, logic.front.dialog === null], [['Strings', 'Piano', 'Bass', 'GM Device 1'], 1, false]);
+  await hangUp();
+});
+
 test('someone who moves a region meanwhile stops us, and is told where the notes are', async () => {
   const { write, hangUp, logic } = await studio();
   const { menu } = logic.wires.ui!;
