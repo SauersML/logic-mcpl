@@ -11,7 +11,7 @@ import type { Clock, Control, DialogUi } from '../wires.js';
 export const PARTS = '/Music/Logic/logic-mcpl parts';
 
 export class SimImport implements DialogUi {
-  /** Where it stands, which other folders it offers, and what is in each. A test may change it. */
+  /** Where it stands, which other folders it offers besides those above that one, and what is in each. A test may change it. */
   folder = '/Users/someone/Music/Logic';
   offers: string[] = [];
   disk: Record<string, string[]> = {};
@@ -72,8 +72,9 @@ export class SimImport implements DialogUi {
 
   async set(seen: Control[], which: number, to: string | boolean): Promise<'pressed'> {
     await this.asSeen(seen);
-    const there = this.offers.find((folder) => last(folder) === to);
-    if (seen[which]!.id !== 'where popup' || !there) throw new Error(`"where popup" has no "${to}". Nothing was changed.`);
+    const above = this.folder.split('/').slice(0, -1).map((_, i, names) => names.slice(0, i + 1).join('/')).slice(1);
+    const [there, ...more] = [...above, ...this.offers].filter((folder) => last(folder) === to);
+    if (seen[which]!.id !== 'where popup' || !there || more.length) throw new Error(`"where popup" has ${there ? 'more than one' : 'no'} "${to}". Nothing was changed.`);
     this.clock.after(100, () => { this.folder = there; });
     return 'pressed';
   }
@@ -90,9 +91,9 @@ export class SimImport implements DialogUi {
   async file(seen: Control[], path: string): Promise<'pressed'> {
     await this.asSeen(seen);
     const [folder, name] = [path.slice(0, path.lastIndexOf('/')), last(path)];
-    const below = folder.slice(0, folder.lastIndexOf('/')) === this.folder && this.disk[folder];
+    const below = folder.startsWith(`${this.folder}/`) && this.disk[folder];
     if (!below && last(folder) !== last(this.folder)) throw new Error(`The window doesn't show the folder "${last(folder)}". Nothing was pressed.`);
-    if (below) this.folder = folder; // the step goes down by itself
+    if (below) this.folder = folder; // it goes down by itself, folder by folder [measured]
     if (!this.disk[this.folder]?.includes(name)) throw new Error(`The window shows no file "${name}". Nothing was pressed.`);
     this.clock.after(200, () => {
       if (this.asksAbout.includes(name)) return this.to('question');

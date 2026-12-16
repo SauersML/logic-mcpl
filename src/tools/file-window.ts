@@ -37,16 +37,19 @@ export function fileWindow(ui: UiWire & { dialog: DialogUi }, clock: Clock, brin
       return undefined;
     },
 
-    /** Goes to the file's folder if the window shows another, and brings the file in. Rejects with nothing brought in. */
+    /**
+     * Goes to the file's folder if the window shows another, and brings the file in. Rejects with nothing brought in.
+     * All of Logic's file windows open where the last one was, and the pop-up offers every folder above that place, and a few recent ones [measured].
+     * So the way goes up to the nearest folder that is above both, and from there `bring` goes down by itself.
+     */
     async choose(shown: Control[], file: string): Promise<void> {
-      const folder = basename(dirname(file));
-      const where = one(shown, LOGIC.where)!;
-      if (plain(String(shown[where]!.value)) === plain(folder)) return void await bring(shown, file);
-      if (await ui.dialog.set(shown, where, folder).then(() => true, () => false)) {
+      const where = one(shown, LOGIC.where)!, stands = plain(String(shown[where]!.value));
+      for (let folder = dirname(file); basename(folder) && plain(basename(folder)) !== stands; folder = dirname(folder)) {
+        if (!await ui.dialog.set(shown, where, basename(folder)).then(() => true, () => false)) continue; // it isn't offered, or two are called so
         await pause(SETTLE_MS);
         return void await bring(await look() ?? shown, file);
       }
-      await bring(shown, file); // it isn't offered, but it may lie in the folder that is shown
+      await bring(shown, file);
     },
 
     /** Presses Cancel in it, once. Whether nothing is open any more. */
