@@ -66,6 +66,8 @@ export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { t
     heard: () => events.splice(0).map(({ tags, payload }) => [tags, payload.content.map((block) => 'text' in block && block.text).join()]),
     /** The names of the tools an agent is offered. */
     offered: async (): Promise<string[]> => (await host.sendRequest('tools/list', {}) as { tools: { name: string }[] }).tools.map(({ name }) => name),
+    /** What an agent reads about one of them before it calls it. */
+    about: async (tool: string): Promise<string> => (await host.sendRequest('tools/list', {}) as { tools: { name: string; description: string }[] }).tools.find(({ name }) => name === tool)!.description,
     ask: async (name: string, args: object = {}): Promise<string> => (await raw(name, args)).content[0]!.text!,
     /** The whole answer, with pictures. */
     raw,
