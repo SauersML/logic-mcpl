@@ -9,16 +9,19 @@ import type { Strip as SimStrip } from './logic.js';
 
 const MENU: Record<string, string> = {
   'Drums > Drum Synth': 'DrumSynth', 'Studio Instruments > Studio Piano': 'Studio Piano', 'Synthesizer > Alchemy': 'Alchemy', 'Synthesizer > ES2': 'ES2',
-  'Synthesizer > Retro Synth': 'RetroSyn', 'Synthesizer > Sculpture': 'Sculpture', 'Vintage Keys > Vintage Electric Piano': 'E-Piano', 'AU Instruments > Sauers > Patina': 'Patina',
+  'Synthesizer > Retro Synth': 'RetroSyn', 'Synthesizer > Sculpture': 'Sculpture', 'Vintage Keys > Vintage Electric Piano': 'E-Piano', 'AU Instruments > Sauers > Patina': 'Patina', 'AU Instruments > Sauers > Patina Test': 'Patina Test',
 };
 const SETTINGS: Record<string, string[]> = {
   Sculpture: ['08 Plucked Instruments > Nylon Fingered Guitar', '08 Plucked Instruments > Tiny Plucks', '09 Bowed Instruments > Solo Cello', '14 Surround Synth > Tiny Plucks'],
   RetroSyn: ['04 Synth Strings > Simple Analog Strings'], 'E-Piano': ['Deluxe Classic', 'Suitcase Mk II'],
+  'Patina Test': ['Factory Presets > Warehouse', 'logic-mcpl > Clocks > pad'], // where an Audio Unit's stand is a [guess]
 };
 
 export class SimSlots implements StripUi {
   /** What was chosen in a menu, in order. */
   readonly chosen: string[] = [];
+  /** An Audio Unit's slot shows no more than so many letters of its name. How many, nobody has seen. */
+  most = 20;
   /** This doesn't happen, although it was pressed. */
   stubborn?: 'insert' | 'load';
   /** Logic asks this after an instrument was chosen, such as whether to download its sounds; or after a setting. */
@@ -39,7 +42,7 @@ export class SimSlots implements StripUi {
     this.chosen.push(path);
     if (this.stubborn !== 'insert') {
       this.clock.after(800, () => {
-        Object.assign(track, { instrument: MENU[path], setting: 'Default Preset' });
+        Object.assign(track, { instrument: path.startsWith('AU ') ? MENU[path]!.slice(0, this.most).trim() : MENU[path], setting: 'Default Preset' });
         if (this.asks) this.ask(this.asks);
       });
     }
@@ -47,7 +50,7 @@ export class SimSlots implements StripUi {
   }
 
   async load(seen: Front, slot: Slot, item: string[]): Promise<Loaded> {
-    const track = this.same(seen, slot), path = only('The settings menu', SETTINGS[track.instrument ?? ''] ?? [], item);
+    const track = this.same(seen, slot), path = only('The settings menu', Object.entries(SETTINGS).find(([name]) => track.instrument && name.startsWith(track.instrument))?.[1] ?? [], item);
     this.chosen.push(path);
     if (this.stubborn !== 'load') {
       const name = path.split(' > ').at(-1)!;
