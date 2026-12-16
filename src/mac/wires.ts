@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { photograph } from './camera.js';
-import type { Clock, Condition, Control, Front, Loaded, MenuBar, MidiWire, Peak, PlugInKnobs, PlugInSlot, Region, Roll, Strip, StripUi, UiWire, Wires } from '../wires.js';
+import type { Clock, Condition, Control, Front, Loaded, MenuBar, MidiWire, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Strip, StripUi, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -144,12 +144,16 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
     photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
     // slots.py and logic_sound.
-    ...((untried.has('sound') || untried.has('knobs')) && { strip: {
+    ...(['sound', 'knobs', 'turn'].some((one) => untried.has(one)) && { strip: {
       look: (seen) => ask<Strip>({ do: 'strip', seen }),
       insert: (seen, slot, item) => ask<'pressed' | 'unknown'>({ do: 'insert', seen, slot, item }, 'unknown'),
       load: (seen, slot, item) => ask<Loaded>({ do: 'load', seen, slot, item }, { took: 'unknown' }),
       // plug_in.py and logic_plugin.
-      ...(untried.has('knobs') && { knobs: (seen: Front, slot: PlugInSlot) => ask<PlugInKnobs>({ do: 'knobs', seen, slot }) }),
+      ...((untried.has('knobs') || untried.has('turn')) && { knobs: (seen: Front, slot: PlugInSlot, how?: PlugInLook) => ask<PlugInKnobs>({ do: 'knobs', seen, slot, ...how }) }),
+      ...(untried.has('turn') && {
+        turn: (seen: Front, track: string, knob: { name: string; row: number }, to: number | string | boolean) => ask<{ knob?: PlugInKnob }>({ do: 'turn', seen, track, knob, to }, {}),
+        shut: (seen: Front, track: string, drawn: boolean) => ask<void>({ do: 'shut', seen, track, drawn }),
+      }),
     } satisfies StripUi }),
     dialog: {
       controls: async () => (await ask<Control[] | null>({ do: 'controls' })) ?? undefined,

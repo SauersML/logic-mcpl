@@ -4,12 +4,11 @@
  */
 import { basename } from 'node:path';
 import { readMidi } from '../midiread.js';
-import type { Front, Marks, Understudy } from '../wires.js';
+import type { Front, Understudy } from '../wires.js';
 import type { SimLogic, Strip } from './logic.js';
 
 /** `midi` reads a MIDI file. */
 export function understudyIn(logic: SimLogic, midi: (path: string) => Promise<Uint8Array>): Understudy {
-  const lines = new WeakMap<Strip, Marks['lines']>();
   /** The selected track, on the terms of menu(). */
   const chosen = async (seen: Front): Promise<Strip> => {
     await logic.wires.ui!.panes!(seen);
@@ -24,10 +23,7 @@ export function understudyIn(logic: SimLogic, midi: (path: string) => Promise<Ui
     return 'pressed';
   };
   return {
-    look: async (seen) => {
-      const track = await chosen(seen);
-      return { notes: track.notes.map(({ at, pitch }) => ({ at, pitch })), lines: lines.get(track) ?? [] };
-    },
+    look: async (seen) => ({ notes: (await chosen(seen)).notes.map(({ at, pitch }) => ({ at, pitch })) }),
     offer: async (sound, { name }, song) => {
       const place = ['logic-mcpl', song, basename(sound, '.aupreset')];
       logic.slots.offer(name, place.join(' > '));
@@ -41,11 +37,6 @@ export function understudyIn(logic: SimLogic, midi: (path: string) => Promise<Ui
         track.notes.push(...from.notes.map(({ start, ...note }) => ({ at: start, ...note })));
         track.controls.push(...from.messages);
       });
-    },
-    line: async (seen, knob, points) => {
-      const track = await chosen(seen), drawn = lines.get(track) ?? [];
-      if (drawn.some((line) => line.knob === knob)) throw new Error(`${knob} moves already. Nothing was done.`);
-      return soon(() => { lines.set(track, [...drawn, { knob, points }]); });
     },
   };
 }

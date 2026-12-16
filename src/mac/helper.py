@@ -21,7 +21,8 @@ One JSON object on each line.
           {"id": 11, "do": "pane", "name": "Mixer", "shown": true, "seen": {what front answered}}
           {"id": 14, "do": "strip", "seen": {what front answered}}
           {"id": 15, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
-          {"id": 16, "do": "knobs", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}}; "effect": 0 in it for the first effect
+          {"id": 16, "do": "knobs", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}}; "effect": 0 in it for the first effect. "only": {"name": "Cutoff", "row": 12} for one knob, "row" if it was read before. "keep": true leaves the window open
+          {"id": 17, "do": "turn", "seen": {...}, "track": "Bass", "knob": {"name": "Cutoff", "row": 12}, "to": 242}, then {"do": "shut", "seen": {...}, "track": "Bass", "drawn": true}
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
           {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
@@ -207,7 +208,7 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-PRESSES = ("menu", "change", "push", "pick", "open", "pane", "insert", "load")  # the orders after which something may have happened
+PRESSES = ("menu", "change", "push", "pick", "open", "pane", "insert", "load", "turn")  # the orders after which something may have happened
 
 
 def answer(windows, order, greeters):
@@ -236,7 +237,11 @@ def answer(windows, order, greeters):
         if order["do"] == "strip":
             return {"result": slots.look(windows, order["seen"])}
         if order["do"] == "knobs":
-            return {"result": plug_in.knobs(windows, order["seen"], order["slot"])}
+            return {"result": plug_in.knobs(windows, order["seen"], order["slot"], order.get("only"), order.get("keep", False))}
+        if order["do"] == "turn":
+            return {"result": plug_in.turn(windows, order["seen"], order["track"], order["knob"], order["to"])}
+        if order["do"] == "shut":
+            return {"result": plug_in.shut(windows, order["seen"], order["track"], order["drawn"])}
         if order["do"] in ("insert", "load"):
             return {"result": getattr(slots, order["do"])(windows, order["seen"], order["slot"], order["item"])}
         if order["do"] == "menus":
@@ -244,11 +249,11 @@ def answer(windows, order, greeters):
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
         nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "open": "Nothing was opened",
-                   "insert": "Nothing was chosen", "load": "Nothing was chosen"}.get(order["do"], "Nothing was pressed")
+                   "insert": "Nothing was chosen", "load": "Nothing was chosen", "turn": "Nothing was turned"}.get(order["do"], "Nothing was pressed")
         return {"error": f"{why}. {nothing}." if order["do"] in PRESSES else str(why)}
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()
-        unknown = {"took": "unknown"} if order["do"] == "load" else "unknown"
+        unknown = {"load": {"took": "unknown"}, "turn": {}}.get(order["do"], "unknown")
         return {"result": unknown} if order["do"] in PRESSES else {"error": "the helper program made a mistake"}
 
 

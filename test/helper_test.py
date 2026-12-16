@@ -97,7 +97,7 @@ class Programs(unittest.TestCase):
         mac = Mac()
         error, array = mac.ax.AXValueCreate, mac.cf.CFArrayCreate
         error.restype, error.argtypes = ctypes.c_void_p, [ctypes.c_uint32, ctypes.c_void_p]
-        said = [mac.name("Cutoff:"), *(error(5, ctypes.byref(ctypes.c_int32(number))) for number in (-25212, -25200))]
+        said = [mac.name("Cutoff:"), *(error(5, ctypes.byref(ctypes.c_int32(number))) for number in (-25212, -25200)), ctypes.c_void_p.in_dll(mac.cf, "kCFNull")]
         keeping = ctypes.addressof(ctypes.c_void_p.in_dll(mac.cf, "kCFTypeArrayCallBacks"))
 
         class Answers:
@@ -105,11 +105,12 @@ class Programs(unittest.TestCase):
                 return getattr(real, name)
 
             def AXUIElementCopyMultipleAttributeValues(self, element, names, options, out):
-                out._obj.value = array(None, (ctypes.c_void_p * 3)(*said), 3, keeping)
+                out._obj.value = array(None, (ctypes.c_void_p * 4)(*said), 4, keeping)
                 return 0
         real, mac.ax = mac.ax, Answers()
         with mac.asking():
-            found = mac.many(None, ("AXValue", "AXHelp", "AXMinValue"))
+            found = mac.many(None, ("AXValue", "AXHelp", "AXMinValue", "AXMaxValue"))
+        self.assertIsNone(found["AXMaxValue"])  # macOS may say "nothing" with an object of its own
         self.assertEqual((found["AXValue"], found["AXHelp"]), ("Cutoff:", None))
         self.assertEqual(found["AXMinValue"].error, -25200)
 
