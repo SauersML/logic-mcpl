@@ -74,6 +74,12 @@ function soundsFor(sounds: Sound[], wish: string, count: number): string {
   ].join('\n');
 }
 
+function translated(language: string | undefined): string[] {
+  if (language === 'en') return [];
+  if (!language) return ['These are the English names. If Logic runs in another language, its menus show them translated.'];
+  return [`These are the English names. By this Mac's settings Logic runs in ${new Intl.DisplayNames('en', { type: 'language' }).of(language)}, so its menus show them translated.`];
+}
+
 function line({ name, menus = [], keys = [] }: Findable): string {
   const where = [...menus.length ? [`menu ${menus.join(', or ')}`] : [], ...keys.length ? [`key command (${keys.join(', ')})`] : []];
   return where.length ? `${name} - ${where.join('; ')}` : name;
