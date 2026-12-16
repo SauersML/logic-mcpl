@@ -7,6 +7,7 @@ import type { TagDescriptor, TagOntology, TreatmentRule } from '@animalabs/mcpl-
 const TAGS = {
   'logic:take': { desc: 'A recording stopped: which track, which bars, how long.' },
   'logic:bounce': { desc: 'A bounce finished: which file, how long.' },
+  'logic:stopped': { desc: 'You had started playback, and it was stopped, but not by you.' },
   'logic:trouble': { desc: 'Logic quit, stopped answering, or is back.' },
   'logic:project': { desc: 'A project was opened or switched. What you knew of the last one no longer holds.' },
   'logic:edit': { desc: 'The person changed something: a fader, a pan, a name, the tempo. One event for a run of changes.' },
@@ -33,6 +34,11 @@ export const ontology: Suggesting = {
       tagsAny: ['logic:take', 'logic:bounce'],
       behavior: 'immediate',
       rationale: 'The moment an assistant engineer is needed. Without this, takes and bounces wait unread until something else wakes you.',
+    },
+    {
+      tagsAny: ['logic:stopped'],
+      behavior: 'immediate',
+      rationale: 'You let someone listen, and they have heard enough: it is your turn. Without this you wait for an answer that has already come.',
     },
     {
       tagsAny: ['logic:project'],

@@ -28,8 +28,8 @@ const PROJECT_MS = 3000;
 
 interface Edit { place: number | 'song'; field: string; before: unknown; after: unknown; moving: boolean }
 
-/** A take, or playback: where and when it began. `tracks` are the armed ones, for a take. */
-interface Run { bar?: number; at: number; tracks: string }
+/** A take, or playback: where and when it began, and whether we began it. `tracks` are the armed ones, for a take. */
+interface Run { bar?: number; at: number; tracks: string; ours: boolean }
 
 const SWITCHES: Record<string, [on: string, off: string]> = {
   mute: ['muted', 'unmuted'], solo: ['solo on', 'solo off'], armed: ['armed', 'disarmed'], selected: ['selected', ''],
@@ -108,7 +108,7 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
     if (before !== undefined && (now === 'playing' || now === 'recording')) {
       // From rest it begins where the playhead stood: by now a count-in may be running, in the bar before.
       const from = before === 'stopped' ? state.last('transport', 'position') : session.transport.position;
-      start = { bar: barOf(from), at: clock.now(), tracks: now === 'recording' ? armed() : '' };
+      start = { bar: barOf(from), at: clock.now(), tracks: now === 'recording' ? armed() : '', ours: byUs };
     }
 
     if (before === 'recording' && !byUs) {
@@ -116,7 +116,9 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
       tell({ text: `Recording stopped${told(began)}.`, tags: ['logic:take'], level: 'quiet' });
     }
     if (before === 'playing' && now === 'stopped' && !byUs) {
-      tell({ text: `Playback stopped${told(began)}.`, tags: ['logic:transport'], level: 'busy' });
+      const text = `Playback stopped${told(began)}.`;
+      if (began?.ours) tell({ text: `${text} You had started it. Someone stopped it, or the song ended.`, tags: ['logic:stopped'], level: 'companion' });
+      else tell({ text, tags: ['logic:transport'], level: 'busy' });
     }
     if (now === 'recording' && start && !byUs) {
       const where = start.bar === undefined ? '' : ` at bar ${start.bar}`;
