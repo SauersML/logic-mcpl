@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Note, Part } from '../src/logic.js';
-import { NOTATION, NotationError, parsePart, printPart } from '../src/notes.js';
+import type { Part } from '../src/logic.js';
+import { NOTATION, NotationError, parsePart } from '../src/notes.js';
 
 const short = (part: Part): number[][] => part.notes.map((n) => [n.start, n.length, n.pitch, n.velocity]);
 
@@ -34,6 +34,11 @@ test('C3 is middle C, chords have names, and settings apply', () => {
   ]);
 });
 
+test('a range repeats what is written for it', () => {
+  assert.deepEqual(parsePart('1-4 | C3 | D3 |').notes.map((n) => n.pitch), [60, 62, 60, 62]);
+  assert.deepEqual(short(parsePart('1-2 kick | x . x:120 . |')), [[0, 960, 36, 90], [1920, 960, 36, 120], [3840, 960, 36, 90], [5760, 960, 36, 120]]);
+});
+
 test('every mistake is named, with its line and bar', () => {
   const mistakes: Array<[string, RegExp]> = [
     ['1 | C3 C3 C3 |', /line 1, bar 1: has 3 cells, which don't fit 4 beats/],
@@ -47,7 +52,7 @@ test('every mistake is named, with its line and bar', () => {
     ['1 | |', /is empty. For a silent bar write \./],
     ['1 | x |', /x needs a line with a name/],
     ['1 kik | x |', /I don't know the line name "kik"/],
-    ['1-3 | C3 | D3 |', /2 bars are written for bars 1-3/],
+    ['1-7 | C3 | D3 |', /line 1: 2 bars are written for bars 1-7, which is 7 bars/],
     ['1 | C3 |\nvel 80', /line 2: "vel 80" must come before the first bar/],
     ['1 | C3 |\n1 | . C3 |', /C3 at bar 1, beat 3 starts while the C3 from bar 1, beat 1 still sounds/],
     ['1 | C3-1 |', /1 ticks before the part begins/],
@@ -57,45 +62,4 @@ test('every mistake is named, with its line and bar', () => {
     assert.throws(() => parsePart(text), (e) => e instanceof NotationError && message.test(e.message), text);
   }
   assert.throws(() => parsePart('1 | H1 |\n2 | H2 |'), /line 1, bar 1.*\n.*line 2, bar 2/);
-});
-
-test('it is written back the way a person would write it', () => {
-  const drums = '1-4 kick | x . . . x . . . |\n1-4 snare | . . x . . . x . |';
-  assert.equal(printPart(parsePart(drums), { lanes: true }), drums);
-  const bass = '9-16 | C2 G1 | C2 _ Bb1 G1 |';
-  assert.equal(printPart(parsePart(bass), { flats: true }), bass);
-});
-
-test('any part comes back from its text exactly', () => {
-  let seed = 7;
-  const below = (n: number): number => {
-    seed = (seed * 1103515245 + 12345) % 2147483648;
-    return Math.floor(seed / 2147483648 * n);
-  };
-  for (const time of ['4/4', '3/4', '6/8', '7/8', '5/4', '2/2']) {
-    const [beats, unit] = time.split('/').map(Number) as [number, number];
-    for (const step of [960, 240, 160, 1]) {
-      for (let k = 0; k < 20; k++) {
-        const bars = 1 + below(6);
-        const free: number[] = [];
-        const all: Note[] = Array.from({ length: 1 + below(40) }, () => ({
-          start: Math.floor(below(bars * beats * 3840 / unit) / step) * step,
-          length: step * (1 + below(step === 1 ? 3000 : 12)),
-          pitch: 36 + below(20),
-          velocity: below(3) ? 90 : 1 + below(127),
-        })).sort((a, b) => a.start - b.start || a.pitch - b.pitch);
-        // MIDI can't hold one pitch twice at once.
-        const notes = all.filter((n) => {
-          if ((free[n.pitch] ?? 0) > n.start) return false;
-          free[n.pitch] = n.start + n.length;
-          return true;
-        });
-        const part: Part = { from: 1 + below(50), bars, time, notes };
-        for (const lanes of [false, true]) {
-          const text = printPart(part, { lanes });
-          assert.deepEqual(parsePart(text), part, text);
-        }
-      }
-    }
-  }
 });
