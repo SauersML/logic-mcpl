@@ -5,7 +5,8 @@ import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, UiWire, Wires } from '../wires.js';
 
-const NEW_TRACK = ['Track', 'New Software Instrument Track'];
+/** The first is from the manual, the second was pressed in Logic 13. */
+const NEW_TRACK = { instrument: ['Track', 'New Software Instrument Track'], audio: ['Track', 'New Audio Track'] };
 /** When to look for the new track after the press, in ms. A guess, until the check has seen how long Logic takes. */
 const LOOKS = [500, 1500];
 
@@ -18,7 +19,7 @@ export type Added =
 export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ours: boolean) => void;
 
 /**
- * Adds an empty software instrument track below the selected one. Presses
+ * Adds an empty track below the selected one, for an instrument if nothing else is said. Presses
  * once, and says it is there only when Logic's own track list shows it.
  * Throws if no track was added.
  *
@@ -27,7 +28,7 @@ export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ou
  * Hidden tracks and those in a closed stack aren't in the list, so the answer
  * speaks only of the tracks Logic shows.
  */
-export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}, mixer?: Pick<Mixer, 'select'>): Promise<Added> {
+export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}, mixer?: Pick<Mixer, 'select'>, kind: keyof typeof NEW_TRACK = 'instrument'): Promise<Added> {
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. Nothing was done.");
   let did = 'Nothing was done';
   const look = async () => {
@@ -59,7 +60,7 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
   }
   if (cancelled.aborted) throw new Error(`Cancelled. ${did}.`);
 
-  const pressed = await ui.menu(NEW_TRACK, seen).catch((error: unknown) => {
+  const pressed = await ui.menu(NEW_TRACK[kind], seen).catch((error: unknown) => {
     const selected = before.tracks.find((track) => track.selected);
     throw new Error(`${whyOf(error)} In front is ${quoted(seen.title ?? '?', 100)}, and ${selected ? `track ${selected.number} ${quoted(selected.name ?? '?', 60)} is selected` : 'the song has no tracks'}. No track was added.`);
   });

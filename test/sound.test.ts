@@ -3,7 +3,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { hearingFilters, measure, UnfinishedError } from '../src/sound.js';
+import { hearingFilters, measure, measureAll, UnfinishedError } from '../src/sound.js';
 
 const folder = await mkdtemp(join(tmpdir(), 'logic-mcpl-'));
 let files = 0;
@@ -80,4 +80,16 @@ test('a file still being written is called unfinished, another kind is refused',
     await assert.rejects(measure(await saved(part)), UnfinishedError);
   }
   await assert.rejects(measure(await saved(Buffer.from('not a sound file at all'))), /not a WAVE file/);
+});
+
+test('files that begin together are added up, the shorter ones with silence after their end', async () => {
+  const half = await saved(wave(() => 0.5, { seconds: 1 }));
+  const long = await saved(wave((t) => (t < 1 ? 0.25 : 0.6), { seconds: 3 }));
+  const against = await saved(wave(() => -0.5, { seconds: 1 }));
+  const { each, peakDb } = await measureAll([half, long]);
+  near(peakDb, 20 * Math.log10(0.75), 0.01);
+  assert.deepEqual(each, [await measure(half), await measure(long)]);
+  assert.ok((await measureAll([half, against])).peakDb! < -130, 'all but the rounding is gone');
+  assert.equal((await measureAll([half, await saved(wave(() => 0.5, { seconds: 1, channels: 1 }))])).peakDb, undefined, 'Logic decides how loud a mono file is on each side');
+  await assert.rejects(measureAll([half, await saved(wave(() => 0.5, { seconds: 1 }).subarray(0, 5000))]), UnfinishedError);
 });

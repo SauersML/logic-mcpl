@@ -117,3 +117,14 @@ test('a long song gets fewer signs, and a place that we cannot read is said', ()
   const many = Array.from({ length: 9 }, (_, i) => region(1, `r${i}`, i + 1, i + 2));
   assert.match(pictureOf({ number: 1, name: 'A' }, {}, many), /"r5" bar 6; and 3 more/);
 });
+
+test('in the simulated Logic, what was played in and what was brought in is on the map', async () => {
+  const listen = async (files: string[]) => ({ each: files.map(() => ({ seconds: 24, rate: 48000, channels: 2 })), peakDb: -1 }) as never;
+  const { ask, hangUp, logic } = await together('mcpl', { tracks: ['Keys'], tempo: 120 }, undefined, undefined, { listen });
+  assert.match(await ask('logic_write_part', { part: '3-4 | A1 . A1 A1 . G1 . E1 |' }), /^Played 10 notes/);
+  Object.assign(logic.imports, { folder: '/Stems', bars: 12, disk: { '/Stems': ['1 Drums.wav'] } });
+  assert.match(await ask('logic_import_audio', { files: ['/Stems/1 Drums.wav'], tempo: 120 }), /^Added the file: "1 Drums" on track 3, from bar 1\./);
+  assert.match(await ask('logic_look'), /\n1 "Keys" +\.{12}\n2 "Inst 2" +\.\.\[=\.{8}\n3 "Audio 1" +\[={11}\n/);
+  assert.match(await ask('logic_look', { track: 2 }), /regions: "Inst 2" bars 3-4\n/);
+  await hangUp();
+});

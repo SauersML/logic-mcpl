@@ -27,6 +27,8 @@ import type { Saw } from './tools/add-track.js';
 import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { findTool } from './tools/find.js';
+import { canImportAudio, importAudioTool } from './tools/import-audio.js';
+import type { Listen } from './tools/import-audio.js';
 import { listenTool } from './tools/listen.js';
 import { lookTool } from './tools/look.js';
 import { newSongTool } from './tools/new-song.js';
@@ -55,7 +57,7 @@ const NEW_MS = 5000;
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, texts = readTexts, sounds = () => [...readSounds(), ...settingsAsSounds()], settings = readSettings, before = '' }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, listen, texts = readTexts, sounds = () => [...readSounds(), ...settingsAsSounds()], settings = readSettings, before = '' }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
@@ -63,6 +65,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   bounces?: { folder?: string; disk?: Disk };
   /** Where songs are saved; Logic's own folder for them if nothing is said. Without a shelf, no song can be made. */
   songs?: { folder?: string; shelf?: Shelf };
+  /** How audio files are measured. */
+  listen?: Listen;
   /** Where the names of Logic's commands come from. */
   texts?(): Texts;
   /** Which sounds there are. */
@@ -160,6 +164,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
       told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }), select: (which) => mixer.select(which),
     }));
   }
+  if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen));
   if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock, time: () => session().timeSignature,
     drew: (line) => lines.drew(line), lookAt }));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
