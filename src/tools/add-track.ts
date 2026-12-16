@@ -1,4 +1,5 @@
 import type { Track } from '../logic.js';
+import type { Did } from '../ours.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, UiWire, Wires } from '../wires.js';
@@ -12,8 +13,8 @@ export type Added =
   /** Pressed, and not seen what came of it. */
   | { unknown: string };
 
-/** Told each list of tracks that was read. `ours`: the only difference to the one before is the new track. */
-export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ours: boolean) => void;
+/** Told each list of tracks that was read. `ours`: the only difference to the one before is our own doing, and `did` is what we did. */
+export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ours: boolean, did?: Did) => void;
 
 /**
  * Adds an empty software instrument track below the selected one. Presses
@@ -55,7 +56,7 @@ async function lookFor(ui: UiWire, before: Track[], home: Front, saw: Saw): Prom
     const list = await ui.tracks(now);
     if (!list.all) return "the track list couldn't be read to its end";
     const found = newcomer(before, list.tracks);
-    if (typeof found !== 'string') saw(now, list, true);
+    if (typeof found !== 'string') saw(now, list, true, { added: found.number });
     return found;
   } catch (error) {
     return `the track list can't be read (${error instanceof Error ? error.message : String(error)})`;

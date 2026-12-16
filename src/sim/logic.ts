@@ -12,7 +12,7 @@
  */
 
 import type { Track } from '../logic.js';
-import type { Front, Wires } from '../wires.js';
+import type { Control, DialogUi, Front, Region, Wires } from '../wires.js';
 import { SimBounce } from './bounce.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
@@ -29,6 +29,9 @@ export interface SimNote {
   velocity: number;
 }
 
+/** From the beginning of one bar to the beginning of another. */
+export interface SimRegion { name: string; from: number; to: number }
+
 export interface Strip {
   name: string;
   kind: 'instrument' | 'audio' | 'external' | 'stereo-out' | 'master';
@@ -42,6 +45,8 @@ export interface Strip {
   notes: SimNote[];
   /** Controllers and bends that were recorded, in the order they came. That they are kept as notes are is a [guess]. */
   controls: { at: number; bytes: number[] }[];
+  /** What lies on it. A person may move them, or add more. */
+  regions: SimRegion[];
 }
 
 export interface SimOptions {
@@ -64,7 +69,7 @@ export interface SimOptions {
 export type Fate = 'arrives' | 'lost' | 'twice' | { late: number };
 
 const strip = (from: Partial<Strip> & { name: string }): Strip => ({
-  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], controls: [], ...from,
+  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], controls: [], regions: [], ...from,
 });
 
 export class SimLogic {
@@ -111,12 +116,13 @@ export class SimLogic {
   private recordFrom = 0;
   private ticking?: () => void;
   private held = new Map<number, { at: number; velocity: number; onto: Strip[] }>();
+  private taken = new Set<Strip>(); // the tracks that this take has put something on
 
   // The surface.
   private listeners: ((message: Uint8Array) => void)[] = [];
   private sent?: Face;
   private answering = new Set<Part>();
-  private dialog?: { buttons: string[]; kind: string };
+  private dialog?: { buttons: string[]; kind: string; then?: (button: string) => void };
   private closed = false;
   private gone = false;
   private onTheWay = { surface: { count: 0, last: 0 }, logic: { count: 0, last: 0 } }; // messages held up, and when the last of them arrives
@@ -150,7 +156,6 @@ export class SimLogic {
       this.place = 0;
       this.show();
     });
-    const window = () => (this.songs.open ? this.songs : this.bounce);
     this.wires = {
       surface: {
         send: (message) => this.carry(message, 'logic', () => this.fromSurface(message)),
@@ -160,13 +165,18 @@ export class SimLogic {
         },
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
-      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen),
-        dialog: { controls: () => window().controls(), set: (seen, which, to) => window().set(seen, which, to), press: (seen, which) => window().press(seen, which) },
+      ui: {
+        front: async () => this.look(),
+        menu: (path, seen) => this.menu(path, seen),
+        tracks: async (seen) => this.list(seen),
+        regions: async (seen) => this.regions(seen),
+        dialog: this.windows(),
         open: async (path, seen) => {
           this.mustBeInFront(seen);
           this.clock.after(200, () => this.songs.take(path));
           return 'pressed';
-        } },
+        },
+      },
       clock: this.clock,
       close: async () => {
         this.closed = true;
@@ -211,6 +221,7 @@ export class SimLogic {
     else {
       for (const pitch of [...this.held.keys()]) this.release(pitch); // [guess]
       this.place = this.position;
+      if (this.running === 'recording') this.endTake();
       this.running = 'stopped';
     }
     this.timeShown = true;
@@ -219,8 +230,10 @@ export class SimLogic {
 
   /** Records after the count-in [manual]; from the playhead at once if already playing [guess]. Again: plays on [guess]. */
   record(): void {
-    if (this.running === 'recording') this.running = 'playing';
-    else if (this.running === 'playing') {
+    if (this.running === 'recording') {
+      this.endTake();
+      this.running = 'playing';
+    } else if (this.running === 'playing') {
       this.recordFrom = this.position;
       this.running = 'recording';
     } else {
@@ -228,6 +241,12 @@ export class SimLogic {
       this.setOff('recording', this.place - this.countIn * this.bar);
     }
     this.show();
+  }
+
+  /** What a take has put on a track becomes a region called like the track, from the bar where the take began to the end of the bar where it stopped [guess]. */
+  private endTake(): void {
+    for (const track of this.taken) track.regions.push({ name: track.name, from: Math.floor(this.recordFrom / this.bar) + 1, to: Math.ceil(this.position / this.bar) + 1 });
+    this.taken.clear();
   }
 
   setCycle(on: boolean): void {
@@ -256,9 +275,10 @@ export class SimLogic {
    * text takes the upper row and the buttons the lower one, and the time
    * display says what kind it is [manual]. What was playing plays on [guess].
    * A file panel says "There is a file select dialog on the screen" [manual].
+   * `then` is what Logic does after one of the buttons.
    */
-  openDialog(text: string, buttons = ['OK'], kind: 'Message' | 'Alert' | 'Attention' | 'Caution' = 'Alert'): void {
-    this.dialog = { buttons, kind };
+  openDialog(text: string, buttons = ['OK'], kind: 'Message' | 'Alert' | 'Attention' | 'Caution' = 'Alert', then?: (button: string) => void): void {
+    this.dialog = { buttons, kind, then };
     this.front.dialog = text;
     this.show();
   }
@@ -268,6 +288,30 @@ export class SimLogic {
     this.dialog = undefined;
     this.front.dialog = null;
     this.show();
+  }
+
+  /** Whichever window is open: a question, one about songs, or one of the two for a bounce. */
+  private windows(): DialogUi {
+    const other = () => (this.songs.open ? this.songs : this.bounce);
+    const question = (): Control[] | undefined => this.dialog && [
+      ...(this.front.dialog ?? '').split('\n').map((value): Control => ({ kind: 'StaticText', value })),
+      ...this.dialog.buttons.map((name): Control => ({ kind: 'Button', name, enabled: true })),
+    ];
+    return {
+      controls: async () => question() ?? other().controls(),
+      set: (seen, which, to) => other().set(seen, which, to),
+      press: async (seen, which) => {
+        const now = question();
+        if (!now) return other().press(seen, which);
+        if (JSON.stringify(now) !== JSON.stringify(seen)) throw new Error('The window is not what was seen before. Nothing was changed.');
+        const { then } = this.dialog!;
+        this.clock.after(200, () => {
+          this.closeDialog();
+          then?.(now[which]!.name!);
+        });
+        return 'pressed';
+      },
+    };
   }
 
   /** Logic is gone, in the middle of whatever it was doing. It says nothing to the surface [guess], and nothing reaches it any more. */
@@ -547,6 +591,7 @@ export class SimLogic {
     // Onto the selected track, armed or not, and onto every other armed one [manual].
     const armed = this.tracks.filter((track) => track.armed);
     const onto = [...new Set([this.selected, ...armed])].filter((track) => track.kind === 'instrument');
+    for (const track of onto) this.taken.add(track);
     if (plays) this.held.set(pitch, { at, velocity, onto });
     else for (const track of onto) track.controls.push({ at, bytes: [...message] });
   }
@@ -579,6 +624,7 @@ export class SimLogic {
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic, so its menus are greyed out. Nothing was pressed.'); // [guess]
     const items: Record<string, () => void> = {
       'Track > New Software Instrument Track': () => this.addTrack(),
+      'Track > Delete Track': () => this.deleteTrack(),
       'File > Bounce > Project or Section…': () => this.bounce.start(),
       'File > Close Project': () => this.songs.close(),
       'File > Save': () => this.songs.save(),
@@ -607,6 +653,32 @@ export class SimLogic {
     const above = this.tracks.indexOf(this.selected);
     this.tracks.splice(above < 0 ? this.tracks.length : above + 1, 0, track);
     this.select(track);
+  }
+
+  private regions(seen: Front): Region[] {
+    this.mustBeInFront(seen);
+    const bars = (bar: number) => `${bar} bar${bar === 1 ? '' : 's'}`;
+    return this.tracks.flatMap(({ regions, noHeader }, i) => (noHeader ? [] : regions.map(({ name, from, to }) => ({ name, start: bars(from), end: bars(to), track: i + 1 }))));
+  }
+
+  /**
+   * The selected track goes, with all that is on it. If that is anything, Logic
+   * asks first; the words are from its own files, the buttons a [guess]. Then
+   * the next track is selected, or the one above if there is none [guess].
+   */
+  deleteTrack(): void {
+    const track = this.selected;
+    if (!this.isTrack(track)) return;
+    const go = () => {
+      const at = this.tracks.indexOf(track);
+      this.tracks.splice(at, 1);
+      this.select(this.tracks[at] ?? this.tracks[at - 1] ?? this.stereoOut);
+      this.show();
+    };
+    if (!track.regions.length) return go();
+    this.openDialog('Delete Track and Regions?\nDeleting this track also deletes the regions on the track.', ['Delete', 'Cancel'], 'Caution', (button) => {
+      if (button === 'Delete') go();
+    });
   }
 
   private isTrack(one: Strip): boolean {

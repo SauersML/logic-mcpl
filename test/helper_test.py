@@ -295,6 +295,16 @@ class Headers(unittest.TestCase):
         with self.assertRaisesRegex(Unread, "changed while they were read"):
             self.show(one, two)
 
+    def test_which_track_a_question_means(self):
+        asks = {"AXRole": "AXSheet", "AXChildren": [{"AXRole": "AXStaticText", "AXValue": "Delete Track and Regions?"}]}
+        self.show(header(1, "Drums"), header(2, "Bass"), selected=1)
+        self.mac.logic["AXWindows"][1]["AXChildren"].insert(0, asks)
+        read = self.windows.tracks({**HOME, "dialog": "Delete Track and Regions?"})
+        self.assertEqual([track["name"] for track in read["tracks"] if track["selected"]], ["Bass"])
+        for other in (HOME, {**HOME, "dialog": "Save the changes?"}):
+            with self.assertRaisesRegex(Refused, "seen before .dialog"):
+                self.windows.tracks(other)
+
     def test_without_a_selection_none_is_claimed(self):
         self.assertNotIn("selected", self.show(header(1, "Drums"), selected=5)["tracks"][0])
 

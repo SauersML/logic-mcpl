@@ -13,6 +13,7 @@ import type { Texts } from './mac/texts.js';
 import { MackieSurface } from './mackie.js';
 import { Mixer } from './mixer.js';
 import { NewsStand } from './news.js';
+import { OurTracks } from './ours.js';
 import { Server } from './server.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
@@ -22,6 +23,7 @@ import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { findTool } from './tools/find.js';
 import { listenTool } from './tools/listen.js';
+import { canRemove, removePartTool } from './tools/remove-part.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { transportTool } from './tools/transport.js';
@@ -64,7 +66,9 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const surface = new MackieSurface(wires.surface, () => clock.now());
   const desk = new Desk(surface, clock);
   const state = new State(clock);
-  const list = new TrackList(wires.ui, state, desk, clock);
+  const ours = new OurTracks();
+  const list = new TrackList(wires.ui, state, desk, clock, ours);
+  state.onForget((track) => { if (track === undefined) ours.forget(); });
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
   const session = (): Session => (gone ? nothing : { ...state.session, transport: desk.transport, tempoAge: state.source('song', 'tempo')?.age });
 
@@ -83,12 +87,12 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const problem = await look();
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
-  const saw: Saw = (front, tracks, ours) => list.saw(front, tracks, ours);
+  const saw: Saw = (front, tracks, byUs, did) => list.saw(front, tracks, byUs, did);
   // Logic never tells us the tempo, but its clock shows it while we play.
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
-    transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw, timed),
+    transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw, timed, ours),
     findTool(texts, server, sounds),
   );
   const left = new AbortController();
@@ -97,8 +101,13 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk }));
   }
   if (check) server.add(checkTool(async () => gone ?? check(), look));
-  desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
-  server.add(setTrackTool(new Mixer(surface, desk, wires.ui, clock)));
+  desk.onTransport((seen, byUs) => {
+    if (seen.state === 'recording') ours.recording();
+    state.heard('surface', { transport: seen }, { ours: byUs });
+  });
+  const mixer = new Mixer(surface, desk, wires.ui, clock);
+  server.add(setTrackTool(mixer));
+  if (canRemove(wires.ui)) server.add(removePartTool(wires.ui, clock, desk, mixer, ours, saw));
   try {
     surface.hello();
     await server.serve(conn);

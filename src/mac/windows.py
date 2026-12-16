@@ -205,11 +205,11 @@ class Windows:
             return "unknown" if error else "pressed"
 
     def tracks(self, seen):
-        """The headers from the top, as far as nobody types and no window comes or goes."""
+        """The headers from the top, as far as nobody types and no window comes or goes. Also behind a dialog that was seen."""
         get = self.mac.get
         with self.mac.asking():
             pid = self.logic()
-            self.must_be_in_front(pid, seen)
+            self.must_be_in_front(pid, seen, dialog_too=True)
             app = self.mac.app(pid)
             rail = self.group(app, RAIL, "no track headers")
             inside = get(rail, "AXChildren")
@@ -386,14 +386,14 @@ class Windows:
         except Unread:
             return {}
 
-    def must_be_in_front(self, pid, seen):
+    def must_be_in_front(self, pid, seen, dialog_too=False):
         now = self.look(pid)
         if now.get("typing") is not False:
             raise Refused("Someone is typing in Logic" if now.get("typing") else "It can't be seen whether someone is typing in Logic")
         for key in ("project", "title", "dialog"):
             if key not in now or key not in seen or now[key] != seen[key]:
                 raise Refused(f"What is in front in Logic is not what was seen before ({key})")
-        if now["dialog"] is not None:
+        if now["dialog"] is not None and not dialog_too:
             raise Refused("A dialog is open in Logic")
 
     def wait_until_steady(self, pid):

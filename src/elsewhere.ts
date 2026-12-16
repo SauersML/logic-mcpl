@@ -46,7 +46,8 @@ export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
     name: 'undo',
     also: ['undo last step', 'undo last edit', 'take back last thing', 'go back', 'step back', 'undo history', 'undo one old step', 'undo older step', 'undo earlier step', 'undo single step'],
     help: "In Logic's Edit menu. Undo takes back the last step, whoever made it, so it may be the person's. Undo History… shows all steps: a click goes back to one, "
-      + "and by Apple's older manuals a Command-click takes back only that one and keeps what came after it. No tool here does either: set back what you changed, or ask the person.",
+      + "and by Apple's older manuals a Command-click takes back only that one and keeps what came after it. No tool here does either: "
+      + (has('logic_remove_part') ? 'take back a part you wrote with logic_remove_part, set back what else you changed, or ask the person.' : 'set back what you changed, or ask the person.'),
   },
   {
     name: 'the song as MIDI',
@@ -76,6 +77,7 @@ export const TOOLS: Record<string, string[]> = {
   logic_listen: ['events', 'leave alone', 'be quiet', 'notify'],
   logic_add_track: ['make drums', 'add instrument track', 'new software instrument track', 'add track'],
   logic_write_part: ['write notes', 'write part', 'write melody', 'write chords', 'add chords', 'bass line', 'drum beat', 'midi notes'],
+  logic_remove_part: ['take back part', 'take back last part', 'remove part', 'remove part you wrote', 'delete part you wrote', 'remove track you made', 'undo part'],
   logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'pan left', 'pan right', 'more to left', 'more to right', 'mute track', 'solo track', 'fader'],
   logic_bounce: ['bounce', 'bounce song', 'bounce project', 'export song', 'mix down', 'mixdown', 'song as wav', 'song as audio file', 'loudness', 'how loud is song', 'how loud is mix', 'measure mix', 'peak of mix', 'listen to mix'],
 };
