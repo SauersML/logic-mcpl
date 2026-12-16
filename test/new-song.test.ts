@@ -135,6 +135,20 @@ test('whatever comes up instead of the new song is left alone, and the answer sa
   }
 });
 
+test('where Save As… is grey, Save asks for the name as well', async () => {
+  const { ask, hangUp, logic, song, songs } = await studio('Night Bus');
+  logic.grey.add('File > Save As…');
+  assert.match(await ask('logic_new_song', HARD), /^Made "Goes Hard": .* It is open in Logic and saved as "\/Music\/Logic\/Goes Hard\.logicx", and that file says the same\.\n/);
+  assert.deepEqual([song(PATH)!.tempo, song('/Music/Logic/Night Bus.logicx'), songs.pressed], [140, OLD, ['Save']]);
+  await hangUp();
+
+  const both = await studio(undefined);
+  both.logic.grey.add('File > Save As…').add('File > Save');
+  assert.match(await both.ask('logic_new_song', HARD), /^Only in part: the new song is open in Logic, at 140 bpm in 4\/4, but it isn't saved: The menu item File > Save is greyed out\. The person can save it with File > Save As…, /);
+  assert.deepEqual([both.songs.pressed, both.song(PATH)], [[], undefined]);
+  await both.hangUp();
+});
+
 test('a song that is there but not as it should be is never called made', async () => {
   const cases: [string, (all: Awaited<ReturnType<typeof studio>>) => void, RegExp, string[]][] = [
     ['the folder is not to be had', ({ songs }) => { songs.folders = ['Bounces']; }, /^Only in part: the new song is open in Logic, at 140 bpm in 4\/4, but it isn't saved: .*"Logic".*\. The person can save it with File > Save As…, as "Goes Hard" in "\/Music\/Logic"\. Don't make it again\.$/, ['Cancel']],
