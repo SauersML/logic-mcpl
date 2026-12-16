@@ -338,6 +338,8 @@ class Windows:
 
     def dialogs_in(self, window):
         get = self.mac.get
+        if get(window, "AXRole") == "AXHelpTag":  # the mouse rests on something; it doesn't say whether it is modal [measured]
+            return
         modal = get(window, "AXModal")
         if modal or get(window, "AXSubrole") in DIALOGS:
             yield window
