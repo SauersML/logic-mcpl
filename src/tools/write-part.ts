@@ -21,7 +21,7 @@ import { canDraw } from './automate.js';
 import { asName, nameIt } from './name-it.js';
 import { fromTheTop, inTheWay, notNowFor, notYet, placeScore, scoreOf } from './place-part.js';
 import type { Placing, Score } from './place-part.js';
-import { canRemove } from './remove-part.js';
+import { canRemove } from './remove-track.js';
 import { canReplace, replaceBars } from './replace.js';
 import { canShow } from './show.js';
 
@@ -283,7 +283,7 @@ export function writePartTool(wires: Wires, desk: Desk, session: () => Session, 
       + (wires.ui?.strip ? 'Its sound is the one Logic gives new tracks, for drums too, until logic_sound gives it another. '
         : "Its sound is the one Logic gives new tracks. Choosing another isn't possible yet, and drums come out as notes of that sound too, so tell the person. ")
       + 'Nothing that is there already changes. To correct a part, write all of it again: that makes another track, and the old one goes on playing beside it, so '
-      + (canRemove(wires.ui) ? 'take that one back with logic_remove_part once the new one is there. ' : 'mute it or ask the person to. ')
+      + (canRemove(wires.ui) ? 'take that one back with logic_remove_track once the new one is there. ' : 'mute it or ask the person to. ')
       + 'The notes are played live while Logic records, always from bar 1, so a part that ends in bar 40 takes as long as 40 bars.\n\n'
       + NOTATION,
     effect: 'edits',

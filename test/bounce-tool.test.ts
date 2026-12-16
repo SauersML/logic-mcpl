@@ -21,7 +21,7 @@ async function studio(old: string[] = []) {
 
 test('from the menu to the file: every setting is checked, and what was changed is said', async () => {
   const { ask, heard, hangUp, logic, bounce } = await studio();
-  assert.equal(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), [
+  assert.equal(await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' }), [
     'Bounced to "/Music/Logic/Bounces/Porch Light.wav": 1 min 10 s, stereo, 48 kHz. Peak -6.2 dB, loudness -19.4 LUFS.',
     'The level from beginning to end: ▁▃▅▇▅▃▁',
     '"Mode:" is "Offline", so nothing is played aloud. An instrument outside the Mac would be missing in the file, and aloud: true is for that.',
@@ -34,7 +34,7 @@ test('from the menu to the file: every setting is checked, and what was changed 
   assert.equal(logic.front.dialog, null);
 
   // Logic kept the settings, so the second time there is nothing to change. What may be missing is said all the same.
-  const second = await ask('logic_bounce', { name: 'Porch Light 2', lastBar: 34 });
+  const second = await ask('logic_bounce', { name: 'Porch Light 2', bars: '1-34' });
   assert.doesNotMatch(second, /Changed/);
   assert.match(second, /An instrument outside the Mac would be missing in the file, and aloud: true is for that\./);
   assert.deepEqual(heard(), []);
@@ -86,7 +86,7 @@ test('whatever is not as it should be, nothing is bounced, our window goes away 
     const { settings, where, folders } = bounce;
     bounce.settings = { ...settings };
     spoil(all);
-    const answer = await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 });
+    const answer = await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' });
     assert.match(answer, why, what);
     assert.match(answer, /\. Nothing was bounced, and the window is closed again\. [A-Z][^]*\.$/, what);
     assert.doesNotMatch(answer, /finish it|press Cancel/, what);
@@ -94,28 +94,31 @@ test('whatever is not as it should be, nothing is bounced, our window goes away 
 
     // Nothing is in the way of the next call, and nobody watches for a file any more.
     Object.assign(bounce, { settings, where, folders, stubborn: undefined });
-    assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^Bounced to "\/Music\/Logic\/Bounces\/Porch Light\.wav"/, what);
+    assert.match(await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' }), /^Bounced to "\/Music\/Logic\/Bounces\/Porch Light\.wav"/, what);
     await logic.clock.pass(60_000);
     assert.deepEqual([heard(), bounce.made.length], [[], 1], what);
     await hangUp();
   }
 });
 
-test('if the song ends sooner, the answer says which lastBar goes through, and it does', async () => {
+test('if the song ends sooner, the answer says which bars go through, and it does', async () => {
   for (const end of ['18 1 1 1', '18 3 1 1']) {
     const { ask, hangUp, bounce } = await studio();
     bounce.settings['End:'] = end;
-    const answer = await ask('logic_bounce', { name: 'Two Knocks', lastBar: 20 });
-    assert.match(answer, / With lastBar: 17 the call would go through, if no note comes after that bar\. Otherwise the person can choose Edit > Select > All in Logic, or you select a track that has notes from bar 1 to bar 20 with logic_set_track\. Then send the call again\.$/);
-    assert.match(await ask('logic_bounce', { name: 'Two Knocks', lastBar: 17 }), /^Bounced to /, end);
+    const answer = await ask('logic_bounce', { name: 'Two Knocks', bars: '1-20' });
+    assert.match(answer, / With bars: "1-17" the call would go through, if no note comes after that bar\. Otherwise the person can choose Edit > Select > All in Logic, or you select a track that has notes from bar 1 to bar 20 with logic_set_track\. Then send the call again\.$/);
+    assert.match(await ask('logic_bounce', { name: 'Two Knocks', bars: '1-17' }), /^Bounced to /, end);
     await hangUp();
   }
   const { ask, hangUp, bounce } = await studio();
-  for (const [start, firstBar] of [['5 1 1 1', 5], ['5 2 1 1', 6]] as const) {
+  for (const [start, bars] of [['5 1 1 1', '5-34'], ['5 2 1 1', '6-34']] as const) {
     bounce.settings['Start:'] = start;
-    assert.match(await ask('logic_bounce', { name: 'Part', lastBar: 34 }), new RegExp(` With firstBar: ${firstBar} the call would go through, if nothing before it is needed\\.`));
-    assert.match(await ask('logic_bounce', { name: `Part ${firstBar}`, firstBar, lastBar: 34 }), /^Bounced to /, start);
+    assert.match(await ask('logic_bounce', { name: 'Part', bars: '1-34' }), new RegExp(` With bars: "${bars}" the call would go through, if nothing before it is needed\\.`));
+    assert.match(await ask('logic_bounce', { name: `Part ${bars}`, bars }), /^Bounced to /, start);
   }
+  assert.match(await ask('logic_bounce', { name: 'Intro', bars: '1-4' }), / Perhaps something is selected in the song\. .* closed again\. The person can choose Edit > Select > All in Logic/, 'no bars go through that end before they begin');
+  assert.match(await ask('logic_bounce', { name: 'All' }), / With bars that begin at 6 the call would go through, /);
+  assert.match(await ask('logic_bounce', { name: 'Odd', bars: '8-5' }), /^Bars 8 to 5 make no sense; the first bar is -99\. Nothing was done\.$/);
   await hangUp();
 });
 
@@ -129,7 +132,7 @@ test('Cancel in the window for the name may lead back to the first one, and that
     if (seen[which]!.name === 'Cancel' && bounce.open === 'save') logic.clock.after(310, () => bounce.start());
     return press(seen, which);
   };
-  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^The name should be .* Nothing was bounced, and the window is closed again\./);
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' }), /^The name should be .* Nothing was bounced, and the window is closed again\./);
   assert.deepEqual([pressed, bounce.open, bounce.made.length], [['OK', 'Cancel', 'Cancel'], undefined, 0]);
   await hangUp();
 });
@@ -138,11 +141,11 @@ test('a Bounce window that comes too late is put away by the next call', async (
   const { ask, hangUp, logic, bounce } = await studio();
   const start = bounce.start.bind(bounce);
   bounce.start = () => { logic.clock.after(8000, start); };
-  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^The Bounce window can't be seen: it didn't come\. Nothing was bounced, and no window is open in Logic\. Send the call again/);
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' }), /^The Bounce window can't be seen: it didn't come\. Nothing was bounced, and no window is open in Logic\. Send the call again/);
   await logic.clock.pass(8000);
   assert.equal(bounce.open, 'settings');
   bounce.start = start;
-  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^Bounced to /);
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' }), /^Bounced to /);
   await hangUp();
 });
 
@@ -151,12 +154,12 @@ test('behind other programs only the button on the output opens the window, and 
   const ui = logic.wires.ui!, { menu, bounce: button } = ui, chosen: string[] = [];
   ui.menu = (path, seen) => { chosen.push(path.join(' > ')); return menu(path, seen); };
   logic.behind = true;
-  assert.match(await ask('logic_bounce', { name: 'One', lastBar: 34 }), /^Bounced to /);
+  assert.match(await ask('logic_bounce', { name: 'One', bars: '1-34' }), /^Bounced to /);
 
   // The inspector shows a bus, so the Mixer is opened for its button, and closed again.
   logic.outputInSight = false;
   logic.panes.Editors = true;
-  const answer = await ask('logic_bounce', { name: 'Two', lastBar: 34 });
+  const answer = await ask('logic_bounce', { name: 'Two', bars: '1-34' });
   assert.match(answer, /^Bounced to /);
   assert.doesNotMatch(answer, /Mixer/);
   assert.deepEqual([logic.panes.Mixer, logic.panes.Editors, bounce.made.length], [false, true, 2]);
@@ -164,19 +167,19 @@ test('behind other programs only the button on the output opens the window, and 
   // Also if the bounce comes to nothing.
   bounce.settings['Normalize:'] = 'On'; // the first bounce has turned it off, and Logic keeps that
   bounce.stubborn = 'Normalize:';
-  assert.match(await ask('logic_bounce', { name: 'Three', lastBar: 34 }), /^"Normalize:" should be "Off"[^]* and the window is closed again\. [^]*\.$/);
+  assert.match(await ask('logic_bounce', { name: 'Three', bars: '1-34' }), /^"Normalize:" should be "Off"[^]* and the window is closed again\. [^]*\.$/);
   assert.deepEqual([logic.panes.Mixer, logic.panes.Editors, bounce.made.length], [false, true, 2]);
   bounce.stubborn = undefined;
 
   // Such a song may have no strip of that name.
   ui.bounce = async () => 'none';
-  assert.equal(await ask('logic_bounce', { name: 'Four', lastBar: 34 }), 'Behind other programs the Bounce window opens only with the button "bounce" on the channel strip "Stereo Out", '
+  assert.equal(await ask('logic_bounce', { name: 'Four', bars: '1-34' }), 'Behind other programs the Bounce window opens only with the button "bounce" on the channel strip "Stereo Out", '
     + 'and neither the inspector nor the Mixer shows that. File > Bounce > Project or Section… would bring Logic to the front. Nothing was bounced.');
   assert.deepEqual([chosen, bounce.open, logic.panes.Mixer, logic.panes.Editors], [[], undefined, false, true]);
 
   // Who is in Logic has it in front already, so there the menu does as well.
   logic.behind = false;
-  assert.match(await ask('logic_bounce', { name: 'Five', lastBar: 34 }), /^Bounced to /);
+  assert.match(await ask('logic_bounce', { name: 'Five', bars: '1-34' }), /^Bounced to /);
   assert.deepEqual(chosen, ['File > Bounce > Project or Section…']);
   ui.bounce = button;
   await hangUp();
@@ -186,7 +189,7 @@ test('if Logic is still bouncing, the Mixer that was opened for it stays, and th
   const { ask, hangUp, logic, bounce } = await studio();
   Object.assign(logic, { behind: true, outputInSight: false });
   bounce.takesMs = 90_000;
-  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^Logic is still bouncing "Porch Light"[^]*\nThe Mixer was opened for this, and is still open: A dialog is open in Logic, /);
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' }), /^Logic is still bouncing "Porch Light"[^]*\nThe Mixer was opened for this, and is still open: A dialog is open in Logic, /);
   await hangUp();
 });
 
@@ -194,7 +197,7 @@ test('if macOS doesn\'t show its save window, that is said, nothing is pressed a
   const { ask, hangUp, logic, bounce } = await studio();
   const press = bounce.press.bind(bounce), pressed: (string | undefined)[] = [];
   bounce.press = async (seen, which) => { pressed.push(seen[which]!.name); return press(seen, which); };
-  const light = () => ask('logic_bounce', { name: 'Porch Light', lastBar: 34 });
+  const light = () => ask('logic_bounce', { name: 'Porch Light', bars: '1-34' });
   logic.withoutPanels = true;
   assert.match(await light(), /^macOS doesn't show its save window, and Logic waits for it: Logic hasn't answered for 4\d s\. Nothing was bounced, and nothing more was pressed\. The window may still come, .* that closes the window first\.$/);
   assert.match(await ask('logic_session'), /Logic doesn't answer: it is busy, or it waits for a window of macOS, so the list of tracks /);
@@ -208,7 +211,7 @@ test('if macOS doesn\'t show its save window, that is said, nothing is pressed a
   // One that comes while we still wait is as good as any.
   logic.withoutPanels = true;
   logic.clock.after(15_000, () => { logic.withoutPanels = false; });
-  assert.match(await ask('logic_bounce', { name: 'Porch Light 2', lastBar: 34 }), /^Bounced to /);
+  assert.match(await ask('logic_bounce', { name: 'Porch Light 2', bars: '1-34' }), /^Bounced to /);
   await hangUp();
 });
 
@@ -230,20 +233,20 @@ test('a window that is not ours is never put away', async () => {
 
 test('one track alone, if it is soloed and that is asked for', async () => {
   const { ask, hangUp, logic, bounce } = await studio();
-  assert.match(await ask('logic_bounce', { name: 'Bass', lastBar: 34, soloed: true }), /^No track is soloed, so the whole song would be in the file; .*Nothing was done\.$/);
+  assert.match(await ask('logic_bounce', { name: 'Bass', bars: '1-34', soloed: true }), /^No track is soloed, so the whole song would be in the file; .*Nothing was done\.$/);
   assert.equal(bounce.open, undefined);
   await ask('logic_set_track', { track: 2, name: 'Bass', solo: true });
-  assert.match(await ask('logic_bounce', { name: 'Bass', lastBar: 34 }), /^A track is soloed, .* or send soloed: true if you want just that\. Nothing was done\.$/);
-  assert.match(await ask('logic_bounce', { name: 'Bass', lastBar: 34, soloed: true }), /^Bounced to "\/Music\/Logic\/Bounces\/Bass\.wav"[^]*\nOnly what is soloed is in the file: 2 "Bass"\. The solo is still on\. Once the file is there, end it with logic_set_track\./);
+  assert.match(await ask('logic_bounce', { name: 'Bass', bars: '1-34' }), /^A track is soloed, .* or send soloed: true if you want just that\. Nothing was done\.$/);
+  assert.match(await ask('logic_bounce', { name: 'Bass', bars: '1-34', soloed: true }), /^Bounced to "\/Music\/Logic\/Bounces\/Bass\.wav"[^]*\nOnly what is soloed is in the file: 2 "Bass"\. The solo is still on\. Once the file is there, end it with logic_set_track\./);
 
   // Without a name that can be read, the number has to do.
   const ui = logic.wires.ui!, tracks = ui.tracks.bind(ui);
   ui.tracks = async () => { throw new Error('Someone is typing in Logic.'); };
-  assert.match(await ask('logic_bounce', { name: 'Bass 2', lastBar: 34, soloed: true }), /^Bounced to [^]*\nOnly what is soloed is in the file: track 2\. The solo is still on\./);
+  assert.match(await ask('logic_bounce', { name: 'Bass 2', bars: '1-34', soloed: true }), /^Bounced to [^]*\nOnly what is soloed is in the file: track 2\. The solo is still on\./);
   ui.tracks = tracks;
 
   await ask('logic_set_track', { track: 2, name: 'Bass', solo: false });
-  const whole = await ask('logic_bounce', { name: 'All', lastBar: 34 });
+  const whole = await ask('logic_bounce', { name: 'All', bars: '1-34' });
   assert.match(whole, /^Bounced to /);
   assert.doesNotMatch(whole, /solo/);
   await hangUp();
@@ -265,12 +268,12 @@ test("Logic's own folder for bounces is made if it isn't there, and that is said
   };
   const { ask, hangUp, logic, bounce, made } = await fresh();
   logic.click = true; logic.show(); await logic.clock.pass(1000);
-  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^The click is on, .*Nothing was done\.$/);
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' }), /^The click is on, .*Nothing was done\.$/);
   assert.deepEqual(made, []); // so that was true
   logic.click = false; logic.show(); await logic.clock.pass(1000);
-  const first = await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 });
+  const first = await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' });
   assert.ok(first.startsWith(`Bounced to "${home}/Porch Light.wav"`) && first.split('\n').includes(`The folder "${home}" wasn't there, so we made it.`), first);
-  assert.doesNotMatch(await ask('logic_bounce', { name: 'Porch Light 2', lastBar: 34 }), /made it/);
+  assert.doesNotMatch(await ask('logic_bounce', { name: 'Porch Light 2', bars: '1-34' }), /made it/);
   assert.deepEqual([made, bounce.made.length], [[home], 2]);
   await hangUp();
 
@@ -301,7 +304,7 @@ test("Logic's own folder for bounces is made if it isn't there, and that is said
 test('a window for the name that stands in another folder is set to ours first', async () => {
   const { ask, hangUp, bounce } = await studio();
   bounce.where = 'Desktop';
-  const answer = await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 });
+  const answer = await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' });
   assert.match(answer, /^Bounced to "\/Music\/Logic\/Bounces\/Porch Light\.wav"[^]*The window for the name was at the folder "Desktop", and we chose "Bounces"\. Logic may keep that/);
   assert.deepEqual(bounce.made.map(({ name, where }) => [name, where]), [['Porch Light', 'Bounces']]);
   await hangUp();
@@ -310,7 +313,7 @@ test('a window for the name that stands in another folder is set to ours first',
 test('only one file is made, and nothing goes into the song or the music library', async () => {
   const { ask, hangUp, bounce } = await studio();
   Object.assign(bounce.settings, { MP3: true, M4A: true, 'Burn to CD / DVD': true, 'Add to Project': true, 'Add to Apple Music Library': true, 'Mode:': 'Realtime' });
-  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^Bounced to [^]*\n"Mode:" is "Offline", so nothing is played aloud\.[^\n]*\nChanged in the Bounce window: Mode "Offline" \(it was "Realtime"\), MP3 off \(it was on\), M4A off \(it was on\), Burn to CD \/ DVD off/);
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' }), /^Bounced to [^]*\n"Mode:" is "Offline", so nothing is played aloud\.[^\n]*\nChanged in the Bounce window: Mode "Offline" \(it was "Realtime"\), MP3 off \(it was on\), M4A off \(it was on\), Burn to CD \/ DVD off/);
   const { settings } = bounce.made[0]!;
   assert.deepEqual(['Uncompressed', 'MP3', 'M4A', 'Burn to CD / DVD', 'Add to Project', 'Add to Apple Music Library', 'Mode:'].map((name) => settings[name]), [true, false, false, false, false, false, 'Offline']);
   await hangUp();
@@ -328,7 +331,7 @@ test('if the mode cannot be set to Offline, nothing is bounced, and our window g
     const set = bounce.set.bind(bounce);
     spoil(all);
     const before = { ...bounce.settings };
-    const answer = await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 });
+    const answer = await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' });
     assert.match(answer, why);
     assert.match(answer, / Nothing was bounced, and the window is closed again\. Someone can choose Offline at "Mode:" there, in File > Bounce > Project or Section…, or you send aloud: true if the person wants to hear the song\.$/);
     assert.deepEqual([bounce.open, logic.front.dialog, bounce.made.length], [undefined, null, 0], mode);
@@ -340,7 +343,7 @@ test('if the mode cannot be set to Offline, nothing is bounced, and our window g
     assert.deepEqual(heard(), [], mode);
     bounce.settings['Mode:'] = 'Offline';
     bounce.set = set;
-    assert.match(await ask('logic_bounce', { name: 'Porch Light 2', lastBar: 34 }), /^Bounced to [^]*\n"Mode:" is "Offline", so nothing is played aloud\./);
+    assert.match(await ask('logic_bounce', { name: 'Porch Light 2', bars: '1-34' }), /^Bounced to [^]*\n"Mode:" is "Offline", so nothing is played aloud\./);
     await hangUp();
   }
 });
@@ -363,7 +366,7 @@ test('if the person wants to hear it, it is bounced in real time too, and waited
       }
       return answer;
     };
-    assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34, aloud: true }), /^Logic is still bouncing "Porch Light"/);
+    assert.match(await ask('logic_bounce', { name: 'Porch Light', bars: '1-34', aloud: true }), /^Logic is still bouncing "Porch Light"/);
     assert.deepEqual(bounce.made.map(({ settings }) => settings['Mode:']), [mode]);
     await logic.clock.pass(6 * 60_000);
     const [[, text], ...more] = heard() as [[string[], string]];
@@ -375,16 +378,16 @@ test('if the person wants to hear it, it is bounced in real time too, and waited
 
 test('our own Offline from the last time is not in the way of aloud: true', async () => {
   const { ask, hangUp, bounce } = await studio();
-  assert.match(await ask('logic_bounce', { name: 'Quiet', lastBar: 34 }), /Mode "Offline" \(it was "Automatic"\)/);
+  assert.match(await ask('logic_bounce', { name: 'Quiet', bars: '1-34' }), /Mode "Offline" \(it was "Automatic"\)/);
   assert.equal(bounce.settings['Mode:'], 'Offline'); // Logic keeps it
-  assert.match(await ask('logic_bounce', { name: 'Whole', lastBar: 34, aloud: true }),
+  assert.match(await ask('logic_bounce', { name: 'Whole', bars: '1-34', aloud: true }),
     /^Bounced to [^]*\n"Mode:" is "Automatic", so the song is played aloud only if it has an instrument outside the Mac\.\nChanged in the Bounce window: Mode "Automatic" \(it was "Offline"\)\./);
-  assert.match(await ask('logic_bounce', { name: 'Quiet again', lastBar: 34 }), /Mode "Offline" \(it was "Automatic"\)/);
+  assert.match(await ask('logic_bounce', { name: 'Quiet again', bars: '1-34' }), /Mode "Offline" \(it was "Automatic"\)/);
   assert.deepEqual(bounce.made.map(({ name, settings }) => [name, settings['Mode:']]), [['Quiet', 'Offline'], ['Whole', 'Automatic'], ['Quiet again', 'Offline']]);
 
   // If it stays on Offline, the file would lack what aloud: true is for.
   bounce.stubborn = 'Mode:';
-  assert.match(await ask('logic_bounce', { name: 'Whole 2', lastBar: 34, aloud: true }),
+  assert.match(await ask('logic_bounce', { name: 'Whole 2', bars: '1-34', aloud: true }),
     /^An instrument outside the Mac would be missing in the file: "Mode:" should be "Automatic", but it shows "Offline"\. Nothing was bounced, and the window is closed again\. Someone can choose Automatic at "Mode:" there, in File > Bounce > Project or Section…\.$/);
   assert.deepEqual([bounce.open, bounce.made.length], [undefined, 3]);
   await hangUp();
@@ -424,24 +427,25 @@ test('a mode that a person changes while we work in the window is not confirmed'
 test('a part of the song only if it was asked for, and a song may begin before bar 1', async () => {
   const { ask, hangUp, bounce } = await studio();
   bounce.settings['Start:'] = '5 1 1 1';
-  assert.match(await ask('logic_bounce', { name: 'Chorus', firstBar: 5, lastBar: 34 }), /^Bounced to [^]*It goes from bar 5 to the beginning of bar 35\.$/);
+  assert.match(await ask('logic_bounce', { name: 'Chorus', bars: '5-34' }), /^Bounced to [^]*It goes from bar 5 to the beginning of bar 35\.$/);
+  for (const [name, bars] of [['Later', '9-34'], ['Sooner', '5-8']] as const) assert.match(await ask('logic_bounce', { name, bars }), /It goes from bar 5 to the beginning of bar 35, so there is more in it than the bars you gave\.$/);
   bounce.settings['Start:'] = '-1 1 1 1';
   bounce.settings['End:'] = '35 1 1 120';
-  assert.match(await ask('logic_bounce', { name: 'From the pickup', firstBar: -1 }), /^Bounced to [^]*It goes from bar -1 to within bar 35\. You gave/);
+  assert.match(await ask('logic_bounce', { name: 'From the pickup', bars: '-1-34' }), /^Bounced to [^]*It goes from bar -1 to within bar 35\.$/);
   bounce.settings['Start:'] = '1 1 1 1';
-  assert.match(await ask('logic_bounce', { name: 'Without the pickup', firstBar: 0 }), /^"Start" is at bar 1, so the beginning would be missing\. /);
+  assert.match(await ask('logic_bounce', { name: 'Without the pickup', bars: '0-34' }), /^"Start" is at bar 1, so the beginning would be missing\. /);
   bounce.settings['Start:'] = '-1 1 1 1';
-  assert.match(await ask('logic_bounce', { name: 'All' }), /^Bounced to [^]*It goes from bar -1 to within bar 35\. You gave no last bar, so make sure that the song has nothing after that\.$/);
+  assert.match(await ask('logic_bounce', { name: 'All' }), /^Bounced to [^]*It goes from bar -1 to within bar 35\. You gave no bars, so make sure that the song has nothing after that\.$/);
   await hangUp();
 });
 
 test('in 32-bit float only if that was asked for, and the next one is 24-bit again', async () => {
   const { ask, hangUp, bounce } = await studio();
-  assert.match(await ask('logic_bounce', { name: 'To measure', lastBar: 34, float: true }), /^Bounced to [^]*Changed in the Bounce window: .*Bit Depth "32-bit float" \(it was "24-bit"\)/);
-  assert.match(await ask('logic_bounce', { name: 'To give away', lastBar: 34 }), /^Bounced to [^]*Changed in the Bounce window: Bit Depth "24-bit" \(it was "32-bit float"\)\./);
+  assert.match(await ask('logic_bounce', { name: 'To measure', bars: '1-34', float: true }), /^Bounced to [^]*Changed in the Bounce window: .*Bit Depth "32-bit float" \(it was "24-bit"\)/);
+  assert.match(await ask('logic_bounce', { name: 'To give away', bars: '1-34' }), /^Bounced to [^]*Changed in the Bounce window: Bit Depth "24-bit" \(it was "32-bit float"\)\./);
   assert.deepEqual(bounce.made.map(({ settings }) => settings['Bit Depth:']), ['32-bit float', '24-bit']);
   bounce.stubborn = 'Bit Depth:';
-  assert.match(await ask('logic_bounce', { name: 'Not so', lastBar: 34, float: true }), /^"Bit Depth:" should be "32-bit float", but it shows "24-bit"\. Nothing was bounced, and the window is closed again\./);
+  assert.match(await ask('logic_bounce', { name: 'Not so', bars: '1-34', float: true }), /^"Bit Depth:" should be "32-bit float", but it shows "24-bit"\. Nothing was bounced, and the window is closed again\./);
   await hangUp();
 });
 

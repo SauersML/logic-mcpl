@@ -1,4 +1,6 @@
 import { basename, dirname, join } from 'node:path';
+import { rangeOf } from '../bars.js';
+import type { Bars } from '../bars.js';
 import { described, disk as realDisk, finished, target } from '../bounce.js';
 import type { Bounced, Disk, Target } from '../bounce.js';
 import { doing } from '../doing.js';
@@ -23,6 +25,8 @@ const GONE_MS = 500;
 const WAIT_MS = 40_000;
 /** So long we watch the folder if Logic may take real time. */
 const ALOUD_MS = 30 * 60_000;
+/** A song can begin before bar 1. Further back than this it is a slip. */
+const EARLIEST = -99;
 
 /**
  * All that only the real Logic can tell about its two bounce windows, in one
@@ -90,7 +94,7 @@ class YourTurn extends Error {
 }
 
 /** The bars that have to be in the file, whether Logic may play the song aloud for it, whether only the soloed tracks are wanted, and whether nothing may be cut off over 0 dB. */
-type How = { firstBar?: number; lastBar?: number; aloud?: boolean; soloed?: boolean; float?: boolean };
+type How = { bars?: Bars; aloud?: boolean; soloed?: boolean; float?: boolean };
 
 type Pressing = { ui: UiWire; dialog: DialogUi; clock: Clock; cancelled: AbortSignal };
 
@@ -102,7 +106,8 @@ export { YourTurn, change, confirm, nameWindow, one, reasonOf, said };
  * Every setting is read back, and each window is confirmed only as it was
  * read. Returns what there is to say about it.
  */
-async function press(goal: Target, { firstBar = 1, lastBar, aloud = false, float = false }: How, on: Pressing, disk: Disk): Promise<string[]> {
+async function press(goal: Target, { bars, aloud = false, float = false }: How, on: Pressing, disk: Disk): Promise<string[]> {
+  const first = bars?.from ?? 1, last = bars?.to;
   const notes: string[] = [];
   const changed: string[] = [];
   let seen = await opened(on, (list) => one(list, LOGIC.first) !== undefined, 'the Bounce window');
@@ -131,15 +136,18 @@ async function press(goal: Target, { firstBar = 1, lastBar, aloud = false, float
   // With regions selected, Logic bounces only from the first to the last of them, and selecting a track selects its regions [manual].
   const [from, to] = [LOGIC.start, LOGIC.end].map((name) => placeOf(seen, name));
   if (!from || !to) throw new YourTurn(`where the bounce ${from ? 'ends' : 'begins'} can't be read in the Bounce window`);
-  if (from.bar > firstBar || (from.bar === firstBar && from.later)) {
+  if (from.bar > first || (from.bar === first && from.later)) {
+    const begins = from.later ? from.bar + 1 : from.bar, goes = last === undefined ? `bars that begin at ${begins}` : `bars: "${begins}-${last}"`;
     throw new YourTurn(`"Start" is ${from.later ? 'within' : 'at'} bar ${from.bar}, so the beginning would be missing. Perhaps something is selected in the song`,
-      `With firstBar: ${from.later ? from.bar + 1 : from.bar} the call would go through, if nothing before it is needed. Otherwise ${selecting(firstBar, lastBar)}`);
+      `${last === undefined || begins <= last ? `With ${goes} the call would go through, if nothing before it is needed. Otherwise ` : ''}${selecting(first, last)}`);
   }
-  if (lastBar !== undefined && to.bar <= lastBar) {
-    throw new YourTurn(`"End" is ${to.later ? 'within' : 'at'} bar ${to.bar}, so bar ${lastBar} would be missing or cut off. Perhaps something is selected in the song`,
-      `${to.bar > firstBar ? `With lastBar: ${to.bar - 1} the call would go through, if no note comes after that bar. Otherwise ` : ''}${selecting(firstBar, lastBar)}`);
+  if (last !== undefined && to.bar <= last) {
+    throw new YourTurn(`"End" is ${to.later ? 'within' : 'at'} bar ${to.bar}, so bar ${last} would be missing or cut off. Perhaps something is selected in the song`,
+      `${to.bar > first ? `With bars: "${first}-${to.bar - 1}" the call would go through, if no note comes after that bar. Otherwise ` : ''}${selecting(first, last)}`);
   }
-  notes.push(`It goes from bar ${from.bar} to ${to.later ? 'within' : 'the beginning of'} bar ${to.bar}.${lastBar === undefined ? ' You gave no last bar, so make sure that the song has nothing after that.' : ''}`);
+  const more = last !== undefined && (from.bar < first || to.bar > last + 1);
+  notes.push(`It goes from bar ${from.bar} to ${to.later ? 'within' : 'the beginning of'} bar ${to.bar}${more ? ', so there is more in it than the bars you gave' : ''}.`
+    + (last === undefined ? ' You gave no bars, so make sure that the song has nothing after that.' : ''));
 
   if (modeOf(seen) !== mode) throw new YourTurn(`"Mode:" was ${said(mode)}, and now it shows ${said(modeOf(seen))}`);
   await confirm(on, seen, one(seen, LOGIC.ok), '"OK" in the Bounce window');
@@ -229,7 +237,7 @@ async function putAway(ui: UiWire, { dialog, clock }: Pick<Pressing, 'dialog' | 
 }
 
 /** Selecting a track selects its regions, and then Logic takes only those [manual]. */
-const selecting = (firstBar: number, lastBar: number | undefined) => `the person can choose Edit > Select > All in Logic, or you select a track that has notes from bar ${firstBar} to ${lastBar === undefined ? 'the end' : `bar ${lastBar}`} with logic_set_track. Then send the call again`;
+const selecting = (first: number, last: number | undefined) => `the person can choose Edit > Select > All in Logic, or you select a track that has notes from bar ${first} to ${last === undefined ? 'the end' : `bar ${last}`} with logic_set_track. Then send the call again`;
 
 /** Where the only one like this is. Two would be as bad as none. */
 function one(list: Control[], like: Partial<Control>): number | undefined {
@@ -318,8 +326,9 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
   /** A window that our press opened may still be there, or may come late. Then the next call puts it away first. */
   let mayBeOpen = false;
 
-  const run = async ({ name, ...how }: { name: string } & How, cancelled: AbortSignal): Promise<string> => {
+  const run = async ({ name, bars, ...rest }: { name: string; bars?: string } & Omit<How, 'bars'>, cancelled: AbortSignal): Promise<string> => {
     const began = clock.now();
+    const how: How = bars === undefined ? rest : { ...rest, bars: rangeOf(bars, EARLIEST) };
     if (mayBeOpen) mayBeOpen = await putAway(ui, { dialog, clock }, isOurName) === 'open';
     const why = notReady(session(), soloed(), how.soloed === true);
     if (why) throw new Error(`${why}. Nothing was done.`);
@@ -409,15 +418,15 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
   return {
     name: 'logic_bounce',
     description: `Bounce the song: write it to a new WAVE file, 24 bit or 32-bit float, at the level of the mix, in ${folder}. Never over an old file. `
-      + 'Give lastBar, or the end may be cut off unnoticed: with regions selected, Logic bounces only as far as they go. You get its path, length, peak, loudness and a picture of the level. '
+      + 'Give bars, or the end may be cut off unnoticed: with regions selected, Logic bounces only as far as they go. You get its path, length, peak, loudness and a picture of the level. '
       + 'Logic makes the file without playing the song aloud, and an instrument outside the Mac is missing in it then. '
       + 'Logic must be stopped, with cycle and click off and no track soloed. If something in its windows is not as it has to be, nothing is bounced, the window is closed again, and the answer says what helps.',
     effect: 'edits',
     busy: 'Logic is bouncing',
     args: {
       name: { type: 'string', description: 'The name of the file, without folder or ending' },
-      firstBar: { type: 'integer', minimum: -99, description: 'The first bar that has to be in the file. 1 if left out. If the song begins before bar 1, say so with 0 or less, or that beginning can be missing without a word' },
-      lastBar: { type: 'integer', minimum: 1, description: 'The last bar with notes in it, without the tail. It only checks where Logic wants to end, and changes nothing there' },
+      bars: { type: 'string', minLength: 1, description: 'The bars that have to be in the file, "1-32", without the tail. A song with a pickup begins before bar 1: "0-32". '
+        + "It only checks where Logic wants to begin and end, and changes nothing there. If there is more in the file, the answer says so" },
       soloed: { type: 'boolean', description: 'true for a file with only the soloed tracks. Solo them with logic_set_track first, and end that afterwards' },
       float: { type: 'boolean', description: 'true for 32-bit float: what goes over 0 dB is not cut off in it, so you see how far over it is. For measuring and for working on it, not for giving away' },
       aloud: { type: 'boolean', description: 'true lets Logic play the song aloud meanwhile, which it has to for instruments outside the Mac. Only if the person wants that' },

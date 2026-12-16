@@ -47,7 +47,7 @@ export class Call {
 const calls = new AsyncLocalStorage<Call>();
 
 /** Everything that `work` does belongs to this call, however deep it is. */
-export const within = <T>(call: Call, work: () => T): T => calls.run(call, work);
+export const inCall = <T>(call: Call, work: () => T): T => calls.run(call, work);
 
 /** The call that this is done for. Undefined outside of one. */
 export const thisCall = (): Call | undefined => calls.getStore();

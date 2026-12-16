@@ -21,8 +21,8 @@ const STILL_MS = 150;
 const LOOK = 'logic_locators without bars says where they are';
 
 /** Where a section begins and ends, each at the beginning of a bar or of a beat in it. */
-export interface Edges { left: number; right: number; leftBeat?: number; rightBeat?: number }
-export const BEATS = {
+interface Edges { left: number; right: number; leftBeat?: number; rightBeat?: number }
+const BEATS = {
   leftBeat: { type: 'integer', minimum: 1, maximum: 64, description: 'If it begins inside its bar: the beat, from 1' },
   rightBeat: { type: 'integer', minimum: 1, maximum: 64, description: 'If it ends inside its bar: the beat at whose beginning it ends, from 1' },
 } as const;
@@ -150,9 +150,9 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
 
 const other = (end: End): End => (end === 'left' ? 'right' : 'left');
 /** As the desk's clock shows the beginning of a bar, or of a beat in it. */
-export const startOf = (bar: number, beat = 1) => `${bar} ${beat} 1 1`;
+const startOf = (bar: number, beat = 1) => `${bar} ${beat} 1 1`;
 const numbers = (place: string) => place.split(' ').map(Number);
-export const isBefore = (one: string, other: string) => {
+const isBefore = (one: string, other: string) => {
   const [from, to] = [numbers(one), numbers(other)], at = from.findIndex((number, i) => number !== to[i]);
   return at >= 0 && from[at]! < to[at]!;
 };

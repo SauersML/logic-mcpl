@@ -6,11 +6,11 @@
  * it is seen, too, if a repeat covers what comes next and doesn't move it.
  */
 
+import { rangeOf, rangeText } from '../bars.js';
 import type { Desk } from '../desk.js';
-import { placeOf, tickOf } from '../event-list.js';
+import { placeOf } from '../event-list.js';
 import { notAtRest } from '../logic.js';
 import { whyOf } from '../mixer.js';
-import { meter } from '../notes.js';
 import { automationAside } from '../panes.js';
 import { editorInTheWay, sameRegions } from '../regions.js';
 import type { Tool } from '../server.js';
@@ -19,14 +19,15 @@ import { songName } from '../tracklist.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
 import { sameProject } from './add-track.js';
-import { BEATS, canSetLocators, isBefore, locatorsTool, placeText, startOf } from './locators.js';
-import type { Edges } from './locators.js';
+import { canSetLocators, locatorsTool, placeText } from './locators.js';
 import { notNowFor } from './place-part.js';
 
 const DESELECT = ['Edit', 'Select', 'Deselect All'];
 /** How long Logic may take until nothing is selected, and until a whole song has moved. Guesses. */
 const SELECTS_MS = 5000;
 const MOVES_MS = 20_000;
+/** Logic's locators go to bar 999 at most here, and the right one stands behind the last bar. */
+const LAST = 998;
 
 type What = 'cut' | 'insert' | 'repeat';
 type Ready = UiWire & Required<Pick<UiWire, 'playhead' | 'locator' | 'regions' | 'panes' | 'section'>>;
@@ -42,13 +43,11 @@ interface Around {
   ui: Ready;
   desk: Desk;
   clock: Clock;
-  /** The song's time signature, if Logic has told it. */
-  time(): string | undefined;
   /** The lines that we have drawn may lie elsewhere from now on. */
   forget(): void;
 }
 
-export function sectionTool({ ui, desk, clock, time, forget }: Around): Tool {
+export function sectionTool({ ui, desk, clock, forget }: Around): Tool {
   const locators = locatorsTool(ui, desk);
   const aside = automationAside({ ui, clock }, () => notAtRest(desk.transport));
 
@@ -68,30 +67,22 @@ export function sectionTool({ ui, desk, clock, time, forget }: Around): Tool {
       + 'It sets the locators to the section, and no region is selected afterwards. Logic must be stopped.',
     effect: 'edits',
     args: {
-      do: { enum: ['cut', 'repeat', 'insert'], description: '"cut" takes the section out, "repeat" puts it there once more, right behind itself, "insert" makes room for as many bars before it' },
-      left: { type: 'integer', minimum: 1, maximum: 998, description: 'The bar at whose beginning the section begins' },
-      right: { type: 'integer', minimum: 1, maximum: 999, description: 'The bar at whose beginning it ends: 9 and 17 are the eight bars 9-16' },
-      ...BEATS,
-      time: { type: 'string', description: 'Only with a beat, and only if this server asks for it: the time signature, "4/4"' },
+      do: { enum: ['cut', 'repeat', 'insert'], description: '"cut" takes the section out, "repeat" puts it there once more, right behind itself, "insert" makes room: these bars are empty then, and what was there comes after them' },
+      bars: { type: 'string', minLength: 1, description: 'The section: "9-16", or "9" for one bar' },
     },
-    required: ['left', 'right'],
-    run: ({ do: what, time: told, ...edges }: Edges & { do?: What; time?: string }, cancelled) => aside.during(async () => {
-      const { left, right, leftBeat = 1, rightBeat = 1 } = edges;
-      const [begin, end] = [startOf(left, leftBeat), startOf(right, rightBeat)];
-      const section = leftBeat !== 1 || rightBeat !== 1 ? `the section from ${placeText(begin)} to ${placeText(end)}` : right - left === 1 ? `bar ${left}` : `bars ${left}-${right - 1}`;
+    required: ['bars'],
+    run: ({ do: what, bars }: { do?: What; bars: string }, cancelled) => aside.during(async () => {
+      const range = rangeOf(bars), section = rangeText(range);
+      if (range.to > LAST) throw new Error(`Bar ${LAST} is the last one that this can reach. Nothing was done.`);
+      const [left, right] = [range.from, range.to + 1], [begin, end] = [`bar ${left}`, `bar ${right}`], [a, b] = [numberOf([left]), numberOf([right])];
+      const lying = async (front: Front): Promise<Lying[]> => (await ui.regions(front)).map((one) => ({ ...one, from: numberOf(placeOf(one.start)), to: numberOf(placeOf(one.end)) }));
 
       const prepare = async () => {
-        if (!isBefore(begin, end)) throw new Error(`A section has to begin before it ends, and ${placeText(begin)} doesn't come before ${placeText(end)}`);
-        const known = time();
-        if (known && told && known !== told) throw new Error(`The song is in ${known}, not in ${told}`);
-        const scale = scaleFor(leftBeat === 1 && rightBeat === 1, known ?? told);
-        const [a, b] = [scale.count([left, leftBeat]), scale.count([right, rightBeat])];
-        const lying = async (front: Front): Promise<Lying[]> => (await ui.regions(front)).map((one) => ({ ...one, from: scale.count(placeOf(one.start)), to: scale.count(placeOf(one.end)) }));
         const home = await here();
         await aside.hide();
-        return { scale, a, b, lying, home, before: await lying(await here(home)) };
+        return { home, before: await lying(await here(home)) };
       };
-      const { scale, a, b, lying, home, before } = await prepare().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
+      const { home, before } = await prepare().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
       const name = songName(home), song = name ? quoted(name, 80) : 'the song';
       const inside = before.filter(({ from, to }) => from >= a && to <= b), over = before.filter((one) => one.from < b && one.to > a && !inside.includes(one));
 
@@ -114,7 +105,7 @@ export function sectionTool({ ui, desk, clock, time, forget }: Around): Tool {
       if (!wrong(before).length) throw new Error(`Everything that Logic shows of ${song} would lie just as before, so nobody could see whether it worked. Nothing was done.`);
 
       const STAYS = 'All regions are as they were.';
-      const set = await Promise.resolve(locators.run(edges, cancelled)).catch((error: Error) => { throw new Error(`${error.message} ${STAYS}`); });
+      const set = await Promise.resolve(locators.run({ left, right }, cancelled)).catch((error: Error) => { throw new Error(`${error.message} ${STAYS}`); });
       let did = `${STAYS} The locators are at the section now`, pressed = false;
       const seen: Lying[][] = [];
       try {
@@ -141,12 +132,12 @@ export function sectionTool({ ui, desk, clock, time, forget }: Around): Tool {
           await here(home); // it may say why nothing can be seen
           const now = seen.at(-1);
           throw new Error(!now ? "What came of it can't be seen" : sameRegions(now, before) ? 'All regions still lie where they were'
-            : `What Logic shows now is something else than should have come of it. ${wrong(now).slice(0, 3).map((track) => otherwise(track, now, pieces, scale)).join(' ')}`);
+            : `What Logic shows now is something else than should have come of it. ${wrong(now).slice(0, 3).map((track) => otherwise(track, now, pieces)).join(' ')}`);
         }
         return [
-          what === 'cut' ? `Cut out of ${song}: ${section}, on all tracks. What was at ${placeText(end)} is at ${placeText(begin)} now.`
-            : what === 'insert' ? `Made room in ${song}, on all tracks: ${section} ${/^bars/.test(section) ? 'are' : 'is'} empty now. What was at ${placeText(begin)} is at ${placeText(end)} now.`
-              : `Repeated in ${song}, on all tracks: ${section}, once more from ${placeText(end)} on. What was there has moved along.`,
+          what === 'cut' ? `Cut out of ${song}: ${section}, on all tracks. What was at ${end} is at ${begin} now.`
+            : what === 'insert' ? `Made room in ${song}, on all tracks: ${section} ${range.from === range.to ? 'is' : 'are'} empty now. What was at ${begin} is at ${end} now.`
+              : `Repeated in ${song}, on all tracks: ${section}, once more from ${end} on. What was there has moved along.`,
           what === 'cut' && inside.length ? `Gone whole: ${listed(inside)}.` : '',
           what === 'cut' && over.length ? `Gone in part: ${listed(over)}.` : '',
           `Read back: ${done.length === 1 ? 'the one region that Logic shows lies where it should' : `all ${done.length} regions that Logic shows lie where they should`}. Whether tempo changes, markers and automation have moved along can't be seen from here.`,
@@ -165,27 +156,15 @@ const count = (regions: number) => (regions === 1 ? '1 region' : `${regions} reg
 const listed = (regions: Region[]) => regions.slice(0, 8).map(({ name, track, start, end }) => `${quoted(name, 40)}${track === undefined ? '' : ` on track ${track}`} (${start.trim()} to ${end.trim()})`).join(', ')
   + (regions.length > 8 ? ` and ${regions.length - 8} more` : '');
 
-/** Makes numbers of places, and places of numbers. */
-interface Scale { count(place: number[]): number; say(at: number): string }
-
 /**
- * For whole bars nobody has to know how long a bar is, and it may change within the song: there a bar is a step so high that
- * nothing inside a bar reaches it. For a beat it has to be known, and these are ticks.
+ * Places as numbers that can be compared. Nobody has to know how long a bar is, and it may change within the song: a bar is a
+ * step so high that nothing inside a bar reaches it.
  */
-function scaleFor(wholeBars: boolean, time: string | undefined): Scale {
-  if (wholeBars) {
-    const STEP = 10_000_000;
-    return {
-      count: ([bar = 1, beat = 1, division = 1, tick = 1]) => bar * STEP + beat * 100_000 + division * 1000 + tick,
-      say: (at) => { const bar = Math.floor(at / STEP), rest = at - bar * STEP; return `${bar} ${Math.floor(rest / 100_000)} ${Math.floor(rest / 1000) % 100} ${rest % 1000}`; },
-    };
-  }
-  if (time === undefined) throw new Error("Logic hasn't told which time signature the song has, so nobody can say where a beat is. Give it as time, like \"4/4\". If you don't know it, ask the person");
-  const { beats, bar: whole } = meter(time), beat = whole / beats;
-  return {
-    count: (place) => tickOf(place, time),
-    say: (at) => { const bar = Math.floor(at / whole), rest = at - bar * whole; return `${bar + 1} ${Math.floor(rest / beat) + 1} ${Math.floor((rest % beat) / 240) + 1} ${((rest % beat) % 240) + 1}`; },
-  };
+const STEP = 10_000_000;
+const numberOf = ([bar = 1, beat = 1, division = 1, tick = 1]: number[]) => bar * STEP + beat * 100_000 + division * 1000 + tick;
+function placeAt(at: number): string {
+  const bar = Math.floor(at / STEP), rest = at - bar * STEP;
+  return `${bar} ${Math.floor(rest / 100_000)} ${Math.floor(rest / 1000) % 100} ${rest % 1000}`;
 }
 
 /** As Apple's guide says. For "repeat" it doesn't say that what comes next moves along: that is a [guess]. */
@@ -231,7 +210,7 @@ function missing(wanted: Lying[], now: Lying[]): Lying[] {
   });
 }
 
-function otherwise(track: number, now: Lying[], pieces: Lying[], { say }: Scale): string {
+function otherwise(track: number, now: Lying[], pieces: Lying[]): string {
   const on = now.filter((one) => (one.track ?? 0) === track), should = stretches(pieces).get(track) ?? [];
-  return `On ${track ? `track ${track}` : 'a track without a number'} ${on.length === 1 ? 'lies' : 'lie'} ${on.length ? listed(on) : 'nothing'}, and there should be ${should.length ? `something from ${should.slice(0, 6).map(([from, to]) => `${placeText(say(from))} to ${placeText(say(to))}`).join(', and from ')}` : 'nothing'}.`;
+  return `On ${track ? `track ${track}` : 'a track without a number'} ${on.length === 1 ? 'lies' : 'lie'} ${on.length ? listed(on) : 'nothing'}, and there should be ${should.length ? `something from ${should.slice(0, 6).map(([from, to]) => `${placeText(placeAt(from))} to ${placeText(placeAt(to))}`).join(', and from ')}` : 'nothing'}.`;
 }

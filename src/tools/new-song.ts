@@ -73,7 +73,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
   told(saved: Saved): void;
   /** Makes this the one selected track. */
   select(which: Which): Promise<Change<Track>>;
-  /** Hears what Logic has put into the song. Whether logic_remove_part can take all of that away again. */
+  /** Hears what Logic has put into the song. Whether logic_remove_track can take all of that away again. */
   cameWith?(tracks: Track[], regions: Region[] | undefined): boolean;
 }): Tool {
   const stage = { ui, clock, disk: shelf };
@@ -223,7 +223,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     return [
       `Made ${quoted(name, 100)}: an empty song at ${given}${breathes}, ${breathes ? 'and' : 'with'} ${marks}. It is open in Logic and saved as ${quoted(song, 300)}, and that file says the same.`,
       ...(from === undefined ? [] : [`All of that is from ${quoted(from, 300)}.${left}`]),
-      tracks?.length ? `Logic has put ${tracks.join(', ')} into it, with one note that nobody can hear. ${trouble || seat} ${goes ? 'Once there is another track, logic_remove_part takes that one away.' : 'The person can delete that track once there are others.'}` : "What tracks Logic has put into it couldn't be read; logic_session shows them.",
+      tracks?.length ? `Logic has put ${tracks.join(', ')} into it, with one note that nobody can hear. ${trouble || seat} ${goes ? 'Once there is another track, logic_remove_track takes that one away.' : 'The person can delete that track once there are others.'}` : "What tracks Logic has put into it couldn't be read; logic_session shows them.",
       ...(closed ? [closed.trim()] : []),
     ].join('\n');
   };

@@ -8,7 +8,7 @@ import { canAddEffects } from './tools/effect.js';
 import { canImportAudio } from './tools/import-audio.js';
 import { canSetLocators } from './tools/locators.js';
 import { canLay } from './tools/open-patina.js';
-import { canRemove } from './tools/remove-part.js';
+import { canRemove } from './tools/remove-track.js';
 import { canReplace } from './tools/replace.js';
 import { canSelect } from './tools/select.js';
 import { canCutSections } from './tools/section.js';
@@ -27,7 +27,7 @@ const ALL: [there: (ui: UiWire) => boolean, says: string][] = [
   [canSend, "logic_send, one room or echo for several tracks: the person can choose a bus in an empty Sends slot of each track's channel strip."],
   [(ui) => !!ui.events, "logic_read_part: the person can read the notes to you from Logic's Event List."],
   [canReplace, 'Writing some bars of a part anew: the person can change notes in the Piano Roll.'],
-  [canRemove, 'logic_remove_part: the person can delete a region or a track that you have made.'],
+  [canRemove, 'logic_remove_track: the person can delete a region or a track that you have made.'],
   [canImportAudio, 'logic_import_audio: the person can bring in a sound file with File > Import > Audio File… in Logic.'],
   [canLay, 'logic_open_patina_song: you can build such a song track by track, with logic_sound and logic_write_part.'],
   [(ui) => !!ui.more, "logic_do, for Logic's other menu commands: the person can choose them in the menus."],

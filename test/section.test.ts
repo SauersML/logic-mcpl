@@ -22,7 +22,7 @@ async function setUp(prepare?: (logic: SimLogic) => void) {
     ...song,
     section: (args: object, ...during: [ms: number, what: () => void][]) => {
       for (const [ms, what] of during) logic.clock.after(ms, what);
-      return ask('logic_section', { left: 5, right: 9, ...args });
+      return ask('logic_section', { bars: '5-8', ...args });
     },
     /** Each track with its regions, by their first and last bar, and with the bars in which its notes begin. */
     lie: () => logic.tracks.filter(({ regions }) => regions).map(({ name, regions, notes }) => `${name}: ${[...regions!].sort((a, b) => a.bar - b.bar).map((one) => `${one.name} ${one.bar}-${one.bar + one.bars - 1}`).join(', ')}; ${notes.map((note) => note.at / BAR + 1).sort((a, b) => a - b).join(' ')}`),
@@ -58,7 +58,7 @@ test('regions that were brought in go along with their notes, and one bar is cal
     Object.assign(drums!, { notes: laid, regions: undefined });
     logic.scores.push({ name: 'Beat', bar: 9, bars: 4, on: drums!, laid });
   });
-  assert.match(await section({ do: 'cut', left: 10, right: 11 }), /^Cut out of .*: bar 10, on all tracks\. What was at bar 11 is at bar 10 now\. Gone in part: "C" on track 1 .*, "Line" on track 2 .*, "Beat" on track 3 \(9 bars to 13 bars\)\./);
+  assert.match(await section({ do: 'cut', bars: '10' }), /^Cut out of .*: bar 10, on all tracks\. What was at bar 11 is at bar 10 now\. Gone in part: "C" on track 1 .*, "Line" on track 2 .*, "Beat" on track 3 \(9 bars to 13 bars\)\./);
   assert.deepEqual(logic.scores.map(({ name, bar, bars }) => [name, bar, bars]), [['Beat', 9, 1], ['Beat', 10, 2]]);
   assert.deepEqual(logic.tracks[2]!.notes.map((note) => note.at / BAR + 1), [9, 10]);
   assert.equal(lie().length, 2);
@@ -79,24 +79,16 @@ test('Logic is asked to select nothing only if something is selected', async () 
 test('without a command it only says what lies there', async () => {
   const { logic, section, lie, hangUp } = await setUp();
   assert.match(await section({}), /^In bars 5-8 of .* Logic shows 2 regions on 2 tracks\. Whole: "B" on track 1 \(5 bars to 9 bars\)\. Only in part, so that it would be cut through: "Line" on track 2 \(1 bar to 13 bars\)\. Later begin 2 more\. Nothing was changed\.$/);
-  assert.match(await section({ left: 40, right: 41 }), /^In bar 40 of .* Logic shows no region\. None begins later\. Nothing was changed\.$/);
+  assert.match(await section({ bars: '40' }), /^In bar 40 of .* Logic shows no region\. None begins later\. Nothing was changed\.$/);
   assert.deepEqual([lie(), logic.cycle], [ALL, { on: false, from: 0, to: 2 * BAR }]);
-  await hangUp();
-});
-
-test('a section can begin at a beat, once somebody has said how long a bar is', async () => {
-  const { logic, section, lie, hangUp } = await setUp();
-  assert.match(await section({ do: 'cut', left: 4, leftBeat: 3 }), /^Logic hasn't told which time signature the song has, .* Give it as time, like "4\/4"\. If you don't know it, ask the person\. Nothing was done\.$/);
-  assert.deepEqual(lie(), ALL);
-  assert.match(await section({ do: 'cut', left: 4, leftBeat: 3, time: '4/4' }), /^Cut out of .*: the section from "4 3 1 1" to bar 9, on all tracks\. What was at bar 9 is at "4 3 1 1" now\. Gone whole: "B" on track 1 .*\. Gone in part: "A" on track 1 \(1 bar to 5 bars\), "Line" on track 2 /);
-  assert.deepEqual(logic.tracks[0]!.regions!.map(({ name, bar, bars }) => [name, bar, bars]), [['A', 1, 3.5], ['C', 4.5, 4]]);
   await hangUp();
 });
 
 test('nothing is done if it makes no sense, or if something is in the way', async () => {
   const cases: [args: object, why: RegExp, prepare?: (logic: SimLogic) => void][] = [
-    [{ do: 'cut', left: 9, right: 9 }, /^A section has to begin before it ends, and bar 9 doesn't come before bar 9\. /],
-    [{ do: 'insert', left: 13, right: 17 }, /^Everything that Logic shows of .* would lie just as before, so nobody could see whether it worked\. /],
+    [{ do: 'cut', bars: '9-8' }, /^Bars 9 to 8 make no sense; the first bar is 1\. /],
+    [{ do: 'cut', bars: '990-999' }, /^Bar 998 is the last one that this can reach\. /],
+    [{ do: 'insert', bars: '13-16' }, /^Everything that Logic shows of .* would lie just as before, so nobody could see whether it worked\. /],
     [{ do: 'cut' }, /^Logic is playing; stop it with logic_transport first\. /, (logic) => logic.play()],
     [{ do: 'cut' }, /^A dialog is open in Logic, and only the person can answer it: "Save\?"\. /, (logic) => { logic.front.dialog = 'Save?'; }],
     [{ do: 'cut' }, /^An editor is open below the tracks, such as the Piano Roll\. Edit > Cut\/Insert Time could take what is selected in it\. Close it first\. /, (logic) => logic.pane('Editors', true)],

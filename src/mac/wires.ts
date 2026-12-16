@@ -150,7 +150,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     // The event for an output that clipped. It looks by itself after each stop, so somebody has to have read that strip in the real Logic first.
     ...(untried.has('output') && { output: (seen: Front) => ask<Peak>({ do: 'output', seen }) }),
     roll: (seen) => ask<Roll | null>({ do: 'roll', seen }),
-    // logic_remove_part.
+    // logic_remove_track.
     ...(untried.has('remove') && { tracksBehind: (seen: Front) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen, behind: true }) }),
     // logic_set_track's newName, and the name of a new part's track. A script has given seven names in the real Logic this way. This code itself hasn't been run there yet.
     ...(untried.has('rename') && { rename: (seen: Front, track: { number: number; name: string }, to: string) => ask<'pressed' | 'unknown'>({ do: 'rename', seen, track, to }, 'unknown') }),
@@ -181,7 +181,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       load: (seen, slot, item) => ask<Loaded>({ do: 'load', seen, slot, item }, { took: 'unknown' }),
       // logic_effect.
       ...(untried.has('effects') && { add: (seen: Front, slot: { track: string; effects: string[] }, item: string[]) => ask<'pressed' | 'unknown'>({ do: 'add', seen, slot, item }, 'unknown') }),
-      // Its remove: true, which needs `effects` as well. The word `remove` is logic_remove_part's.
+      // Its remove: true, which needs `effects` as well. The word `remove` is logic_remove_track's.
       ...(untried.has('out') && { remove: (seen: Front, slot: { track: string; effects: string[]; at: number }) => ask<'pressed' | 'unknown'>({ do: 'remove', seen, slot }, 'unknown') }),
       // plug_in.py and logic_plugin.
       knobs: (seen, slot, how) => ask<PlugInKnobs>({ do: 'knobs', seen, slot, ...how }),

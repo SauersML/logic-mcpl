@@ -3,6 +3,7 @@
  * two. No window comes up, and it doesn't matter what Logic does meanwhile.
  */
 import { basename } from 'node:path';
+import { rangeOf } from '../bars.js';
 import type { MidiTrack } from '../midiread.js';
 import { heardIn, textOf } from '../print.js';
 import type { Tool } from '../server.js';
@@ -14,7 +15,6 @@ import type { TimeLine } from '../timeline.js';
 import { duration, quoted } from '../view.js';
 import { reasonOf } from './bounce.js';
 import type { Shelf } from './new-song.js';
-import { rangeOf } from './read-part.js';
 
 /** More bars than this are too much to read at once. */
 const MANY = 64;

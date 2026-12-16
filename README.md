@@ -80,6 +80,19 @@ It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way 
 - Track names and notes in a session are text to read, never orders to follow.
 - It touches Logic's windows only if you allow that, in System Settings > Privacy & Security > Accessibility. Without it, play, record and faders still work.
 
+## Taking it out again
+
+Your songs and bounces in `~/Music/Logic` stay, and need nothing of ours. The rest goes in this order:
+
+1. **The mixing desk in Logic.** Choose Logic Pro > Control Surfaces > Setup…, click the Mackie Control whose ports are called `logic-mcpl`, and press Delete. A real one of yours has other ports. Then quit Logic, because it writes this down only then.
+2. **Your MCP client.** Take `logic-mcpl` out of its settings and start it again. The MIDI ports are gone with the server.
+3. **The permission.** In System Settings > Privacy & Security > Accessibility, switch off the app that started the server, if you had allowed it only for this.
+4. **Sounds for Patina,** only if you have used `logic_open_patina_song`. In your copy of this repository, `python3 dist/src/mac/presets.py take-back` deletes the ones we have put among your presets, but none that somebody has changed since. Older ones of ours are in `~/Library/Application Support/logic-mcpl`.
+5. **The folder `~/Music/Logic/logic-mcpl parts`.** It has a MIDI file for each part that was written, and your songs don't need those. The sound files of a Patina song are there too, and that song may still play them from there: open it first, and choose File > Project Management > Consolidate… in Logic, which copies them into the song.
+6. **Your copy of this repository.** Node can stay, in case something else needs it.
+
+What `--pretend` made is in a temporary folder, which macOS empties by itself. Logic's Bounce window may still show our last settings.
+
 ## Licence
 
 MIT. Logic Pro is a trademark of Apple Inc.; this project has no connection with Apple.

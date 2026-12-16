@@ -1,3 +1,4 @@
+import { rangeOf } from '../bars.js';
 import { BEND } from '../curves.js';
 import { canList, lyingOn, notesOn } from '../event-list.js';
 import type { Listing } from '../event-list.js';
@@ -97,14 +98,6 @@ export function readPartTool(ui: Listing, clock: Clock, session: () => Session, 
       return [`${called}, ${barsOf(from, to)}: ${heard.notes.length}${more} ${(more ? track : heard).notes.length === 1 ? 'note' : 'notes'}.${!asked && (last > to || !whole) ? ` There is more up to bar ${ends}.` : ''}`, '', text, ...(said.length ? ['', ...said.map((line) => `- ${line}`)] : [])].join('\n');
     }),
   };
-}
-
-export function rangeOf(bars: string): { from: number; to: number } {
-  const said = /^\s*(?:bars?\s*)?(\d+)(?:\s*(?:-|–|to)\s*(\d+))?\s*$/i.exec(bars);
-  if (!said) throw new Error(`bars: ${quoted(bars, 40)} can't be read. Write it like "9-16", or "9" for one bar. Nothing was done.`);
-  const [from, to] = [Number(said[1]), Number(said[2] ?? said[1])];
-  if (from < 1 || to < from) throw new Error(`Bars ${from}-${to} make no sense; the first bar is 1. Nothing was done.`);
-  return { from, to };
 }
 
 /** A note just before the bar line is the next bar's. */
