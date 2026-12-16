@@ -1,5 +1,5 @@
 """Sounds for Patina Test, put into a folder of this test's own and taken back. mac.test.ts runs this; it needs no Mac."""
-import json, os, plistlib, sys, tempfile, unittest
+import json, plistlib, sys, tempfile, unittest
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -151,10 +151,15 @@ class Sounds(unittest.TestCase):
         self.assertEqual(presets.PLACE.relative_to(Path.home()).as_posix(), "Library/Audio/Presets/Sauers/Patina Test")
         self.assertEqual(presets.OLDER.relative_to(Path.home()).as_posix(), "Library/Application Support/logic-mcpl/older sounds")
 
-    @unittest.skipIf(os.geteuid() == 0, "root may write everywhere")
     def test_a_disk_that_refuses_is_a_reason_and_no_mistake_of_ours(self):
         (self.root / "Presets").chmod(0o555)
         self.addCleanup((self.root / "Presets").chmod, 0o755)
+        try:
+            (self.root / "Presets/may we").mkdir()
+        except PermissionError:
+            pass
+        else:  # as root, and in some containers under any name
+            self.skipTest("here we may write everywhere")
         with self.assertRaisesRegex(Refused, "^Clocks pad.aupreset can't be put into .*Patina Test .Permission denied.$"):
             presets.offer(str(self.pad), "Patina Test", ["logic-mcpl"], self.place, self.older)
 
