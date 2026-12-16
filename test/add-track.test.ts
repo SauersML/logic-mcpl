@@ -185,12 +185,14 @@ const UNSEEN = " Vertical Auto Zoom was pressed once, and it can't be seen wheth
 
 test('a press that can\'t be seen is told, whether it did something or not', async () => {
   const blind = low(8), { views } = blind.wires.ui; // from the press on nobody can tell what the button says
+  blind.logic.select(blind.logic.tracks.at(-1)!);
   blind.wires.ui.views = async (seen) => (blind.zooms.length ? {} : views!(seen));
   const said = String(await blind.add());
   assert.match(said, /^Track 9 "Inst 9" is new and empty, and selected\./);
   assert.ok(said.endsWith(`moved down by one.${UNSEEN}`), said);
 
   const dead = low(8);
+  dead.logic.select(dead.logic.tracks.at(-1)!);
   dead.wires.ui.pane = async () => {
     dead.zooms.push(true);
     return 'unknown';

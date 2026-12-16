@@ -77,18 +77,26 @@ export async function openPane({ ui, clock }: { ui: UiWire; clock: Clock }, home
   };
 }
 
+/** The song in which that button was pressed and nobody could see what came of it. The tools share the wire, and some call each other. */
+const pressedUnseen = new WeakMap<UiWire, Front>();
+
 /**
  * Has Logic keep all tracks in sight from now on, if it doesn't yet: those out of
  * sight it doesn't even list [measured]. If it pressed something, it returns what
- * to say about that. If nobody can tell whether it is on, nothing is pressed.
+ * to say about that. If nobody can tell whether it is on, nothing is pressed, and
+ * after a press that couldn't be seen it isn't pressed again in the same song.
  */
 async function keepInSight({ ui, clock }: { ui: UiWire; clock: Clock }, front: Front): Promise<string | undefined> {
   const { views, pane } = ui, zoom = 'Vertical Auto Zoom';
   if (!views || !pane) return undefined;
   const on = async (now: Front) => (await views(now).catch(() => undefined))?.[zoom];
-  if (await on(front) !== false) return undefined;
+  const is = await on(front), before = pressedUnseen.get(ui);
+  if (is) pressedUnseen.delete(ui);
+  if (is !== false || (before && sameProject(before, front))) return undefined;
   if (await pane(front, zoom, true).catch(() => undefined) === undefined) return undefined; // whoever called looks what is in the way
-  return await until(clock, MOVES_MS, undefined, async () => (await on(await ui.front()) || undefined)) ? IN_SIGHT : UNSEEN;
+  if (await until(clock, MOVES_MS, undefined, async () => (await on(await ui.front()) || undefined))) return IN_SIGHT;
+  pressedUnseen.set(ui, front);
+  return UNSEEN;
 }
 
 /** Whether some tracks are out of sight, or may be: below the last one, or above the first if someone has scrolled down. */
@@ -98,8 +106,8 @@ export const hides = (list: List): boolean => !!list.more || outOfSight(list) !=
  * Before `added` more tracks come: has Logic keep all tracks in sight, if some
  * aren't now or may not be then. If something was pressed for that, it returns
  * the sentence for the answer; the front and the list from before don't count
- * any more then, and in the same call nobody should ask for room again. Nobody
- * can see into a closed stack, so with one nothing is pressed.
+ * any more then. Nobody can see into a closed stack, so with one nothing is
+ * pressed.
  */
 export async function makeRoom({ ui, clock }: { ui: UiWire; clock: Clock }, front: Front, list: List, added: number, cancelled: AbortSignal): Promise<string | undefined> {
   if (cancelled.aborted || !list.all || list.shut?.length || (!hides(list) && list.tracks.length + added <= FIT)) return undefined;

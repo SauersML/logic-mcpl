@@ -88,7 +88,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
   /** Our own older sounds that had to make room in this call. */
   let replaced: string[] = [];
 
-  /** What to say about the button that keeps all tracks in sight, once this call has pressed it. It does that only once. */
+  /** What to say about the button that keeps all tracks in sight, once this call has pressed it. */
   let zoomed = '';
 
   /** logic_automate shows automation, and the person is to see its lines at the end. Before each look at the regions it has to go. */
@@ -110,7 +110,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     await calm(home, cancelled);
     await aside.hide();
     let front = await calm(home, cancelled), list = await ui.tracks(front);
-    const pressed = zoomed ? undefined : await makeRoom({ ui, clock }, front, list, STEP, cancelled);
+    const pressed = await makeRoom({ ui, clock }, front, list, STEP, cancelled);
     if (pressed) {
       zoomed = pressed;
       front = await calm(home, cancelled);

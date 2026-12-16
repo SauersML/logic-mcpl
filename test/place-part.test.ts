@@ -169,9 +169,9 @@ test('the eighth part goes in, because Logic is made to keep all tracks in sight
   await hangUp();
 });
 
-test('a press that can\'t be seen is told at the end, and the notes are written all the same', async () => {
+test('a press that can\'t be seen is told at the end, the notes are written all the same, and in that song it isn\'t pressed again', async () => {
   const dead: boolean[] = [];
-  const { write, hangUp, logic, names, pressed } = await low(8, (one) => {
+  const { write, ask, hangUp, logic, names, pressed } = await low(8, (one) => {
     one.sight.height = Infinity; // there is room, only nobody knows
     const ui = one.wires.ui!, { pane } = ui;
     ui.pane = async (seen, which, shown) => {
@@ -184,6 +184,12 @@ test('a press that can\'t be seen is told at the end, and the notes are written 
   assert.match(said, /^6 notes, with pedal, are on track 2 "Piano", bars 5-6/);
   assert.ok(said.endsWith("\n\nVertical Auto Zoom was pressed once, and it can't be seen whether it is on now. The button of that name above the tracks turns it on and off."), said);
   assert.deepEqual([names().length, dead, pressed, logic.sight.fills], [8, [true], [], false]);
+  const next = await ask('logic_write_part', { part: PART, name: 'Ninth' });
+  assert.match(next, /^6 notes, with pedal, are on track 3 "Ninth", bars 5-6/);
+  assert.doesNotMatch(next, /Vertical Auto Zoom/);
+  logic.front.title = 'Symphony - Tracks';
+  await ask('logic_write_part', { part: PART, name: 'Tenth' });
+  assert.deepEqual([names().length, dead], [10, [true, true]], 'another song has a press of its own');
   await hangUp();
 });
 

@@ -216,9 +216,9 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     const also = () => (zoomed ? ` ${zoomed}` : '');
     /** For all that are still to come, so it is pressed before the first of them. Then regions can be seen that were out of sight, and one may be of these files. */
     const roomFor = (rest: string[], song: Front): Room => async (front, list) => {
-      if (zoomed) return false;
-      zoomed = await makeRoom({ ui, clock }, front, list, rest.length, cancelled) ?? '';
-      if (!zoomed) return false;
+      const pressed = await makeRoom({ ui, clock }, front, list, rest.length, cancelled);
+      if (!pressed) return false;
+      zoomed = pressed;
       if (!sameProject(await ui.front(), song)) throw new Error('Another project is in front now');
       await mayGoOn(args, rest);
       return true;
