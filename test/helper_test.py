@@ -420,6 +420,20 @@ class Dialogs(unittest.TestCase):
         self.mac.logic["AXFrontmost"] = False
         self.assertEqual(len(dialog.controls(self.windows)), 1)
 
+    def test_while_someone_types_outside_a_dialog_no_window_is_asked(self):
+        window = song()
+        rename = {"AXRole": "AXTextField", "AXWindow": window}
+        self.mac.logic.update(AXWindows=[window], AXFocusedUIElement=rename)
+        self.refused("Someone is typing", dialog.controls)
+        self.assertNotIn("AXWindows", self.mac.asked)
+        self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXGroup"}
+        self.windows.steady = None
+        self.windows.sleep = lambda seconds: (self.pass_time(seconds), self.mac.logic.update(AXFocusedUIElement=rename))  # while we wait for the windows
+        self.refused("Someone is typing", dialog.controls)
+        self.assertNotIn("AXWindows", self.mac.asked)
+        self.mac.logic["AXFocusedUIElement"] = {"AXHelp": "Logic doesn't say what it is"}
+        self.refused("can't be seen whether", dialog.controls)
+
 
 if __name__ == "__main__":
     unittest.main()

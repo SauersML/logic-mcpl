@@ -3,7 +3,7 @@
 Every order brings the whole dialog as it was read before. It is read again first, and if anything in it is different,
 nothing happens. So a person who changes something meanwhile is never overruled, and what was checked is what is confirmed.
 """
-from windows import NOT_PRESSED, TEXT_FIELDS, Refused, Unread
+from windows import DIALOGS, NOT_PRESSED, TEXT_FIELDS, Refused, Unread
 
 KINDS = ("AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXTextField", "AXComboBox", "AXSlider", "AXStaticText")
 # A save window can show the person's files. Those are nobody's business here.
@@ -92,10 +92,11 @@ def read(windows):
     if mac.screen_locked():
         raise Unread("The screen is locked")
     app = mac.app(pid)
-    field = typing_in(mac, app)  # the keyboard first, as in windows.py
-    windows.wait_until_steady(pid)
+    homes = typing_in(mac, app)  # the keyboard first, as in windows.py
+    if windows.wait_until_steady(pid):  # that took a while
+        homes = typing_in(mac, app)
     dialogs = [dialog for window in get(app, "AXWindows") or [] for dialog in windows.dialogs_in(window)]
-    if field and not any(home and mac.same(home, dialog) for home in (get(field, "AXTopLevelUIElement"), get(field, "AXWindow")) for dialog in dialogs):
+    if homes and not any(mac.same(home, dialog) for home in homes for dialog in dialogs):
         raise Unread("Someone is typing in Logic")
     if not dialogs:
         return None
@@ -115,13 +116,23 @@ def read(windows):
 
 
 def typing_in(mac, app):
-    """The text field that has the keyboard, or None. A save window opens with the cursor in the name."""
+    """The dialog around the text field that has the keyboard, as the field names it; empty if no text field has it. A save
+    window opens with the cursor in the name. Anywhere else someone is typing, and then Logic's windows must not be asked."""
     focused = mac.get(app, "AXFocusedUIElement")
     if not focused:
         if mac.get(app, "AXFrontmost") is False:
-            return None
+            return []
         raise Unread("It can't be seen whether someone is typing in Logic")
-    return focused if mac.get(focused, "AXRole") in TEXT_FIELDS else None
+    role = mac.get(focused, "AXRole")
+    if role is None:
+        raise Unread("It can't be seen whether someone is typing in Logic")
+    if role not in TEXT_FIELDS:
+        return []
+    homes = [home for home in (mac.get(focused, "AXTopLevelUIElement"), mac.get(focused, "AXWindow")) if home]
+    homes = [home for home in homes if mac.get(home, "AXRole") == "AXSheet" or mac.get(home, "AXModal") or mac.get(home, "AXSubrole") in DIALOGS]
+    if not homes:
+        raise Unread("Someone is typing in Logic")
+    return homes
 
 
 def described(get, element, role):
