@@ -100,6 +100,10 @@ const KIT = /\b(?:drum ?)?kits?\b|\bdrum ?sets?\b|(?<!\b(?:steel|hand|frame|skin
 const DRUMS = ['kick', 'snare', 'hi-hat', 'cymbal', 'tom'];
 /** The one with hammers and strings, which "piano" alone means, too. */
 const PIANO = /^(?!.*\b(?:electr\w*|e[- ]?pianos?|stage|synth\w*|fm|digital|toy|rhodes|wurl\w*|suitcase)\b).*\bpianos?\b/i;
+/** Strings under a bow, one or many. Whoever names a synthesizer, or strings that are plucked, gets what the search finds. */
+const BOWED = /^(?!.*\b(?:synth\w*|machines?|analog\w*|retro|mellotron|pads?|bells?|pluck\w*|pizz\w*|nylon|steel|guitars?|bass|harps?|pianos?)\b).*\b(?:strings?|cellos?)\b/i;
+/** How many play, and not what it is like. These words are so rare here that with one of them nothing else would count. */
+const SECTION = new Set(['ensemble', 'section', 'orchestra', 'orchestral', 'quartet', 'quintet', 'trio']);
 /** Asked for often, and nothing of the kind comes without a download. */
 const KIN: { wish: RegExp; near: string }[] = [
   { wish: /\b(?:clarinet|oboe|bassoon|recorder|piccolo|saxophone|sax)s?\b/i, near: 'blown flute' },
@@ -125,7 +129,7 @@ export interface Nearest {
  */
 export function nearestTo(ready: Sound[], wish: string, found: Hit[], count: number): Nearest | undefined {
   const isOne = (said: string) => ({ unmet }: Hit) => !split(said).some((word) => unmet.includes(word));
-  const before = (first: Hit[], said: string) => [...first, ...found.filter(isOne(said)).filter(({ sound }) => !first.some((hit) => hit.sound === sound))].slice(0, count);
+  const before = (first: Hit[], said: string, rest = found) => [...first, ...rest.filter(isOne(said)).filter(({ sound }) => !first.some((hit) => hit.sound === sound))].slice(0, count);
 
   const kit = KIT.exec(wish)?.[0];
   if (kit !== undefined && !ready.some(({ name }) => split(name).includes('kit'))) {
@@ -146,6 +150,20 @@ export function nearestTo(ready: Sound[], wish: string, found: Hit[], count: num
   if (PIANO.test(wish) && !ready.some(({ place }) => place.includes('Acoustic Piano'))) {
     const grands = ['hybrid grand', 'electric grand'].flatMap((name) => findSounds(ready, name, 1)).filter(({ unmet }) => !unmet.length);
     return { says: 'No acoustic piano is ready. Nearest by name:', hits: before(grands, 'piano'), away: /\bacoustic\b/i.test(wish) ? wish : `acoustic ${wish}` };
+  }
+  if (BOWED.test(wish) && !ready.some(({ place }) => place.includes('Studio Strings') || place.includes('Orchestral') && place.includes('Strings'))) {
+    const one = /\bcellos?\b/i.test(wish) ? 'cello' : 'string', how = split(wish).filter((word) => word && word !== one && !EMPTY.has(word) && !SECTION.has(word));
+    const solo = findSounds(ready, 'solo bowed', ready.length).filter(({ unmet }) => !unmet.length).slice(0, 2);
+    const isSolo = ({ sound }: Hit) => Number(solo.some((hit) => hit.sound === sound)), rest = findSounds(ready, [...how, one].join(' '), count);
+    if (solo.length) {
+      // What is all that was asked for comes first. "Strings" alone is true of every synth string, and the bowed ones aren't called that.
+      const fits = one === 'cello' || how.length ? rest.filter(({ unmet }) => !unmet.length).sort((a, b) => isSolo(b) - isSolo(a)).slice(0, Math.max(1, count - solo.length)) : [];
+      const others = solo.filter(({ sound }) => !fits.some((hit) => hit.sound === sound)).map(({ sound, score }) => {
+        const known = split([...sound.place, sound.name, ...sound.words].join(' '));
+        return { sound, score, unmet: [...how, ...one === 'cello' ? [one] : []].filter((word) => !known.includes(word)) };
+      });
+      return { says: 'By their names, none that is ready is a recording of strings. Nearest are bowed ones and synth strings:', hits: before([...fits, ...others], one, rest), away: `studio ${one}` };
+    }
   }
   const kin = KIN.find((one) => one.wish.test(wish)), said = kin?.wish.exec(wish)?.[0];
   if (!kin || said === undefined || found.some(isOne(said))) return undefined;
