@@ -89,20 +89,3 @@ test('a line of automation has the last word over a volume among the notes', asy
   assert.equal(piano!.volumeDb, -12);
   await hangUp();
 });
-
-test('with "No Overlap" a part on top cuts the end off the one below, and the answer doesn\'t call that done', async () => {
-  const { logic, write, lies, has, hangUp } = await studio();
-  logic.drag = 'No Overlap';
-  assert.match(await write('3 | C3 E3 G3 . |\n4 | C3 . . . |', { onTop: true }), /^Logic has changed what was there before: "Melody", bars 1-4\. The notes are in the song: .*bars 3-4.*\. Edit > Undo in Logic takes them back\.$/);
-  assert.deepEqual([lies(), has()], [['Melody 1-2 on Piano', 'Piano 3-4 on Piano'], 'Strings 0, Piano 6']);
-  assert.equal(await undo(logic), 'Undo Paste');
-  assert.deepEqual([lies(), has()], [['Melody 1-4 on Piano'], 'Strings 0, Piano 4'], 'one step brings the whole melody back');
-  await hangUp();
-});
-
-test('with "Overlap" both stay whole', async () => {
-  const { write, lies, has, hangUp } = await studio();
-  assert.match(await write('3 | C3 E3 G3 . |\n4 | C3 . . . |', { onTop: true }), /^4 notes are on track 2 "Piano", bars 3-4: .*They lie on top of "Melody", bars 1-4, and both sound\./);
-  assert.deepEqual([lies(), has()], [['Melody 1-4 on Piano', 'Piano 3-4 on Piano'], 'Strings 0, Piano 8']);
-  await hangUp();
-});
