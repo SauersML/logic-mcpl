@@ -12,6 +12,14 @@ test('the examples in the notation text all work', () => {
   for (const example of examples) assert.ok(parsePart(example).notes.length || parsePart(example).curves);
 });
 
+test('any number of notes go evenly across a bar, as the text says, and whoever counts wrong hears how', () => {
+  assert.ok(NOTATION.includes('| [C3 E3 G3 B3] |'));
+  for (const [time, each] of [['4/4', 960], ['7/4', 1680]] as const) {
+    assert.deepEqual(short(parsePart(`time ${time}\n5 | [C3 E3 G3 B3] |`)), [60, 64, 67, 71].map((pitch, i) => [i * each, each, pitch, 90]));
+  }
+  assert.throws(() => parsePart('time 7/4\n5 | C3 E3 G3 B3 |'), /has 4 cells, which don't fit 7 beats\. Count again, or put uneven groups in \[ \], the whole bar too: \| \[C3 E3 G3 B3\] \| is four notes evenly across it/);
+});
+
 test('cells share the bar, _ holds over the bar line, and bars are the song\'s', () => {
   const part = parsePart('9 | A1 . . C2 | _ . [D2 E2 F2] G2:110\' |');
   assert.equal(part.from, 9);
