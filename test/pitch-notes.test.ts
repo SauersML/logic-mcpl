@@ -113,7 +113,7 @@ test('a file that looks different is not believed', () => {
   no(with_(region(2, 0, 0), note(0, 1, 200)), /a pitch that can't be/);
   no(with_(region(2, 0, 0), note(0, 1, NaN)), /a pitch that can't be/);
   no(with_(region(2, 0, 0), note(0, 1, 60, { shift: Infinity })), /a pitch that can't be/);
-  no(song(...DESK, ...TAKES, HERON, arrangement(8, ...Array.from({ length: 10 }, () => region(2, 0, 0)))), /two arrangements of the same length/);
+  no(song(...DESK, ...TAKES, HERON, arrangement(8, ...Array.from({ length: 11 }, () => region(2, 0, 0)))), /two arrangements of the same length/);
 });
 
 test('a track has no name if two channels share its number', () => {
@@ -136,7 +136,7 @@ test('a mark without a pitch is no note, and a name that is no text is none', ()
 const CALLED = ['Heron', 'Kazoo'];
 const seen = (names: string[], allTracksSeen = true): Session => ({ transport: {}, allTracksSeen, tracks: names.map((name, i): Track => ({ number: i + 1, name })) });
 
-function reader(data: Buffer, { names = CALLED, all = true, rate = RATE as number | undefined, project = '/Music/Logic/Choir.logicx/' as string | null, written = () => 1000 } = {}) {
+function reader(data: Buffer, { names = CALLED, all = true, rate = RATE as number | null, project = '/Music/Logic/Choir.logicx/' as string | null, written = (): number => 1000 } = {}) {
   const disk: PitchDisk = {
     times: async () => ({ born: 0, written: written() }), now: () => 61_000,
     pitchNotes: async () => ({ tracks: pitchTracksIn(data), line: timeLineIn(data, () => undefined), ...(rate && { rate }) }),
@@ -215,7 +215,7 @@ test("what isn't known for certain is no answer", async () => {
   await assert.rejects(reader(CHOIR, { written: () => 0 })({}), /nobody can tell when that was saved/);
   let writes = 0;
   await assert.rejects(reader(CHOIR, { written: () => ++writes })({}), /Logic was just writing it\. Ask again/);
-  await assert.rejects(reader(CHOIR, { rate: undefined })({}), /^Error: Where the Flex Pitch notes are can't be told: the sample rate can't be read/);
+  await assert.rejects(reader(CHOIR, { rate: null })({}), /^Error: Where the Flex Pitch notes are can't be told: the sample rate can't be read/);
   await assert.rejects(reader(song(HERON, ...DESK, ...TAKES))({}), /the tempo and time signature can't be read/);
 });
 
@@ -238,6 +238,7 @@ test('it is offered where songs can be read, and only there', async () => {
     Object.assign(songs, { pitchNotes: async () => ({ tracks: pitchTracksIn(CHOIR), line: timeLineIn(CHOIR, () => undefined), rate: RATE }) });
   });
   assert.ok((await offered()).includes('logic_pitch_notes'));
+  await ask('logic_session');
   assert.match(await ask('logic_pitch_notes', { track: 1, name: 'Heron' }), /this song has never been saved under a name of its own/);
   await hangUp();
 });
