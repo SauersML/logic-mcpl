@@ -11,7 +11,7 @@ import type { Answer, Tool } from '../server.js';
 import { isSong } from '../songs.js';
 import type { OurSongs, SongDisk } from '../songs.js';
 import { outOfSight } from '../tracklist.js';
-import { decibels, panned, quoted } from '../view.js';
+import { decibels, duration, panned, quoted } from '../view.js';
 import type { Clock, Front, UiWire } from '../wires.js';
 import { addTrack, notNow } from './add-track.js';
 import type { Saw } from './add-track.js';
@@ -55,8 +55,8 @@ export interface Means {
 
 /** A track in Logic's list. */
 interface Seat { number: number; name: string }
-/** A track of ours as it is now. `fresh`: this call has made it, or finished it. */
-interface Laid { number: number; said: string; fresh: boolean }
+/** A track of ours as it is now. `fresh`: this call has made it, or finished it. `whole`: a later call has nothing to do on it. */
+interface Laid extends Seat { said: string; fresh: boolean; whole: boolean }
 
 /**
  * Lays a whole Patina song out in Logic. It is made of the other tools: this
@@ -71,6 +71,9 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
 
   /** Lines of ours that stopped halfway, and what there was to say about it. If that call was cut off, nobody has heard it. */
   const halves = new Map<string, { said: string; heard: boolean }>();
+
+  /** What is whole, by song and by its name in Patina, and what there was to say about it then. */
+  const finished = new Map<string, Map<string, Laid & { at: number }>>();
 
   /** Our own older sounds that had to make room in this call. */
   let replaced: string[] = [];
@@ -110,7 +113,7 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
     const begin = (at: { number: number; name?: string }) => { begun = { home, track: track.name, ...at }; };
 
     // Where is it, or where does it go?
-    const titles = isPlayed(track) ? namesOf(track) : [basename(track.audio, extname(track.audio))];
+    const titles = titlesOf(track);
     const { tracks, holding } = await now();
     const mine = tracks.filter(({ number, name }) => namesOf(track).includes(name) || holding(titles).includes(number));
     const half = begun?.home === home && begun.track === track.name ? begun : undefined;
@@ -147,6 +150,7 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
     const levels = ({ number, name }: Seat) => use('logic_set_track', { track: number, name, volumeDb: onFader(track.volumeDb), pan: track.pan }, cancelled);
     let setting: string | undefined, notes: string | undefined;
     const drawn: Lane[] = [], kept: Lane[] = [], left: string[] = [], without: string[] = [], again: string[] = [];
+    const keyOf = (lane: Lane) => JSON.stringify([home, track.name, lane.on, lane.knob]);
     if (isPlayed(track)) {
       if (!full) {
         const { makerName, name: plugIn } = track.plugIn, { place, older } = await ui.offer(track.sound, track.plugIn, song.name);
@@ -169,7 +173,7 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
         }
         await use('logic_transport', { action: 'to start' }, cancelled); // logic_automate goes back there, and then its fader says how the song begins
         const line = { track: seat.number, name: seat.name, what: lane.knob, ...(!lane.on && { plugin: track.plugIn.name }), curve: lineText(withinReach(lane), song.frame.time), ...(lane.points.length > SHORT && { canWait: true }) };
-        const call = `logic_automate ${JSON.stringify(line)}`, key = JSON.stringify([home, track.name, lane.on, lane.knob]);
+        const call = `logic_automate ${JSON.stringify(line)}`, key = keyOf(lane);
         try {
           await use('logic_automate', line, cancelled);
           drawn.push(lane);
@@ -205,7 +209,7 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
     const { instrument, effects } = await ui.strip.look(await calm(home, cancelled));
     await aside.hide();
     const picture = await lookAt(seat, { ...inWords(drawn, song), ...(fresh && !kept.length && !drawn.length && { lines: [] }), ...(fresh && !isPlayed(track) && { notes: [] }), effects, ...(instrument && { sound: { instrument, ...(setting !== undefined && { setting }) } }) });
-    return { number: seat.number, fresh, said: [picture, ...remarks(track, seat, instrument, { notes, drawn, kept, left, without, again, fresh })].join('\n') };
+    return { ...seat, fresh, whole: !again.length && !kept.some((lane) => halves.has(keyOf(lane))), said: [picture, ...remarks(track, seat, instrument, { notes, drawn, kept, left, without, again, fresh })].join('\n') };
   };
 
   /** What isn't as in Patina, and what Logic doesn't do of it. It goes below the picture that every tool gives of a track. */
@@ -262,13 +266,27 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
         const minutes = Math.round(wanted.length + minutesFor(corners));
         if (minutes > LONG && !canWait) refuse(`This song takes about ${minutes} minutes, and nobody can use Logic all that time. It can be stopped at any point, and the next call goes on from there. If that is fine, call again with canWait: true`);
         const said = String(await use('logic_new_song', { name: song.name, from: song.midi }, cancelled));
+        finished.delete(home);
         made = said.split('\n').filter((line) => !line.startsWith('All of that is from')).join('\n'); // it says that the notes stay out, and here they come next
       }
+
+      // With something left to do, what is whole is only told as it was then: looking at it takes a while. Whoever asks when all is whole gets it as it is now.
+      const before = finished.get(home) ?? new Map<string, Laid & { at: number }>();
+      finished.set(home, before);
+      const goesOn = before.size > 0 && wanted.some(({ name }) => !before.has(name));
+      const there = goesOn ? await survey(home, cancelled).catch(() => undefined) : undefined; // if that fails, the next track says why
+      const asBefore = (track: PatinaTrack): Laid | undefined => {
+        const one = before.get(track.name);
+        if (!one || !there?.tracks.some(({ number, name }) => number === one.number && name === one.name) || !there.holding(titlesOf(track)).includes(one.number)) return undefined;
+        return { ...one, fresh: false, said: `${one.said}\n  as it was ${duration(clock.now() - one.at)} ago, when it was finished; not looked at since` };
+      };
 
       const done: Laid[] = [];
       for (const track of wanted) {
         try {
-          done.push(await lay(track, song, home, cancelled));
+          const same = asBefore(track), laid = same ?? await lay(track, song, home, cancelled);
+          done.push(laid);
+          if (!same && laid.whole) before.set(track.name, { ...laid, at: clock.now() });
         } catch (error) {
           const names = (some: PatinaTrack[]) => some.map(({ name }) => quoted(name, 60)).join(', ');
           const [ready, later] = [wanted.slice(0, done.length), wanted.slice(done.length + 1)], why = reasonOf(error);
@@ -293,6 +311,9 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
 
 /** What it may be called in Logic. */
 const namesOf = (track: PatinaTrack): string[] => [track.name, ...(isPlayed(track) ? [basename(track.sound, extname(track.sound))] : [])];
+
+/** What its region may be called in Logic. */
+const titlesOf = (track: PatinaTrack): string[] => (isPlayed(track) ? namesOf(track) : [basename(track.audio, extname(track.audio))]);
 
 const onFader = (db: number) => Math.min(HIGHEST, Math.max(LOWEST, db));
 
