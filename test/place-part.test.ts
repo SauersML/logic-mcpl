@@ -373,27 +373,27 @@ function atThatMoment(logic: SimLogic, item: string, does: () => void): string[]
   return chosen;
 }
 
-test('the empty track of the import only goes while the list is as it was and nothing else is selected', async () => {
-  for (const [does, why] of [
-    [({ tracks, select }) => select(tracks[2]!), "it isn't the one selected track"],
-    [({ tracks }) => { tracks[3]!.name = 'Mine'; }, "the track list isn't as it was when the notes came in"],
-    [({ tracks }) => { tracks.splice(2, 2, tracks[3]!, tracks[2]!); }, "the track list isn't as it was when the notes came in"],
-  ] as [(logic: { tracks: SimLogic['tracks']; select: SimLogic['select'] }) => void, string][]) {
-    const { write, hangUp, logic, names, scores } = await studio();
-    const chosen = atThatMoment(logic, 'Cut', () => {});
-    const { tracks } = logic.wires.ui!;
-    let done = false;
-    logic.wires.ui!.tracks = async (seen) => {
-      if (!done && chosen.includes('Cut') && !logic.tracks[3]!.notes.length) {
-        done = true;
-        does({ tracks: logic.tracks, select: (track) => logic.select(track) });
-      }
-      return tracks(seen);
-    };
-    assert.equal(await write(), `The empty track was left alone, because ${why}. ${CUT.slice(0, -1)}. That was track 4 "GM Device 1", and it hasn't been deleted from here.`);
-    assert.ok(done && !chosen.includes('Delete Track'));
-    assert.deepEqual([names().length, scores().length], [4, 1]);
-    await hangUp();
+test('if anything about the tracks is different once the notes are cut, no track is deleted, and it says where the empty one is', async () => {
+  const LIST = "the track list isn't as it was when the notes came in";
+  const cases: [string, (logic: SimLogic) => void, string, string, string[]][] = [
+    ['someone moves a track', ({ tracks }) => { tracks.splice(2, 2, tracks[3]!, tracks[2]!); }, LIST, 'is track 3', ['Strings', 'Piano', 'GM Device 1', 'Bass']],
+    ['someone selects another empty one', (logic) => logic.select(logic.tracks[2]!), "it isn't the one selected track", 'is track 4', ['Strings', 'Piano', 'Bass', 'GM Device 1']],
+    ['another empty one stands at its number, and is selected', (logic) => { logic.select(logic.tracks[2]!); logic.addTrack(); logic.selected.name = 'Mine'; }, LIST, 'is track 5', ['Strings', 'Piano', 'Bass', 'Mine', 'GM Device 1']],
+    ['the one at its number has another name', ({ tracks }) => { tracks[3]!.name = 'Mine'; }, LIST, 'came in as track 4', ['Strings', 'Piano', 'Bass', 'Mine']],
+  ];
+  for (const [what, does, why, where, there] of cases) {
+    for (const at of [1, 2]) { // when we look whether they are cut, and right before the press
+      const { write, hangUp, logic, names, scores } = await studio();
+      const chosen = atThatMoment(logic, 'Cut', () => {}), { tracks } = logic.wires.ui!;
+      let looks = 0;
+      logic.wires.ui!.tracks = async (seen) => {
+        if (chosen.includes('Cut') && !logic.tracks.some(({ notes }) => notes.length) && ++looks === at) does(logic);
+        return tracks(seen);
+      };
+      assert.equal(await write(), `The empty track was left alone, because ${why}. ${CUT.slice(0, -1)}. Nothing was deleted: the empty track ${where} "GM Device 1".`, `${what}, ${at}`);
+      assert.deepEqual([names(), scores().length, chosen.filter((item) => /Delete Track|Undo|Paste/.test(item))], [there, 1, []], `${what}, ${at}`);
+      await hangUp();
+    }
   }
 });
 
