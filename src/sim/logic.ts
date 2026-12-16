@@ -71,7 +71,7 @@ export interface Strip {
 }
 
 /** A region with notes. Where it ends is counted in bars of the song. */
-export interface Score { name: string; bar: number; bars: number; on: Strip; held?: HeldMidi; laid?: object[] }
+export interface Score { name: string; bar: number; bars: number; on: Strip; held?: HeldMidi; laid?: (SimNote | Strip['controls'][number])[] }
 
 export interface SimOptions {
   /** Tracks from the top. A bare name is a software instrument. */
@@ -146,6 +146,8 @@ export class SimLogic {
   alsoPicked: Score[] = [];
   /** Where a MIDI file goes: onto a track that Logic makes for it [measured], or onto the selected one, which nobody has seen. */
   midiGoes: 'a track of its own' | 'the selected track' = 'a track of its own';
+  /** The menu "Drag" above the tracks. Which one a new song has is a [guess]; nobody has looked yet. */
+  drag: 'Overlap' | 'No Overlap' = 'Overlap';
   /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
   readonly songs: SimSongs;
 
@@ -189,8 +191,11 @@ export class SimLogic {
   vague = false;
   /** A plug-in's window is in front. Then the Edit menu is short [measured]. */
   plugInFront = false;
-  /** What Undo in the Edit menu would take back. */
-  private step?: { name: string; back(): void };
+  /**
+   * What Undo in the Edit menu would take back, the last one at the end. An import, "Import", and a paste, "Paste", are steps of their
+   * own [measured]. That a cut is one, too, and what each of them brings back, are each a [guess]. New tracks and takes aren't in here yet.
+   */
+  private steps: { name: string; back(): void }[] = [];
   /** Menu items that do nothing although they were pressed, by their path. With "rename", a new name doesn't come either. */
   readonly deaf = new Set<string>();
   private closed = false;
@@ -231,6 +236,7 @@ export class SimLogic {
       // Each has a region: the one of our own file is "Notes", from bar 1 to 2 [measured]. In a file from elsewhere it is another name [guess].
       this.audio.splice(0, Infinity, ...song ? this.tracks.map((on) => ({ name: 'Notes', bar: 1, bars: 1, on })) : []);
       this.scores = [];
+      this.steps = []; // "Can’t Undo" [measured in a new song]
       this.place = 0;
       this.show();
     });
@@ -716,14 +722,35 @@ export class SimLogic {
     this.timeShown = true;
     this.peaks.clear(); // they begin again with each start (seen in Logic 13)
     this.ticking?.();
+    let heard = from - 1;
     const tick = () => {
       if (this.running === 'stopped') return;
-      this.automation.follow(this.tracks, this.position);
+      const now = this.position;
+      if (now < heard) heard = this.cycle.from - 1; // round again
+      this.obey(heard, now);
+      heard = now;
+      this.automation.follow(this.tracks, now);
       this.hear();
       this.show();
       this.ticking = this.clock.after(50, tick); // how often the time display moves: [guess]
     };
     tick();
+  }
+
+  /**
+   * Controller 7 of a region moves its track's fader, and the fader stays there: it was at 0.0 dB before a region with a 100 in it was
+   * pasted and played, and at +1.8 dB afterwards [measured in 13.0.1]. That it was the playing, the rest of the scale (it goes through
+   * this point and through +6 dB at the top), the same for controller 10 and the pan, and that a line of automation has the last word,
+   * are each a [guess].
+   */
+  private obey(after: number, until: number): void {
+    for (const track of this.tracks) {
+      const passed = track.controls.filter(({ at, bytes: [status = 0] }) => (status & 0xf0) === 0xb0 && at > after && at <= until);
+      for (const { bytes: [, number, value = 0] } of passed.sort((one, other) => one.at - other.at)) {
+        if (number === 7) track.volumeDb = value ? Math.round(400 * Math.log10(value / 90)) / 10 : -Infinity;
+        if (number === 10) track.pan = value - 64;
+      }
+    }
   }
 
   /**
@@ -824,8 +851,7 @@ export class SimLogic {
       'Track > Global Tracks > Show Tempo Track': () => { this.tempoTrack = true; },
       'Track > Global Tracks > Hide Tempo Track': () => { this.tempoTrack = false; },
       ...this.step && { [`Edit > Undo ${this.step.name}`]: () => {
-        this.step!.back();
-        this.step = undefined;
+        this.steps.pop()?.back();
         this.show();
       } },
       'File > Import > Audio File…': () => this.imports.start('audio'),
@@ -881,8 +907,12 @@ export class SimLogic {
     return [...all.filter(({ path }) => path[0] !== 'Edit' || path.length === 2), { path: ['Window', 'Hide All Plug-in Windows'], on: true, keys: 'V' }];
   }
 
+  private get step() {
+    return this.steps.at(-1);
+  }
+
   private did(name: string, back: () => void): void {
-    this.step = { name, back };
+    this.steps.push({ name, back });
     this.songs.edited = true;
     this.show();
   }
@@ -953,30 +983,54 @@ export class SimLogic {
   /** At the playhead, on the selected audio track, called like its file [measured]. */
   private addAudio(file: string): void {
     this.songs.edited = true;
-    if (this.selected.kind === 'audio') this.audio.push({ name: file.replace(/\.[^.]*$/, ''), bar: this.place / this.bar + 1, bars: this.imports.bars, on: this.selected });
+    if (this.selected.kind !== 'audio') return;
+    const one = { name: file.replace(/\.[^.]*$/, ''), bar: this.place / this.bar + 1, bars: this.imports.bars, on: this.selected };
+    this.audio.push(one);
+    this.did('Import', () => this.audio.splice(0, Infinity, ...this.audio.filter((other) => other !== one))); // that it is called so for audio, too, is a [guess]
   }
 
   /** Logic makes a track "GM Device 1" without an instrument for it, at the end. The new region is selected, and still the track from before [all measured]. */
   private addScore(midi: Uint8Array): void {
     const held = readMidi(midi);
-    let on = this.selected;
-    if (this.midiGoes === 'a track of its own') this.tracks.push(on = strip({ name: 'GM Device 1' })); // a second one is called the same [measured]
+    const own = this.midiGoes === 'a track of its own' ? strip({ name: 'GM Device 1' }) : undefined; // a second one is called the same [measured]
+    const on = own ?? this.selected;
+    if (own) this.tracks.push(own);
     this.show();
     this.place = Math.round(this.place / this.bar) * this.bar; // [manual]
     const score: Score = { name: held.name, bar: this.place / this.bar + 1, bars: Math.floor(held.last / this.bar) + 1, on, held };
-    this.lay(score);
+    const back = this.lay(score);
     this.regions.pickOnly([score, ...this.alsoPicked]);
+    this.did('Import', () => {
+      back();
+      const at = own ? this.tracks.indexOf(own) : -1;
+      if (at >= 0) this.tracks.splice(at, 1);
+      if (this.selected === own) this.selected = this.tracks.at(-1) ?? this.stereoOut;
+    });
   }
 
   private cut(): void {
-    this.songs.edited = true;
-    this.cutOut = this.scores.filter((one) => this.regions.isPicked(one)); // audio, and what was played live, stays: no test cuts that
-    for (const { on, laid } of this.cutOut) {
-      on.notes = on.notes.filter((one) => !laid?.includes(one));
-      on.controls = on.controls.filter((one) => !laid?.includes(one));
-    }
-    this.scores = this.scores.filter((one) => !this.cutOut.includes(one));
+    const gone = this.scores.filter((one) => this.regions.isPicked(one)); // audio, and what was played live, stays: no test cuts that
+    this.cutOut = gone;
+    for (const one of gone) this.take(one);
     this.regions.pick([]);
+    if (gone.length) this.did('Cut', () => { for (const one of gone) this.put(one); });
+  }
+
+  /** A region goes, with what was laid onto its track for it. */
+  private take(score: Score): void {
+    const { on, laid = [] } = score;
+    on.notes = on.notes.filter((one) => !laid.includes(one));
+    on.controls = on.controls.filter((one) => !laid.includes(one));
+    this.scores = this.scores.filter((one) => one !== score);
+  }
+
+  /** And is there again. */
+  private put(score: Score): void {
+    for (const one of score.laid ?? []) {
+      if ('pitch' in one) score.on.notes.push(one);
+      else score.on.controls.push(one);
+    }
+    this.scores.push(score);
   }
 
   /** Every selected region goes, seen or not. */
@@ -1003,12 +1057,13 @@ export class SimLogic {
     const from = Math.min(...this.cutOut.map(({ bar }) => bar));
     const alone = this.cutOut.length === 1;
     const back = this.cutOut.map((one) => ({ ...one, on: alone ? this.selected : one.on, bar: this.place / this.bar + 1 + one.bar - from }));
-    back.forEach((one) => this.lay(one));
+    const undo = back.map((one) => this.lay(one)).reverse();
     this.regions.pickOnly(back);
+    if (back.length) this.did('Paste', () => { for (const one of undo) one(); });
   }
 
-  /** The track then has the notes, just as if they had been played. */
-  private lay(score: Score): void {
+  /** The track then has the notes, just as if they had been played. Returns the way back. */
+  private lay(score: Score): () => void {
     const { on, held, bar } = score;
     const later = <T extends { at: number }>(list: T[] = []) => list.map((one) => ({ ...one, at: one.at + Math.round((bar - 1) * this.bar) }));
     const [notes, controls] = [later(held?.notes), later(held?.controls.filter(({ bytes }) => bytes[1] !== 110))]; // 110 only holds the place
@@ -1017,6 +1072,27 @@ export class SimLogic {
     score.laid = [...notes, ...controls];
     this.songs.edited = true;
     this.scores.push(score);
+    const uncover = this.cover(score);
+    return () => {
+      this.take(score);
+      uncover();
+    };
+  }
+
+  /**
+   * With "No Overlap" a region cuts off the end of an earlier one that it comes to lie on. The guide says so of regions that are
+   * moved [manual]; that a paste does it, too, is a [guess]. Returns the way back.
+   */
+  private cover(by: Score): () => void {
+    const under = this.drag === 'Overlap' ? [] : this.scores.filter((one) => one !== by && one.on === by.on && one.bar < by.bar + by.bars && by.bar < one.bar + one.bars);
+    if (under.some(({ bar }) => bar >= by.bar)) throw new Error('Nobody has said what Logic does with a region whose beginning is covered.');
+    const change = (one: Score, to: Pick<Score, 'bars' | 'laid'>) => {
+      this.take(one);
+      this.put(Object.assign(one, to));
+    };
+    const before = under.map((one) => ({ one, was: { bars: one.bars, laid: one.laid } }));
+    for (const one of under) change(one, { bars: by.bar - one.bar, laid: one.laid?.filter(({ at }) => at < (by.bar - 1) * this.bar) });
+    return () => { for (const { one, was } of before) change(one, was); };
   }
 
   private isTrack(one: Strip): boolean {
