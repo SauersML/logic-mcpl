@@ -10,8 +10,8 @@ interface Asked { track: number; name: string; select?: true; volumeDb?: number;
 /** Says what Logic shows now. Throws if that isn't what was asked for. */
 type Step = [what: string, set: () => Promise<string>];
 
-/** `tell` gets what Logic has confirmed, as facts about the track. `moves`: what follows a line on it, as far as we know. `rename`: only where a name can be given. */
-export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { number: number }) => void = () => {}, moves: (track: number) => Track['moves'] = () => [], rename?: Rename): Tool {
+/** `tell` gets what Logic has confirmed, as facts about the track. `linesOn`: what follows a line on it, or may do so, as far as we know. `rename`: only where a name can be given. */
+export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { number: number }) => void = () => {}, linesOn: (track: number) => Pick<Track, 'moves' | 'mayMove'> = () => ({}), rename?: Rename): Tool {
   return {
     name: 'logic_set_track',
     description: `Set one track's volume, pan, mute or solo, ${rename ? 'select it, or give it another name' : 'or select it'}, several at once if you like. ${rename ? '' : 'It can\'t give a track another name yet. '}` + "Takes a few seconds for each. "
@@ -49,8 +49,9 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
           throw new Error(`${done}${whyOf(error).replace(/\.?$/, '.')} ${done ? `Not set: ${left}.` : 'Nothing was done.'}`);
         }
       }
-      const back = (moves(asked.track) ?? []).filter((what) => (what === 'volume' && asked.volumeDb !== undefined) || (what === 'pan' && asked.pan !== undefined));
-      return `${which}: ${said.join(', ')}.${back.length ? ` But ${goesBack(back.join(' and '))}` : ''}`;
+      const { moves = [], mayMove = [] } = linesOn(asked.track);
+      const [back, perhaps] = [moves, mayMove].map((some) => some.filter((what) => (what === 'volume' && asked.volumeDb !== undefined) || (what === 'pan' && asked.pan !== undefined)).join(' and '));
+      return `${which}: ${said.join(', ')}.${back ? ` But ${goesBack(back)}` : ''}${perhaps ? ` ${mayGoBack(perhaps)}` : ''}`;
     },
   };
 }
@@ -58,6 +59,8 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
 /** Nobody would hear the change, and look for the mistake somewhere else. */
 const goesBack = (what: string) => `logic_automate has drawn a line for its ${what}: when the song plays, that counts, and not what was set now. `
   + "To change that, write those bars anew with logic_automate. To be rid of the line, the person can take its points out, in Logic's Mix menu or by hand on the track.";
+
+const mayGoBack = (what: string) => `logic_automate has drawn a line for its ${what}. It may be gone by now, but if it is still there, it counts when the song plays, and not what was set now.`;
 
 /** Something was sent, and it isn't, or may not be, as asked. */
 class Unsure extends Error {}

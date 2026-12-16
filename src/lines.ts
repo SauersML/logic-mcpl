@@ -25,10 +25,15 @@ export class Lines {
     return line;
   }
 
-  /** What moves on this track. A new track above it changes its number, so its name is enough here if no other has it. */
-  of({ number, name }: Pick<Track, 'number' | 'name'>, { project, tracks }: { project?: string; tracks: Pick<Track, 'name'>[] }): string[] {
+  /** Something was undone, or another song was in front: any of these lines may be gone. One that gets a new point is there again. */
+  maybeGone(): void {
+    for (const line of this.all) line.unsure = true;
+  }
+
+  /** What moves on this track, or with `unsure` what may do so still. A new track above it changes its number, so its name is enough here if no other has it. */
+  of({ number, name }: Pick<Track, 'number' | 'name'>, { project, tracks }: { project?: string; tracks: Pick<Track, 'name'>[] }, unsure = false): string[] {
     const alone = tracks.filter((track) => track.name === name).length === 1;
-    const mine = this.all.filter(({ begun, where }) => begun && songName(where.home) === project && where.name === name && (alone || where.number === number));
+    const mine = this.all.filter((line) => line.begun && line.unsure === unsure && songName(line.where.home) === project && line.where.name === name && (alone || line.where.number === number));
     return [...new Set(mine.map(({ what }) => what))].sort((a, b) => Number(b === 'volume') - Number(a === 'volume') || Number(b === 'pan') - Number(a === 'pan'));
   }
 }
@@ -39,6 +44,8 @@ interface Shown extends Seen { asked?: number }
 export class OurLine {
   /** It has got a point, even if nobody knows any more where. */
   begun = false;
+  /** It may have been taken back since. */
+  unsure = false;
   private readonly shown = new Map<number, Shown>();
 
   constructor(readonly where: Where, readonly what: string) {}
@@ -49,7 +56,7 @@ export class OurLine {
     const [before, after] = [points.findLast((one) => one < at) ?? -1, points.find((one) => one > at) ?? Infinity];
     for (const one of this.places()) if (one > before && one < after) this.shown.delete(one);
     this.shown.set(at, { value, within, asked });
-    this.begun = true;
+    [this.begun, this.unsure] = [true, false];
   }
 
   /** What Logic shows there, with or without a point. */
