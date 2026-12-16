@@ -5,7 +5,7 @@
  */
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { UnfinishedError, measure } from './sound.js';
+import { UnfinishedError, kindOf, loudnessOf, measure } from './sound.js';
 import type { Sound } from './sound.js';
 import { quoted } from './view.js';
 import type { Clock } from './wires.js';
@@ -108,13 +108,12 @@ export async function finished({ folder, name }: Target, clock: Clock, cancelled
 export function described({ path, sound, also }: Bounced): string {
   const more = also.length ? ` With it came ${also.map((one) => quoted(one, 300)).join(' and ')}.` : '';
   if (typeof sound === 'string') return `Bounced to ${quoted(path, 300)}. How long and how loud it is, nobody can tell from here: ${sound}. Nor whether it is complete, only that it has stayed the same for ${STILL_UNREAD_MS / 1000} s.${more}`;
-  const { seconds, channels, sampleRate, peakDb, lufs, picture } = sound;
-  const kind = `${duration(seconds)}, ${channels === 1 ? 'mono' : channels === 2 ? 'stereo' : `${channels} channels`}, ${sampleRate / 1000} kHz`;
+  const { peakDb, picture } = sound;
+  const kind = kindOf(sound);
   if (peakDb === -Infinity) return `Bounced to ${quoted(path, 300)}: ${kind}. But it is silent from beginning to end.${more}`;
-  const loud = lufs === undefined ? '' : `, loudness ${lufs.toFixed(1)} LUFS`;
   // At full scale there was most likely more than fits.
   const clips = peakDb > -0.05 ? ' It reaches the very top, so it is probably distorted there. Lower the tracks and bounce again under another name.' : '';
-  return `Bounced to ${quoted(path, 300)}: ${kind}. Peak ${peakDb.toFixed(1)} dB${loud}.${clips}${more}\nThe level from beginning to end: ${picture}`;
+  return `Bounced to ${quoted(path, 300)}: ${kind}. ${loudnessOf(sound)}.${clips}${more}\nThe level from beginning to end: ${picture}`;
 }
 
 function unfit(name: string): string | undefined {
@@ -152,9 +151,4 @@ async function read(path: string, { measure }: Disk): Promise<Sound | string> {
     if (error instanceof UnfinishedError) return NOT_YET;
     return error instanceof Error ? error.message : String(error);
   }
-}
-
-function duration(seconds: number): string {
-  const whole = Math.round(seconds);
-  return whole < 60 ? `${seconds.toFixed(1)} s` : `${Math.floor(whole / 60)} min ${whole % 60} s`;
 }
