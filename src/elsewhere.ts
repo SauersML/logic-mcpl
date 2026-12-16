@@ -79,5 +79,6 @@ export const TOOLS: Record<string, string[]> = {
   logic_write_part: ['write notes', 'write part', 'write melody', 'write chords', 'add chords', 'bass line', 'drum beat', 'midi notes'],
   logic_remove_part: ['take back part', 'take back last part', 'remove part', 'remove part you wrote', 'delete part you wrote', 'remove track you made', 'undo part'],
   logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'pan left', 'pan right', 'more to left', 'more to right', 'mute track', 'solo track', 'fader'],
+  logic_new_song: ['new song', 'make song', 'make new song', 'start new song', 'new project', 'make new project', 'empty song', 'empty project', 'new song at another tempo'],
   logic_bounce: ['bounce', 'bounce song', 'bounce project', 'export song', 'mix down', 'mixdown', 'song as wav', 'song as audio file', 'loudness', 'how loud is song', 'how loud is mix', 'measure mix', 'peak of mix', 'listen to mix'],
 };
