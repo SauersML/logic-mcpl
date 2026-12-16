@@ -51,15 +51,62 @@ test('a level stays with its track only if it is surely the same one', async () 
   assert.deepEqual(known(), ['1 Drums -1', '2 Keys ?', '3 Vocals ?']);
 
   levels(-1, -2, -3);
-  logic.tracks[2]!.name = 'Lead';
+  logic.tracks.reverse();
   await list.read();
-  assert.deepEqual(known(), ['1 Drums -1', '2 Keys -2', '3 Lead ?']);
+  assert.deepEqual(known(), ['1 Vocals ?', '2 Keys -2', '3 Drums ?']);
+});
+
+test('one new name is a rename, unless a twin beside it may have moved up', async () => {
+  const { logic, list, changes, levels, known } = window('Drums', 'Bass', 'Keys', 'Keys');
+  await list.read();
+  levels(-1, -2, -3, -4);
+  changes.length = 0;
+  logic.tracks[1]!.name = 'Low';
+  await list.read();
+  assert.deepEqual(known(), ['1 Drums -1', '2 Low -2', '3 Keys -3', '4 Keys -4']);
+  assert.deepEqual(changes, [{ place: 2, field: 'name', before: 'Bass', after: 'Low', ours: false }]);
+
+  changes.length = 0;
+  logic.tracks[3]!.name = 'Lead'; // or the first Keys went, and Lead came
+  await list.read();
+  assert.deepEqual(known(), ['1 Drums -1', '2 Low -2', '3 Keys ?', '4 Lead ?']);
+  assert.deepEqual(changes.map(({ place, replaced }) => [place, replaced]), [[4, true]]);
+});
+
+test('closing and opening a stack moves nothing, but then not all tracks are seen', async () => {
+  const { logic, state, list, changes, levels, known } = window('Keys', 'Strings', 'Violin', 'Cello', 'Keys');
+  const ui = logic.wires.ui!;
+  const read = ui.tracks.bind(ui);
+  let closed = false;
+  ui.tracks = async (seen) => {
+    const { tracks, all } = await read(seen);
+    return { tracks: tracks.filter(({ number }) => !closed || number < 3 || number > 4), all };
+  };
+  assert.equal(await list.read(), undefined);
+  levels(-1, -2, -3, -4, -5);
+  changes.length = 0;
+  const everything = known();
+
+  closed = true;
+  assert.match((await list.read())!, /^Logic's window doesn't show these tracks: 3-4\. /);
+  assert.equal(state.session.allTracksSeen, false);
+  assert.deepEqual(known(), everything);
+  closed = false;
+  assert.equal(await list.read(), undefined);
+  assert.equal(state.session.allTracksSeen, true);
+  assert.deepEqual(known(), everything);
+  assert.deepEqual(changes.filter(({ place }) => place !== 'song'), []);
 });
 
 test('while someone types, or a dialog is open, or a take runs, the old list stays and says how old it is', async () => {
   const { logic, desk, list, known } = window('Drums', 'Bass');
   logic.front.typing = true;
   assert.equal(await list.read(), "Someone is typing in Logic, so the list of tracks hasn't been read yet.");
+  const ui = logic.wires.ui!;
+  const { front } = ui;
+  ui.front = async () => ({});
+  assert.equal(await list.read(), "It can't be seen whether someone is typing in Logic, so the list of tracks hasn't been read yet.");
+  ui.front = front;
   logic.front.typing = false;
   await list.read();
   await logic.clock.pass(40_000);
