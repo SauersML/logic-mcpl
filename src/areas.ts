@@ -79,7 +79,7 @@ export const BESIDE: Record<string, string[]> = {
   'volume, pan, mute and solo': ['logic_set_track', 'logic_play_through', 'a curve'],
   'fades': ['logic_automate', 'a curve'],
   'automation': ['logic_automate', 'logic_show', 'a curve'],
-  'pitch and transpose': ['a curve'],
+  'pitch and transpose': ['a curve', 'logic_pitch_notes'],
   'plug-ins, effects and channel strips': ['logic_effect', 'logic_send', 'logic_sound', 'logic_plugin', 'an effect'],
   'sends, buses and outputs': ['logic_send', 'a send'],
   'Library, loops and browsers': ['logic_sound', 'a sound'],

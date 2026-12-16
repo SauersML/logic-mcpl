@@ -58,6 +58,7 @@ export const CHECKED = [
   'logic_do',
   'logic_plugin',
   'logic_read_part',
+  'logic_pitch_notes',
   'logic_remove_part',
   'logic_effect',
   'logic_send',

@@ -16,6 +16,7 @@ import type { TimeLine } from '../timeline.js';
 import { quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, Region, UiWire } from '../wires.js';
 import type { Saw } from './add-track.js';
+import type { PitchFile } from './pitch-notes.js';
 import { YourTurn, change, confirm, one, opened, reasonOf, said } from './bounce.js';
 
 /** Guess. How long Logic may take to write a new song, or to close a window of ours. */
@@ -55,6 +56,8 @@ export interface Shelf extends SongDisk {
   read(path: string, markers: string[]): Promise<Saved | undefined>;
   /** The tempos, time signatures and markers of the song at this path, as it was last saved. Rejects, saying why, if they can't be read at all. */
   timeLine?(path: string): Promise<TimeLine>;
+  /** What Flex Pitch has found in the song at this path, as it was last saved. Rejects, saying why, if that can't be read for certain. */
+  pitchNotes?(path: string): Promise<PitchFile>;
   /** The song in a folder that Patina has written. Rejects, saying why, if it isn't whole. */
   patina?(folder: string): Promise<PatinaSong>;
 }

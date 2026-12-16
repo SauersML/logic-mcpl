@@ -85,6 +85,7 @@ export const TOOLS: Record<string, string[]> = {
   logic_add_track: ['make drums', 'add instrument track', 'new software instrument track', 'add track'],
   logic_write_part: ['write notes', 'write part', 'write melody', 'write chords', 'add chords', 'bass line', 'drum beat', 'midi notes'],
   logic_read_part: ['read notes', 'see notes', 'show notes', 'which notes', 'what did i write', 'notes on track', 'look at melody', 'change notes', 'edit notes', 'fix wrong note'],
+  logic_pitch_notes: ['read flex pitch', 'flex pitch notes', 'what was sung', 'which notes were sung', 'is singer in tune', 'how far off pitch', 'pitch corrections', 'melody of vocal', 'vocal notes'],
   logic_remove_part: ['take back part', 'take back last part', 'remove part', 'remove part you wrote', 'delete part you wrote', 'remove track you made', 'undo part', 'remove empty first track'],
   logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'pan left', 'pan right', 'more to left', 'more to right', 'mute track', 'solo track', 'fader'],
   logic_plugin: ['plug-in settings', 'plugin parameters', 'read knobs', 'which plug-ins', 'which effects'],

@@ -16,6 +16,7 @@ import { promisify } from 'node:util';
 import { readPatina } from '../patina-folder.js';
 import { midiAt, songDisk } from '../songs.js';
 import type { Shelf } from '../tools/new-song.js';
+import { pitchTracksIn } from './pitch-data.js';
 import { timeLineIn } from './project-data.js';
 
 export const shelf: Shelf = {
@@ -40,10 +41,13 @@ export const shelf: Shelf = {
   patina: readPatina,
 
   async timeLine(path) {
-    const all = (await readdir(join(path, 'Alternatives')).catch(() => [])).filter((name) => /^\d+$/.test(name));
-    if (all.length > 1) throw new Error("it has several alternatives, and its file doesn't tell which one is open");
-    const data = await readFile(join(path, 'Alternatives', all[0] ?? '000', 'ProjectData')).catch(() => { throw new Error("its file can't be read"); });
-    return timeLineIn(data, (text) => richTexts(text)[0]);
+    return timeLineIn((await onlyOne(path)).data, (text) => richTexts(text)[0]);
+  },
+
+  async pitchNotes(path) {
+    const { inside, data } = await onlyOne(path);
+    const { SampleRate: rate } = await aboutIn(inside).catch(() => ({ SampleRate: undefined }));
+    return { tracks: pitchTracksIn(data), line: timeLineIn(data, () => undefined), ...(typeof rate === 'number' && rate > 0 && { rate }) };
   },
 
   async read(path, markers) {
@@ -52,8 +56,7 @@ export const shelf: Shelf = {
     let data: Buffer;
     try {
       data = await readFile(join(inside, 'ProjectData'));
-      const { stdout } = await promisify(execFile)('/usr/bin/plutil', ['-convert', 'json', '-o', '-', join(inside, 'MetaData.plist')], { timeout: 5000 });
-      facts = JSON.parse(stdout) as typeof facts;
+      facts = await aboutIn(inside);
     } catch {
       return undefined; // not there yet, or only half written
     }
@@ -67,6 +70,20 @@ export const shelf: Shelf = {
     };
   },
 };
+
+/** The song's ProjectData, if there is only one that it can be. Rejects, saying why. */
+async function onlyOne(path: string): Promise<{ inside: string; data: Buffer }> {
+  const all = (await readdir(join(path, 'Alternatives')).catch(() => [])).filter((name) => /^\d+$/.test(name));
+  if (all.length > 1) throw new Error("it has several alternatives, and its file doesn't tell which one is open");
+  const inside = join(path, 'Alternatives', all[0] ?? '000');
+  return { inside, data: await readFile(join(inside, 'ProjectData')).catch(() => { throw new Error("its file can't be read"); }) };
+}
+
+/** The property list beside it. */
+async function aboutIn(inside: string): Promise<Record<string, unknown>> {
+  const { stdout } = await promisify(execFile)('/usr/bin/plutil', ['-convert', 'json', '-o', '-', join(inside, 'MetaData.plist')], { timeout: 5000 });
+  return JSON.parse(stdout) as Record<string, unknown>;
+}
 
 /** Bar 1 begins at this tick in Logic's lists. */
 const BAR_1 = 38_400;
