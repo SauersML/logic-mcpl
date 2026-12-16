@@ -84,19 +84,29 @@ export async function fulfil(panels: Panels, panel: Panel, index: number, wish: 
   if (fits(before.shows, wish)) return { before, after: before, done: true, saw };
   return panels.holding(panel, index, async () => {
     let after: LiveKnob | undefined = before;
-    /** False: Logic said nothing. */
+    let begun = false;
+    /** False: Logic said nothing, or the knob is out of reach by now, as when someone selects another track. */
+    const move = async (how: () => Promise<Change<LiveKnob>>): Promise<boolean> => {
+      try {
+        const moved = await how();
+        after = moved.after;
+        begun = true;
+        return moved.confirmed;
+      } catch (error) {
+        if (!begun) throw error; // nothing has moved yet, and it says so
+        after = undefined;
+        return false;
+      }
+    };
     const turn = async (place: number): Promise<boolean> => {
-      const moved = await panels.turn(panel, index, place);
-      after = moved.after;
+      const answered = await move(() => panels.turn(panel, index, place));
       if (after && !saw.includes(after.shows)) saw.push(after.shows);
-      return moved.confirmed;
+      return answered;
     };
     const lost = (): Fulfilled => ({ before, after, done: false, unknown: true, saw });
     const done = () => after !== undefined && fits(after.shows, wish);
     const back = async (): Promise<Fulfilled> => {
-      const moved = await putBack(panels, panel, before);
-      after = moved.after;
-      return moved.confirmed ? { before, after, done: false, back: true, saw } : lost();
+      return await move(() => putBack(panels, panel, before)) ? { before, after, done: false, back: true, saw } : lost();
     };
 
     const percent = /^\s*(\d+(?:\.\d+)?)\s*%\s+of\s+(?:its|the)\s+(?:way|range)\s*$/i.exec(wish)?.[1];
