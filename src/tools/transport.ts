@@ -26,6 +26,7 @@ export function transportTool(desk: Desk, list: TrackList, session: () => Sessio
     description: 'Play, stop or record, and switch the cycle or the metronome click on and off. Plays from where the playhead stands; "to start" puts it at bar 1. '
       + 'What is so already is left alone. '
       + 'record begins a take on the selected track, and only there: use it when the person asked for a recording. '
+      + "If that track already has something at that place, Logic's own settings decide what becomes of it, and it can't be seen from here: ask the person, or add a track first. "
       + 'stop does not end a take, unless you add endTake. '
       + 'If someone else stops what you started, you get an event for it, provided your client takes events.',
     effect: 'edits',
