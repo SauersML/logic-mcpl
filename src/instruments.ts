@@ -42,9 +42,6 @@ export interface Setting {
 /** Only its letters and digits, small. */
 export const letters = (text: string | null | undefined): string => (text ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-/** "ChromaVerb", "Comp". */
-export const listed = (names: string[]): string => names.map((name) => `"${name.slice(0, 40)}"`).join(', ') || 'none';
-
 const is = (said: string) => ({ name, label }: Instrument) => letters(name) === letters(said) || label !== undefined && letters(label) === letters(said);
 
 /** One of Logic's own, or one of its effects. Of any other, such as an Audio Unit, we know neither what its slot says nor all that is in its menu. */

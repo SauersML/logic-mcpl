@@ -90,7 +90,7 @@ test('if anything speaks against it, nothing is added', async () => {
 test('what nobody has seen is unknown, and half of it is told as half', async () => {
   const { logic, ask, hangUp } = await start();
   logic.slots.stubborn = 'insert';
-  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'EnVerb' }), /^Unknown: "EnVerb" was chosen once for Track 2 "Waltz", but the strip of "Waltz" shows none\. It may still come\. Look before you try again, or it is there twice\.$/);
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'EnVerb' }), /^Unknown: "EnVerb" was chosen once for Track 2 "Waltz", but the strip of "Waltz" shows no effects\. It may still come\. Look before you try again, or it is there twice\.$/);
   logic.slots.stubborn = 'load';
   assert.match(await ask('logic_effect', { ...WALTZ, effect: 'ChromaVerb > Small Ambience' }), /^Only in part: Track 2 "Waltz" has "ChromaVerb" now, its only effect\. Unknown: the setting "Small Ambience" was chosen once, but the effect's window says "Default Preset"\. Look before you try again\.$/);
   logic.slots.stubborn = undefined;

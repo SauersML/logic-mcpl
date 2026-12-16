@@ -1,5 +1,5 @@
 import { EFFECTS } from '../effects.js';
-import { letters, like, listed, pathOf, parts, saysSo, settingInMenu } from '../instruments.js';
+import { letters, like, pathOf, parts, saysSo, settingInMenu } from '../instruments.js';
 import type { Chosen, Instrument, Setting } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
@@ -61,7 +61,7 @@ export function effectTool(
   { ui, clock }: { ui: Adding; clock: Clock }, settings: (effect: Instrument) => Setting[],
   mixer: Pick<Mixer, 'select'>, session: () => Session, lookAt: LookAt,
 ): Tool {
-  const whenIt = stripWatch({ ui, clock }, ({ name, effects }) => `the strip of ${quoted(name, 60)} shows ${listed(effects)}`);
+  const whenIt = stripWatch({ ui, clock }, ({ name, effects }) => `the strip of ${quoted(name, 60)} shows ${effects.map((one) => quoted(one, 40)).join(', ') || 'no effects'}`);
   return {
     name: 'logic_effect',
     description: "Put one more effect on a track, such as a reverb, after those it has. It is one of Logic's own, and can come with one of its own settings, which is the best way to a good sound. "
