@@ -189,7 +189,7 @@ async function onlyTheRoom(ui: Sending, { strip, at, label }: InSlot, halt: Halt
   const unsure = (why: string) => `Whether the dry sound comes out of it, too, isn't known (${why.replace(/\.$/, '')}). If so, the tracks get louder, and the person can turn Dry down in its window.`;
   if (!canTurnKnobs(ui)) return unsure("its knobs can't be reached from here yet");
   try {
-    const seen = await ui.front(), asks = notNow(seen) ?? halt();
+    const seen = await ui.front(), asks = notNow(seen);
     if (asks) return unsure(asks);
     return await withPlugIn(ui, seen, { track: strip.name, holds: label, effect: at }, halt, async ({ knobs, turn }) => {
       const dry = knobs.filter(({ name }) => /^dry(?: level| signal)?$/i.test(name.trim()));

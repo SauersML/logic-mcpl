@@ -131,8 +131,6 @@ export function knobsInWindows(ui: Turnable, front: () => Promise<Front>, halt: 
       return found[0]!;
     },
     async set({ track, plugin, slot, name }, wish, cancelled) {
-      const why = halt();
-      if (why) throw new Error(why); // before a window opens for nothing
       const { seen, strip } = await here(track), [place] = slotsOf(strip, plugin, slot);
       const where = { track, holds: place!.holds, ...place!.effect !== undefined && { effect: place!.effect } };
       const turnIt = async (knob: PlugInKnob | undefined, turn: OpenPlugIn['turn']) => {

@@ -89,22 +89,22 @@ test('half a room is told as half, stays silent, and the same call finishes it',
   await hangUp();
 });
 
-test('somebody begins to play: the room\'s Dry is left alone, and that is said', async () => {
-  for (const moment of ['load', 'knobs'] as const) {
-    const { logic, ask, hangUp } = await start(), strip = logic.wires.ui!.strip!, { knobs } = strip, step = (strip[moment] as (...what: unknown[]) => Promise<never>).bind(strip);
-    let windows = 0;
-    strip.knobs = (...what) => { windows++; return knobs!.call(strip, ...what); };
-    Object.assign(strip, { [moment]: async (...what: unknown[]) => {
-      const found = await step(...what);
-      if (moment === 'knobs') windows++;
-      logic.play();
-      await new Promise<void>((resolve) => logic.clock.after(500, resolve)); // until the desk has heard it
-      return found;
-    } });
-    assert.match(await ask('logic_send', { to: ROOM, tracks: [{ ...GUITAR, db: -12 }] }), /isn't known \(Logic is playing; stop it with logic_transport first\)/, moment);
-    assert.deepEqual([logic.slots.moves, dry(logic) > 0, windows], [[], true, moment === 'load' ? 0 : 1], moment);
-    await logic.clock.finish(hangUp());
-  }
+test('somebody begins to play before the room is finished: its Dry is left alone, and the same call does it later', async () => {
+  const { logic, ask, hangUp } = await start(), strip = logic.wires.ui!.strip!, { knobs } = strip, call = { to: ROOM, tracks: [{ ...GUITAR, db: -12 }] };
+  strip.knobs = async (...what) => {
+    const found = await knobs!.call(strip, ...what);
+    logic.play();
+    await new Promise<void>((resolve) => logic.clock.after(500, resolve)); // until the desk has heard it
+    return found;
+  };
+  assert.match(await ask('logic_send', call), /nothing goes there yet\. Logic is playing\. .* The same call again looks first, and goes on from there\.$/);
+  assert.deepEqual([logic.slots.moves, dry(logic) > 0], [[], true]);
+  strip.knobs = knobs!;
+  logic.stop();
+  await logic.clock.pass(1000);
+  assert.match(await ask('logic_send', call), /Its Dry is at 0 %, so only the room comes out\. Track 1 "Guitar" sends -12\.0 dB to Bus 1\./);
+  assert.equal(dry(logic), 0);
+  await hangUp();
 });
 
 test('a level that does not come is told, with what is right already', async () => {

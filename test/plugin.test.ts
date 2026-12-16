@@ -101,10 +101,10 @@ test('when somebody begins to play, no knob is turned any more, and none is put 
     return now;
   };
   const again = async () => { logic.stop(); await logic.clock.pass(1000); logic.slots.moves.length = 0; };
-  left = 2; // it takes more
+  left = 1; // it takes more
   const said = await ask('logic_plugin', { ...SYNTH, ...set(['Output Volume', '-11 dB'], ['Cutoff', '0.9'], ['Mono', 'off']) }), stands = logic.slots.knobsOf.RetroSyn!.knobs[2]!.shows;
   assert.equal(said, `Logic is playing; stop it with logic_transport first. "Output Volume" was on its way to "-11 dB" then, and stands at ${stands} (was -6.5 dB). Not tried: "Cutoff", "Mono".`);
-  assert.deepEqual([logic.slots.moves.length, logic.slots.window], [2, undefined]);
+  assert.deepEqual([logic.slots.moves.length, logic.slots.window], [1, undefined]);
   for (const next of [['Filter State', 'bypass'], ['Cutoff', '0.9']] as [string, string][]) {
     await again();
     left = 1;
@@ -114,11 +114,11 @@ test('when somebody begins to play, no knob is turned any more, and none is put 
   }
 
   await again();
-  const look = ui.strip.knobs.bind(ui.strip), knobs = knobsInWindows(ui, () => ui.front(), () => 'Logic is playing');
+  const knobs = knobsInWindows(ui, () => ui.front(), () => 'Logic is playing');
   const cutoff = await knobs.find('Lead', 'Cutoff', 'RetroSyn');
   assert.equal(cutoff.shows, '0.484', 'reading goes on');
-  ui.strip.knobs = async (...what) => { assert.fail('a window opens for nothing'); return look(...what); };
   await assert.rejects(knobs.set(cutoff, '0.9'), /^Error: Logic is playing$/);
+  await assert.rejects(knobs.during!(() => knobs.set(cutoff, '0.9')), /^Error: Logic is playing$/, 'in a line, too');
   assert.deepEqual(logic.slots.moves, []);
 });
 

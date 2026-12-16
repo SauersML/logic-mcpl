@@ -134,13 +134,10 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait }:
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
 
   let tidying = false;
-  const atRest = (): void => {
-    const running = notAtRest(desk.transport);
-    if (running) throw new Error(running);
-  };
   /** What is in front, if Logic may be touched at all. */
   const front = async (home?: Front): Promise<Front> => {
-    atRest();
+    const running = notAtRest(desk.transport);
+    if (running) throw new Error(running);
     if (cancelled.aborted && !tidying) throw new Error('Cancelled');
     const seen = await ui.front();
     const why = notNow(seen) ?? (home && !sameProject(seen, home) ? 'Another project is in front now' : undefined);
@@ -203,11 +200,6 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait }:
     // How it is now. The new line has to meet the old one, and may not have old points in it. The desk follows the selection.
     left = 'Nothing was drawn. This track may be selected now';
     let thing: Mover;
-    /** The playhead was given time to arrive, or something was read. Somebody may have begun to play since. */
-    const put = async (...to: Parameters<Mover['put']>): Promise<Seen> => {
-      atRest();
-      return thing.put(...to);
-    };
     putBack = async () => {
       const ready = await front(home).then(() => true, () => false);
       const said: string[] = [];
@@ -216,7 +208,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait }:
         const mine = { number: which.number, name: which.name };
         const now = ready ? await thing.read(mine, () => front(home)).catch(() => undefined) : undefined;
         // If it isn't where we have put it, someone has moved it since, and it is theirs.
-        const back = now && (same(now, was) || (ours && same(now, ours) && await put(mine, was.value).then(() => true, () => false)));
+        const back = now && (same(now, was) || (ours && same(now, ours) && await thing.put(mine, was.value).then(() => true, () => false)));
         if (!back) said.push(now && !(ours && same(now, ours)) ? `The ${what} is at ${say(now.value)}, and was at ${say(was.value)} before.` : `The ${what} may not be back at ${say(was.value)}.`);
       }
       const at = desk.transport.position;
@@ -246,7 +238,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait }:
         : `The ${what} shows no number with the playhead at ${placeText(at, line)}`);
     };
     let span = 0; // from the line's lowest value to its highest, once we know them
-    const move = async (value: number): Promise<Seen> => ours = await put(which, value, span);
+    const move = async (value: number): Promise<Seen> => ours = await thing.put(which, value, span);
 
     // An older line may be in sight, and then Logic doesn't tell where the song ends. Ours shows automation again.
     await aside?.hide().catch(() => {});
