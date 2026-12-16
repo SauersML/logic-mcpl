@@ -1,7 +1,7 @@
 """Keeps the program in front that a person works in, while Logic does something behind it. helper.py uses this.
 
-Nothing of ours brings Logic to the front, but some commands do it by themselves: File > Bounce and View > Show List Editors [seen in
-13.0.1]. So before each order we remember which program is in front. While the order runs, and for a while after it, a thread of its own
+Nothing of ours brings Logic to the front, but some commands do it by themselves: File > Bounce, View > Show List Editors and
+Navigate > Go To > Left Locator [seen in 13.0.1; that the right one does so too is a guess]. So before each order we remember which program is in front. While the order runs, and for a while after it, a thread of its own
 looks who has the window on top, and if that is Logic, the other program gets the front back at once. It asks the window server, not Logic.
 
 What is known to bring Logic forward waits for a short gap in typing and clicking first, or else a key could land in Logic. What does it
@@ -10,7 +10,7 @@ once is known from then on, until this program ends. All the times are [guesses]
 import threading, time, traceback
 from windows import Refused, Unread
 
-COMES = ("File > Bounce > Project or Section…", "View > Show List Editors")
+COMES = ("File > Bounce > Project or Section…", "View > Show List Editors", "Navigate > Go To > Left Locator", "Navigate > Go To > Right Locator")
 CALM, PATIENCE = 3, 20  # so many seconds without a key or a click, and how long we wait for them
 WATCH = 20  # so long after an order we still look: a song that opens takes a while
 CLOSE, BLAME = 3, 2.5  # so long after a press we look closely, and so long it is to blame if Logic comes
