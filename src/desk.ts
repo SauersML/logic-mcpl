@@ -5,7 +5,7 @@
  */
 
 import type { Change, Transport } from './logic.js';
-import { ECHO_STEP, STRIPS, type MackieSurface } from './mackie.js';
+import { STRIPS, type MackieSurface } from './mackie.js';
 import type { Clock } from './wires.js';
 
 /** Guess. In recordings of Logic 12.3 the first answer took about 0.3 s. */
@@ -20,8 +20,6 @@ const DIGITS_MS = 5;
 const PATIENCE_MS = 3000;
 const LOOK_AGAIN_MS = 100;
 
-/** Guess. A fader that moved this recently may still be in somebody's hand. */
-const RESTING_MS = 500;
 /** Guess. After this long, what we pressed for may as well be somebody else's doing. */
 const OURS_MS = 5000;
 
@@ -42,8 +40,6 @@ export class Desk {
   private readonly waiting = new Set<() => void>();
   /** Pressed, and Logic has not changed the button's light since. The press may still take effect. */
   private readonly unanswered = new Set<Button>();
-  /** When a fader last moved without us, by strip. */
-  private readonly moved = new Map<number, number>();
 
   private readonly listeners: ((seen: Partial<Transport>, ours: boolean) => void)[] = [];
   private readonly timers = new Set<(shown: Time, at: number) => void>();
@@ -62,9 +58,8 @@ export class Desk {
   private readonly asked = new Map<Field, { value: unknown; until: number }>();
 
   constructor(private readonly surface: MackieSurface, private readonly clock: Clock) {
-    surface.onHeard((heard, ours) => {
-      if (heard.kind === 'fader' && !ours) this.moved.set(heard.strip, clock.now());
-      if (heard.kind === 'digits') this.tellTime();
+    surface.onHeard((heard, _ours, at) => {
+      if (heard.kind === 'digits') this.tellTime(at);
       if (this.state === 'stopped') this.ourTake = false;
       for (const look of [...this.waiting]) look();
       this.follow();
@@ -72,11 +67,13 @@ export class Desk {
   }
 
   get transport(): Transport {
+    const { state } = this;
     return {
-      state: this.state,
+      state,
       position: this.surface.position,
-      cycle: this.surface.isLit('cycle'),
-      click: this.surface.isLit('click'),
+      // With no project open Logic puts all lights out, STOP too (seen in Logic 13). Then a dark one says nothing.
+      cycle: state && this.surface.isLit('cycle'),
+      click: state && this.surface.isLit('click'),
     };
   }
 
@@ -196,50 +193,6 @@ export class Desk {
     return this.change('click', () => this.surface.isLit('click'), on);
   }
 
-  /**
-   * Put the volume fader of a strip at `value`, 0 to FADER_TOP. `layout` is
-   * the surface's, from the moment the strip was picked: if it has changed, the
-   * strip may be another track. Refuses if a second strip in view has the same
-   * letters. Twins out of view can't be seen from here, so whoever picks the
-   * strip must know that there are none. We push once. If somebody else moves
-   * the fader after that, it stays where they put it. A track whose automation
-   * is on Read may still go back to its old volume at the next playback.
-   */
-  moveFader(strip: number, value: number, layout: number | undefined): Promise<Change<number>> {
-    return this.alone(async () => {
-      const before = this.surface.strip(strip).fader;
-      this.ready();
-      if (this.state === 'playing') {
-        throw refused("While Logic plays, a moved fader can write over the track's automation, and we can't see whether that is on. "
-          + 'It works once playback has stopped');
-      }
-      if (layout === undefined || this.surface.layout !== layout) throw refused('The strips may show other tracks by now');
-      const labels = Array.from({ length: STRIPS }, (_, other) => this.surface.strip(other).label);
-      const label = labels[strip];
-      if (!label) throw refused("Logic hasn't shown a name for this strip");
-      if (labels.indexOf(label) !== labels.lastIndexOf(label)) {
-        throw refused('Two strips show the same letters, and tracks like that can change places without the desk noticing');
-      }
-      // On other pages, or with FLIP on, a fader can be a pan, a send or an EQ (manual, "Fader Behavior in Other Modes").
-      if (this.surface.mode !== 'PN' || this.surface.isLit('flip') !== false) throw refused("The desk's faders may not be the volume now");
-      if (before === undefined) throw refused("Logic hasn't shown where this fader is");
-      const near = (fader: number | undefined) => fader !== undefined && Math.abs(fader - value) < ECHO_STEP;
-      if (near(before)) return { before, after: before, confirmed: true };
-      if (this.clock.now() - (this.moved.get(strip) ?? -Infinity) < RESTING_MS) throw refused('Somebody or something is moving this fader');
-
-      const now = () => (this.surface.layout === layout ? this.surface.strip(strip).fader : undefined);
-      // All in one breath, so that nothing can come between touching and letting go.
-      try {
-        this.surface.touch(strip, true);
-        this.surface.moveFader(strip, value);
-      } finally {
-        this.surface.touch(strip, false);
-      }
-      const confirmed = await this.shown(() => near(now()));
-      return { before, after: now(), confirmed };
-    });
-  }
-
   private get state(): Transport['state'] {
     const recording = this.surface.isLit('record');
     if (recording !== false) return recording && 'recording';
@@ -249,7 +202,7 @@ export class Desk {
   }
 
   /** Throws unless Logic has told us enough, no dialog is open and, normally, no take is running. */
-  private ready(evenInTake = false): void {
+  ready(evenInTake = false): void {
     if (this.surface.alert !== undefined) throw refused('Logic is showing a dialog');
     if (this.state === undefined) throw refused("Logic hasn't said what the transport is doing");
     if (this.state === 'recording' && !evenInTake) throw refused('A take is running');
@@ -309,9 +262,8 @@ export class Desk {
     while (!changed) changed = await this.shown(() => this.surface.isLit(button) === !lit, Infinity);
   }
 
-  private tellTime(): void {
+  private tellTime(at: number): void {
     this.whole();
-    const at = this.clock.now();
     this.whole = this.clock.after(DIGITS_MS, () => {
       const shown = this.surface.position;
       const [bar, beat, sixteenth, tick] = shown?.split(' ').map(Number) ?? [];
@@ -347,19 +299,20 @@ export class Desk {
   }
 
   /** Tool calls can overlap; the desk has one pair of hands. */
-  private alone<T>(job: () => Promise<T>): Promise<T> {
+  alone<T>(job: () => Promise<T>): Promise<T> {
     const done = this.last.then(job);
     this.last = done.catch(() => {});
     return done;
   }
 
   /** Whether Logic shows it within `ms`, and still does a moment later. With all lights out it shows nothing. */
-  private async shown(holds: () => boolean, ms = ANSWER_MS): Promise<boolean> {
+  async shown(holds: () => boolean, ms = ANSWER_MS): Promise<boolean> {
     const known = () => this.state !== undefined && holds();
     return (await this.until(known, ms)) && !(await this.until(() => !known(), LASTS_MS));
   }
 
-  private until(holds: () => boolean, ms: number): Promise<boolean> {
+  /** Whether it holds at some time within `ms`. Looks after each message from Logic. */
+  until(holds: () => boolean, ms: number): Promise<boolean> {
     if (holds()) return Promise.resolve(true);
     return new Promise((resolve) => {
       const end = (held: boolean) => {
@@ -376,6 +329,6 @@ export class Desk {
   }
 }
 
-function refused(why: string): Error {
+export function refused(why: string): Error {
   return new Error(`${why}. Nothing was done.`);
 }

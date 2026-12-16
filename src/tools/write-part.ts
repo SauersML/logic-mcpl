@@ -1,8 +1,10 @@
+import { backToRest } from '../curves.js';
 import type { Desk } from '../desk.js';
 import type { Part, Session, Track, Transport } from '../logic.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
 import { playPart, type Played } from '../play.js';
 import type { Tool } from '../server.js';
+import { outOfSight } from '../tracklist.js';
 import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
@@ -26,8 +28,8 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const seen = await ui.front();
   const later = notNow(seen);
   if (later) throw new Error(`${later}. Nothing was done.`);
-  const { tracks } = await ui.tracks(seen);
-  const listening = othersListening(tracks) ?? withoutHeader(tracks);
+  const before = await ui.tracks(seen);
+  const listening = othersListening(before.tracks) ?? withoutHeader(before);
   if (listening) throw new Error(`${listening}. Nothing was done.`);
 
   const added = await addTrack(wires, cancelled, saw);
@@ -50,7 +52,7 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   if (!list.all) throw empty("The track list couldn't be read to its end");
   const [selected, ...more] = list.tracks.filter((one) => one.selected);
   if (!selected || more.length || selected.number !== track.number || selected.name !== track.name) throw empty("It isn't the one selected track, so the notes would go elsewhere");
-  const other = othersListening(list.tracks.filter((one) => one !== selected)) ?? withoutHeader(list.tracks) ?? notReady(desk.transport);
+  const other = othersListening(list.tracks.filter((one) => one !== selected)) ?? withoutHeader(list) ?? notReady(desk.transport);
   if (other) throw empty(other);
   if (cancelled.aborted) throw empty('Cancelled');
   const take = await desk.record().catch(refused);
@@ -73,7 +75,11 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   } catch (error) {
     trouble = reasonOf(error);
   }
-  const still = await endTake(desk); // also when we were cancelled
+  let still = await endTake(desk); // also when we were cancelled
+  const shaped = begun ? (part.curves ?? []).map(({ shape }) => shape).filter((shape) => shape !== 'pedal') : []; // the pedal is up by now
+  // Only once nothing records any more, or it would end up in the take.
+  if (begun && !still) for (const bytes of backToRest(part)) wires.keys.send(Uint8Array.from(bytes));
+  else if (shaped.length) still += ` The instrument's ${shaped.join(' and ')} may still be where the part left off.`;
   if (!played && !begun) throw new Error(`${empty(trouble).message}${still}`);
   if (!played) throw new Error(`${trouble}. The part is not complete: ${called} holds what was played until then.${still}`);
 
@@ -87,8 +93,10 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const moved = list.tracks.at(-1)!.number > track.number ? ' Every track below it has moved down by one.' : '';
   const { position } = desk.transport;
   const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now.`;
-  const answer = `Played ${count}, ${range}, into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${playhead} `
-    + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us.";
+  const moves = part.curves ? ` with ${part.curves.map(({ shape }) => shape).join(' and ')},` : '';
+  const deaf = part.curves?.some(({ shape }) => shape === 'expression' || shape === 'mod') ? ' Not every instrument answers to expression or mod.' : '';
+  const answer = `Played ${count}, ${range},${moves} into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${playhead} `
+    + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us." + deaf;
   if (still) throw new Error(`${still.trim()} ${answer}`); // the notes are there, but it isn't plainly done
   return answer;
 }
@@ -128,16 +136,9 @@ function othersListening(tracks: Track[]): string | undefined {
     : `It isn't known whether these are armed, and then the notes would be recorded there too: ${names}`;
 }
 
-/** Such tracks leave gaps in the numbers. At the end of the list nobody would notice. */
-function withoutHeader(tracks: Track[]): string | undefined {
-  const gaps: string[] = [];
-  let next = 1;
-  for (const { number } of tracks) {
-    if (number > next) gaps.push(number - next === 1 ? `${next}` : `${next}-${number - 1}`);
-    next = number + 1;
-  }
-  if (gaps.length === 0) return undefined;
-  return `Logic's window doesn't show these tracks: ${gaps.join(', ')}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
+function withoutHeader(list: Parameters<typeof outOfSight>[0]): string | undefined {
+  const numbers = outOfSight(list);
+  return numbers && `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
 }
 
 function bars({ from, bars: count }: Part): string {
@@ -147,15 +148,16 @@ function bars({ from, bars: count }: Part): string {
 export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw): Tool {
   return {
     name: 'logic_write_part',
-    description: 'Write notes into the song: they are recorded, played live, onto a new software instrument track below the selected one. '
-      + 'What is already there stays as it is; to change a part, write the whole part again and it gets a track of its own. '
-      + 'Recording runs in real time and always from bar 1, so a part that ends in bar 40 takes as long as 40 bars.\n\n'
+    description: 'Write notes into the song. Each part gets a new software instrument track of its own, below the selected one; you need no logic_add_track first. '
+      + "Its sound is the one Logic gives new tracks. Choosing another isn't possible yet, and drums come out as notes of that sound too, so tell the person. "
+      + 'Nothing that is there already changes. To correct a part, write all of it again: that makes another track, and the old one goes on playing beside it, so mute it or ask the person to. '
+      + 'The notes are played live while Logic records, always from bar 1, so a part that ends in bar 40 takes as long as 40 bars.\n\n'
       + NOTATION,
     effect: 'edits',
     busy: 'Logic is recording a part',
     args: {
       part: { type: 'string', description: 'The notes, in the notation above' },
-      canWait: { type: 'boolean', description: `Needed for a part that ends after bar ${SOON}: yes, take the time from bar 1 on` },
+      canWait: { type: 'boolean', description: `true goes ahead with a part that ends after bar ${SOON}, although Logic is busy recording for as long as the song takes up to there` },
     },
     required: ['part'],
     run: ({ part: text, canWait }: { part: string; canWait?: boolean }, cancelled) => {
