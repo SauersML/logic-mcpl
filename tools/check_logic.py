@@ -523,6 +523,7 @@ class Trial:
         if set(self.changed) - {PAN}:  # a pan one click off makes nothing loud
             self.stop("nothing will be played while something is not back as it was")
         self.transport()
+        self.wheel()
 
     def switch(self, name, number):
         """Press twice: it must end as it began."""
@@ -664,6 +665,24 @@ class Trial:
         self.button(0x5D)
         time.sleep(0.5)
         say("SEEN", "a second STOP leaves the time display at", repr(clock()))
+
+    def wheel(self):
+        """One click of the jog wheel forward and one back, standing still. Back only if forward was exactly one bar."""
+        for name, number in (("PLAY", 0x5E), ("SCRUB", 0x65)):
+            if self.light(number) != 0:
+                return say("?", f"the jog wheel: not turned, because {name} is on or unknown")
+        for way, turn, bars in (("forward", b"\xb0\x3c\x01", 1), ("back", b"\xb0\x3c\x41", -1)):
+            before = self.digits(0, 10)
+            self.send(turn)
+            time.sleep(1)
+            after = self.digits(0, 10)
+            # The first three digits are the bar, the rest is the place in it.
+            known = before[:3].strip().isdigit() and after[:3].strip().isdigit()
+            one_bar = known and int(after[:3]) - int(before[:3]) == bars and after[3:] == before[3:]
+            say("YES" if one_bar else "NO" if known else "?", f"one wheel click {way} is one bar", f"{before!r}, then {after!r}")
+            if not one_bar:
+                break
+        say("YES" if self.light(0x5E) == 0 else "NO", "the wheel leaves Logic standing still")
 
 
 def reconnect(line):
