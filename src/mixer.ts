@@ -31,6 +31,8 @@ const LOOK_AGAIN_MS = 1000;
 const LOOKS_NEXT = 3;
 /** Guess. How much later than its window Logic changes the desk. In Logic 13 text came after 16 ms, a light after 80. */
 const DRAWN_MS = 150;
+/** The same height, but for rounding. */
+const SAME = 0.01;
 /** Guess. A fader that moved this recently may still be in somebody's hand. */
 const RESTING_MS = 500;
 /** Guess. After this long, Logic won't act any more on a push it hasn't answered. */
@@ -64,6 +66,11 @@ export interface Moved<T> extends Change<T> {
 }
 /** `after` is only what Logic itself has written, in dB. `about` is where the fader stands by our own scale. */
 export interface Volume extends Moved<number> { about?: number }
+
+/** What the desk shows of a track. */
+export type Level = Pick<Track, 'number' | 'volumeDb' | 'volumeAbout' | 'pan'>;
+/** Logic's list of tracks, as the window shows it. */
+export type List = Awaited<ReturnType<UiWire['tracks']>>;
 
 interface Push<T> {
   read(strip: number): T | undefined;
@@ -155,6 +162,25 @@ export class Mixer {
 
   setSolo(which: Which, on: boolean): Promise<Change<boolean>> {
     return this.switch(which, 'solo', on, ({ solo }) => solo);
+  }
+
+  /**
+   * Fader and pan of each track that is in the desk's view for certain. It only
+   * looks. Call it before the list is read, and what it returns with that list.
+   */
+  levels(): (list: List) => Promise<Level[]> {
+    const { stirs } = this;
+    return async (list) => {
+      if (!list.all || !this.showsLevels()) return [];
+      const numbers = await this.compare(list, stirs, (strips, whole) => numbersOf(strips, list.tracks, whole)) ?? [];
+      return numbers.flatMap((number, i) => {
+        const { fader, value } = this.surface.strip(i);
+        if (number === undefined || !this.showsLevels()) return [];
+        const [height, pan] = [fader === undefined ? undefined : guessDb(fader), numberIn(value)];
+        const known = height === -Infinity || this.heights.some(({ ours }) => Math.abs(ours - height!) < SAME);
+        return [{ number, ...(fader !== undefined && { volumeDb: this.toDb(fader), volumeAbout: !known }), ...(pan !== undefined && { pan }) }];
+      });
+    };
   }
 
   /**
@@ -283,22 +309,27 @@ export class Mixer {
   private async look(which: Which, choose: Choose, times = LOOKS): Promise<Look> {
     for (let look = 1; ; look++) {
       const { stirs } = this;
-      const { tracks, shut = [] } = await this.list();
+      const list = await this.list();
+      const { tracks } = list;
       const { number } = findTrack({ transport: {}, tracks, allTracksSeen: true }, which);
-      // With more tracks than strips the desk can stand anywhere: it follows the selection. There are more than the list says if it
-      // ends with a closed stack, or if the selected one isn't in it.
-      const last = Math.max(...tracks.map((track) => track.number));
-      const whole = last <= STRIPS && !shut.includes(last) && tracks.some((track) => track.selected);
-      // The list can know of a click that isn't on the desk yet. They are from the same moment if nothing comes for a while.
-      await this.desk.until(() => this.stirs !== stirs, DRAWN_MS);
-      const still = this.stirs === stirs && this.surface.layout !== undefined;
-      const strip = still ? choose(this.strips(), tracks, whole, number) : -1;
+      const strip = await this.compare(list, stirs, (strips, whole) => choose(strips, tracks, whole, number)) ?? -1;
       if (strip >= 0 || look === times) return { strip, tracks };
       await this.desk.until(() => false, LOOK_AGAIN_MS);
     }
   }
 
-  private async list(): Promise<{ tracks: Track[]; shut?: number[] }> {
+  /** Undefined if list and strips may not be from the same moment. `stirs`: from before the list was read. */
+  private async compare<T>({ tracks, shut = [] }: List, stirs: number, say: (strips: Strip[], whole: boolean) => T): Promise<T | undefined> {
+    // With more tracks than strips the desk can stand anywhere: it follows the selection. There are more than the list says if it
+    // ends with a closed stack, or if the selected one isn't in it.
+    const last = Math.max(...tracks.map((track) => track.number));
+    const whole = last <= STRIPS && !shut.includes(last) && tracks.some((track) => track.selected);
+    // The list can know of a click that isn't on the desk yet. They are from the same moment if nothing comes for a while.
+    await this.desk.until(() => this.stirs !== stirs, DRAWN_MS);
+    return this.stirs === stirs && this.surface.layout !== undefined ? say(this.strips(), whole) : undefined;
+  }
+
+  private async list(): Promise<List> {
     if (!this.ui) throw refused("macOS Accessibility isn't allowed for this program, and without the track list the desk can't tell the tracks apart");
     const seen = await this.ui.front();
     const why = notNow(seen);
@@ -315,9 +346,13 @@ export class Mixer {
       if (control === 'select') throw refused('Logic is playing');
       throw refused("While Logic plays, this can write over the track's automation, and we can't see whether that is on. It works once playback has stopped");
     }
-    // On other pages, or with FLIP on, a fader can be a pan, a send or an EQ (manual, "Fader Behavior in Other Modes").
-    if (this.surface.mode !== 'PN' || this.surface.isLit('flip') !== false) throw refused("The desk's faders and knobs may not be volume and pan now");
+    if (!this.showsLevels()) throw refused("The desk's faders and knobs may not be volume and pan now");
     if (this.clock.now() < (this.late.get(control) ?? -Infinity)) throw refused(`Logic hasn't answered our last push on ${control}, and may still act on it`);
+  }
+
+  /** On other pages, or with FLIP on, a fader can be a pan, a send or an EQ (manual, "Fader Behavior in Other Modes"). */
+  private showsLevels(): boolean {
+    return this.surface.mode === 'PN' && this.surface.isLit('flip') === false;
   }
 
   /** All in one breath, so that nothing can come between touching and letting go. */
