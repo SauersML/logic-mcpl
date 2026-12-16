@@ -458,6 +458,14 @@ class Headers(unittest.TestCase):
         ten[-1]["AXDescription"] = lambda: ten[-1].update(height=None) or "Track 10 “Long”"  # its place can't be read
         self.assertIs(self.show(*ten)["more"], True)
 
+    def test_a_last_track_at_the_edge_is_the_end_while_all_are_kept_in_sight(self):
+        zoom, four = {"AXRole": "AXCheckBox", "AXHelp": "Vertical Auto Zoom"}, [header(number, "Long") for number in range(1, 5)]
+        for on, high, more in ((1.0, 452, None), (1.0, 451.5, None), (1.0, 400, True), (0.0, 452, True), (2.0, 452, True)):
+            with self.subTest(on=on, high=high):
+                self.show(*four, high=high)
+                self.mac.logic["AXWindows"][1]["AXChildren"].append({**zoom, "AXValue": on})
+                self.assertEqual(self.windows.tracks(HOME).get("more"), more)
+
     def test_it_stops_when_someone_types_or_a_window_opens(self):
         for happens in (lambda: self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField"}), lambda: self.mac.numbers.append(2)):
             self.setUp()
@@ -1215,6 +1223,21 @@ class Song(unittest.TestCase):
         self.assertEqual(self.windows.views(HOME), {})
         self.lines(None)
         self.fails(self.windows.views, "doesn't say whether Automation is showing")
+
+    def test_whether_all_tracks_are_kept_in_sight_is_told_only_if_it_is_plain(self):
+        """The name is from Apple's guide. Nobody has seen yet how the real one says it."""
+        zoom = lambda value, **more: {"AXRole": "AXCheckBox", "AXHelp": "Vertical Auto Zoom", "AXValue": value, **more}
+        own = roll()
+        own["AXChildren"].append(zoom(1.0))
+        for told, *buttons in ((False, zoom(0.0)), (True, zoom(1.0)), (True, zoom(1.0, AXHelp=None, AXDescription="Vertical Auto Zoom")), (False, zoom(0.0), own),
+                               (None, own), (None, zoom(2.0)), (None, zoom(0.0), zoom(1.0)), (None, zoom(0.0, AXHelp="Vertical Zoom")), (None, zoom(0.0, AXRole="AXSlider"))):
+            with self.subTest(buttons):
+                self.lines(0.0, *buttons)
+                self.assertEqual(self.windows.views(HOME).get("Vertical Auto Zoom"), told)
+                self.assertIs(self.windows.views(HOME)["Automation"], False)
+        self.lines(0.0, zoom(0.0))
+        self.assertEqual([self.windows.pane(HOME, "Vertical Auto Zoom", shown) for shown in (False, True)], ["pressed"] * 2)
+        self.assertEqual(self.mac.pressed, [None])  # once, because it was off already; and it has no name
 
     def test_the_drag_mode_counts_only_from_a_menu_that_says_it_is_the_one(self):
         """How the real one looks nobody has seen yet."""

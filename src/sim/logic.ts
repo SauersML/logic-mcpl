@@ -160,8 +160,9 @@ export class SimLogic {
   /**
    * The part of the window with the tracks, in points: how high it is, how high each track is, and how far down it is scrolled. There is
    * room for all tracks unless a test makes it lower. A real one was 916 high, with 113 for each track [measured].
+   * `fills`: Vertical Auto Zoom is on, and all share the room, but none gets lower than `least` [guess]. Undefined: nobody can tell.
    */
-  readonly sight = { height: Infinity, row: 113, from: 0 };
+  readonly sight: { height: number; row: number; from: number; fills?: boolean; least: number } = { height: Infinity, row: 113, from: 0, fills: false, least: 20 };
 
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
@@ -307,12 +308,13 @@ export class SimLogic {
         },
         views: async (seen) => {
           this.mustBeInFront(seen);
-          return { Automation: this.automation.shown, ...(this.panes.Editors && this.selected.kind === 'instrument' && { 'Piano Roll': this.tab === 'Piano Roll' }) };
+          return { Automation: this.automation.shown, ...(this.sight.fills !== undefined && { 'Vertical Auto Zoom': this.sight.fills }), ...(this.panes.Editors && this.selected.kind === 'instrument' && { 'Piano Roll': this.tab === 'Piano Roll' }) };
         },
         pane: async (seen, which, shown) => {
           this.mustBeInFront(seen);
           if (which === 'Automation') this.clock.after(200, () => { this.automation.shown = shown; });
           else if (which === 'Piano Roll') this.clock.after(200, () => { this.tab = which; });
+          else if (which === 'Vertical Auto Zoom') this.clock.after(200, () => { this.sight.fills = shown; });
           else if (this.panes[which] !== shown) this.clock.after(200, () => this.pane(which, shown));
           return 'pressed';
         },
@@ -979,20 +981,24 @@ export class SimLogic {
     const headers = read.map((one, i) => ({ number: i + 1, name: one.name, ...(this.tracks.includes(this.selected) && { selected: one === this.selected }), armed: one.armed, mute: one.mute, solo: one.solo }));
     const tracks = headers.filter((_, i) => !read[i]!.noHeader && this.inSight(read[i]!));
     const last = this.tracks[(tracks.at(-1)?.number ?? 0) - 1];
-    const more = last !== undefined && this.endOf(last) >= this.sight.height; // as may_go_on in windows.py sees it
+    const more = last !== undefined && this.endOf(last) - (this.sight.fills ? 1 : 0) >= this.sight.height; // as may_go_on in windows.py sees it
     return { tracks, all, ...(more && { more }) };
   }
 
   /** Where a track ends, in points below the upper edge of what is in sight. */
   private endOf(track: Strip): number {
-    const { row, from } = this.sight;
-    return (this.tracks.filter(({ noHeader }) => !noHeader).indexOf(track) + 1) * row - from;
+    return (this.tracks.filter(({ noHeader }) => !noHeader).indexOf(track) + 1) * this.rowHigh() - this.sight.from;
+  }
+
+  private rowHigh(): number {
+    const { height, row, fills, least } = this.sight;
+    return fills && height < Infinity ? Math.max(least, height / this.tracks.filter(({ noHeader }) => !noHeader).length) : row;
   }
 
   /** Logic tells only of the tracks that are in sight, and a part of one is enough: 8 of 10 [measured]. */
   private inSight(track: Strip): boolean {
     const end = this.endOf(track);
-    return track.noHeader || (end > 0 && end - this.sight.row < this.sight.height);
+    return track.noHeader || (end > 0 && end - this.rowHigh() < this.sight.height);
   }
 
   /** The master has no meter [guess]. Over 0 the clip light goes on [manual]. */
