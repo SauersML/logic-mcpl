@@ -15,7 +15,7 @@
 export interface Voice {
   /** What it is, for people: tracks can't be named through the tools yet. */
   name: string;
-  /** A sound in Logic's Library, and another one if that isn't there. All of these work without the sound library that has to be downloaded. */
+  /** A sound in Logic's Library, and another one if that isn't there. Every first choice works without the sound library that has to be downloaded. */
   sound: string;
   orElse: string;
   /** Where its fader and pan should be. All of it together stays well below 0. */
