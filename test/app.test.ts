@@ -52,20 +52,6 @@ test('the agent plays, the person presses stop, and the agent hears it', async (
   assert.match(await ask('logic_session'), /■ Stopped at 9 1 /);
 });
 
-test('whoever was told "Playing." also hears that it ended, however soon', async () => {
-  let checked = 0;
-  for (let at = 0; at <= 800; at += 25) {
-    const { logic, ask, heard } = await together('mcpl');
-    logic.clock.after(at, () => logic.stop());
-    const answer = await ask('logic_transport', { action: 'play' });
-    await logic.clock.pass(2000);
-    if (answer !== 'Playing.' || logic.state !== 'stopped') continue; // the stop came before our press, or before Logic had answered it
-    assert.deepEqual(heard().map(([tags]) => tags), [['logic:stopped']], `stopped after ${at} ms`);
-    checked++;
-  }
-  assert.ok(checked > 20, `${checked}`);
-});
-
 test('what the agent stops itself, and what the person plays alone, wakes nobody', async () => {
   const { logic, ask, heard } = await together('mcpl');
   await ask('logic_transport', { action: 'play' });
@@ -146,4 +132,18 @@ test('a press Logic never answers is unknown, not done', async () => {
   assert.match(await ask('logic_transport', { action: 'play' }), /^Unknown: "play" was pressed once.*logic_session/);
   assert.match(await ask('logic_transport', { action: 'stop' }), /last press of play.*Nothing was done/);
   assert.equal(logic.state, 'stopped');
+});
+
+test('whoever was told "Playing." also hears that it ended, however soon', async () => {
+  let checked = 0;
+  for (let at = 0; at <= 800; at += 25) {
+    const { logic, ask, heard } = await together('mcpl');
+    logic.clock.after(at, () => logic.stop());
+    const answer = await ask('logic_transport', { action: 'play' });
+    await logic.clock.pass(2000);
+    if (answer !== 'Playing.' || logic.state !== 'stopped') continue; // the stop came before our press, or before Logic had answered it
+    assert.deepEqual(heard().map(([tags]) => tags), [['logic:stopped']], `stopped after ${at} ms`);
+    checked++;
+  }
+  assert.ok(checked > 20, `${checked}`);
 });
