@@ -6,7 +6,7 @@
 import type { Track, Transport } from './logic.js';
 import type { LogicEvent } from './server.js';
 import type { Change, State } from './state.js';
-import { decibels, nameOf, panned, quoted } from './view.js';
+import { decibels, duration, nameOf, panned, quoted } from './view.js';
 import type { Clock } from './wires.js';
 
 /** How much an agent wants to hear. Each includes the one before. */
@@ -48,8 +48,8 @@ const VALUES: Record<string, [name: string, show: (value: unknown) => string]> =
   key: ['key', (key) => quoted(String(key))],
 };
 
-/** Listens to the state from now on. */
-export function gather(state: State, clock: Clock, tell: (news: News) => void): void {
+/** Listens to the state from now on. Call what it returns to hear at once what is still being gathered. */
+export function gather(state: State, clock: Clock, tell: (news: News) => void): () => void {
   const { session } = state;
   const edits = new Map<string, Edit>();
   /** Some numbers belong to other tracks since the last edits were told. */
@@ -88,6 +88,8 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
       tell({ text: `${name} is open now.`, tags: ['logic:project'], level: 'companion' });
     });
   });
+
+  return () => tellEdits();
 
   function transport(change: Change): void {
     if (change.field === 'state') {
@@ -270,9 +272,4 @@ function wording({ field, before, after }: Edit): string {
   if (words) return before === after ? '' : words[after ? 0 : 1];
   const [name, show] = VALUES[field]!;
   return show(before) === show(after) ? '' : `${name} ${show(before)} → ${show(after)}`;
-}
-
-function duration(ms: number): string {
-  const seconds = Math.round(ms / 1000);
-  return seconds < 120 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 }

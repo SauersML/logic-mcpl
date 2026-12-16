@@ -84,6 +84,27 @@ function desk() {
   return { log, finish: () => end(), tools: [session, transport, long('slow'), long('bounce', 'Logic is bouncing'), loud] };
 }
 
+test('a look between edits: not during one, and none starts before it is over', async () => {
+  const { log, finish, tools } = desk();
+  const { server, call } = await connect('mcp', ...tools);
+  const look = (end: Promise<void>) => server.between(async () => { log.push('look'); await end; log.push('look ends'); return 'seen'; }, () => 'busy');
+
+  const slow = call('slow');
+  await call('session'); // by now the slow one has started
+  assert.equal(await look(Promise.resolve()), 'busy');
+  finish();
+  await slow;
+
+  let end = () => {};
+  const looking = look(new Promise((resolve) => { end = resolve; }));
+  const louder = call('louder', { db: 1 });
+  await call('session'); // reads don't wait
+  end();
+  assert.equal(await looking, 'seen');
+  await louder;
+  assert.deepEqual(log, ['slow starts', 'session', 'slow ends', 'look', 'session', 'look ends', 'louder']);
+});
+
 test('a plain MCP client gets the tools and is never sent an event', async () => {
   const { server, hello, ask, call, events, hangUp } = await connect('mcp', louder);
   assert.deepEqual(hello.capabilities, { tools: {} });

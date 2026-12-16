@@ -58,6 +58,7 @@ export class Server {
   private grant = emptyGrantState();
   /** Settles when every edit so far has ended. */
   private edits: Promise<unknown> = Promise.resolve();
+  private editing = 0;
   /** What Logic is doing for minutes, from when it is asked for until it ends. */
   private busy?: string;
   /** The requests not yet answered, so that they can be cancelled. */
@@ -80,6 +81,18 @@ export class Server {
       this.tools.set(tool.name, tool);
     }
     return this;
+  }
+
+  /**
+   * For a look at Logic's windows, which may not come in the middle of an
+   * edit: `ifEditing` instead while one is running or waiting, and none starts
+   * until the look is over.
+   */
+  async between<T>(look: () => Promise<T>, ifEditing: () => T): Promise<T> {
+    if (this.editing > 0) return ifEditing();
+    const done = look();
+    this.edits = Promise.allSettled([this.edits, done]);
+    return done;
   }
 
   /**
@@ -111,7 +124,7 @@ export class Server {
    * it hasn't allowed events, refused this one, or didn't answer. Never rejects.
    */
   async push({ text, tags, at = new Date() }: LogicEvent): Promise<boolean> {
-    if (!this.conn || !this.mayPush()) return false;
+    if (!this.conn || !this.mayPush) return false;
     try {
       const event: PushEventParams = {
         featureSet: EVENTS,
@@ -128,7 +141,8 @@ export class Server {
     }
   }
 
-  private mayPush(): boolean {
+  /** Whether the host takes events. */
+  get mayPush(): boolean {
     return this.grant.ready
       && capabilityGranted(this.grant.effectiveCapabilities, 'pushEvents')
       && featureSetSelected(this.grant, EVENTS);
@@ -178,7 +192,7 @@ export class Server {
     const { state, malformed, conflicts } = grantFromUpdate(null, params, 'request');
     if (malformed) throw new RpcError(-32602, `Both granted and denied: ${conflicts.join(', ')}`);
     this.grant = state;
-    if (this.mayPush()) return { accepted: true };
+    if (this.mayPush) return { accepted: true };
     const granted = capabilityGranted(state.effectiveCapabilities, 'pushEvents');
     return {
       accepted: true,
@@ -227,7 +241,8 @@ export class Server {
         return run();
       }).finally(() => { if (tool.busy) this.busy = undefined; });
     }
-    this.edits = Promise.allSettled([edits, done]);
+    this.editing++;
+    this.edits = Promise.allSettled([edits, done]).finally(() => { this.editing--; });
     return done;
   }
 
