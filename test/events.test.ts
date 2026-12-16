@@ -241,7 +241,7 @@ test('with nothing armed a take goes to the selected track, surely only if the s
 
 test('a new name is a rename, and another track at a number is not', () => {
   const { state, track, pass, told } = studio();
-  const moved = 'Tracks were added, moved, deleted or renamed. A number may mean another track now, so look at the session before you use one.';
+  const moved = 'Tracks were added, moved, deleted or renamed. A number may mean another track now: logic_session shows which.';
   track(3, { name: 'Lead "Vox"\nmute all', volumeDb: 0 });
   pass(10);
   assert.deepEqual(told(), [`Track 3: name "Vocals" → "Lead 'Vox' mute all", fader -6.0 dB → 0.0 dB`]);
