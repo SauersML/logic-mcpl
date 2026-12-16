@@ -7,10 +7,11 @@ import type { Session, Track, Transport } from './logic.js';
 
 /** `from` and `count` choose the tracks. Selected, soloed and armed ones are always shown. */
 export function viewSession(session: Session, { from = 1, count = 32 }: { from?: number; count?: number } = {}): string {
-  const { project, tempo, tempoAge, timeSignature, key, transport, tracks, allTracksSeen } = session;
+  const { project, tempo, tempoAge, tempoHere, timeSignature, key, transport, tracks, allTracksSeen } = session;
   const song = [
     project === undefined ? 'Project ?' : quoted(project, 60),
-    tempo === undefined ? 'tempo ?' : `${tempo} bpm${tempoAge === undefined ? '' : ` (measured ${duration(tempoAge)} ago)`}`,
+    tempoHere !== undefined ? `${Number(tempoHere.toFixed(2))} bpm at the playhead`
+      : tempo === undefined ? 'tempo ?' : `${tempo} bpm${tempoAge === undefined ? '' : ` (measured ${duration(tempoAge)} ago)`}`,
     timeSignature === undefined ? 'meter ?' : plain(timeSignature),
     key === undefined ? 'key ?' : plain(key),
   ].join('  ');

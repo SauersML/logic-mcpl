@@ -41,6 +41,8 @@ export class TrackList {
   /** What the last look saw. Undefined if it saw no list. */
   latest?: List;
   private reading?: Promise<string | undefined>;
+  /** What the control bar showed at the last look, if that saw it, and where the playhead stood then. */
+  private tempo?: { bpm: number; at: string | undefined };
 
   constructor(
     private readonly ui: UiWire | undefined,
@@ -68,10 +70,19 @@ export class TrackList {
       if (front.dialog) return this.old(`Logic shows a dialog, ${quoted(front.dialog, 200)}`);
       const list = await this.ui.tracks(front);
       this.saw(front, list);
+      const { state, position: at } = this.desk.transport;
+      const bpm = state === 'stopped' ? await this.ui.tempo?.(front).catch(() => undefined) : undefined; // not every display mode shows it
+      this.tempo = bpm === undefined ? undefined : { bpm, at };
       return list.all ? this.hidden(list) : 'The list of tracks could not be read to its end.';
     } catch (error) {
       return this.old(`Logic's window can't be read (${error instanceof Error ? error.message : String(error)})`);
     }
+  }
+
+  /** The tempo at the playhead [guess: that Logic's control bar shows that one]. Undefined once the playhead is somewhere else. */
+  get tempoHere(): number | undefined {
+    const { state, position } = this.desk.transport;
+    return state === 'stopped' && position === this.tempo?.at ? this.tempo?.bpm : undefined;
   }
 
   /** Also for a tool that has read the list itself. `ours`: all that is different since the last time is that tool's doing. */
@@ -83,6 +94,7 @@ export class TrackList {
   }
 
   old(why: string): string {
+    this.tempo = undefined; // it may have been changed since, or another song is in front
     const list = this.readAt === undefined ? "hasn't been read yet" : `is from ${duration(this.clock.now() - this.readAt)} ago`;
     return `${why}, so the list of tracks ${list}.`;
   }

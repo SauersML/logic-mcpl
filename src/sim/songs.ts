@@ -8,6 +8,7 @@
  * [guess].
  */
 import type { Times } from '../songs.js';
+import type { TimeLine } from '../timeline.js';
 import type { Saved, Shelf } from '../tools/new-song.js';
 import type { Clock, Control, DialogUi, Front } from '../wires.js';
 
@@ -85,6 +86,12 @@ export class SimSongs implements DialogUi, Shelf {
     const midi = this.files.get(path)?.midi;
     if (!midi) throw new Error('there is no such file');
     return midi;
+  }
+
+  async timeLine(path: string): Promise<TimeLine> {
+    const song = this.files.get(path)?.song;
+    if (!song) throw new Error("its file can't be read");
+    return { tempos: song.tempos?.length ? song.tempos : [{ at: 0, bpm: song.tempo }], times: [{ at: 0, time: `${song.beats}/${song.unit}` }], markers: song.markers };
   }
 
   async read(path: string, markers: string[]): Promise<Saved | undefined> {

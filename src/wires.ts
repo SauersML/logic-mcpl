@@ -30,6 +30,8 @@ export interface Front {
   title?: string;
   /** The text of an open dialog; null if there is none. */
   dialog?: string | null;
+  /** True if a plug-in's window is in front of the song's. Then the Edit menu is another one, without Select, and Undo is the plug-in's (seen in Logic 13). */
+  plugIn?: boolean;
 }
 
 /** Logic's menus and windows, through macOS Accessibility. */
@@ -63,6 +65,12 @@ export interface UiWire {
    * `more`: there may be tracks after the last one, scrolled out of sight.
    */
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[]; more?: boolean }>;
+  /**
+   * Gives a track another name, on the terms of menu(). It has to be the one
+   * selected track, and still to have this number and name. The track list
+   * tells afterwards what it is called.
+   */
+  rename?(seen: Front, track: { number: number; name: string }, to: string): Promise<'pressed' | 'unknown'>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
   /** Puts the playhead at the beginning of this bar, or at a beat, sixteenth and tick in it, each from 1, on the terms of menu(). Look at the desk's position afterwards. */
@@ -257,7 +265,7 @@ export interface Region {
   end: string;
   /** The number of its track. Missing if Logic doesn't say. */
   track?: number;
-  /** Missing if Logic doesn't say. */
+  /** Whether Edit > Cut would take it along. Missing if Logic doesn't say. */
   selected?: boolean;
 }
 
@@ -331,6 +339,8 @@ export interface DialogUi {
    * folder than before. What else is in a folder is never told.
    */
   file?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
+  /** The same for a MIDI file. It stands apart because each of the two is only offered once it has been tried in the real Logic. */
+  midiFile?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
 }
 
 /** What may stand between us and Logic on this Mac. */

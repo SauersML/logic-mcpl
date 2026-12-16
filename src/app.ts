@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { McplConnection } from '@animalabs/mcpl-core';
@@ -41,13 +42,16 @@ import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { patinaTools } from './tools/patina.js';
 import { canReadKnobs, canTurnKnobs, knobsInWindows } from './plug-in.js';
 import { pluginTool } from './tools/plugin.js';
+import { renamer } from './tools/rename.js';
 import { saveTool } from './tools/save.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { canShow, showTool } from './tools/show.js';
 import { Placed, soundTool } from './tools/sound.js';
 import { transportTool } from './tools/transport.js';
-import { writePartTool } from './tools/write-part.js';
+import { canPlace, keepIn } from './tools/place-part.js';
+import type { Keep } from './tools/place-part.js';
+import { placePartTool, writePartTool } from './tools/write-part.js';
 import type { Timed } from './tools/write-part.js';
 import { TrackList } from './tracklist.js';
 import { welcome } from './welcome.js';
@@ -64,12 +68,14 @@ const NEW_MS = 5000;
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, listen, texts = readTexts, sounds = () => [...withPacks(readSounds()), ...settingsAsSounds()], settings = readSettings, patina, before = '' }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, parts = {}, listen, texts = readTexts, sounds = () => [...withPacks(readSounds()), ...settingsAsSounds()], settings = readSettings, patina, before = '' }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
   /** Where bounces go; Logic's own folder for them if nothing is said. */
   bounces?: { folder?: string; disk?: Disk; about?: string };
+  /** Keeps the MIDI files that Logic takes in; next to Logic's songs if nothing is said, because its window mostly stands there. */
+  parts?: { keep?: Keep; read?(path: string): Promise<Uint8Array> };
   /** Where songs are saved; Logic's own folder for them if nothing is said. Without a shelf, no song can be made. */
   songs?: { folder?: string; shelf?: Shelf };
   /** How audio files are measured. */
@@ -107,6 +113,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     ...state.session,
     transport: desk.transport,
     tempoAge: state.source('song', 'tempo')?.age,
+    tempoHere: list.tempoHere,
     tracks: state.session.tracks.map((track) => {
       const age = Math.max(...(['volumeDb', 'pan'] as const).map((field) => (track[field] === undefined ? 0 : state.source(track.number, field)?.age ?? 0)));
       const moves = lines.of(track, state.session);
@@ -155,10 +162,11 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
-    transportTool(desk, list, session), addTrackTool(wires, saw, mixer), writePartTool(wires, desk, session, saw, timed, mixer),
+    transportTool(desk, list, session), addTrackTool(wires, saw, mixer),
+    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(join(homedir(), 'Music/Logic/logic-mcpl parts')), read: parts.read ?? ((path) => readFile(path)), lookAt, saw }) : writePartTool(wires, desk, session, saw, timed, mixer),
     findTool(texts, server, sounds),
   );
-  if (wires.ui?.regions) server.add(lookTool(wires.ui, session, lookAt, look));
+  if (wires.ui?.regions) server.add(lookTool(wires.ui, session, lookAt, look, songs.shelf));
   const left = new AbortController();
   if (wires.ui?.dialog) {
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
@@ -189,7 +197,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
-    (number) => session().tracks.find((track) => track.number === number)?.moves));
+    (number) => session().tracks.find((track) => track.number === number)?.moves,
+    wires.ui?.rename && renamer({ ui: { ...wires.ui, rename: wires.ui.rename }, clock }, placed)));
   if (canReadKnobs(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
   try {

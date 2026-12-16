@@ -47,6 +47,8 @@ export interface Session {
   tempo?: number;
   /** How long ago the tempo was seen, in ms. Missing if it is from right now. */
   tempoAge?: number;
+  /** The tempo where the playhead stands now. A song can have others elsewhere. */
+  tempoHere?: number;
   timeSignature?: string;
   key?: string;
   transport: Transport;

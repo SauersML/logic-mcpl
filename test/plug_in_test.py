@@ -132,7 +132,7 @@ class Knobs(Window):
         self.rows[:] = [row(f"Knob {i}:", *dial(50.0, "0.50")) for i in range(117)]
         self.mac.asked.clear()
         self.assertEqual(len(self.read()["knobs"]), 117)
-        self.assertLess(self.mac.questions + len(self.mac.asked), 117 * 8)  # six parts in each row
+        self.assertLess(self.mac.questions + len(self.mac.asked), 117 * 8 + 12 * 4)  # six parts in each row; every ten rows, whether somebody types
 
     def test_one_knob_by_name(self):
         self.rows.append(row("Cutoff:", *dial(3.0, "0.03")))

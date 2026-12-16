@@ -44,6 +44,17 @@ test('a saved song says its tempo and time signature, and which markers it lacks
   assert.deepEqual(await shelf.read(song, ['Drop', 'Dro', 'Solo']), { tempo: 140.5, tempos: [{ at: 0, bpm: 140 }], time: '7/8', missing: ['Dro', 'Solo'] });
 });
 
+test('the time line comes from the one alternative that a song has, and from no other', async () => {
+  const song = join(await mkdtemp(join(tmpdir(), 'logic-mcpl-')), 'A.logicx');
+  await assert.rejects(shelf.timeLine!(song), /^Error: its file can't be read$/);
+  for (const number of ['000', '001']) {
+    await mkdir(join(song, 'Alternatives', number), { recursive: true });
+    await writeFile(join(song, 'Alternatives', number, 'ProjectData'), list([38_400, 1_400_000], [46_080, 900_000]));
+    if (number === '000') assert.deepEqual(await shelf.timeLine!(song), { tempos: [{ at: 0, bpm: 140 }, { at: 7680, bpm: 90 }] });
+  }
+  await assert.rejects(shelf.timeLine!(song), /several alternatives/);
+});
+
 test('the file for Logic lies in a folder of its own, and only that goes away again', async () => {
   const path = await shelf.lay('Goes Hard', Uint8Array.of(1, 2));
   const other = await shelf.lay('Goes Hard', Uint8Array.of(3));

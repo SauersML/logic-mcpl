@@ -207,7 +207,7 @@ class Looking(unittest.TestCase):
         self.mac.logic["AXWindows"] = [self.plug_in(), mine]
         self.assertEqual(self.windows.front(), before)
         self.mac.logic["AXWindows"] = [self.plug_in(AXMain=True), {**mine, "AXMain": False}]
-        self.assertEqual(self.windows.front(), before)
+        self.assertEqual(self.windows.front(), {**before, "plugIn": True})  # Logic's Edit menu is another one then
         self.assertEqual(self.windows.menu(["File", "New"], before), "pressed")
 
     def test_a_question_still_stops_us_while_a_plug_in_is_open(self):
@@ -233,7 +233,7 @@ class Looking(unittest.TestCase):
     def test_with_a_plug_in_in_front_of_two_songs_nobody_knows_which_is_meant(self):
         one, two = ({**song(title), "AXMain": False} for title in ("One - Tracks", "Two - Tracks"))
         self.mac.logic["AXWindows"] = [self.plug_in(AXMain=True), one, two]
-        self.assertEqual(self.windows.front(), {"typing": False, "dialog": None})
+        self.assertEqual(self.windows.front(), {"typing": False, "dialog": None, "plugIn": True})
         self.refused("not what was seen before", seen={**HOME, "title": "One - Tracks"})
         self.mac.logic["AXWindows"] = [self.plug_in(), one, {**two, "AXMain": True}]
         self.assertEqual(self.windows.front()["title"], "Two - Tracks")
