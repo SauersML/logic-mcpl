@@ -30,4 +30,5 @@ jobs:
       # The Lua version whose functions (bit32) other people's scripts for Logic use.
       - run: sudo apt-get install -y -qq lua5.2 && lua5.2 test/lua_probe.lua
       - run: lua5.2 test/knobs.lua
+      - run: python3 tools/knobs/script.py self-test
       - run: python3 tools/lua_probe/run.py self-test

@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { Panels, decodeTold, say } from '../src/panel.js';
 import { SimLogic } from '../src/sim/logic.js';
 import { someKnobs, type SimKnob, type SimPlugin } from '../src/sim/panel.js';
@@ -165,4 +170,19 @@ test('if Logic falls silent on the way, the wish is unknown', async () => {
   logic.knobs.gremlin = (line) => !line.startsWith('value') || ++turns < 3;
   const { done, unknown } = await run(fulfil(panels, panel, 0, '4 kHz'));
   assert.deepEqual([done, unknown], [false, true]);
+});
+
+test('the trial program goes through its steps, and puts each knob back', () => {
+  const log = join(mkdtempSync(join(tmpdir(), 'knobs-')), 'log.txt');
+  const program = fileURLToPath(new URL('../tools/knobs/try.ts', import.meta.url));
+  const input = ['wait 5', 'strip', 'knobs', 'nudge 2', 'wish 1 80 Hz', 'nudge 7', 'dance', 'end'].join('\n');
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['--import', 'tsx', program, log, 'rehearse'], { input, encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /The script runs\. Names it misses in this Logic: none\./);
+  assert.match(stdout, /ES P on track 1 "Bass": 2 knobs\n {2}1 {2}Cutoff: 632 Hz/);
+  assert.match(stdout, /moved .*Resonance: 10 %.*confirmed: true\nback .*Resonance: 0 %.*confirmed: true/);
+  assert.match(stdout, /done: .*Cutoff: 80 Hz.*\non the way: .*\nback .*Cutoff: 632 Hz.*confirmed: true/);
+  assert.match(stdout, /There is no knob 7/);
+  assert.match(stdout, /No such step: dance/);
+  assert.match(readFileSync(log, 'utf8'), /name\|knob 0\|Cutoff/);
 });
