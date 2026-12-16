@@ -62,6 +62,10 @@ export class SimSongs implements DialogUi, Shelf {
     return file && { born: file.born, written: file.written };
   }
 
+  now(): number {
+    return this.clock.now();
+  }
+
   async list(folder: string): Promise<string[]> {
     return [...this.files.keys()].filter((path) => path.startsWith(`${folder}/`)).map((path) => path.slice(folder.length + 1));
   }
@@ -73,6 +77,12 @@ export class SimSongs implements DialogUi, Shelf {
 
   async clear(path: string): Promise<void> {
     this.files.delete(path);
+  }
+
+  async midi(path: string): Promise<Uint8Array> {
+    const midi = this.files.get(path)?.midi;
+    if (!midi) throw new Error('there is no such file');
+    return midi;
   }
 
   async read(path: string, markers: string[]): Promise<Saved | undefined> {

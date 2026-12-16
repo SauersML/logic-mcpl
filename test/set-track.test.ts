@@ -46,7 +46,7 @@ async function studio(tracks: SimOptions['tracks'] = BAND, wire = (surface: Midi
   const tool = setTrackTool(mixer);
   surface.hello();
   await clock.pass(1000);
-  const set = (number: number, what: object, name = logic.tracks[number - 1]!.name) => Promise.resolve(tool.run({ number, name, ...what }, cancel.signal));
+  const set = (number: number, what: object, name = logic.tracks[number - 1]!.name) => Promise.resolve(tool.run({ track: number, name, ...what }, cancel.signal));
   return { logic, clock, surface, mixer, set, cancel, pushed, says: (...bytes: number[]) => says(Uint8Array.from(bytes)) };
 }
 

@@ -20,6 +20,9 @@ SWITCHES = {"Mute": "mute", "Solo": "solo", "Record Enable": "armed"}
 # The tracks area holds an AXLayoutArea for each track, called like its header, and one more. A region is an AXLayoutItem in
 # it. Only its help text says where it is: 'Region starts at 1 bar  and ends at 71 bars , Audio region. An editable ...'
 # [measured in 13.0.1, with audio regions].
+# What a channel strip says about its meter [measured in 13.0.1]. That the clip light says "on" is a guess.
+METER, PEAK, CLIPS = "peak level meter", re.compile(r"peak level meter(?:, ([+-]?\d+(?:\.\d+)?) dB)?"), {"signal clipping on": True, "signal clipping off": False}
+
 AREA, REGION = "Tracks contents", re.compile(r"Region starts at (.+?)\s+and ends at (.+?)\s*,[^,.]* region\.", re.DOTALL)
 # With these errors macOS never handed the press to Logic: a bad argument, Accessibility not allowed. No other error says
 # so for sure: a pop-up button answered -25205, "no such attribute", and opened [measured].
@@ -56,7 +59,7 @@ class Mac:
             (ax, "AXUIElementPerformAction", c_int32, c_void_p, c_void_p),
             (ax, "AXUIElementSetAttributeValue", c_int32, c_void_p, c_void_p, c_void_p),
             (ax, "AXUIElementSetMessagingTimeout", c_int32, c_void_p, c_float),
-            (ax, "CGSessionCopyCurrentDictionary", c_void_p),
+            (ax, "CGSessionCopyCurrentDictionary", c_void_p), (ax, "CGPreflightScreenCaptureAccess", c_bool),
             (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32),
         ):
             function = getattr(lib, name)
@@ -139,6 +142,18 @@ class Mac:
     def allowed(self):
         """Whether the person allows Accessibility for the app that started us. This never makes macOS ask them."""
         return self.ax.AXIsProcessTrusted()
+
+    def may_see(self):
+        """Whether the person allows screen recording for the app that started us. This never makes macOS ask them."""
+        return self.ax.CGPreflightScreenCaptureAccess()
+
+    def window_number(self, window):
+        """Its number at the window server, or None. macOS has this function but doesn't document it, so check whose window it is."""
+        ask, number = getattr(self.ax, "_AXUIElementGetWindow", None), c_uint32()
+        if not ask:
+            return None
+        ask.restype, ask.argtypes = c_int32, (c_void_p, POINTER(c_uint32))
+        return None if ask(window, byref(number)) else number.value
 
     def screen_locked(self):
         session = self.own(self.ax.CGSessionCopyCurrentDictionary())
@@ -265,6 +280,19 @@ class Windows:
                     raise Unread("the tracks changed while they were read")
             return {"tracks": found, "all": len(found) == len(headers), "shut": shut}
 
+    def photo(self, seen):
+        """The number of the window in front, for a picture of that one and of nothing else."""
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            if not self.mac.may_see():
+                raise Refused("macOS doesn't allow this program to take pictures of windows. The person can allow it in System Settings > Privacy & Security > "
+                              "Screen & System Audio Recording, for the app that started this server, and then start it again")
+            number = self.mac.window_number(self.main(self.mac.app(pid)))
+            if number not in self.mac.window_numbers(pid):
+                raise Unread("macOS doesn't say which window is the one in front")
+            return number
+
     def tempo(self, seen):
         """What the control bar shows. Not every display mode shows it."""
         get = self.mac.get
@@ -325,12 +353,68 @@ class Windows:
                 raise Unread("the regions changed while they were read")
             return found
 
+    def peaks(self, seen):
+        """Every strip of the Mixer in the front window, in Logic's order. The strips in the inspector aren't part of it."""
+        get = self.mac.get
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            app = self.mac.app(pid)
+            waiting = [part for part in get(self.main(app), "AXChildren") or [] if get(part, "AXDescription") != "Inspector" and get(part, "AXTitle") != "Inspector"]
+            strips, left = [], 6000
+            while waiting:
+                part, left = waiting.pop(0), left - 1
+                if left < 0:
+                    raise Unread("the window holds too much to find every strip in it")
+                if left % 10 == 0 and (self.keyboard(app).get("typing") is not False or self.mac.window_numbers(pid) != self.steady or self.leaving()):
+                    raise Unread("someone began to type, or a window came or went, while the meters were read")
+                role = get(part, "AXRole")
+                if role in ("AXTable", "AXOutline", "AXBrowser") or (role == "AXGroup" and (get(part, "AXDescription") or "").strip() in (AREA, RAIL)):
+                    continue
+                inside = get(part, "AXChildren") or []
+                if role != "AXLayoutItem":
+                    waiting += inside
+                    continue
+                for meter in inside:
+                    if get(meter, "AXDescription") == METER:
+                        strips.append(self.peak(part, meter))
+                        break
+            if not strips:
+                raise Unread("the front window shows no Mixer, or Logic isn't in English")
+            return strips
+
+    def peak(self, strip, meter):
+        get = self.mac.get
+        name, said, clips = get(strip, "AXDescription") or get(strip, "AXTitle"), PEAK.fullmatch(get(meter, "AXTitle") or ""), CLIPS.get(get(meter, "AXValue"))
+        if not isinstance(name, str) or not said or clips is None:
+            raise Unread("a channel strip doesn't say its name and its peak as expected")
+        return {"name": name, "clipped": clips, **({"db": float(said[1])} if said[1] else {})}
+
     def main(self, app):
         """The window in front."""
-        found = next((window for window in self.mac.get(app, "AXWindows") or [] if self.mac.get(window, "AXMain")), None)
+        found = self.main_of(self.mac.get(app, "AXWindows") or [])
         if found is None:
             raise Unread("no song is in front")
         return found
+
+    def main_of(self, windows):
+        """If a plug-in's window is in front, the song's own is meant, as long as there is only one."""
+        get = self.mac.get
+        main = next((window for window in windows if get(window, "AXMain")), None)
+        if main is None or not self.is_plug_in(main):
+            return main
+        songs = [window for window in windows if get(window, "AXSubrole") == "AXStandardWindow" and get(window, "AXModal") is False]
+        return songs[0] if len(songs) == 1 else None
+
+    def is_plug_in(self, window):
+        """A plug-in's window calls itself a dialog, but it isn't modal and asks nothing. At its top it has a View menu and a
+        switch to bypass the plug-in [seen in Logic 13.0.1 by our neighbours, who drove their own plug-in there]."""
+        get = self.mac.get
+        if get(window, "AXSubrole") not in DIALOGS or get(window, "AXModal") is not False:
+            return False
+        near = [(get(part, "AXRole"), {str(get(part, name)).lower() for name in ("AXTitle", "AXDescription")}) for part in get(window, "AXChildren") or []]
+        return any(role == "AXMenuButton" and "view" in names for role, names in near) and any("bypass" in names for _, names in near) \
+            and all(role != "AXSheet" for role, _ in near)
 
     def group(self, app, name, missing):
         """The part of the front window that is called this: level by level, and never inside regions, strips or long lists."""
@@ -388,7 +472,7 @@ class Windows:
                 return front
             dialogs = [dialog for window in windows for dialog in self.dialogs_in(window)]
             front["dialog"] = " / ".join(self.words(dialog) for dialog in dialogs) if dialogs else None
-            main = next((window for window in windows if get(window, "AXMain")), None)
+            main = self.main_of(windows)
             if not windows:
                 front.update(title="", project=None)
             elif main is not None and main not in dialogs:
@@ -442,6 +526,8 @@ class Windows:
     def dialogs_in(self, window):
         get = self.mac.get
         if get(window, "AXRole") == "AXHelpTag":  # the mouse rests on something; it doesn't say whether it is modal [measured]
+            return
+        if self.is_plug_in(window):
             return
         modal = get(window, "AXModal")
         if modal or get(window, "AXSubrole") in DIALOGS:
