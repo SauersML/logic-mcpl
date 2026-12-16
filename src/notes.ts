@@ -62,7 +62,7 @@ Two lines for the same bar sound together. Before the bars you may put:
   swing 58 1/16
   vibrato 4
 
-time is for counting the cells, 4/4 if not given. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given. late plays the whole part 40 ticks behind the beat (25 ms at 100 bpm), curves too; late -15 pushes ahead of it. For one line only it goes before the first |, as in 1-8 snare late 15 | . . x . . . x . |. All of it adds up, a note's own +10 too. swing moves every second sixteenth (with 1/8: every second eighth) to 58% of its pair. The note before lasts until then, and finer notes in between shift along: 50 is straight, 67 a triplet feel, 75 the most. Triplets and other groups in [ ] that aren't on that grid stay even. vibrato is how many waves a quarter note has, 3 if not given. Five to six a second sound natural: 4 at 80 bpm, 3 at 110, 2 at 160.`;
+time is for counting the cells. If not given, they are counted in the song's own time if that is known, and otherwise in 4/4. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given. late plays the whole part 40 ticks behind the beat (25 ms at 100 bpm), curves too; late -15 pushes ahead of it. For one line only it goes before the first |, as in 1-8 snare late 15 | . . x . . . x . |. All of it adds up, a note's own +10 too. swing moves every second sixteenth (with 1/8: every second eighth) to 58% of its pair. The note before lasts until then, and finer notes in between shift along: 50 is straight, 67 a triplet feel, 75 the most. Triplets and other groups in [ ] that aren't on that grid stay even. vibrato is how many waves a quarter note has, 3 if not given. Five to six a second sound natural: 4 at 80 bpm, 3 at 110, 2 at 160.`;
 
 const QUARTER = 960;
 /** Of notes without one of their own. */
@@ -277,14 +277,16 @@ function eventOf(token: string, start: number, end: number, velocity: number, la
   return { text: token, pitches, start, end, late: Number(late ?? 0), short: short !== undefined, exact: exact === undefined ? undefined : Number(exact) };
 }
 
-export function parsePart(text: string): Part {
+/** `song`: the song's time signature, for a part that doesn't name one. */
+export function parsePart(text: string, song = '4/4'): Part {
   const wrong: string[] = [];
   const events: Event[] = [];
   /** The last event of each voice, so `_` can hold it. A voice is a line's name, and its place among the lines with that name in a bar. */
   const held = new Map<string, Event | undefined>();
   const linesIn = new Map<string, number>();
   const shapes = new Map<Line, ShapeCell[]>();
-  let time = '4/4';
+  let time = song;
+  let [named, odd] = [false, false];
   let velocity = VELOCITY;
   let late = 0;
   let swing: Swing | undefined;
@@ -309,6 +311,7 @@ export function parsePart(text: string): Part {
         } else if (setting[1] === 'time') {
           meter(setting[2]!);
           time = setting[2]!;
+          named = true;
         } else {
           if (!/^\d+$/.test(setting[2]!)) throw new Error(`"${setting[2]}" is not a velocity`);
           velocity = velocityOf(setting[2], VELOCITY);
@@ -343,6 +346,7 @@ export function parsePart(text: string): Part {
         if (!cells.length) throw new Error('is empty. For a silent bar write .');
         // A miscounted bar is the likeliest slip, and would shift everything in it.
         if (beats % cells.length && cells.length % beats) {
+          odd = true;
           throw new Error(`has ${cells.length} cells, which don't fit ${beats} beats. Count again, or put uneven groups in [ ]${shape ? '' : ', the whole bar too: | [C3 E3 G3 B3] | is four notes evenly across it'}`);
         }
         /** `on` and `off` are where `start` and the end of the row come with swing. What isn't on its grid is spread evenly between them, and so is all that is inside it: `grid` is missing there. */
@@ -377,6 +381,7 @@ export function parsePart(text: string): Part {
       wrong.push(`${at}: ${(e as Error).message}`);
     }
   }
+  if (odd && !named) wrong.push(`The part doesn't name its time, so it was counted in ${time}. If it is meant in another, write that above the first bar, like: time ${time === '3/4' ? '4/4' : '3/4'}`);
   if (!wrong.length && !last) wrong.push('There are no bars. Write at least one: 9 | A1 . A1 . |');
   const beat = meter(time).bar / meter(time).beats;
   if (swing && swing.step >= beat) wrong.push(`swing ${swing.text} doesn't fit ${time}: what swings has to be shorter than a beat there${beat > QUARTER / 4 ? ', like 1/16' : ''}`);

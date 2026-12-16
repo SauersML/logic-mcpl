@@ -45,8 +45,8 @@ export async function replaceBars({ part: text, bars: asked, number, name, their
 
   /** Everything that can be known before anything is pressed for good. */
   const prepare = async () => {
-    const part = parsePart(text), { from, to } = rangeOf(asked), bars = to - from + 1;
     const known = placing.time?.();
+    const part = parsePart(text, known), { from, to } = rangeOf(asked), bars = to - from + 1;
     if (known === undefined && !/^\s*time\s/m.test(text)) throw new Error("Logic hasn't told which time signature the song has. Write it above the part, like \"time 4/4\". If you don't know it, ask the person");
     if (known !== undefined && known !== part.time) throw new Error(`The song is in ${known}, and the part counts in ${part.time}. Write "time ${known}" above it`);
     // The text that logic_read_part gives may begin a bar earlier, silent, for a note just before the bar line.

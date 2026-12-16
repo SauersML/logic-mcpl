@@ -20,6 +20,19 @@ test('any number of notes go evenly across a bar, as the text says, and whoever 
   assert.throws(() => parsePart('time 7/4\n5 | C3 E3 G3 B3 |'), /has 4 cells, which don't fit 7 beats\. Count again, or put uneven groups in \[ \], the whole bar too: \| \[C3 E3 G3 B3\] \| is four notes evenly across it/);
 });
 
+test('a part that names no time is counted in the song\'s, and hears so if its cells don\'t fit', () => {
+  const seven = '1 | C3 . . . . . . D3 . . . . . . |';
+  assert.deepEqual(short(parsePart(seven, '7/4')), [[0, 480, 60, 90], [3360, 480, 62, 90]]);
+  assert.equal(parsePart(seven, '7/4').time, '7/4');
+  assert.equal(parsePart('time 4/4\n1 | C3 |', '7/4').time, '4/4', 'what the part says itself comes first');
+  assert.throws(() => parsePart(`${seven}\n2 | C3 C3 C3 |`), (error: Error) => {
+    const told = "The part doesn't name its time, so it was counted in 4/4. If it is meant in another, write that above the first bar, like: time 3/4";
+    assert.equal(error.message.split(told).length, 2, 'once, however many bars are wrong');
+    return /^line 1, bar 1: has 14 cells, which don't fit 4 beats\. .*\nline 2, bar 2: has 3 cells, which don't fit 4 beats\. /.test(error.message);
+  });
+  assert.throws(() => parsePart('1 | C3 C3 C3 C3 |', '3/4'), /so it was counted in 3\/4\. .* like: time 4\/4$/);
+});
+
 test('cells share the bar, _ holds over the bar line, and bars are the song\'s', () => {
   const part = parsePart('9 | A1 . . C2 | _ . [D2 E2 F2] G2:110\' |');
   assert.equal(part.from, 9);

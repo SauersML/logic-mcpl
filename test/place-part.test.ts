@@ -228,6 +228,16 @@ test('with a list that breaks off, only who has done nothing yet hears "try agai
   await hangUp();
 });
 
+test('a part is counted in the song\'s own time, unless it names another', async () => {
+  const { ask, hangUp, logic } = await studio();
+  assert.match(await ask('logic_new_song', { name: 'Sevens', time: '7/4' }), /7\/4/);
+  assert.match(await ask('logic_write_part', { part: '1-2 | C3 . . . . . . D3 . . . . . . |' }), /^4 notes are on track \d+ .*, bars 1-2:/);
+  const { bar, bars, held } = logic.scores.at(-1)!;
+  assert.deepEqual([bar, bars, held!.notes.map(({ at }) => at)], [1, 2, [0, 3360, 6720, 10080]]);
+  assert.match(await ask('logic_write_part', { part: '1 | C3 D3 E3 F3 |' }), /^line 1, bar 1: has 4 cells, which don't fit 7 beats\. .*\nThe part doesn't name its time, so it was counted in 7\/4\. .*\. Nothing was done\.$/);
+  await hangUp();
+});
+
 test('a song in another metre is told apart by where the region ends', async () => {
   const { write, hangUp } = await studio();
   assert.match(await write({ part: 'time 3/4\n9-12 | C3 E3 G3 |' }), /^They should end where bar 13 begins\. Perhaps the song is in another time signature than the notes\. The notes are in the song: on track 2, bars 9-11\. Edit > Undo in Logic takes them back\.$/);
