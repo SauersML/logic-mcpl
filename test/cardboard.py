@@ -50,11 +50,15 @@ def header(number, name, stack=None, **switches):
             "AXChildren": [{"AXRole": "AXRadioButton", "AXDescription": "Has Focus"}, *arrow, *boxes, {"AXRole": "AXTextField", "AXDescription": name}]}
 
 
-def rail(*headers, selected=0):
-    """The headers as deep in the window as in Logic, beside something else."""
+def rail(*headers, selected=0, scrolled=0, high=916):
+    """The headers as deep in the window as in Logic, beside something else. `high` is what can be seen of them, and each takes 113, as measured once."""
+    for i, one in enumerate(headers):
+        one["height"] = (201 + 113 * i - scrolled, 201 + 113 * (i + 1) - scrolled)
     found = {"AXRole": "AXGroup", "AXDescription": "Tracks header", "AXChildren": list(headers), "AXSelectedChildren": list(headers)[selected:selected + 1]}
     for role in ("AXScrollArea", "AXGroup", "AXSplitGroup", "AXGroup"):
-        found = {"AXRole": role, "AXChildren": [{"AXRole": "AXGroup", "AXDescription": "Inspector"}, found]}
+        around = {"AXRole": role, "AXChildren": [{"AXRole": "AXGroup", "AXDescription": "Inspector"}, found], "height": (201, 201 + high)}
+        found["AXParent"] = lambda around=around: around
+        found = around
     return found
 
 
@@ -122,6 +126,9 @@ class CardboardMac:
         if isinstance(value, Exception):
             raise value
         return value() if callable(value) else value
+
+    def height(self, element):
+        return element.get("height")
 
     def same(self, one, other):
         return one is other

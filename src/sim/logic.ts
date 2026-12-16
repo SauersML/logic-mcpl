@@ -102,6 +102,9 @@ export class SimLogic {
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
 
+  /** Menu items that are greyed out, such as "File > Save". */
+  readonly grey = new Set<string>();
+
   /** Which parts of the window are open. Only one of them at a time [guess]. */
   readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'Smart Controls': false };
   /** What the editor shows if a track with notes is selected, and whether the tracks show their automation. */
@@ -152,9 +155,10 @@ export class SimLogic {
       this.front.dialog = open ? { settings: 'Destination Start: End:', save: 'Save As:', working: 'Bouncing…' }[open] : null;
       this.front.typing = open === 'save'; // the cursor stands in the name [guess]
     });
-    this.songs = new SimSongs(this.clock, () => this.front, (song) => {
+    this.songs = new SimSongs(this.clock, () => this.front, (song, fresh) => {
       this.tracks.splice(0, Infinity, ...Array.from({ length: song?.tracks ?? 0 }, (_, i) => strip({ name: `GM Device ${i + 1}`, kind: 'external' })));
-      this.selected = this.tracks[0] ?? this.stereoOut;
+      // No track is selected in a song that Logic has just made of a MIDI file [measured]. That it is the output then is a [guess].
+      this.selected = (fresh ? undefined : this.tracks[0]) ?? this.stereoOut;
       if (song) [this.tempo, this.bar] = [song.tempo, song.beats * 4 * QUARTER / song.unit];
       this.place = 0;
       this.show();
@@ -635,7 +639,8 @@ export class SimLogic {
     const name = path.join(' > ');
     const item = MENUS.find((one) => one.path.join(' > ') === name);
     if (!item) throw new Error(`Logic has no menu item ${name}. Nothing was pressed.`);
-    if (!item.on) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
+    const grey = this.grey.has(name) || (name.startsWith('Track > ') && this.tracks.length > 0 && !this.tracks.includes(this.selected)); // [measured]
+    if (!item.on || grey) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
     const does: Record<string, () => void> = {
       'Track > New Software Instrument Track': () => this.addTrack(),
       'File > Bounce > Project or Section…': () => this.bounce.start(),
@@ -656,7 +661,7 @@ export class SimLogic {
   private menus(seen: Front): MenuBar {
     this.mustBeInFront(seen);
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic.');
-    return { items: MENUS.map((item) => ({ ...item })), empty: [], all: true };
+    return { items: MENUS.map((item) => ({ ...item, on: item.on && !this.grey.has(item.path.join(' > ')) })), empty: [], all: true };
   }
 
   /** Volume and pan may be in the headers too, but nobody of us has seen them there yet. */
@@ -665,7 +670,7 @@ export class SimLogic {
     const read = this.tracks.slice(0, this.typingAfter);
     const all = this.tracks.length <= this.typingAfter;
     if (!all) this.front.typing = true;
-    const headers = read.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed, mute: one.mute, solo: one.solo }));
+    const headers = read.map((one, i) => ({ number: i + 1, name: one.name, ...(this.tracks.includes(this.selected) && { selected: one === this.selected }), armed: one.armed, mute: one.mute, solo: one.solo }));
     return { tracks: headers.filter((_, i) => !read[i]!.noHeader), all };
   }
 

@@ -75,6 +75,7 @@ class Mac:
             (ax, "AXUIElementPerformAction", c_int32, c_void_p, c_void_p),
             (ax, "AXUIElementSetAttributeValue", c_int32, c_void_p, c_void_p, c_void_p),
             (ax, "AXUIElementSetMessagingTimeout", c_int32, c_void_p, c_float),
+            (ax, "AXValueGetValue", c_bool, c_void_p, c_uint32, c_void_p),
             (ax, "CGSessionCopyCurrentDictionary", c_void_p), (ax, "CGPreflightScreenCaptureAccess", c_bool),
             (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32),
             (ax, "CGEventSourceSecondsSinceLastEventType", c_double, c_int32, c_uint32),
@@ -134,6 +135,16 @@ class Mac:
         if error:
             raise Unread(f"Logic did not say what {attribute} is (error {error})", error)
         return self.value(self.own(out.value))
+
+    def height(self, element):
+        """Where it begins and ends on the screen, from the top and in points, or None."""
+        found = []
+        for attribute, kind in (("AXPosition", 1), ("AXSize", 2)):
+            pair, value = (c_double * 2)(), self.get(element, attribute)
+            if not value or not self.ax.AXValueGetValue(value, kind, byref(pair)):
+                return None
+            found.append(pair[1])
+        return found[0], found[0] + found[1]
 
     def same(self, one, other):
         """Whether two references mean the same element. Each answer brings new ones."""
@@ -321,7 +332,26 @@ class Windows:
                 now = [get(header, "AXDescription") for header in headers]
                 if said != now or chosen != selection() or len(get(rail, "AXChildren") or []) != len(inside):
                     raise Unread("the tracks changed while they were read")
+                if headers and self.may_go_on(rail, headers):
+                    return {"tracks": found, "all": True, "shut": shut, "more": True}
             return {"tracks": found, "all": len(found) == len(headers), "shut": shut}
+
+    def may_go_on(self, rail, headers):
+        """Whether there may be tracks below the last header. Nobody has seen yet if Logic lists those that are scrolled away.
+        Not if the list ends in sight, and not if one that is listed is out of sight: then Logic does list them."""
+        try:
+            view = rail
+            for _ in range(5):
+                view = self.mac.get(view, "AXParent")
+                if not view or self.mac.get(view, "AXRole") == "AXScrollArea":
+                    break
+            places = [self.mac.height(part) for part in (view, headers[0], headers[-1])] if view else [None]
+        except Unread:
+            return True
+        if None in places:
+            return True
+        (top, bottom), (_, first_ends), (last_begins, last_ends) = places
+        return not (last_ends < bottom or first_ends <= top or last_begins >= bottom)
 
     def photo(self, seen):
         """The number of the window in front, for a picture of that one and of nothing else."""
