@@ -155,7 +155,8 @@ export class Desk {
       this.surface.press(button);
       const confirmed = await this.shown(() => read() === wanted);
       if (!confirmed) void this.awaitAnswer(button, lit);
-      return { before, after: read(), confirmed };
+      // With all lights out, "off" is not what Logic shows, it shows nothing.
+      return { before, after: this.state === undefined ? undefined : read(), confirmed };
     });
   }
 
