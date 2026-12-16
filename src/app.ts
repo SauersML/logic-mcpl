@@ -38,6 +38,7 @@ import { newSongTool } from './tools/new-song.js';
 import type { Shelf } from './tools/new-song.js';
 import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { patinaTools } from './tools/patina.js';
+import { canReadKnobs, pluginTool } from './tools/plugin.js';
 import { saveTool } from './tools/save.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
@@ -179,6 +180,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
     (number) => session().tracks.find((track) => track.number === number)?.moves));
+  if (canReadKnobs(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
   try {
     surface.hello();

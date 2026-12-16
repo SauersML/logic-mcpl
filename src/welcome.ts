@@ -6,6 +6,7 @@
 /** What people ask for and can't have without a tool of its own. `by` is the tool that brings it, once there is one. */
 const WISHES: { what: string; by?: string }[] = [
   { what: 'choosing the sound of a track', by: 'logic_sound' },
+  { what: 'reading the knobs of instruments and effects', by: 'logic_plugin' },
   { what: 'setting the tempo of a song that is there' },
   { what: 'effects and sends' },
   { what: 'a track volume that changes during the song', by: 'logic_automate' },
@@ -23,7 +24,7 @@ const WISHES: { what: string; by?: string }[] = [
 /** The tools that WISHES has been checked against. A test asks for each new one, so that nothing here gets out of date. */
 export const CHECKED = [
   'logic_session', 'logic_listen', 'logic_transport', 'logic_check', 'logic_find', 'logic_add_track', 'logic_write_part', 'logic_set_track',
-  'logic_bounce', 'logic_sound', 'logic_new_song', 'logic_look', 'logic_play_through', 'logic_save', 'logic_automate', 'logic_show', 'logic_import_audio', 'logic_do',
+  'logic_bounce', 'logic_sound', 'logic_new_song', 'logic_look', 'logic_play_through', 'logic_save', 'logic_automate', 'logic_show', 'logic_import_audio', 'logic_do', 'logic_plugin',
   'patina_sounds', 'patina_render', 'patina_listen', // for Patina's own songs, so nothing about Logic changes
 ];
 
