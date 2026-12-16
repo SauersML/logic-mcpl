@@ -287,7 +287,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
       tracks?.wrote(own.number, undefined, []);
       const cut = `Cut, not pasted: the notes are only on Logic's clipboard and in the file ${quoted(file, 300)}. Edit > Undo in Logic brings them back, step by step, onto the track where they came in`;
       const it = `track ${own.number} ${quoted(own.name ?? '?', 60)}`;
-      left = `${cut}. That was ${it}, and it hasn't been deleted from here`;
+      left = `${cut}. Nothing was deleted: the empty track came in as ${it}`;
 
       // The track that Logic made for them goes again. Only if all numbers and names are as they were when it came, if it is the one
       // selected track, and if nothing is on it. The list is read once more for that, because reading the regions takes a while.
@@ -296,7 +296,11 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
         : !sameNames(came.now.tracks, list.tracks) || !sameNames(came.now.tracks, last.tracks) ? "the track list isn't as it was when the notes came in"
         : theSelected(list)?.number !== own.number ? "it isn't the one selected track"
         : last.regions.some(({ track }) => track === own.number) ? 'something is on it' : undefined;
-      if (otherwise) throw new Error(`The empty track was left alone, because ${otherwise}`);
+      if (otherwise) {
+        // In a list that breaks off, a second one with its name could be missing.
+        left = `${cut}. Nothing was deleted: the empty track ${list.all ? whereIs(own, list.tracks) : `came in as ${it}`}`;
+        throw new Error(`The empty track was left alone, because ${otherwise}`);
+      }
       await ui.menu(LOGIC.remove, last.front);
       left = `${cut}. Delete Track was chosen once for ${it}, and it can't be seen what came of it. If Logic asks whether a track and its regions should go, that is another track, and Cancel keeps it`;
       const went = await wait(home, (now): { now: Song; track: Track } | string => {
@@ -418,6 +422,12 @@ const sameNames = (one: Track[], other: Track[], numbers = true) => one.length =
 
 /** The list once this one has gone. */
 const without = (tracks: Track[], gone: number): Track[] => tracks.filter(({ number }) => number !== gone).map((one) => ({ ...one, number: one.number > gone ? one.number - 1 : one.number }));
+
+/** Where that track is in this list, if its name tells. */
+function whereIs({ number, name }: Track, tracks: Track[]): string {
+  const [one, ...more] = tracks.filter((track) => track.name === name);
+  return one && !more.length ? `is track ${one.number} ${quoted(name ?? '?', 60)}` : `came in as track ${number} ${quoted(name ?? '?', 60)}`;
+}
 
 function theSelected({ tracks }: Pick<Song, 'tracks'>): Track | undefined {
   const [track, ...more] = tracks.filter(({ selected }) => selected);
