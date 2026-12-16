@@ -32,7 +32,7 @@ The names of sounds come from Logic's own files: on a computer without Logic, yo
 
 You need a Mac with Logic Pro 13.0.1 (no other version has been tried), set to English, the same Node, and `python3`, which comes with Apple's command line tools. Use the same command without `--pretend`: it opens its MIDI ports in Logic at once. Then ask for `logic_check`, which says what is still closed and how you open it.
 
-**Let your client wait 15 minutes for an answer.** `logic_open_patina_song`, `logic_automate`, `logic_bounce` and `logic_play_through` can take minutes in the real Logic. Many clients give up sooner, `@animalabs/mcpl-core` after 30 seconds if you say nothing. The server may still be at work then: look with `logic_look` before you ask again.
+**Let your client wait 15 minutes for an answer.** In the real Logic, `logic_write_part` takes as long as the music up to the part's last bar, because it is played in live. `logic_open_patina_song`, `logic_automate`, `logic_bounce` and `logic_play_through` can take minutes. Many clients give up sooner, `@animalabs/mcpl-core` after 30 seconds if you say nothing. The server may still be at work then: look with `logic_look` before you ask again.
 
 ## What it looks like
 
@@ -45,11 +45,13 @@ swing 58 1/8
 1-8 hat   | x:80 x:50 x:80 x:50 x:80 x:50 x:80 x:50 |
 ```
 
-> 104 notes are on track 1 "Deluxe Classic", bars 1-8: one region, which opens in the Piano Roll. They were not played.
+In the real Logic, you hear the part as it is played in. The pretended one answers:
+
+> 104 notes are on track 1 "Drums", bars 1-8: one region, which opens in the Piano Roll. They were not played.
 
 Chords go by name, `1-8 | {Dm7} _ _ . {Dm7}' . . . |`, and swells, bends and vibrato are lines too. Every answer says what Logic shows now:
 
-> Track 2 "Deluxe Classic": volume -8.0 dB (was about 0.0), pan L15 (was C).
+> Track 2 "Bass": volume -8.0 dB (was about 0.0), pan L15 (was C).
 
 `ChromaVerb > ?` reads the menu without ordering: it lists that reverb's settings, or their folders. Once it is on a track, `logic_plugin` tells what each knob says, and how far it is turned.
 
