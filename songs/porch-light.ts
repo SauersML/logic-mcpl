@@ -12,12 +12,17 @@
  * in bar 10, higher in bar 16, and as the last thing it says in bar 31.
  */
 
+/** A sound in Logic's Library, and the folders it is in. */
+export interface Patch { name: string; folders: string[] }
+
 export interface Voice {
   /** What it is, for people: tracks can't be named through the tools yet. */
   name: string;
-  /** A sound in Logic's Library, and another one if that isn't there. Every first choice works without the sound library that has to be downloaded. */
-  sound: string;
-  orElse: string;
+  /** Missing if it is the one that Logic gives new tracks. All of them, the second choices too, work without the sound library that has to be downloaded. */
+  sound?: Patch;
+  orElse?: Patch;
+  /** The sound is a drum kit and brings a stack of tracks of its own. */
+  kit?: boolean;
   /** Where its fader and pan should be. All of it together stays well below 0. */
   volumeDb: number;
   pan: number;
@@ -197,31 +202,45 @@ const BELLS = `
   20-21 | . . . . . . C4:44 E4:48 | G4:54 _ _ _ _ . . . |
   31-32 | . . . . . . C4:42 E4:44 | G4:46 _ _ _ _ _ . . |`;
 
+const synth = (folder: string, name: string): Patch => ({ name, folders: ['Synthesizer', folder] });
+const kit = (name: string): Patch => ({ name, folders: ['Drums & Percussion', 'Electronic Drums'] });
+
 /**
- * In the order in which they are recorded. A new track has the first sound
- * already. The drums come last, because a drum kit brings a stack of tracks of
- * its own, and with those there are too many for `mix`. In both kits all seven
- * drums that play here are where we expect them.
+ * In the order in which they are recorded. The drums come last, because a drum
+ * kit brings a stack of tracks of its own, and with those there are too many
+ * for `mix`. In both kits all seven drums that play here are where we expect
+ * them.
  */
 export const PORCH_LIGHT: Voice[] = [
-  { name: 'Electric piano', sound: 'Deluxe Classic', orElse: 'Classic Suitcase Mk IV', volumeDb: -14, pan: 0, part: KEYS },
-  { name: 'Bass', sound: 'Nylon Plucked Bass', orElse: 'Simple Bass', volumeDb: -14, pan: 0, part: BASS },
-  { name: 'Tune', sound: 'Realistic Vibraphones', orElse: 'Midnight Mallets', volumeDb: -13, pan: 0, part: TUNE },
-  { name: 'Guitar', sound: 'Plucked Nylon Guitar', orElse: 'Delicate Touch Plucks', volumeDb: -20, pan: 25, part: GUITAR },
-  { name: 'Strings', sound: 'Smooth and Gentle', orElse: 'Authentic Strings', volumeDb: -22, pan: -20, part: STRINGS },
-  { name: 'Bells', sound: 'Delicate Bells', orElse: 'Gentle Sine Bells', volumeDb: -22, pan: -30, part: BELLS },
-  { name: 'Drums', sound: 'Drum Synth Kit', orElse: 'Shockwave', volumeDb: -16, pan: 0, part: DRUMS },
+  { name: 'Electric piano', volumeDb: -14, pan: 0, part: KEYS },
+  { name: 'Bass', sound: synth('Bass', 'Nylon Plucked Bass'), orElse: synth('Bass', 'Simple Bass'), volumeDb: -14, pan: 0, part: BASS },
+  { name: 'Tune', sound: synth('Mallets', 'Realistic Vibraphones'), orElse: synth('Mallets', 'Midnight Mallets'), volumeDb: -13, pan: 0, part: TUNE },
+  { name: 'Guitar', sound: synth('Plucked', 'Plucked Nylon Guitar'), orElse: synth('Plucked', 'Delicate Touch Plucks'), volumeDb: -20, pan: 25, part: GUITAR },
+  { name: 'Strings', sound: synth('Strings', 'Smooth and Gentle'), orElse: synth('Strings', 'Way To Live Strings'), volumeDb: -22, pan: -20, part: STRINGS },
+  { name: 'Bells', sound: synth('Bells', 'Delicate Bells'), orElse: synth('Bells', 'Gentle Sine Bells'), volumeDb: -22, pan: -30, part: BELLS },
+  { name: 'Drums', sound: kit('Drum Synth Kit'), orElse: kit('Shockwave'), kit: true, volumeDb: -16, pan: 0, part: DRUMS },
 ];
 
 export interface Call {
+  /** A tool of our server, or `BY_HAND`. */
   tool: string;
   args: object;
+  /** For a sound: another one, if this can't be had. Whether to take it is up to whoever plays. */
+  orElse?: Patch;
   /** What the answer looks like if all is well. If it doesn't, stop there and look. Never call again just like that. */
   fine: RegExp;
 }
 
 /**
- * The whole piece as an agent makes it, one call at a time: whoever plays it
+ * No tool of ours yet: someone chooses the sound `name` in these `folders` of
+ * the Library, for this `track`, which is the selected one at that moment. The
+ * answer to hand back is "YES  'Simple Bass' is chosen: track 3 is now called
+ * 'Simple Bass'", and it may say more. Anything less plain, and the piece stops.
+ */
+export const BY_HAND = 'choose a sound';
+
+/**
+ * The whole piece as an agent makes it, one step at a time: whoever plays it
  * hands back each answer, because only the answers say which track is new. The
  * test plays the same to the simulated Logic.
  *
@@ -230,24 +249,40 @@ export interface Call {
  * is recorded from bar 1 in real time, a good minute each, so give a call two
  * minutes before you call it lost.
  *
- * Still by hand, until there are tools for it: the sounds between the two
- * halves, all but the drum kit. That comes after `mix`, with a look whether the
- * drums' fader is still where it was, and then the bounce. If no sounds can be
- * chosen, leave the drums out: the other six also work on the electric piano.
+ * Each sound is chosen right after its part, while the new track is still the
+ * selected one: no tool of ours can select a track. After the kit, look whether
+ * the drums' fader is still where `mix` has put it. The bounce at the end is
+ * by hand too. If no sounds can be chosen, leave the drums out: the other six
+ * also work on the electric piano.
  */
 export function* porchLight(voices = PORCH_LIGHT): Generator<Call, void, string> {
-  yield* mix(voices, yield* write(voices));
+  const numbers = yield* write(voices);
+  yield* mix(voices, numbers);
+  yield* kits(voices, numbers);
 }
 
-/** Returns the numbers of the new tracks. */
+/** Every part, and every sound but the kit. Returns the numbers of the new tracks. */
 export function* write(voices = PORCH_LIGHT): Generator<Call, number[], string> {
   const numbers: number[] = [];
   yield { tool: 'logic_session', args: {}, fine: ONE_TRACK_AT_REST };
-  for (const { part } of voices) {
-    const answer = yield { tool: 'logic_write_part', args: { part, canWait: true }, fine: WRITTEN };
-    numbers.push(Number(WRITTEN.exec(answer)![1]));
+  for (const voice of voices) {
+    const answer = yield { tool: 'logic_write_part', args: { part: voice.part, canWait: true }, fine: WRITTEN };
+    const number = Number(WRITTEN.exec(answer)![1]);
+    numbers.push(number);
+    if (!voice.kit) yield* choose(voice, number);
   }
   return numbers;
+}
+
+/** The kit, last of all: from then on there are more tracks than our tools can work with. */
+export function* kits(voices: Voice[], numbers: number[]): Generator<Call, void, string> {
+  for (const [i, voice] of voices.entries()) if (voice.kit) yield* choose(voice, numbers[i]!);
+}
+
+function* choose({ sound, orElse }: Voice, track: number): Generator<Call, void, string> {
+  if (!sound) return;
+  const either = [sound, ...(orElse ? [orElse] : [])].map(({ name }) => name).join('|');
+  yield { tool: BY_HAND, args: { track, ...sound }, ...(orElse && { orElse }), fine: new RegExp(`^ *YES +'(${either})' is chosen\\b.*\\btrack ${track} is now called '`, 'm') };
 }
 
 /** The names come from the session, because a track may be named after its sound. */

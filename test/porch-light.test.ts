@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PORCH_LIGHT, mix, write } from '../songs/porch-light.js';
+import { BY_HAND, PORCH_LIGHT, porchLight, write } from '../songs/porch-light.js';
 import { parsePart } from '../src/notes.js';
-import type { Call, Voice } from '../songs/porch-light.js';
+import type { Call } from '../songs/porch-light.js';
 import { together } from './together.js';
 
 /**
@@ -18,29 +18,36 @@ test('Porch Light, from the first call to the last', async () => {
   };
 
   const answers: string[] = [];
-  const play = async <T>(calls: Generator<Call, T, string>): Promise<T> => {
-    for (let step = calls.next(); ;) {
-      if (step.done) return step.value;
-      const { tool, args, fine } = step.value;
-      const answer = await ask(tool, args);
-      assert.match(answer, fine);
-      if (tool === 'logic_write_part') answers.push(answer);
-      step = calls.next(answer);
+  const steps: string[] = [];
+  const calls = porchLight();
+  for (let step = calls.next(); !step.done;) {
+    const { tool, args, orElse, fine } = step.value;
+    let answer: string;
+    if (tool === BY_HAND) {
+      const { track, name } = args as { track: number; name: string };
+      assert.equal(logic.tracks[track - 1], logic.selected, `${name}: a sound goes to the selected track`);
+      assert.ok(orElse && orElse.name !== name);
+      logic.selected.name = name; // Logic names the track after it
+      logic.show();
+      await logic.clock.pass(1000);
+      answer = `SEEN selected '${name}'\nYES  '${name}' is chosen by selecting it: track ${track} is now called '${name}'`;
+      for (const other of [`?    '${name}' is chosen by selecting it: track ${track} is now called '${name}'`, answer.replace(`track ${track}`, `track ${track + 1}`), `Nothing chosen: '${name}' is selected in the Library already.`]) assert.doesNotMatch(other, fine);
+      assert.match(answer.replaceAll(name, orElse.name), fine, 'the second choice will do');
+      steps.push(`${track} ${name}`);
+    } else {
+      answer = await ask(tool, args);
+      steps.push(tool.replace('logic_', ''));
     }
-  };
-  // Each part gets a track of its own, below the last one. Then the sounds, and then the mix.
-  const numbers = await play(write());
-  assert.deepEqual(heard(), []); // it knows what it did itself
-  const choose = async (all: Voice[]) => { // so far by hand; Logic names the track after it
-    for (const voice of all) logic.tracks[numbers[PORCH_LIGHT.indexOf(voice)]! - 1]!.name = voice.sound;
-    logic.show();
-    await logic.clock.pass(1000);
-  };
-  const [drums, others] = [PORCH_LIGHT.slice(-1), PORCH_LIGHT.slice(0, -1)];
-  assert.equal(drums[0]!.name, 'Drums');
-  await choose(others);
-  await play(mix(PORCH_LIGHT, numbers));
-  await choose(drums);
+    assert.match(answer, fine);
+    if (tool === 'logic_write_part') answers.push(answer);
+    step = calls.next(answer);
+  }
+  // Each part gets a track of its own, below the last one, and its sound at once. After the kit nothing is asked of our tools.
+  assert.deepEqual(steps, [
+    'session', 'write_part', 'write_part', '3 Nylon Plucked Bass', 'write_part', '4 Realistic Vibraphones', 'write_part', '5 Plucked Nylon Guitar',
+    'write_part', '6 Smooth and Gentle', 'write_part', '7 Delicate Bells', 'write_part',
+    'session', ...PORCH_LIGHT.map(() => 'set_track'), 'transport', '8 Drum Synth Kit',
+  ]);
   heard(); // the new names: those were not ours
 
   PORCH_LIGHT.forEach(({ name, part }, i) => {
