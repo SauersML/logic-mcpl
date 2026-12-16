@@ -974,9 +974,33 @@ class Song(unittest.TestCase):
 
     def test_a_region_in_a_lane_without_a_track_is_still_told(self):
         lanes = area(("Bass", []))
-        lanes["AXChildren"][0]["AXChildren"][-1]["AXChildren"] = [region("lost")]
+        lanes["AXChildren"][0]["AXChildren"][-1].update(AXDescription=None, AXChildren=[region("lost")])
         self.window(lanes)
         self.assertEqual(self.windows.regions(HOME), [{"name": "lost", "start": "1 bar", "end": "71 bars"}])
+
+    def test_the_empty_space_below_the_tracks_need_not_say_its_name(self):
+        illegal = Unread("Logic did not say what AXDescription is (error -25201)", -25201)
+        verse = region("Verse", "1 bar", "5 bars", "MIDI")
+        seen = {"name": "Verse", "start": "1 bar", "end": "5 bars", "track": 2}
+        looks = (self.windows.regions, lambda front: self.windows.regions(front, 2), lambda front: self.windows.choose(front, seen))
+
+        def song():
+            whole = area(("Drums", []), ("Keys", [verse]))
+            self.window(whole)
+            return whole["AXChildren"][0]["AXChildren"]
+
+        for says in (illegal, None):
+            song()[-1]["AXDescription"] = says
+            self.assertEqual([self.windows.regions(HOME), self.windows.regions(HOME, 1), self.windows.regions(HOME, 2)], [[seen], [], [seen]])
+        self.assertEqual(self.windows.choose(HOME, seen), "pressed")
+        self.mac.pressed.clear()
+        verse.pop("AXSelected")
+        # Something in it, another lane, or another error: then it could be a track, and its regions would be missing.
+        for lane, says in ((-1, {"AXChildren": [region("lost")]}), (-1, {"AXChildren": Unread("Logic did not say what AXChildren is (error -25201)", -25201)}),
+                           (0, {"AXDescription": illegal}), (-1, {"AXDescription": Unread("Logic did not say what AXDescription is (error -25204)", -25204)})):
+            song()[lane].update(says)
+            for look in looks:
+                self.fails(look, "Logic did not say what AX")
 
     def test_no_regions_is_said_only_of_an_empty_tracks_area(self):
         self.window(area(("Bass", [])))

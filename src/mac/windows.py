@@ -45,6 +45,8 @@ AREA, REGION = "Tracks contents", re.compile(r"Region starts at (.+?)\s+and ends
 # With these errors macOS never handed the press to Logic: a bad argument, Accessibility not allowed. No other error says
 # so for sure: a pop-up button answered -25205, "no such attribute", and opened [measured].
 NOT_PRESSED = (-25201, -25211)
+# "A bad argument". Logic itself says so, too: see title().
+ILLEGAL = -25201
 # "It went wrong", without a reason. Logic 13.0.1 says so about its keyboard after a region was cut, until somebody clicks [measured].
 FAILED = -25200
 # In seconds. Who types, touches a key more often than this [guess].
@@ -557,6 +559,17 @@ class Windows:
             found[name] = element, bool(shown)
         return found
 
+    def title(self, lanes, lane):
+        """What this one of the lanes in the tracks area is called, or None. The last one is the empty space below the tracks. It has
+        no name, and in one song Logic 13.0.1 answered ILLEGAL instead of saying so [measured]. That is only taken
+        for the empty space if nothing lies in it: no region may be lost."""
+        try:
+            return self.mac.get(lane, "AXDescription")
+        except Unread as unread:
+            if unread.error != ILLEGAL or lane is not lanes[-1] or self.mac.get(lane, "AXChildren"):
+                raise
+            return None
+
     def regions(self, seen, number=None):
         """All of them, from the top track down, or only those of one track. Or Unread: one that is left out would look as
         if it weren't there, and a track without a row as if it were empty."""
@@ -574,14 +587,15 @@ class Windows:
                 raise
             if lanes is None:
                 raise Unread("Logic didn't say what is in the tracks area")
+            everything = lanes
             if number is not None:
-                rows = [HEADER.fullmatch(get(lane, "AXDescription") or "") for lane in lanes]
+                rows = [HEADER.fullmatch(self.title(everything, lane) or "") for lane in lanes]
                 lanes = [lane for lane, row in zip(lanes, rows) if row and int(row[1]) == number]
                 if not lanes:
                     raise Unread(f"the tracks area shows no row for track {number}")
 
             def outline():
-                return [(get(lane, "AXDescription"), len(get(lane, "AXChildren") or [])) for lane in lanes]
+                return [(self.title(everything, lane), len(get(lane, "AXChildren") or [])) for lane in lanes]
 
             before, found, read = outline(), [], 0
             for lane, (title, _) in zip(lanes, before):
@@ -609,8 +623,9 @@ class Windows:
             pid = self.logic()
             self.must_be_in_front(pid, seen)
             fits = []
-            for lane in get(self.group(self.mac.app(pid), AREA, "no tracks area"), "AXChildren") or []:
-                track = HEADER.fullmatch(get(lane, "AXDescription") or "")
+            lanes = get(self.group(self.mac.app(pid), AREA, "no tracks area"), "AXChildren") or []
+            for lane in lanes:
+                track = HEADER.fullmatch(self.title(lanes, lane) or "")
                 if not track or int(track[1]) != region.get("track"):
                     continue
                 for item in get(lane, "AXChildren") or []:

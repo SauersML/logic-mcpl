@@ -73,10 +73,11 @@ def region(name, start="1 bar ", end="71 bars ", kind="Audio"):
 
 
 def area(*lanes):
-    """The tracks area: a lane for each track, named like its header, and one more below them."""
+    """The tracks area: a lane for each track, named like its header, and one more below them, which says this instead of having no name [measured in 13.0.1]."""
     inside = [{"AXRole": "AXLayoutArea", "AXDescription": f"Track {number} “{name}”", "AXChildren": [{"AXRole": "AXButton"}, *regions]}
               for number, (name, regions) in enumerate(lanes, 1)]
-    return {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXGroup", "AXDescription": "Tracks contents", "AXChildren": [*inside, {"AXRole": "AXLayoutArea"}]}]}
+    return {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXGroup", "AXDescription": "Tracks contents", "AXChildren": [*inside,
+        {"AXRole": "AXLayoutArea", "AXDescription": Unread("Logic did not say what AXDescription is (error -25201)", -25201)}]}]}
 
 
 def strip(name, peak=None, clips="off"):
