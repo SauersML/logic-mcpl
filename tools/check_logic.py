@@ -1,13 +1,22 @@
 #!/usr/bin/env python3
 """Ask a real Logic Pro whether what logic-mcpl believes about it is true.
 
-    python3 tools/check_logic.py look       reads only: version, windows, menus, permissions
+    python3 tools/check_logic.py look       reads only: version, focus, windows, menus
     python3 tools/check_logic.py surface    opens our two MIDI ports and writes down everything Logic says to them
     python3 tools/check_logic.py self-test  the parts that need no Mac
 
-Needs macOS and its own Python 3.9 or newer, nothing else. It opens no network connection, types no keys
-and starts nothing but `pgrep` and `ps`. `surface` refuses while a project is open. Names of your
-projects are never printed: the report is safe to paste.
+Permissions
+    Accessibility, for the terminal this runs in: lets it read Logic's windows and menus. Without it `look`
+    tells only the version, and `surface` refuses, because it can't see whether a project is open.
+    Nothing else: MIDI ports need no permission, and Automation and Screen Recording are not used.
+
+What it does and doesn't do
+    It needs Python 3.9 or newer and nothing to install. It opens no network connection, types no keys, presses
+    nothing in Logic and starts no program but `pgrep` and `ps`. `surface` refuses while a project is open.
+    `look` never prints the names of projects. `surface` writes down what Logic shows on a control surface:
+    if you open a project while it listens, that project's track names are in the report and in the log.
+
+Each line starts with YES, NO, "?" (could not tell) or SEEN (just what was there).
 """
 import argparse, ctypes, json, platform, plistlib, struct, subprocess, sys, tempfile, time
 from ctypes import POINTER, byref, c_bool, c_char_p, c_double, c_float, c_int32, c_long, c_uint16, c_uint32, c_void_p
@@ -16,14 +25,24 @@ from pathlib import Path
 PORT = "logic-mcpl"
 PORT_IDS = (0x4C4D4350, 0x4C4D4351)  # fixed, so that Logic knows our ports again after a restart
 
-# The menu items our tools rely on, as English Logic is believed to write them.
-MENUS = [
+TEXT_FIELDS = ("AXTextField", "AXTextArea", "AXComboBox")
+
+# The menus to print as Logic spells them. Others hold names of projects: Open Recent, Project Alternatives, Window.
+PRINTED = [("File",), ("File", "Import"), ("File", "Export"), ("File", "Bounce"), ("Edit",), ("Track",), ("Navigate",), ("Record",),
+           ("Logic Pro", "Control Surfaces")]
+CLOSE_PROJECT = ("File", "Close Project")
+# The menu items our tools want to use, as English Logic is believed to write them.
+PLANNED = [
     ("Logic Pro", "Control Surfaces", "Setup…"),
-    ("File", "New"), ("File", "Open…"), ("File", "Close Project"), ("File", "Save A Copy As…"),
+    ("File", "New"), ("File", "Open…"), CLOSE_PROJECT, ("File", "Save A Copy As…"),
     ("File", "Import", "MIDI File…"), ("File", "Export", "Selection as MIDI File…"),
-    ("File", "Bounce", "Project or Section…"), ("Edit", "Undo"),
+    ("File", "Bounce", "Project or Section…"), ("Edit", "Paste"),
     ("Track", "New Tracks…"), ("Track", "New Software Instrument Track"), ("Track", "Rename Track"),
 ]
+
+
+class Unread(Exception):
+    """Logic or macOS did not say. This must never be taken for "there is none"."""
 
 
 def say(mark, claim, seen=""):
@@ -49,6 +68,7 @@ class Mac:
             (ax, "AXUIElementCopyAttributeValue", c_int32, c_void_p, c_void_p, POINTER(c_void_p)),
             (ax, "AXUIElementSetMessagingTimeout", c_int32, c_void_p, c_float),
             (ax, "CGSessionCopyCurrentDictionary", c_void_p),
+            (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32),
         ):
             function = getattr(lib, name)
             function.restype, function.argtypes = result, arguments
@@ -81,16 +101,39 @@ class Mac:
         return ref
 
     def get(self, element, attribute):
-        """One attribute, or None when there is none. Raises when Logic does not answer."""
+        """One attribute, or None if it has no value or doesn't exist. Anything else that goes wrong raises Unread."""
         out = c_void_p()
         error = self.ax.AXUIElementCopyAttributeValue(element, self.text(attribute), byref(out))
-        if error in (-25204, -25211):
-            raise RuntimeError("Logic did not answer" if error == -25204 else "Accessibility is not allowed")
-        return self.value(out.value) if error == 0 else None
+        if error in (-25205, -25212):
+            return None
+        if error:
+            raise Unread(f"Logic did not say what {attribute} is (error {error})")
+        return self.value(out.value)
 
     def screen_locked(self):
         session = self.ax.CGSessionCopyCurrentDictionary()
         return bool(session and self.cf.CFDictionaryGetValue(session, self.text("CGSSessionScreenIsLocked")))
+
+    def window_numbers(self, pid):
+        """The program's windows as the window server counts them. Logic itself is not asked."""
+        found = self.ax.CGWindowListCopyWindowInfo(0, 0)
+        if not found:
+            raise Unread("macOS gives no list of windows")
+        entry = self.cf.CFDictionaryGetValue
+        owner, number = self.text("kCGWindowOwnerPID"), self.text("kCGWindowNumber")
+        return sorted(self.value(entry(w, number)) for w in self.value(found) if self.value(entry(w, owner)) == pid)
+
+    def wait_until_steady(self, pid):
+        """Logic once crashed when it was asked for its windows while one was opening. So wait until none comes or goes."""
+        before, since, start = None, 0, time.time()
+        while time.time() - start < 10:
+            now = self.window_numbers(pid)
+            if now != before:
+                before, since = now, time.time()
+            elif time.time() - since > 1:
+                return
+            time.sleep(0.2)
+        raise Unread("Logic's windows keep coming and going")
 
     def app(self, pid):
         element = self.ax.AXUIElementCreateApplication(pid)
@@ -104,7 +147,7 @@ def run(*command):
 
 def find_logic():
     """(pid or None, version, bundle id) of the running Logic, else of the installed one."""
-    pids = run("pgrep", "-x", "Logic Pro").split()
+    pids = run("pgrep", "-x", "Logic Pro( X)?").split()
     if len(pids) > 1:
         sys.exit("More than one Logic Pro is running. Stopping here.")
     pid = int(pids[0]) if pids else None
@@ -120,27 +163,52 @@ def children(mac, element):
     return mac.get(element, "AXChildren") or []
 
 
-def menu_item(mac, app, path):
-    """The item at a menu path without opening the menu, or None. "Undo" also finds "Undo Rename Track"."""
-    element = mac.get(app, "AXMenuBar")
-    for depth, name in enumerate(path):
-        level = children(mac, element) if depth == 0 else \
-            [item for menu in children(mac, element) for item in children(mac, menu)]
-        titles = [(mac.get(item, "AXTitle") or "", item) for item in level]
-        element = next((item for title, item in titles if title == name), None) or \
-            next((item for title, item in titles if name == "Undo" and title.startswith(("Undo ", "Can’t Undo"))), None)
+def typing_role(mac, app):
+    """Read before anything else. The role of what has the keyboard, and whether someone may be typing in it."""
+    focused = mac.get(app, "AXFocusedUIElement")
+    role = mac.get(focused, "AXRole") if focused else None
+    return role or "none", role in TEXT_FIELDS
+
+
+def menu_items(mac, app, path=()):
+    """The items of a menu as (title, element), without opening it: () is the menu bar itself. None if there is no such menu."""
+    bar = mac.get(app, "AXMenuBar")
+    if bar is None:
+        raise Unread("Logic shows no menu bar")
+    level = [(mac.get(item, "AXTitle") or "", item) for item in children(mac, bar)]
+    for name in path:
+        element = next((item for title, item in level if title == name), None)
         if element is None:
             return None
-    return element
+        level = [(mac.get(item, "AXTitle") or "", item) for menu in children(mac, element) for item in children(mac, menu)]
+    return level
+
+
+def can_be_chosen(mac, app, path):
+    """True, False if greyed out, or None if no such item is seen without opening the menu."""
+    item = next((item for title, item in menu_items(mac, app, path[:-1]) or [] if title == path[-1]), None)
+    return None if item is None else mac.get(item, "AXEnabled")
+
+
+def described(mac, title, item):
+    """"Save ⌘S", in brackets if greyed out."""
+    key, bits = mac.get(item, "AXMenuItemCmdChar"), int(mac.get(item, "AXMenuItemCmdModifiers") or 0)
+    held = "".join(sign for bit, sign in ((4, "⌃"), (2, "⌥"), (1, "⇧")) if bits & bit) + ("" if bits & 8 else "⌘")
+    title = title if not title.startswith(("Undo ", "Redo ")) else title[:5] + "…"  # the rest may hold a name
+    text = f"{title} {held}{key}" if key else title
+    return text if mac.get(item, "AXEnabled") else f"[{text}]"
 
 
 def windows(mac, app):
+    found = mac.get(app, "AXWindows")
+    if found is None:
+        raise Unread("Logic gives no list of windows")
     return [{
         "kind": mac.get(window, "AXSubrole") or mac.get(window, "AXRole"),
         "modal": mac.get(window, "AXModal"), "main": mac.get(window, "AXMain"),
         "document": mac.get(window, "AXDocument"), "title": mac.get(window, "AXTitle"),
         "sheet": any(mac.get(child, "AXRole") == "AXSheet" for child in children(mac, window)),
-    } for window in mac.get(app, "AXWindows") or []]
+    } for window in found]
 
 
 # ---- MIDI -----------------------------------------------------------------------------------------
@@ -196,26 +264,31 @@ class Ports:
         self.callback = callback(lambda packets, *_: [listener(m) for m in splitter.feed(read_packets(packets))])
 
     def named(self, name):
-        """How many MIDI ports of this name exist already."""
+        """How many MIDI ports exist already whose name begins like this."""
         midi, key, count = self.midi, c_void_p.in_dll(self.midi, "kMIDIPropertyName"), 0
         for number, get in ((midi.MIDIGetNumberOfSources, midi.MIDIGetSource),
                             (midi.MIDIGetNumberOfDestinations, midi.MIDIGetDestination)):
             for i in range(number()):
                 out = c_void_p()
                 midi.MIDIObjectGetStringProperty(get(i), key, byref(out))
-                count += self.mac.value(out.value) == name
+                count += str(self.mac.value(out.value)).startswith(name)
         return count
 
     def open(self):
-        midi, name, client = self.midi, self.mac.text(PORT), c_uint32()
-        self.out, self.into = c_uint32(), c_uint32()
-        errors = (midi.MIDIClientCreate(name, None, None, byref(client)),
-                  midi.MIDISourceCreate(client, name, byref(self.out)),
-                  midi.MIDIDestinationCreate(client, name, self.callback, None, byref(self.into)))
+        midi, name = self.midi, self.mac.text(PORT)
+        self.client, self.out, self.into = c_uint32(), c_uint32(), c_uint32()
+        errors = (midi.MIDIClientCreate(name, None, None, byref(self.client)),
+                  midi.MIDISourceCreate(self.client, name, byref(self.out)),
+                  midi.MIDIDestinationCreate(self.client, name, self.callback, None, byref(self.into)))
         if any(errors):
-            sys.exit(f"macOS would not make the MIDI ports: {errors}")
-        for port, number in zip((self.out, self.into), PORT_IDS):
-            midi.MIDIObjectSetIntegerProperty(port, c_void_p.in_dll(midi, "kMIDIPropertyUniqueID"), number)
+            sys.exit(f"Stopping: macOS would not make the MIDI ports {errors}.")
+        key = c_void_p.in_dll(midi, "kMIDIPropertyUniqueID")
+        errors = [midi.MIDIObjectSetIntegerProperty(port, key, number) for port, number in zip((self.out, self.into), PORT_IDS)]
+        say("NO" if any(errors) else "YES", "our MIDI ports have the numbers by which Logic can know them again", errors if any(errors) else "")
+
+    def close(self):
+        """After this nothing more arrives."""
+        self.midi.MIDIClientDispose(self.client)
 
     def send(self, message):
         self.midi.MIDIReceived(self.out, write_packet(message))
@@ -280,40 +353,70 @@ class Surface:
 # ---- the steps --------------------------------------------------------------------------------------
 
 def look():
+    """Print what can be learned by reading. Returns (windows, can a project be closed), or None if Logic can't be looked at."""
     mac, (pid, version, bundle) = Mac(), find_logic()
     say("SEEN", "macOS", f"{platform.mac_ver()[0]} on {platform.machine()}")
     say("SEEN" if version else "NO", "Logic Pro", f"{version}, {bundle}, {'running' if pid else 'not running'}" if version else "not installed")
-    allowed = mac.ax.AXIsProcessTrusted()
+    allowed, locked = mac.ax.AXIsProcessTrusted(), mac.screen_locked()
     say("YES" if allowed else "NO", "this terminal may use Accessibility")
-    locked = mac.screen_locked()
     say("NO" if locked else "YES", "the screen is unlocked")
-    say("SEEN", "MIDI ports already named " + PORT, Ports(mac, None).named(PORT))
+    say("SEEN", f"MIDI ports whose name begins with {PORT}", Ports(mac, None).named(PORT))
     if not (pid and allowed) or locked:
         return None
     app = mac.app(pid)
+    role, typing = typing_role(mac, app)
+    say("SEEN", "keyboard focus", role)
+    if typing:
+        sys.exit("\nStopping: the keyboard is in a text field, so someone may be typing. Nothing more was read.")
+    mac.wait_until_steady(pid)
     open_windows = windows(mac, app)
+    say("SEEN", "windows", len(open_windows))
     for window in open_windows:
         say("SEEN", "window", f"{window['kind']}, modal {window['modal']}, main {window['main']}, sheet {window['sheet']}, "
             f"{'has' if window['document'] else 'no'} document, {'has a' if window['title'] else 'no'} title")
-    if not open_windows:
-        say("SEEN", "windows", "none")
-    focused = mac.get(app, "AXFocusedUIElement")
-    say("SEEN", "keyboard focus", mac.get(focused, "AXRole") if focused else "none")
-    for path in MENUS:
-        item = menu_item(mac, app, path)
-        say("NO" if item is None else "YES", "menu " + " > ".join(path),
-            "" if item is None else "can be chosen" if mac.get(item, "AXEnabled") else "greyed out")
-    return open_windows
+    say("SEEN", "menu bar", " | ".join(title for title, _ in menu_items(mac, app)))
+    for path in PRINTED:
+        items = menu_items(mac, app, path)
+        say("?" if items is None else "SEEN", "menu " + " > ".join(path), "not seen without opening the menu" if items is None else
+            " | ".join(described(mac, title, item) for title, item in items if title))
+    for path in PLANNED:
+        chosen = can_be_chosen(mac, app, path)
+        say("?" if chosen is None else "YES", "there is " + " > ".join(path),
+            "not seen without opening the menu" if chosen is None else "can be chosen" if chosen else "greyed out")
+    return open_windows, can_be_chosen(mac, app, CLOSE_PROJECT)
+
+
+def why_not_empty(seen):
+    """Why we can't be sure that Logic is running with no project open, or None. Two witnesses must agree."""
+    if seen is None:
+        return "Logic must be running and unlocked, and this terminal must be allowed to see its windows"
+    open_windows, can_close = seen
+    if any(window["document"] or window["kind"] == "AXStandardWindow" for window in open_windows):
+        return "a project seems to be open. Close it yourself first; this step wants Logic empty"
+    if can_close is None:
+        return "could not find File > Close Project, which would tell whether a project is open"
+    return "Logic offers to close a project, so one seems to be open, perhaps on another desktop" if can_close else None
 
 
 def surface(seconds, answer):
-    open_windows = look()
-    if open_windows is None:
-        sys.exit("\nStopping: Logic must be running, and this terminal must be able to see its windows.")
-    if any(window["document"] or window["kind"] == "AXStandardWindow" for window in open_windows):
-        sys.exit("\nStopping: a project seems to be open. Close it yourself first; this step wants Logic empty.")
+    why = why_not_empty(look())
+    if why:
+        sys.exit(f"\nStopping: {why}.")
+    ports = Ports(Mac(), lambda message: heard(message))
+    if ports.named(PORT):
+        sys.exit(f"\nStopping: another program already has MIDI ports named {PORT}. Two at once would take each other's messages.")
     shown, start = Surface(), time.time()
     log = Path(tempfile.mkdtemp(prefix="logic-mcpl-")) / "surface.jsonl"
+    print(f"""
+For {seconds} s two MIDI ports named "{PORT}" are open. If Logic does not know them yet, please add them by hand:
+  1. Logic Pro > Control Surfaces > Setup…
+  2. New > Install… > Mackie Control > Add
+  3. Choose "{PORT}" as its output port and as its input port.
+Please open no project of your own meanwhile: its track names would be in the report.
+
+What stays in Logic afterwards: the Mackie Control you added, and Logic may remember our port names. To take it
+out again, select it in the same Setup window and delete it. This script changes nothing in Logic's settings.
+""", flush=True)
     with log.open("w") as file:
         def note(way, message):
             file.write(json.dumps([round(time.time() - start, 4), way, message.hex(" ")]) + "\n")
@@ -327,16 +430,13 @@ def surface(seconds, answer):
                 note("us", reply)
                 ports.send(reply)
 
-        ports = Ports(Mac(), heard)
-        if ports.named(PORT):
-            sys.exit(f"\nStopping: another program already has a MIDI port named {PORT}.")
         ports.open()
-        print(f"\nThe MIDI ports '{PORT}' are open for {seconds} s. If Logic does not know them yet: Logic Pro > Control Surfaces >"
-              f"\nSetup…, then New > Install… > Mackie Control > Add, and choose '{PORT}' as output and input port.\n", flush=True)
         try:
             time.sleep(seconds)
         except KeyboardInterrupt:
             pass
+        finally:
+            ports.close()
     shown.show()
     print(f"\nEvery byte is in {log}")
 
@@ -357,6 +457,22 @@ def self_test():
     assert surface.lit() == ["PLAY"] and surface.lights[0x5D] == 0
     assert surface.faders == {0: 12443} and surface.rings == {0: 0x56} and surface.meters == 1
     assert surface.digits[9] == "1." and surface.asked == ["14:13"] and not surface.other
+
+    class Answers:  # stands in for macOS, which answers every question with this error
+        def AXUIElementCopyAttributeValue(self, *_):
+            return self.error
+    mac = Mac.__new__(Mac)
+    mac.ax, mac.text = Answers(), lambda text: text
+    for error in (-25200, -25201, -25202, -25204, -25205, -25208, -25211, -25212):
+        mac.ax.error = error
+        try:
+            windows(mac, None)
+        except Unread:
+            continue
+        raise AssertionError(f"error {error} was taken for: no windows")
+    project, chooser = {"document": None, "kind": "AXStandardWindow"}, {"document": None, "kind": "AXDialog"}
+    assert why_not_empty(([], False)) is None and why_not_empty(([chooser], False)) is None
+    assert all(why_not_empty(seen) for seen in (None, ([], None), ([], True), ([project], False), ([chooser, project], False)))
     print("self-test passed")
 
 
@@ -366,11 +482,14 @@ if __name__ == "__main__":
     options.add_argument("--seconds", type=int, default=120, help="how long `surface` listens")
     options.add_argument("--answer", action="store_true", help="`surface` answers Logic's questions as a real Mackie Control would")
     chosen = options.parse_args()
-    if chosen.step == "self-test":
-        self_test()
-    elif sys.platform != "darwin":
+    if chosen.step != "self-test" and sys.platform != "darwin":
         sys.exit("This step needs a Mac.")
-    elif chosen.step == "look":
-        look()
-    else:
-        surface(chosen.seconds, chosen.answer)
+    try:
+        if chosen.step == "self-test":
+            self_test()
+        elif chosen.step == "look":
+            look()
+        else:
+            surface(chosen.seconds, chosen.answer)
+    except Unread as what:
+        sys.exit(f"\nStopping: could not tell. {what}.")
