@@ -71,6 +71,12 @@ export interface UiWire {
    * yet what Logic tells of rows and regions that are scrolled out of sight.
    */
   regions?(seen: Front, track?: number): Promise<Region[]>;
+  /**
+   * A JPEG of Logic's window in front, of that alone and just as it is, on the
+   * same terms. Rejects, saying what the person can turn on, if macOS doesn't
+   * allow it. It never makes macOS ask them.
+   */
+  photo?(seen: Front): Promise<Uint8Array>;
   /** Missing where dialogs can't be worked yet. */
   dialog?: DialogUi;
   /**

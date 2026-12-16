@@ -65,6 +65,17 @@ test('what a tool has just confirmed is said in the same words, and a failed loo
   assert.equal(await blind({ number: 3, name: 'cello' }), 'Track 3 "cello"\n  not looked at: sound, effects, regions (The screen is locked), notes, lines');
 });
 
+test('a picture comes with the words, and the words without it if there is none', async () => {
+  let photo = async (): Promise<Uint8Array> => Uint8Array.of(255, 216, 255);
+  const { ask, hangUp, raw } = await together('mcpl', { tracks: ['steel'] }, undefined, (logic) => Object.assign(logic.wires.ui!, { regions: async () => WALTZ.slice(0, 1), photo: () => photo() }));
+  assert.match(await ask('logic_look', { picture: true }), /^ {11}1 [^]*\n\nThe picture shows Logic's window in front, as it is now\.$/);
+  assert.deepEqual((await raw('logic_look', { picture: true })).content[1], { type: 'image', data: '/9j/', mimeType: 'image/jpeg' });
+  photo = async () => { throw new Error("macOS doesn't allow this program to take pictures of windows."); };
+  assert.match(await ask('logic_look', { track: 1, picture: true }), /^Track 1 "steel": [^]*\n\nNo picture: macOS doesn't allow this program to take pictures of windows\.$/);
+  assert.equal((await raw('logic_look', { track: 1 })).content.length, 1);
+  await hangUp();
+});
+
 test('a long song gets fewer signs, and a place that we cannot read is said', () => {
   const tracks = [{ number: 1, name: 'A' }, { number: 12, name: 'B' }];
   const map = mapOf(tracks, [region(1, 'a', -1, 131), region(12, 'b', 9, 10), { name: 'odd', track: 12, start: '3 bars 2 beats', end: '5 bars' }]);
