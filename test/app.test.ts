@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { McplConnection } from '@animalabs/mcpl-core';
 import type { PushEventParams } from '@animalabs/mcpl-core';
 import { serve } from '../src/app.js';
+import { MackieSurface } from '../src/mackie.js';
 import { SimLogic } from '../src/sim/logic.js';
 import type { SimOptions } from '../src/sim/logic.js';
 
@@ -207,11 +208,10 @@ test('when the client leaves, the wires are closed, and not one more message goe
   assert.throws(() => send(Uint8Array.of(0x90, 0x5e, 0x7f)), /after the wires were closed/);
 });
 
-test('the wires are closed even if letting go fails', async () => {
+test('the wires are closed even if letting go fails', async (t) => {
   const { logic, hangUp } = await together('mcpl');
-  const { surface } = logic.wires;
-  const { send } = surface;
-  surface.send = () => { throw new Error('The port is gone'); };
+  const { send } = logic.wires.surface;
+  t.mock.method(MackieSurface.prototype, 'letGo', () => { throw new Error('The port is gone'); }); // it sends only if a finger is on a fader
   await assert.rejects(hangUp(), /The port is gone/);
   assert.throws(() => send(Uint8Array.of(0x90, 0x5e, 0x7f)), /after the wires were closed/);
 });
