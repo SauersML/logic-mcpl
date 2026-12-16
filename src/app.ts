@@ -36,6 +36,7 @@ import { listenTool } from './tools/listen.js';
 import { lookTool } from './tools/look.js';
 import { newSongTool } from './tools/new-song.js';
 import type { Shelf } from './tools/new-song.js';
+import { canLay, openPatinaTool } from './tools/open-patina.js';
 import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { patinaTools } from './tools/patina.js';
 import { canReadKnobs, pluginTool } from './tools/plugin.js';
@@ -165,11 +166,13 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock }, session, lookNow, lookAt));
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
-    const ours = new OurSongs();
+    const ours = new OurSongs(), folder = songs.folder ?? join(homedir(), 'Music/Logic');
     server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf }, session, ours), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
-      folder: songs.folder ?? join(homedir(), 'Music/Logic'), shelf: songs.shelf, ours, saw,
+      folder, shelf: songs.shelf, ours, saw,
       told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }), select: (which) => mixer.select(which),
     }));
+    const { patina } = songs.shelf;
+    if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, clock, session, refresh: lookNow, folder, disk: songs.shelf, read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
   }
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen));
   if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock, time: () => session().timeSignature,

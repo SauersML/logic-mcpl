@@ -6,6 +6,7 @@ import { frameIn, frameOf, writeSong } from '../midifile.js';
 import type { Beginning, Frame, TempoChange } from '../midifile.js';
 import { meter } from '../notes.js';
 import { readMidi } from '../midiread.js';
+import type { PatinaSong } from '../patina-folder.js';
 import type { Tool } from '../server.js';
 import { Unsaved, closeSong, neverSaved, openFile, songIn, until } from '../songs.js';
 import type { OurSongs, SongDisk } from '../songs.js';
@@ -50,6 +51,8 @@ export interface Shelf extends SongDisk {
   midi(path: string): Promise<Uint8Array>;
   /** Reads the song at this path, and looks for these markers. Undefined until all of it is there. */
   read(path: string, markers: string[]): Promise<Saved | undefined>;
+  /** The song in a folder that Patina has written. Rejects, saying why, if it isn't whole. */
+  patina?(folder: string): Promise<PatinaSong>;
 }
 
 export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogUi; clock: Clock }, session: () => Session, { folder, shelf, ours, saw, told, select }: {

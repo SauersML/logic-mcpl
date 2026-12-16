@@ -18,6 +18,8 @@ const SETTINGS: Record<string, string[]> = {
 };
 
 export class SimSlots implements StripUi {
+  /** Settings that somebody has put on the disk, by instrument. */
+  private readonly own: Record<string, string[]> = {};
   /** What was chosen in a menu, in order. */
   readonly chosen: string[] = [];
   /** An Audio Unit's slot shows no more than so many letters of its name. How many, nobody has seen. */
@@ -50,7 +52,7 @@ export class SimSlots implements StripUi {
   }
 
   async load(seen: Front, slot: Slot, item: string[]): Promise<Loaded> {
-    const track = this.same(seen, slot), path = only('The settings menu', Object.entries(SETTINGS).find(([name]) => track.instrument && name.startsWith(track.instrument))?.[1] ?? [], item);
+    const track = this.same(seen, slot), path = only('The settings menu', [SETTINGS, this.own].flatMap((some) => Object.entries(some).find(([name]) => track.instrument && name.startsWith(track.instrument))?.[1] ?? []), item);
     this.chosen.push(path);
     if (this.stubborn !== 'load') {
       const name = path.split(' > ').at(-1)!;
@@ -59,6 +61,11 @@ export class SimSlots implements StripUi {
       if (this.asksAfterSetting) this.ask(this.asksAfterSetting);
     }
     return { took: 'pressed', shows: track.setting ?? 'Default Preset' };
+  }
+
+  /** From now on the instrument's menu has this one too. */
+  offer(instrument: string, setting: string): void {
+    this.own[instrument] = [...new Set([...this.own[instrument] ?? [], setting])];
   }
 
   /** By what the slot says. The rows are shaped as others have measured them in Logic 12.3; ours nobody has seen yet. */
