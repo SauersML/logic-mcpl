@@ -99,15 +99,17 @@ const SAME: [said: string, logic: string][] = [
   ['cut out', 'delete section between locators'], ['cut out', 'cut section between locators'], ['set tempo', 'create tempo change'], ['copy section', 'copy section between locators'],
   ['render', 'bounce'], ['mix down', 'bounce'], ['mixdown', 'bounce project'], ['mp3', 'bounce project'], ['highlight', 'select'], ['bring in', 'import'], ['load', 'import'],
   // things
-  ['stems', 'all tracks as audio files'], ['multitracks', 'all tracks as audio files'], ['wav', 'audio file'], ['song', 'project'], ['song', 'main output'],
+  ['stems', 'all tracks as audio files'], ['multitracks', 'all tracks as audio files'], ['wav', 'audio file'], ['backing track', 'import audio file'], ['downloaded', 'import audio file'], ['film', 'movie'], ['video', 'movie'], ['song', 'project'], ['song', 'main output'],
   ['clip', 'region'], ['part', 'region'], ['parts', 'regions'], ['recording', 'audio region'], ['group', 'create track stack'], ['bus', 'create summing stack'],
   ['comp', 'take folder'], ['takes', 'take folder'], ['lyrics', 'note pad'], ['sheet music', 'score'], ['notation', 'score'], ['shortcuts', 'key commands'],
   ['folder', 'folder stack'], ['pieces', 'regions'], ['each track', 'all tracks as audio files'], ['send to someone', 'bounce project'],
   ['verse', 'section'], ['chorus', 'section'], ['bad bit', 'section between locators'], ['another try', 'take folder'], ['spotify', 'mastering'], ['loud', 'mastering'],
   ['metronome', 'metronome click'], ['midi', 'midi file'], ['tuning', 'flex pitch'], ['tune', 'flex pitch'], ['autotune', 'flex pitch'], ['notes', 'events'],
   ['loop', 'cycle'], ['drummer', 'drummer si'], ['bass player', 'bass player si'], ['color', 'assign color'], ['colour', 'assign color'], ['picture', 'icon'],
+  ['mic', 'input monitoring'], ['headphones', 'low latency'], ['latency', 'low latency'], ['hearing late', 'low latency'], ['computer keys', 'musical typing'], ['crackles', 'track freeze'], ['cpu', 'track freeze'],
+  ['humanize', 'transform'], ['practise', 'cycle mode'], ['practice', 'cycle mode'], ['this bit', 'section between locators'], ['wrong note', 'piano roll'], ['drums', 'drummer'],
   // how much, where, when
-  ['bpm', 'tempo'], ['speed', 'tempo'], ['slower', 'tempo'], ['faster', 'tempo'], ['slow down', 'create tempo change'], ['speed up', 'create tempo change'],
+  ['bpm', 'tempo'], ['how fast', 'tap tempo'], ['twice', 'repeat section'], ['speed', 'tempo'], ['slower', 'tempo'], ['faster', 'tempo'], ['slow down', 'create tempo change'], ['speed up', 'create tempo change'],
   ['time', 'time signature'], ['meter', 'time signature'], ['key', 'key signature'], ['louder', 'gain +1 db'], ['harder', 'gain +1 db'], ['quieter', 'gain -1 db'], ['level', 'gain'],
   ['notes up', 'transpose +1 semitone'], ['up two notes', 'transpose +1 semitone'], ['notes down', 'transpose -1 semitone'], ['down two notes', 'transpose -1 semitone'], ['octave up', 'transpose +12 semitone'], ['up octave', 'transpose +12 semitone'], ['octave down', 'transpose -12 semitone'], ['down octave', 'transpose -12 semitone'],
   ['timing', 'quantize'], ['robotic', 'quantize off'], ['robotic', 'dequantize'], ['out tune', 'flex pitch'], ['milliseconds', 'ms'],
@@ -126,8 +128,8 @@ const HARSH = /^(?:delete|remove|clear|reset|revert|replace|disable|close|quit)\
 /** Below this, no answer is better than a wrong one. */
 const ENOUGH = 0.3;
 
-/** `whole`: every word of its name was said, and not only guessed. */
-export interface Found<T> { thing: T; score: number; whole: boolean }
+/** `whole`: every word of its name was said, and not only guessed. `unmet`: what was said, and isn't in it. */
+export interface Found<T> { thing: T; score: number; whole: boolean; unmet: string[] }
 
 /** Finds the best fits for plain words, best first; of two that fit as well, the one that was given first. A score is 1 at most. */
 export class Finder<T extends Findable> {
@@ -146,22 +148,37 @@ export class Finder<T extends Findable> {
   }
 
   find(wish: string, count = 5): Found<T>[] {
-    const best = new Map(this.things.map((thing) => [thing, { thing, score: ENOUGH, whole: false }])), justThis = /\b(?:this|these|selected)\b/i.test(wish);
+    const found = this.search(wish, 1).slice(0, count);
+    if (found[0] && !found[0].unmet.length) return found;
+    // A whole sentence has words in it that no command knows. If they were in the way, they count for little: a few more, as hints.
+    const hints = this.search(wish, 0.15).filter(({ thing }) => !found.some((one) => one.thing === thing)).slice(0, 3);
+    return [...found, ...hints].slice(0, count);
+  }
+
+  private search(wish: string, strange: number): Found<T>[] {
+    const none: Found<T>['unmet'] = [];
+    const best = new Map(this.things.map((thing) => [thing, { thing, score: ENOUGH, whole: false, unmet: none }])), justThis = /\b(?:this|these|selected)\b/i.test(wish);
     for (const [i, said] of wordings(wish).entries()) {
       for (const page of this.pages) {
-        const score = this.score(said, page) * (i ? 0.97 : 1) * (justThis && page.harsh && /\ball\b(?!.*select)/i.test(page.thing.name) ? 0.7 : 1);
-        if (score > best.get(page.thing)!.score) best.set(page.thing, { thing: page.thing, score, whole: i === 0 && page.name.every((either) => either.some((one) => VAGUE.has(one) || said.includes(one))) });
+        const score = this.score(said, page, strange) * (i ? 0.97 : 1) * (justThis && page.harsh && /\ball\b(?!.*select)/i.test(page.thing.name) ? 0.7 : 1);
+        if (score > best.get(page.thing)!.score) best.set(page.thing, { thing: page.thing, score, unmet: this.unmet(wish, said, page), whole: i === 0 && page.name.every((either) => either.some((one) => VAGUE.has(one) || said.includes(one))) });
       }
     }
     const all = [...best.values()].filter(({ score }) => score > ENOUGH).sort((a, b) => b.score - a.score);
-    return all.filter(({ score }) => score > all[0]!.score / 2).slice(0, count);
+    return all.filter(({ score }) => score > all[0]!.score / 2);
+  }
+
+  /** The words of the wish, as they were said, that are neither in the command nor were replaced by Logic's. */
+  private unmet(wish: string, said: string[], { name, menus, help }: Page<T>): string[] {
+    const without = said.filter((word) => !VAGUE.has(word) && !name.some((either) => either.includes(word)) && !menus.has(word) && !help.has(word));
+    return plain(wish).split(' ').filter((word) => without.includes(stem(word)));
   }
 
   /** How much of the wish is in the command, and how much of the command's name was wished for. */
-  private score(wish: string[], { name, menus, help, places, harsh }: Page<T>): number {
+  private score(wish: string[], { name, menus, help, places, harsh }: Page<T>, strange: number): number {
     let asked = 0, met = 0, named = 0, meant = 0;
     for (const word of wish) {
-      const weight = this.weight(word);
+      const weight = this.weight(word) * (this.seen.has(word) || menus.has(word) || help.has(word) ? 1 : strange);
       asked += weight;
       met += weight * (name.some((either) => either.includes(word)) ? 1 : menus.has(word) ? 0.7 : help.has(word) ? 0.5 : 0);
     }

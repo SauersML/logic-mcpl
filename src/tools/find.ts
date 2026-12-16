@@ -20,8 +20,9 @@ export function findTool(read: () => Texts, has: (tool: string) => boolean): Too
   };
   return {
     name: 'logic_find',
-    description: 'How is this done in Logic? Say in plain words what you want, such as "export stems" or "loop this region", and get the '
-      + "commands that fit, by Logic's own names: in which menu they are, or that they are key commands, and what they do. "
+    description: 'What is it called in Logic? Say one thing to do, such as "export stems" or "loop this region", and get the '
+      + "single commands that fit, by Logic's own names: in which menu they are, or that they are key commands, and what they do. "
+      + 'It knows no ways to a goal that take several steps, and no settings inside plug-ins. If nothing fits, name the thing itself: "take", "tempo", "latency". '
       + 'It also says when one of the other tools here does it. It only looks things up: nothing happens in Logic.',
     effect: 'reads',
     args: {
@@ -35,18 +36,19 @@ export function findTool(read: () => Texts, has: (tool: string) => boolean): Too
       // A hint in the wrong direction is worse than none, above all to a tool that records.
       const hits = finder.find(wish, count * 3).filter(({ thing, score, whole }) => whole || score > 0.5 || !aside.has(thing));
       const close = hits.filter(({ thing, score, whole }) => aside.has(thing) && whole && score > hits[0]!.score * 0.8);
-      for (const { thing } of [...close, ...hits.filter((hit) => !close.includes(hit))]) {
+      const ranked = [...close, ...hits.filter((hit) => !close.includes(hit))], missing = [...new Set(ranked[0]?.unmet)];
+      for (const { thing } of ranked) {
         const same = groups.get(meaning(thing));
         if (same) same.push(thing);
         else if (groups.size < count) groups.set(meaning(thing), [thing]);
       }
       if (!groups.size) {
-        return `Nothing fits among ${source}. Try it shorter, or in Logic's words: region, track, marker, bounce, automation, quantize.`;
+        return `Nothing fits among ${source}. Name the thing and what to do with it, as Logic would: "split region", "flatten take folder", "low latency", "freeze track", "import audio".`;
       }
       const found = [...groups.values()].map((same) => same.sort((a, b) => a.name.length - b.name.length));
       const keysOnly = found.some((same) => same.some(({ keys }) => keys?.length) && !same.some(({ menus }) => menus?.length));
       return [
-        `From ${source}:`, ...found.map((same, i) => `${i + 1}. ${same.map(line).join('\n   or: ')}${explained(same)}`),
+        `From ${source}:`, ...missing.length ? [`Only part of it fits: the first one says nothing about "${missing.join('", "')}".`] : [], ...found.map((same, i) => `${i + 1}. ${same.map(line).join('\n   or: ')}${explained(same)}`),
         NOT_SEEN, ...translated, ...keysOnly ? [NO_MENU] : [],
       ].join('\n');
     },
@@ -60,8 +62,14 @@ function translated(language: string | undefined): string[] {
 }
 
 function line({ name, menus = [], keys = [] }: Findable): string {
-  const where = [...menus.length ? [`menu ${menus.join(', or ')}`] : [], ...keys.length ? [`key command (${keys.join(', ')})`] : []];
+  const where = [...menus.length ? [`menu ${menus.map(inWindow).join(', or ')}`] : [], ...keys.length ? [`key command (${keys.join(', ')})`] : []];
   return where.length ? `${name} - ${where.join('; ')}` : name;
+}
+
+/** "Piano Roll: Functions" is no menu at the top of the screen, but one inside that part of the window. */
+function inWindow(menu: string): string {
+  const [, part, path] = /^([^:>]+): (.+)$/.exec(menu) ?? [];
+  return path ? `${path} (inside ${part === 'Tracks' ? 'the Tracks area' : `the ${part}`})` : menu;
 }
 
 function explained(same: Findable[]): string {
