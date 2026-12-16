@@ -90,9 +90,41 @@ test('a wish that is not granted says where the knob is, and what was not tried'
   assert.equal(logic.slots.window, undefined);
 });
 
+test('when somebody begins to play, no knob is turned any more, and none is put back', async () => {
+  const { ask, logic } = await together('mcp', { tracks: TRACKS }), ui = logic.wires.ui as Turnable, turn = ui.strip.turn.bind(ui.strip);
+  let left = Infinity; // so many turns until somebody plays
+  ui.strip.turn = async (...what) => {
+    const now = await turn(...what);
+    if (--left > 0) return now;
+    logic.play();
+    await new Promise<void>((resolve) => logic.clock.after(500, resolve)); // until the desk has heard it
+    return now;
+  };
+  const again = async () => { logic.stop(); await logic.clock.pass(1000); logic.slots.moves.length = 0; };
+  left = 2; // it takes more
+  const said = await ask('logic_plugin', { ...SYNTH, ...set(['Output Volume', '-11 dB'], ['Cutoff', '0.9'], ['Mono', 'off']) }), stands = logic.slots.knobsOf.RetroSyn!.knobs[2]!.shows;
+  assert.equal(said, `Logic is playing; stop it with logic_transport first. "Output Volume" was on its way to "-11 dB" then, and stands at ${stands} (was -6.5 dB). Not tried: "Cutoff", "Mono".`);
+  assert.deepEqual([logic.slots.moves.length, logic.slots.window], [2, undefined]);
+  for (const next of [['Filter State', 'bypass'], ['Cutoff', '0.9']] as [string, string][]) {
+    await again();
+    left = 1;
+    const was = next[0] === 'Cutoff' ? 'on' : 'off';
+    assert.equal(await ask('logic_plugin', { ...SYNTH, ...set(['Mono', was], next) }), `"RetroSyn" on track 1 "Lead": "Mono" ${was} (was ${was === 'on' ? 'off' : 'on'}). Logic is playing; stop it with logic_transport first. Not tried: "${next[0]}".`);
+    assert.deepEqual([logic.slots.moves.length, logic.slots.window], [1, undefined]);
+  }
+
+  await again();
+  const look = ui.strip.knobs.bind(ui.strip), knobs = knobsInWindows(ui, () => ui.front(), () => 'Logic is playing');
+  const cutoff = await knobs.find('Lead', 'Cutoff', 'RetroSyn');
+  assert.equal(cutoff.shows, '0.484', 'reading goes on');
+  ui.strip.knobs = async (...what) => { assert.fail('a window opens for nothing'); return look(...what); };
+  await assert.rejects(knobs.set(cutoff, '0.9'), /^Error: Logic is playing$/);
+  assert.deepEqual(logic.slots.moves, []);
+});
+
 test('for a whole line the window opens once, and closes however the line ends', async () => {
   const { logic } = await together('mcp', { tracks: TRACKS });
-  const ui = logic.wires.ui as Turnable, knobs = knobsInWindows(ui, () => ui.front()), look = ui.strip.knobs.bind(ui.strip);
+  const ui = logic.wires.ui as Turnable, knobs = knobsInWindows(ui, () => ui.front(), () => undefined), look = ui.strip.knobs.bind(ui.strip);
   let opened = 0;
   ui.strip.knobs = (...what) => { opened++; return look(...what); };
   const during = <T>(work: () => Promise<T>) => { opened = 0; return knobs.during!(work); };
@@ -138,7 +170,7 @@ test('for a whole line the window opens once, and closes however the line ends',
 test('find and set, as logic_automate needs them', async () => {
   const { logic } = await together('mcp', { tracks: TRACKS });
   logic.slots.knobsOf.Comp = { missing: 0, knobs: [{ name: 'Mix', kind: 'Slider', value: 50, shows: '50', low: 0, high: 100 }] };
-  const ui = logic.wires.ui as Turnable, looks: (string | undefined)[] = [], knobs = knobsInWindows(ui, () => ui.front());
+  const ui = logic.wires.ui as Turnable, looks: (string | undefined)[] = [], knobs = knobsInWindows(ui, () => ui.front(), () => undefined);
   const look = ui.strip.knobs.bind(ui.strip);
   ui.strip.knobs = (seen, slot, how) => { looks.push(`${slot.holds}${how?.only ? ` ${how.only.name}` : ''}`); return look(seen, slot, how); };
   const cutoff = await knobs.find('Lead', 'cutoff', 'RetroSyn');

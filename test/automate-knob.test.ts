@@ -313,6 +313,45 @@ test("the person closes the plug-in's window in the middle of a line", async () 
   await hangUp();
 });
 
+test('somebody begins to play after the playhead has jumped, and nothing is moved any more', async () => {
+  for (const what of ['Filter Cutoff', 'volume']) {
+    const { logic, ui, ask, line, hangUp } = await pad(), { menu, playhead } = ui, moved: number[] = [];
+    const moves = () => (what === 'volume' ? moved.length : logic.slots.moves.length);
+    logic.gremlin = ([status = 0], to) => { if (to === 'logic' && status >= 0xe0 && status <= 0xe8) moved.push(status); return 'arrives'; };
+    let drawn = 0, then: number | undefined;
+    ui.menu = async (...asked) => { drawn++; return menu(...asked); };
+    ui.playhead = async (...to) => {
+      await playhead!(...to);
+      if (drawn !== 2 || then !== undefined) return;
+      then = moves();
+      logic.clock.after(400, () => logic.play()); // it has arrived, and is given a moment more
+    };
+    assert.match(await ask('logic_automate', { name: 'Pad', what, curve: what === 'volume' ? '1 -20 ~ 2 -10 ~ 3 -20 ~ 4 -10' : FOUR }), /^Logic is playing; stop it with logic_transport first\. 2 of 4 points were asked for, up to 2\.1, /);
+    assert.ok(then! > 0, what);
+    assert.deepEqual([moves(), drawn], [then, 2], what);
+    if (what !== 'volume') assert.equal(line().length, 2);
+    await logic.clock.finish(hangUp());
+  }
+});
+
+test('somebody begins to play while a knob is on its way, before anything is drawn', async () => {
+  const { logic, ui, line, draw, hangUp } = await pad(), turn = ui.strip!.turn!.bind(ui.strip);
+  let stands = '', turns = 0;
+  ui.strip!.turn = async (...what) => {
+    const now = await turn(...what);
+    if (++turns !== 2) return now;
+    logic.play();
+    await new Promise<void>((resolve) => logic.clock.after(500, resolve));
+    stands = now.knob!.shows!;
+    return now;
+  };
+  const said = await draw(FOUR);
+  assert.match(said, /^Logic is playing; stop it with logic_transport first\. The knob "Filter Cutoff" \("Patina Test"\) was on its way to 0\.42 kHz then, and stands at "[^"]+"\. Nothing was drawn\. .*The knob "Filter Cutoff" \("Patina Test"\) may not be back at 9 kHz\./);
+  assert.ok(said.includes(`stands at "${stands}"`), stands);
+  assert.deepEqual([turns, line(), logic.slots.window], [2, [], undefined]);
+  await logic.clock.finish(hangUp());
+});
+
 test("Retro Synth's volume goes in the whole steps it has, and nothing else moves with it", async () => {
   const { logic, ask, hangUp } = await together('mcp', { tracks: [{ name: 'Lead', instrument: null, effects: ['Comp'] }] });
   logic.slots.knobsOf.Comp = { missing: 0, knobs: [{ name: 'Output Volume', kind: 'Slider', value: 10, shows: '10', low: 0, high: 84 }] };

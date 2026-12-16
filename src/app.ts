@@ -9,7 +9,7 @@ import { Desk } from './desk.js';
 import { gather } from './events.js';
 import type { Listening } from './events.js';
 import { Lines } from './lines.js';
-import { whyNoEdits } from './logic.js';
+import { notAtRest, whyNoEdits } from './logic.js';
 import type { Session } from './logic.js';
 import type { Instrument, Setting } from './instruments.js';
 import { withPacks } from './mac/packs.js';
@@ -199,7 +199,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const front = await turning.front(), why = notNow(front);
     if (why) throw new Error(why);
     return front;
-  });
+  }, () => notAtRest(desk.transport));
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
     const ours = new OurSongs(), folder = songs.folder ?? join(homedir(), 'Music/Logic');
     server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf, unsaved: () => surface.isLit('save') }, session, ours), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {

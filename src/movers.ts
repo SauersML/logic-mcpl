@@ -39,8 +39,8 @@ export interface Mover {
 export interface Knobs {
   /** The knob with this name, and what it shows now, read again each time. `track` is the selected track's name, as a check. `slot` is the plug-in's place from the top, from 1, if the track has two of that name. Rejects if there is no such knob, or more than one. */
   find(track: string, name: string, plugin?: string, slot?: number): Promise<FoundKnob>;
-  /** Turns it until it shows this. If it never does (`done` is false), it stays at the nearest value or goes back. `nearest`: the wish lies between two of its steps, and it stands at the closer one. `shows` is missing if Logic didn't answer, and then where the knob is now is unknown. */
-  set(knob: FoundKnob, wish: string, cancelled?: AbortSignal): Promise<{ done: boolean; shows?: string; nearest?: boolean }>;
+  /** Turns it until it shows this. If it never does (`done` is false), it stays at the nearest value or goes back. `nearest`: the wish lies between two of its steps, and it stands at the closer one. `shows` is missing if Logic didn't answer, and then where the knob is now is unknown. `halted`: why it was left on its way there, as when somebody has begun to play. Rejects if nothing was turned. */
+  set(knob: FoundKnob, wish: string, cancelled?: AbortSignal): Promise<{ done: boolean; shows?: string; nearest?: boolean; halted?: string }>;
   /** Keeps the plug-in's window open from the first look at a knob until `work` has ended, however it ends. If the person closes it meanwhile, `find` and `set` reject, and don't open it again. Missing where no window is needed. */
   during?<T>(work: () => Promise<T>): Promise<T>;
   /** Closes that window for now; the next look opens it again. Whether one was open and is closed. */
@@ -112,10 +112,11 @@ export async function theKnob(knobs: Knobs, track: string, called: string, plugi
     },
     async put({ cancelled }, value, span = 0) {
       const before = last;
-      const { done, shows, nearest } = await knobs.set(knob, scale.say(value), cancelled);
+      const { done, shows, nearest, halted } = await knobs.set(knob, scale.say(value), cancelled);
       if (shows === undefined) throw new Error(`Logic didn't answer when the ${what} was turned to ${scale.say(value)}, so where it stands is unknown`);
       const now = read(shows);
       last = shows;
+      if (halted) throw new Error(`${halted}. The ${what} was on its way to ${scale.say(value)} then, and stands at ${quoted(shows, 60)}`);
       if (now && done) return { value, within: now.within }; // as exactly as its words can tell
       if (now && nearest) return now; // it can't come any closer, and the answer says where it stands
       if (now && near(now.value, value, room(value, span))) return now;
