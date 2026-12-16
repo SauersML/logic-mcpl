@@ -1,6 +1,7 @@
 import { basename, extname, join } from 'node:path';
 import { lineText, SCALES } from '../automation.js';
 import { GIVEN } from '../instruments.js';
+import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import { meter } from '../notes.js';
 import { automationAside } from '../panes.js';
@@ -79,7 +80,7 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
   let replaced: string[] = [];
 
   /** logic_automate shows automation, and the person is to see its lines at the end. Before each look at the regions it has to go. */
-  const aside = automationAside({ ui, clock }, () => (session().transport.state === 'stopped' ? undefined : 'Logic is running'));
+  const aside = automationAside({ ui, clock }, () => (session().transport.state === 'stopped' ? undefined : "Logic isn't stopped"));
 
   /** What is in front, if it is this song and Logic may be touched. */
   const calm = async (home: string, cancelled: AbortSignal): Promise<Front> => {
@@ -88,8 +89,8 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
     const why = notNow(front);
     if (why) throw new Error(why);
     if (!isSong(front, home)) throw new Error('Another project is in front now');
-    const { state } = session().transport;
-    if (state !== 'stopped') throw new Error(state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first');
+    const running = notAtRest(session().transport);
+    if (running) throw new Error(running);
     return front;
   };
 
@@ -121,13 +122,13 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
     const waits = isPlayed(track) && tracks.some(({ number, name }) => number === half?.number && (half.name ?? name) === name) && !holding().includes(half!.number);
     const stranded = waits ? mine.find(({ number }) => holding(titles).includes(number)) : undefined;
     if (stranded) throw new Error(`Track ${half!.number} is ready for its notes, and they are on track ${stranded.number} ${quoted(stranded.name, 60)}, from the try that stopped. Once the person has deleted track ${stranded.number}, they can be written again`);
-    if (mine.length > 1) throw new Error(`Logic has it ${mine.length} times, on tracks ${mine.map(({ number }) => number).join(' and ')}, and nobody can tell which one is meant`);
+    if (mine.length > 1) throw new Error(`Logic has it ${mine.length} times, on tracks ${mine.map(({ number }) => number).join(' and ')}, and nobody can tell which one is meant. The person can delete those that aren't`);
     let seat = mine[0] ?? (isPlayed(track) ? tracks.find(({ number, name }) => number === half?.number && (half.name ?? name) === name && !holding().includes(number)) : undefined);
     const full = seat !== undefined && holding(titles).includes(seat.number), fresh = !full || seat?.number === half?.number;
     if (seat) await select(seat);
     else {
       const last = tracks.at(-1);
-      if (!last) throw new Error('The song has no track that a new one could go below');
+      if (!last) throw new Error('The song has no track that a new one could go below. logic_add_track makes one');
       await select(last);
       begin({ number: last.number + 1 });
       if (isPlayed(track)) {
@@ -137,7 +138,7 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
       } else {
         await use('logic_transport', { action: 'to start' }, cancelled); // the files go there, and Logic shows the tempo of that place
         const tempo = await ui.tempo(await calm(home, cancelled)), first = song.frame.tempos[0]!.bpm;
-        if (Math.abs(tempo - first) >= 0.01) throw new Error(`Logic shows ${tempo} bpm at bar 1, and Patina's song begins at ${Math.round(first * 100) / 100}`);
+        if (Math.abs(tempo - first) >= 0.01) throw new Error(`Logic shows ${tempo} bpm at bar 1, and Patina's song begins at ${Math.round(first * 100) / 100}. No tool here changes that: the person can set it back`);
         await use('logic_import_audio', { files: [track.audio], tempo }, cancelled);
         const after = await now(), [number] = after.holding(titles);
         seat = after.tracks.find((one) => one.number === number);

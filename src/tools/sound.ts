@@ -9,7 +9,7 @@ import { canReadKnobs } from '../plug-in.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, Strip, StripUi, UiWire } from '../wires.js';
-import { notNow, sameProject } from './add-track.js';
+import { notNow, notSelected, otherShown, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
 
 /** When to look what came of it, in ms, one after the other. A guess: a large instrument may take longer. */
@@ -140,19 +140,19 @@ export function soundTool(
       if (typeof meant === 'string') throw new Error(`${meant} Nothing was done.`);
       if (isThere(meant)) return `${whatThere(meant, canReadKnobs(ui))} Nothing was done.`;
       const { instrument: wanted, path, nearest } = meant;
-      if (session().transport.state !== 'stopped') throw new Error('A new instrument could interrupt what is playing. Stop first. Nothing was done.');
+      if (session().transport.state !== 'stopped') throw new Error('A new instrument could interrupt what is playing. Stop it with logic_transport first. Nothing was done.');
       const which = { number: asked.track, name: asked.name, cancelled };
       const { after: chosen, confirmed } = await mixer.select(which).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} Nothing was done.`); });
-      if (!confirmed) throw new Error(`The track couldn't be selected${chosen ? `: track ${chosen.number} is` : ''}. No instrument was chosen.`);
+      if (!confirmed) throw new Error(`${notSelected(chosen)}. No instrument was chosen.`);
 
       const seen = await ui.front();
       const why = notNow(seen);
       if (why) throw new Error(`${why}. No instrument was chosen.`);
       const before = await ui.strip.look(seen).catch((error: unknown) => { throw new Error(`${whyOf(error)}. No instrument was chosen.`); });
       const track = `Track ${asked.track} ${quoted(asked.name, 60)}`;
-      if (before.name !== asked.name) throw new Error(`The inspector shows ${quoted(before.name, 60)}, not ${quoted(asked.name, 60)}. No instrument was chosen.`);
+      if (before.name !== asked.name) throw new Error(`${otherShown(before.name, asked.name)}. No instrument was chosen.`);
       const { instrument: held } = before;
-      if (held === undefined) throw new Error(`${track} has no instrument slot, so it is no software instrument track. Nothing was changed.`);
+      if (held === undefined) throw new Error(`${track} has no instrument slot, so it is no software instrument track. Nothing was changed. logic_add_track makes one.`);
       if (cancelled.aborted) throw new Error('Cancelled. No instrument was chosen.');
 
       let now = seen, strip = before;
@@ -166,7 +166,7 @@ export function soundTool(
         await ui.strip.insert(seen, { track: before.name, holds: held }, pathOf(wanted)).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} ${track} is as it was.${nearest ? ` ${nearest}` : ''}`); });
         // Whatever the press said: what counts is what the slot says. Nobody knows how it writes an Audio Unit, so there it has to be something new.
         const came = await whenIt(({ instrument }) => (isLogics(wanted) ? saysSo(instrument, wanted) : !!instrument && instrument !== held), seen, cancelled);
-        if (typeof came === 'string') throw new Error(`Unknown: ${quoted(wanted.name, 60)} was chosen once for ${track}, but ${came}. It may still come. Look before you try again.`);
+        if (typeof came === 'string') throw new Error(`Unknown: ${quoted(wanted.name, 60)} was chosen once for ${track}, but ${came}. It may still come. The same call again looks first.`);
         ({ now, strip } = came);
         placed.note(now, { number: asked.track, name: strip.name }, strip.instrument!, wanted.name);
       }
@@ -187,7 +187,7 @@ export function soundTool(
         .catch((error: unknown) => { throw new Error(`${begun}${renamed(strip.name)} The setting was not loaded: ${whyOf(error).replace(/ ?Nothing was chosen\.$/, '').replace(/\.?$/, '.')}`); });
       const { now: after, asks } = await afterwards(asked.track, strip.name, strip.instrument!, wanted.name), called = renamed(after?.name);
       if (letters(shows) !== letters(name)) {
-        throw new Error(`${begun}${called} Unknown: the setting ${quoted(name, 60)} was chosen once, but ${shows ? `the instrument's window says ${quoted(shows, 60)}` : `nobody could read what came of it${took === 'unknown' ? ', and Logic didn\'t answer' : ''}`}. ${asks ? `And ${lowered(asks)}. Leave that to the person.` : 'Look before you try again.'}`);
+        throw new Error(`${begun}${called} Unknown: the setting ${quoted(name, 60)} was chosen once, but ${shows ? `the instrument's window says ${quoted(shows, 60)}` : `nobody could read what came of it${took === 'unknown' ? ', and Logic didn\'t answer' : ''}`}. ${asks ? `And ${lowered(asks)}. Leave that to the person.` : 'The same call again chooses it once more.'}`);
       }
       const done = `${instrument} Its setting is ${quoted(name, 60)}${path.length > 1 ? ` (${path.slice(0, -1).join(' > ')})` : ''}.`;
       if (asks) throw new Error(`Only in part: ${done} But now ${lowered(asks)}. Leave that to the person.`);

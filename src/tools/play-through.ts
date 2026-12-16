@@ -1,4 +1,5 @@
 import type { Desk } from '../desk.js';
+import { notAtRest, unsaid } from '../logic.js';
 import type { Track, Transport } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Tool } from '../server.js';
@@ -73,7 +74,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
   const goTo = async (bar: number, home: Front): Promise<void> => {
     if (bar === 1) await desk.toStart();
     else await ui.playhead!(home, bar);
-    if (!(await desk.shown(() => new RegExp(`^${bar} 1 1 1$`).test(desk.transport.position ?? '')))) throw new Error(`Logic didn't show that it went to bar ${bar}`);
+    if (!(await desk.shown(() => new RegExp(`^${bar} 1 1 1$`).test(desk.transport.position ?? '')))) throw new Error(`Logic didn't show that it went to bar ${bar}. Perhaps the song ends before that`);
   };
 
   const levels = async (home: Front): Promise<Peak[]> => {
@@ -107,7 +108,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     await goTo(firstBar, home).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was played.`); });
     const { click } = desk.transport;
     const began = await desk.play();
-    if (began.before === 'playing') throw new Error('Somebody has just begun to play, and that was left alone. Nothing was played by us.');
+    if (began.before === 'playing') throw new Error('Somebody has just begun to play, and that was left alone. Try again when it has stopped. Nothing was played by us.');
     if (!began.confirmed) throw new Error("Unknown: play was pressed once, and Logic hasn't shown that it plays. It still may. Look with logic_session before you try again.");
 
     const { why, bar, to } = await until(firstBar, lastBar, desk, clock, cancelled);
@@ -115,7 +116,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
       throw new Error(`Only in part: after bar ${bar} it went on in bar ${to}. Somebody moved it, or Logic did so by itself. It was left alone and plays on; logic_transport with stop ends it. `
         + "The levels weren't read, because they wouldn't be those of the bars you asked for.");
     }
-    if (why === 'recording') throw new Error(`Only in part: somebody began to record in bar ${bar}, and that was left alone. The levels weren't read.`);
+    if (why === 'recording') throw new Error(`Only in part: somebody began to record in bar ${bar}, and that was left alone. The levels weren't read. Try again when the take has ended.`);
     const open = why === 'stopped' ? undefined : await stop(home);
     if (open) throw new Error(`Unknown: it got to bar ${bar}, and ${open}. It may still be playing. Look with logic_session, and tell the person.`);
     if (why === 'cancelled') throw new Error(`Cancelled in bar ${bar}, and stopped.`);
@@ -150,7 +151,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
       const front = await ui.front();
       const not = notNow(front) ?? notReady(desk.transport);
       if (not) throw new Error(`${not}. Nothing was played.`);
-      const running = () => (desk.transport.state === 'stopped' ? undefined : 'Logic is running');
+      const running = () => (desk.transport.state === 'stopped' ? undefined : "Logic isn't stopped");
       const { giveBack } = await openPane({ ui, clock }, front, 'Mixer', running).catch((error) => { throw new Error(`The levels can't be read: ${reasonOf(error)}. Nothing was played.`); });
       let answer: string;
       try {
@@ -164,9 +165,10 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
   };
 }
 
-function notReady({ state, cycle }: Transport): string | undefined {
-  if (state !== 'stopped') return state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
-  if (cycle !== false) return cycle ? 'Cycle is on, and then it goes round and never gets there; turn it off first' : "Logic hasn't said whether cycle is on";
+function notReady(transport: Transport): string | undefined {
+  const { cycle } = transport, running = notAtRest(transport);
+  if (running) return running;
+  if (cycle !== false) return cycle ? 'Cycle is on, and then it goes round and never gets there; turn it off with logic_transport first' : unsaid('cycle is on');
   return undefined;
 }
 

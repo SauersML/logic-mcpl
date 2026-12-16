@@ -52,10 +52,10 @@ test('nothing is opened while Logic runs, with cycle, click or a solo on, over a
   await refused('Porch Light', /^A track is soloed, .*Nothing was done\.$/);
   logic.tracks[1]!.solo = false; logic.show(); await logic.clock.pass(1000);
   logic.front.dialog = 'Save the changes?';
-  await refused('Porch Light', /^A dialog is open in Logic: "Save the changes\?"\. Nothing was done\.$/);
+  await refused('Porch Light', /^A dialog is open in Logic, and only the person can answer it: "Save the changes\?"\. Nothing was done\.$/);
   logic.front.dialog = null;
   assert.equal(await ask('logic_transport', { action: 'play' }), 'Playing.');
-  await refused('Porch Light', /^Logic is running; stop it first\. Nothing was done\.$/);
+  await refused('Porch Light', /^Logic is playing; stop it with logic_transport first\. Nothing was done\.$/);
   await hangUp();
 });
 

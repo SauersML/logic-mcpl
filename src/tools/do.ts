@@ -1,7 +1,8 @@
 import { bare, careFor, songOf } from '../care.js';
 import { Finder } from '../commands.js';
 import type { Command, Findable } from '../commands.js';
-import type { Session, Track } from '../logic.js';
+import { notAtRest } from '../logic.js';
+import type { Session, Track, Transport } from '../logic.js';
 import type { Texts } from '../mac/texts.js';
 import type { Server, Tool } from '../server.js';
 import { quoted } from '../view.js';
@@ -52,7 +53,7 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
 
   const sight = async (front: Front, menus?: string[]): Promise<Sight> => {
     const bar = await ui.more!.menus(front, menus);
-    if (!menus && !bar.all) throw new Error("Logic's menus couldn't be read to their end, because something came between");
+    if (!menus && !bar.all) throw new Error("Logic's menus couldn't be read to their end, because something came between; try again in a moment");
     const steps = bar.items.filter(({ path }) => path.length === 2 && path[0] === 'Edit').slice(0, 2).map(({ path }) => path[1]!);
     const list = await ui.tracks(front).catch(() => undefined);
     return { front, steps: steps.length ? steps : undefined, items: bar.items, list };
@@ -95,8 +96,8 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
   /** Presses one button of the dialog that our own press has opened. */
   const reply = async (button: string, yes: string | undefined, cancelled: AbortSignal): Promise<string> => {
     if (!open) throw new Error("There is no dialog that was opened from here. One that Logic or the person has opened is the person's to answer. Nothing was pressed.");
-    const { command, home, controls } = open, { state } = session().transport;
-    if (state === 'playing' || state === 'recording') throw new Error(`Logic is ${state}; stop it first. Nothing was pressed.`);
+    const { command, home, controls } = open, { transport } = session();
+    if (transport.state) mustBeAtRest(transport); // with a dialog open, the surface is dark
     const fits = controls.flatMap(({ kind, name }, i) => (kind === 'Button' && name && bare(straight(name)).toLowerCase() === bare(straight(button)).toLowerCase() ? [i] : []));
     if (fits.length !== 1) throw new Error(`The dialog has ${fits.length ? 'more than one button' : 'no button'} ${quoted(button, 60)}. ${asks(controls)} Nothing was pressed.`);
     const which = controls[fits[0]!]!;
@@ -147,11 +148,11 @@ export function doTool({ ui, clock, session, saw, server, texts }: Hands): Tool 
       if ((command === undefined) === (press === undefined)) throw new Error('Give either a command, or "press" with a button of the dialog that a command has opened. Nothing was done.');
       if (press !== undefined) return reply(press, yes, cancelled);
       const front = await ui.front().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was pressed.`); });
+      if (open && front.dialog) throw new Error(`A dialog is open in Logic: ${quoted(front.dialog, 200)}. It was opened by your last command: answer it with "press". Nothing was pressed.`);
       const why = notNow(front);
-      if (why) throw new Error(`${why}. ${open ? 'It was opened by your last command: answer it with "press". ' : ''}Nothing was pressed.`);
+      if (why) throw new Error(`${why}. Nothing was pressed.`);
       open = undefined;
-      const { state } = session().transport;
-      if (state !== 'stopped') throw new Error(`Logic ${state === undefined ? "doesn't say whether it is playing" : `is ${state}; stop it first`}. Nothing was pressed.`);
+      mustBeAtRest(session().transport);
       const before = await sight(front).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was pressed.`); });
       const found = findItem(before.items, command!, () => (commands ??= named(texts)));
       if ('already' in found) return `${found.already} Nothing was pressed.`;
@@ -202,11 +203,16 @@ function hits(path: string[], { front, list }: Sight): string {
   const song = inSong(front);
   if (path[1] === 'Open Recent') return song.replace(', in', ', while this is open:');
   if (/^(?:File|Logic Pro|Window|View|Record)$/.test(path[0]!) || BACK.test(path[1]!)) return song; // an Undo names what it takes back
-  if (!list?.all) throw new Error("It can't be seen which tracks are selected, so nobody could say what this would hit. Nothing was pressed.");
+  if (!list?.all) throw new Error("It can't be seen which tracks are selected, so nobody could say what this would hit. Try again in a moment. Nothing was pressed.");
   const chosen = list.tracks.filter(({ selected }) => selected);
-  if (!chosen.length && list.more) throw new Error('No track that is in sight is selected, and the track list goes on below the window, so nobody could say what this would hit. Select the track first. Nothing was pressed.');
+  if (!chosen.length && list.more) throw new Error('No track that is in sight is selected, and the track list goes on below the window, so nobody could say what this would hit. Select the track with logic_set_track first. Nothing was pressed.');
   const some = chosen.slice(0, 8).map(({ number, name = '?' }) => `${number} ${quoted(name, 40)}`).join(', ');
   return `, with ${chosen.length ? `track ${some}${chosen.length > 8 ? ` and ${chosen.length - 8} more` : ''}` : 'no track'} selected${list.more ? ', and perhaps others below the window' : ''}${song}`;
+}
+
+function mustBeAtRest(transport: Transport): void {
+  const running = notAtRest(transport);
+  if (running) throw new Error(`${running}. Nothing was pressed.`);
 }
 
 /** Then the Edit menu has nine items, Cut and Delete among them, and none for regions and notes [measured in Logic 13.0.1]. */

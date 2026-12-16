@@ -30,7 +30,7 @@ test('a take begins and ends only by those words, and says where it goes', async
   assert.equal(logic.state, 'recording');
   await logic.clock.pass(4000);
   assert.equal(await ask('logic_transport', { action: 'stop' }), 'A take is running. To end it, stop with endTake: true. Nothing was done.');
-  assert.equal(await ask('logic_transport', { action: 'play', endTake: true }), 'A take is running. Nothing was done.');
+  assert.equal(await ask('logic_transport', { action: 'play', endTake: true }), 'A take is running: somebody is recording, so wait until that has ended. Nothing was done.');
   assert.equal(logic.state, 'recording');
   assert.equal(await ask('logic_transport', { action: 'stop', endTake: true }), 'Stopped at 2 1 2 145. The take has ended.');
   assert.equal(logic.state, 'stopped');
@@ -52,7 +52,7 @@ test('the person ends the take the agent began, and the agent hears it', async (
 test('no take if one track too many would be recorded, even far out of the desk\'s view, or if nobody can tell', async () => {
   const { logic, ask } = await together('mcp', { tracks: Array.from({ length: 12 }, (_, i) => `Take ${i + 1}`) });
   logic.arm(logic.tracks[11]!, true);
-  assert.match(await ask('logic_transport', { action: 'record' }), /would be recorded too: 12 "Take 12"\. Nothing was done/);
+  assert.match(await ask('logic_transport', { action: 'record' }), /would be recorded too: 12 "Take 12"\. No tool here disarms a track: .* Nothing was done/);
   logic.arm(logic.tracks[11]!, false);
   logic.front.typing = true;
   assert.match(await ask('logic_transport', { action: 'record' }), /Someone is typing in Logic.*Another track may be armed.*Nothing was done/);
@@ -124,7 +124,7 @@ test('a take is announced, left alone, and told when it ends', async () => {
   await logic.clock.pass(1000);
   assert.deepEqual(heard(), [[['logic:transport'], 'Recording started.']]);
   for (const action of ['play', 'stop', 'click on']) {
-    assert.match(await ask('logic_transport', { action }), /^A take is running\..*Nothing was done\.$/);
+    assert.match(await ask('logic_transport', { action }), /^A take is running[.:].*Nothing was done\.$/);
   }
   assert.equal(logic.state, 'recording');
   assert.match(await ask('logic_session'), /● RECORDING/);
@@ -143,7 +143,7 @@ for (const first of ['display', 'lights'] as const) {
     logic.openDialog('The disk is too slow.', ['OK']);
     await logic.clock.pass(1000);
     assert.match(await ask('logic_session'), /Playing \?/);
-    assert.equal(await ask('logic_transport', { action: 'play' }), "Logic hasn't said whether it is recording. Nothing was done.");
+    assert.equal(await ask('logic_transport', { action: 'play' }), "Logic hasn't said whether it is recording; logic_session may tell why. Nothing was done.");
     assert.deepEqual(heard(), [[['logic:transport'], 'Recording started.']]);
 
     logic.closeDialog(); // the take still runs

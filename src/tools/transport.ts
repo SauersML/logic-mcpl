@@ -73,14 +73,14 @@ export function transportTool(desk: Desk, list: TrackList, session: () => Sessio
 async function onlyTrack(desk: Desk, list: TrackList, session: () => Session): Promise<string> {
   await desk.readyToRecord();
   const problem = await list.read();
-  if (problem) throw new Error(`${problem} Another track may be armed, and would be recorded too. Nothing was done.`);
+  if (problem) throw new Error(`${problem} Another track may be armed, and would be recorded too, so try again when that can be seen. Nothing was done.`);
   const { tracks } = session();
   const [selected, ...more] = tracks.filter((t) => t.selected);
-  if (!selected || more.length) throw new Error('A take needs exactly one selected track. Nothing was done.');
+  if (!selected || more.length) throw new Error('A take needs exactly one selected track; logic_set_track with select: true makes it one. Nothing was done.');
   const others = tracks.filter((t) => t !== selected && t.armed !== false);
   if (others.length) {
     const names = others.slice(0, 5).map((t) => `${t.number} ${nameOf(t)}${t.armed ? '' : ' (not known)'}`).join(', ');
-    throw new Error(`Other tracks are armed, and would be recorded too: ${names}${others.length > 5 ? ` and ${others.length - 5} more` : ''}. Nothing was done.`);
+    throw new Error(`Other tracks are armed, and would be recorded too: ${names}${others.length > 5 ? ` and ${others.length - 5} more` : ''}. No tool here disarms a track: the person can, with its R button. Nothing was done.`);
   }
   return `${selected.number} ${nameOf(selected)}`;
 }

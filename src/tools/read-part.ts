@@ -1,6 +1,7 @@
 import { BEND } from '../curves.js';
 import { canList, lyingOn, notesOn } from '../event-list.js';
 import type { Listing } from '../event-list.js';
+import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { Message } from '../midiread.js';
 import { wheelIn } from '../midi-in.js';
@@ -10,7 +11,7 @@ import { heardIn, home, textOf } from '../print.js';
 import type { Tool } from '../server.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock } from '../wires.js';
-import { notNow } from './add-track.js';
+import { LIST_CUT, notNow } from './add-track.js';
 import type { Saw } from './add-track.js';
 
 /** What a live take is off by, in ticks. At 120 bpm that is 6 ms. */
@@ -23,10 +24,7 @@ interface Args { track: number; name: string; bars?: string; round?: number; dru
 export { canList as canRead };
 
 export function readPartTool(ui: Listing, clock: Clock, session: () => Session, saw: Saw): Tool {
-  const running = () => {
-    const { state } = session().transport;
-    return state === 'stopped' ? undefined : state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
-  };
+  const running = () => notAtRest(session().transport);
   const aside = automationAside({ ui, clock }, running);
   return {
     name: 'logic_read_part',
@@ -56,7 +54,7 @@ export function readPartTool(ui: Listing, clock: Clock, session: () => Session, 
       const why = notNow(front);
       if (why) nothing(new Error(why));
       const list = await ui.tracks(front).catch(nothing);
-      if (!list.all) nothing(new Error("The track list couldn't be read to its end"));
+      if (!list.all) nothing(new Error(LIST_CUT));
       saw(front, list, false);
       const meant = await (async () => findTrack({ transport: {}, tracks: list.tracks, allTracksSeen: true }, { number, name }))().catch(nothing);
       const called = `Track ${number} ${quoted(meant.name!, 60)}`;

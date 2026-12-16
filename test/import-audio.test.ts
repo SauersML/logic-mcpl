@@ -40,7 +40,7 @@ test('eight stems become eight tracks below the selected one, in their order', a
   assert.deepEqual(audio(), NAMES.map((name, i) => `${name}, bar 1, track ${i + 3}`));
   assert.deepEqual(names(), ['Keys', 'Bass', ...NAMES.map((_, i) => `Audio ${i + 1}`)]);
   assert.equal(logic.front.dialog, null);
-  assert.match(await add(), /^The song has a region "1 Drums" already, so perhaps that file is in it\. Nothing was done\.$/);
+  assert.match(await add(), /^The song has a region "1 Drums" already, so perhaps that file is in it\. If so, leave it out\. Nothing was done\.$/);
   assert.equal(logic.tracks.length, 10);
   await hangUp();
 });
@@ -110,11 +110,11 @@ test('nothing is pressed if the files, the tempo or the moment is wrong', async 
   await refused({ tempo: 120 }, /^The song is at 140 bpm, and the files are at 120\./);
   logic.stop(); logic.locate(5 * BAR); await logic.clock.pass(1000);
   logic.front.dialog = 'Save the changes?';
-  await refused({}, /^A dialog is open in Logic: "Save the changes\?"/);
+  await refused({}, /^A dialog is open in Logic, and only the person can answer it: "Save the changes\?"/);
   assert.equal(logic.position, 5 * BAR, 'the playhead stays, too');
   logic.front.dialog = null;
   logic.play(); await logic.clock.pass(1000);
-  await refused({}, /^Logic is running; stop it first/);
+  await refused({}, /^Logic is playing; stop it with logic_transport first/);
   assert.deepEqual(names(), ['Keys', 'Bass']);
   await hangUp();
 });
@@ -143,7 +143,7 @@ test('the window goes to the folder of the files if it offers it, and is closed 
 test('a question of Logic\'s is left to the person, and a region of the wrong length is told', async () => {
   const rate = await studio();
   rate.imports.asksAbout = ['3 Growl.wav'];
-  assert.match(await rate.add(), /^Stopped at "3 Growl": it was chosen once for track 5, and after 15 s A dialog is open in Logic: "Change Project Sample Rate\?"\. It still may come\. 2 of 8 files are in: "1 Drums" on track 3, "2 Sub" on track 4, from bar 1\. Still to come: "3 Growl", /);
+  assert.match(await rate.add(), /^Stopped at "3 Growl": it was chosen once for track 5, and after 15 s A dialog is open in Logic, and only the person can answer it: "Change Project Sample Rate\?"\. It still may come\. 2 of 8 files are in: "1 Drums" on track 3, "2 Sub" on track 4, from bar 1\. Still to come: "3 Growl", /);
   assert.equal(rate.imports.open, 'question', 'nobody answered it');
   await rate.hangUp();
 
@@ -177,7 +177,7 @@ test('a file that lands on another track is told, and nothing more is brought in
 
 test('it stops at once when someone plays, opens another song, or the tempo moves', async () => {
   const cases: [string, (logic: Awaited<ReturnType<typeof studio>>['logic']) => void, RegExp][] = [
-    ['plays', (logic) => logic.play(), /^Stopped (before|at) .*(Logic is running|running)/],
+    ['plays', (logic) => logic.play(), /^Stopped (before|at) .*Logic is playing/],
     ['another song', (logic) => { logic.front.title = 'Symphony - Tracks'; }, /^Stopped (before|at) .*[Aa]nother project is in front/],
     ['the tempo', (logic) => { logic.tempo = 139.8; }, /^Stopped at .*the song's tempo went from 140 to 139\.8\. Edit > Undo|^Stopped before .*The song is at 139\.8 bpm/],
   ];
