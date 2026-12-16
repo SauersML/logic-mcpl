@@ -14,6 +14,7 @@
 import type { Track } from '../logic.js';
 import type { Front, Wires } from '../wires.js';
 import { SimBounce } from './bounce.js';
+import { SimExport } from './export.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
 import { SimSongs } from './songs.js';
@@ -94,6 +95,8 @@ export class SimLogic {
 
   /** Its bounce windows. */
   readonly bounce: SimBounce;
+  /** Its window for writing out all notes, and the files from it. */
+  readonly exports: SimExport;
   /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
   readonly songs: SimSongs;
 
@@ -150,7 +153,12 @@ export class SimLogic {
       this.place = 0;
       this.show();
     });
-    const window = () => (this.songs.open ? this.songs : this.bounce);
+    this.exports = new SimExport(this.clock, () => this.tracks.filter(({ notes, controls }) => notes.length + controls.length), () => {
+      this.front.dialog = this.exports.open ? 'Save MIDI File as:' : null;
+      this.front.typing = this.exports.open; // the cursor stands in the name [guess]
+    });
+    if (options.beatsPerBar) this.exports.time = `${options.beatsPerBar}/4`;
+    const window = () => (this.songs.open ? this.songs : this.exports.open ? this.exports : this.bounce);
     this.wires = {
       surface: {
         send: (message) => this.carry(message, 'logic', () => this.fromSurface(message)),
@@ -580,6 +588,7 @@ export class SimLogic {
     const items: Record<string, () => void> = {
       'Track > New Software Instrument Track': () => this.addTrack(),
       'File > Bounce > Project or Section…': () => this.bounce.start(),
+      'File > Export > All MIDI Tracks as MIDI File…': () => this.exports.start(),
       'File > Close Project': () => this.songs.close(),
       'File > Save': () => this.songs.save(),
       'File > Save As…': () => this.songs.saveAs(),

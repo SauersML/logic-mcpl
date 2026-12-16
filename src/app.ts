@@ -1,6 +1,8 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { McplConnection } from '@animalabs/mcpl-core';
+import { exportsIn } from './midi-out.js';
+import type { Exports } from './midi-out.js';
 import type { Disk } from './bounce.js';
 import { Desk } from './desk.js';
 import { gather } from './events.js';
@@ -22,6 +24,7 @@ import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { findTool } from './tools/find.js';
 import { listenTool } from './tools/listen.js';
+import { canRead, readPartTool } from './tools/read-part.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { transportTool } from './tools/transport.js';
@@ -39,12 +42,14 @@ const SILENT = 'Logic has not said anything on the MIDI ports "logic-mcpl" yet. 
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, texts = readTexts, sounds = readSounds }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, exports, texts = readTexts, sounds = readSounds }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
   /** Where bounces go; Logic's own folder for them if nothing is said. */
   bounces?: { folder?: string; disk?: Disk };
+  /** Where Logic writes its notes for us to read; the folders it is most likely to be in if nothing is said. */
+  exports?: Exports;
   /** Where the names of Logic's commands come from. */
   texts?(): Texts;
   /** Which sounds there are. */
@@ -95,6 +100,10 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   if (wires.ui?.dialog) {
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk }));
+  }
+  if (canRead(wires.ui)) {
+    const folders = ['Music/Logic', 'Music/Logic/Bounces', 'Music', 'Desktop', 'Documents', 'Downloads'].map((folder) => join(homedir(), folder));
+    server.add(readPartTool(wires.ui, clock, session, exports ?? exportsIn(folders), saw));
   }
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
