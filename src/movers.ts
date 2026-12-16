@@ -1,6 +1,6 @@
 /** What a line can move: a track's volume, its pan, or a knob of one of its plug-ins. */
 import { knobScale, SCALES, type LineScale, type Moving } from './automation.js';
-import type { Mixer } from './mixer.js';
+import { guessDb, guessFader, type Mixer } from './mixer.js';
 import { read } from './readings.js';
 import { quoted } from './view.js';
 import type { Front, UiWire } from './wires.js';
@@ -28,6 +28,8 @@ export interface Mover {
   read(which: Which, front: () => Promise<Front>): Promise<Seen | undefined>;
   /** How far from what was asked for it may stand, because it has only so many places. `span`: as below. */
   room(value: number, span?: number): number;
+  /** Where a straight line of Logic's is, this part of the way from one value to the other. It is straight in the lane, and that isn't always so in numbers. Guess. */
+  between(one: number, other: number, part: number): number;
   /** Puts it there, and says where Logic shows it then. Throws if that isn't what was asked for. `span`: how far the whole line goes, from its lowest to its highest value. */
   put(which: Which, value: number, span?: number): Promise<Seen>;
 }
@@ -66,6 +68,13 @@ const CLOSE = 0.01;
 /** Here only the part of the value counts: in a line from 20 Hz to 20 kHz, 220 Hz is not nearly 20. */
 const BY_RATIO = ['hz', 's'];
 
+const along = (one: number, other: number, part: number) => one + (other - one) * part;
+/** The lane is as high as the fader. Below what a line can be written with is silence. */
+const inHeights = (one: number, other: number, part: number) => {
+  const db = guessDb(along(guessFader(one), guessFader(other), part));
+  return db < -60 ? -Infinity : Number(db.toFixed(1));
+};
+
 export const near = (one: number, other: number, within: number) => one === other || Math.abs(one - other) <= within;
 
 export function onTheStrip(what: Moving, mixer: Pick<Mixer, 'levels' | 'setVolume' | 'setPan'>, ui: Pick<UiWire, 'tracks'>): Mover {
@@ -74,6 +83,7 @@ export function onTheStrip(what: Moving, mixer: Pick<Mixer, 'levels' | 'setVolum
   return {
     what, short: what, lane: { volume: 'Volume', pan: 'Pan' }[what], scale: SCALES[what],
     room: () => within,
+    between: what === 'volume' ? inHeights : (...way) => Math.round(along(...way)),
     async read({ number }, front) {
       const levels = mixer.levels();
       const level = (await levels(await ui.tracks(await front()))).find((one) => one.number === number);
@@ -105,7 +115,7 @@ export async function theKnob(knobs: Knobs, track: string, called: string, plugi
   const place = knob.slot === undefined ? '' : `slot ${knob.slot}`;
   const what = `knob ${quoted(knob.name, 60)} (${[quoted(knob.plugin, 60), place].filter(Boolean).join(', ')})`;
   return {
-    what, short: `${quoted(knob.name, 60)}${place && ` (${place})`}`, lane: knob.name, plugin: knob.plugin, slot: knob.slot, scale, room, tries: true, ...knobs.during && { follows: KNOB_FOLLOWS_MS },
+    what, short: `${quoted(knob.name, 60)}${place && ` (${place})`}`, lane: knob.name, plugin: knob.plugin, slot: knob.slot, scale, room, between: (one, other, part) => (straight || one <= 0 || other <= 0 ? along(one, other, part) : one * (other / one) ** part), tries: true, ...knobs.during && { follows: KNOB_FOLLOWS_MS },
     async read() {
       last = (await knobs.find(track, knob.name, knob.plugin, knob.slot)).shows;
       return read(last);

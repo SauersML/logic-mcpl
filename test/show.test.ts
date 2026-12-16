@@ -78,7 +78,7 @@ test('a line that was drawn stays in sight, and that can be put back, too', asyn
   assert.equal(await show('as it was'), 'The window is as it was before.');
   assert.deepEqual([logic.automation.shown, await show('as it was')], [false, 'There is nothing to put back.']);
 
-  assert.match(await draw('1 -12 ~ 3 -6'), /moves already where you want to draw/, 'nothing was drawn, and nothing shown');
+  assert.match(await draw('1 -12 ~ 3 -6'), /moves like that already/, 'nothing was drawn, and nothing shown');
   assert.equal(await show('as it was'), 'There is nothing to put back.');
 
   await draw('9 -6 ~ 11 -12');

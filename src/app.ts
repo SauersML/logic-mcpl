@@ -212,7 +212,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   }
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature));
   if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, knobs, clock, ours: changed, log, time: () => session().timeSignature,
-    drew: (line) => lines.drew(line),
+    lines,
     lookAt: async (...track) => { await lookNow(); return lookAt(...track); } })); // its fader stands where the line is now
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts }));
   if (check) server.add(checkTool(async () => gone ?? check(), look));

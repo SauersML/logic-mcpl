@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ANY_KNOB, knobScale, lineText, marksOf, parseLine } from '../src/automation.js';
 import { Mixer } from '../src/mixer.js';
-import type { Knobs } from '../src/movers.js';
+import { onTheStrip, type Knobs } from '../src/movers.js';
+import { Lines } from '../src/lines.js';
+import { songName } from '../src/tracklist.js';
 import { eyesOn } from '../src/picture.js';
 import { fits, likeThese, read } from '../src/readings.js';
 import type { SimKnob } from '../src/sim/automation.js';
@@ -57,8 +59,8 @@ async function studio(change: (logic: SimLogic, knobs: Knobs) => void = () => {}
   wires.ui!.regions = async () => [{ name: 'Song', start: '1 bar', end: '33 bars', track: 2 }];
   change(logic, knobs);
   const session = () => ({ transport: {}, tracks: [] });
-  const told: string[] = [];
-  const drawing = { ui: wires.ui as never, desk, mixer, knobs, clock, time: () => undefined, drew: ({ what }: { what: string }) => { told.push(what); } };
+  const lines = new Lines(), told = () => lines.of({ number: 2, name: 'Bass' }, { project: songName(logic.front), tracks: logic.tracks });
+  const drawing = { ui: wires.ui as never, desk, mixer, knobs, clock, time: () => undefined, lines };
   const tool = automateTool({ ...drawing, lookAt: eyesOn(wires.ui, session) });
   const cancel = new AbortController();
   const line = (args: object = {}) => clock.finish(Promise.resolve(tool.run({ name: 'Bass', what: 'Cutoff', curve: '9 640 Hz ~ 13 4 kHz, 17 as before', ...args }, cancel.signal)).catch((error: Error) => error.message), 600_000) as Promise<string>;
@@ -75,7 +77,7 @@ test('a filter that opens over four bars, in the words of its plug-in', async ()
   assert.match(said, /^The knob "Cutoff" \("Retro Synth"\) of track 2 "Bass" moves now, as a line on the track: 9\.1 640 Hz ~ 13\.1 4000 Hz, 17\.1 as before \(632 Hz\)\. Logic has shown it so at \d+ places\. Before, it was 632 Hz there\.\n\n/);
   assert.match(said, /\n  lines: "Cutoff" in bars 9-16, 640 Hz to 4000 Hz\n/);
   assert.deepEqual(drawn(), [[9 - TICK, '632 Hz'], [9, '640 Hz'], [13, '4.0 kHz'], [17 - TICK, '4.0 kHz'], [17, '632 Hz']]);
-  assert.deepEqual([logic.automation.line(logic.tracks[1]!, 'Volume'), logic.position, now(), told[0]], [[], 2 * BAR, '632 Hz', '"Cutoff"']);
+  assert.deepEqual([logic.automation.line(logic.tracks[1]!, 'Volume'), logic.position, now(), told()[0]], [[], 2 * BAR, '632 Hz', '"Cutoff"']);
   assert.match(JSON.stringify(tool.args), /name of a knob as its plug-in shows it/);
 });
 
@@ -127,7 +129,7 @@ test('two plug-ins of one name are told apart by their slot', async () => {
   const gains = () => [2, 4].map((slot) => logic.automation.line(bass, `Compressor ${slot} > Gain`).map(({ at, value }) => [at / BAR + 1, decibels(value)]));
   assert.match(await line({ what: 'Gain', plugin: 'Compressor', curve: '9 5' }), /^Several plug-ins have a knob "Gain"/);
   assert.match(await line({ what: 'Gain', plugin: 'Compressor', slot: 4, curve: '9 5' }), /^The knob "Gain" \("Compressor", slot 4\) of track 2 "Bass" moves now, [^]*\n  lines: "Gain" \(slot 4\) in /);
-  assert.deepEqual([gains(), told[0]], [[[], [[9 - TICK, '10.0 dB'], [9, '5.0 dB']]], '"Gain" (slot 4)']);
+  assert.deepEqual([gains(), told()[0]], [[[], [[9 - TICK, '10.0 dB'], [9, '5.0 dB']]], '"Gain" (slot 4)']);
   assert.match(await line({ what: 'Gain', slot: 2, curve: '9 -5' }), /^The knob "Gain" \("Compressor", slot 2\)/);
   assert.deepEqual(gains()[0], [[9 - TICK, '0.0 dB'], [9, '-5.0 dB']]);
 });
@@ -265,7 +267,7 @@ async function pad(where: { menu?: true; playhead?: true } = {}) {
   if (where.menu) ui.menu = async (...what) => (logic.slots.window ? refuse() : menu(...what));
   if (where.playhead) ui.playhead = async (...what) => (logic.slots.window ? refuse() : playhead!(...what));
   const line = () => logic.automation.line(logic.tracks[1]!, 'Patina Test > Filter Cutoff').map(({ at, value }) => [at / BAR + 1, logic.tracks[1]!.knobs![0]!.shows(value)]);
-  return { logic, ui, ask, hangUp, count, line, logged, draw: (curve: string) => ask('logic_automate', { name: 'Pad', what: 'Filter Cutoff', curve }) };
+  return { logic, ui, ask, hangUp, count, line, logged, draw: (curve: string, more: object = {}) => ask('logic_automate', { name: 'Pad', what: 'Filter Cutoff', curve, ...more }) };
 }
 const FOUR = '1 420 Hz ~ 2 2 kHz ~ 3 420 Hz ~ 4 2 kHz', DRAWN = [[1, '420 Hz'], [2, '2.0 kHz'], [3, '420 Hz'], [4, '2.0 kHz']];
 
@@ -289,7 +291,7 @@ test('a knob may follow its line late, and an old point is seen all the same', a
     const now = await still(...what);
     return last = last && logic.clock.now() - jumped < 1000 ? last : now;
   };
-  assert.match(await draw('1 420 Hz ~ 4 900 Hz'), /moves already where you want to draw: 0\.42 kHz at 1\.1, 2 kHz at 4\.1\. .* Nothing was drawn/);
+  assert.match(await draw('1 420 Hz ~ 4 900 Hz', { keep: true }), /moves already where you want to draw: 0\.42 kHz at 1\.1, 2 kHz at 4\.1\. .* Nothing was drawn/);
   assert.deepEqual(line(), old);
   await hangUp();
 });
@@ -329,4 +331,22 @@ test("Retro Synth's volume goes in the whole steps it has, and nothing else move
   assert.match(said, /"Oscillator 1 Shape \(knob 1\)": 0\.000 \(0 % of its range\)\n"Oscillator 1 Shape \(knob 2\)": 0\.400 \(40 % of its range\)\n/);
   assert.match(await ask('logic_plugin', { track: 1, name: 'Lead', plugin: 'Comp' }), /"Output Volume": 10 \(12 % of its range\)$/m);
   await hangUp();
+});
+
+test("a knob's line is drawn anew with one window, and its old corners lie on the new way", async () => {
+  const { count, line, draw, hangUp } = await pad();
+  await draw(FOUR);
+  const said = await draw('1 420 Hz ~ 4 3.36 kHz');
+  assert.match(said, /Before, the line there was: 1\.1 0\.42 kHz ~ 2\.1 2 kHz ~ 3\.1 0\.42 kHz ~ 4\.1 2 kHz, and stays there to the end of the song\. To have it back, draw that again\./);
+  assert.doesNotMatch(said, /nearest places/, 'nobody has asked for the values between');
+  assert.deepEqual([line(), count.opened], [[[1, '420 Hz'], [2, '840 Hz'], [3, '1.7 kHz'], [4, '3.4 kHz']], 2]);
+  await hangUp();
+});
+
+test('a straight line goes evenly in the lane, not in numbers', () => {
+  const between = (what: 'volume' | 'pan') => onTheStrip(what, undefined as never, undefined as never).between;
+  assert.deepEqual([between('pan')(-30, 31, 0.5), between('volume')(-12, -12, 0.3), between('volume')(-Infinity, -Infinity, 0.5)], [1, -12, -Infinity]);
+  const half = between('volume')(-20, 0, 0.5);
+  assert.ok(half > -9 && half < -5, `${half} dB: higher than halfway in dB`);
+  assert.equal(between('volume')(0, -Infinity, 0.999), -Infinity);
 });
