@@ -1,6 +1,6 @@
 import { ANY_KNOB, LINE_NOTATION, marksOf, parseLine, placeOf, placeText, stretchBefore, stretchText, through, type Mark, type Moving, type Written } from '../automation.js';
 import type { Desk } from '../desk.js';
-import type { Lines } from '../lines.js';
+import type { Lines, OurLine } from '../lines.js';
 import { notAtRest } from '../logic.js';
 import type { Mixer } from '../mixer.js';
 import { near, onTheStrip, theKnob, type Knobs, type Mover, type Seen } from '../movers.js';
@@ -264,13 +264,17 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
       throw new Error(`This line has ${count} corners${replaced ? `, with a new point for each of the ${replaced} that the old line has there` : ''}, and each takes about four seconds${replaced ? '. The old line is looked at first' : ''}. ${work > MOST_WAITED_FOR ? `${replaced ? 'All that is too long for one call' : `${MOST_WAITED_FOR} are the most in one call`}: write fewer bars at a time`
         : `That is about ${Math.round(minutesFor(work))} minutes in which nobody can use Logic. If that is fine, call again with canWait: true. Or write fewer bars at a time`}`);
     };
-    if (known && replaced && !keep) { // this needs no look, and looking takes minutes
-      affordable(plan((at) => known.about(at)!));
+    /** Rejects if our line would run over what comes later in the old one. */
+    const nothingLater = (mine: OurLine) => {
       const open = line.stretches.find(({ until }) => until === undefined);
       if (open) {
-        const stop = behind(open.points.at(-1)!.at), stays = say(known.about(stop)!), later = known.corners(stop).find(({ value }) => say(value) !== stays);
+        const stop = behind(open.points.at(-1)!.at), stays = say(mine.about(stop)!), later = mine.corners(stop).find(({ value }) => say(value) !== stays);
         if (later) throw new Error(`As we have left it, the ${what} of ${title} still moves after the last place you have written, to ${say(later.value)} at ${placeText(later.at, line)}, and your line goes to the end of the song. ${endBefore(stop)}. To replace that, too, write yours up to there`);
       }
+    };
+    if (known && replaced && !keep) { // this needs no look, and looking takes minutes
+      affordable(plan((at) => known.about(at)!));
+      if (!known.unsure) nothingLater(known); // it may have been taken back, and then only a look tells
     }
     let corrects = false;
     let seenTo: number | undefined; // how far we looked, if nobody can tell where the song ends
@@ -291,6 +295,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
       if (moves === undefined) continue;
       const stray = known ? known.stray(before, inside) : from;
       if (stray === undefined && !keep) {
+        if (known!.unsure) nothingLater(known!); // it is still there
         corrects = true;
         continue;
       }

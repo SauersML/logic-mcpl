@@ -47,7 +47,7 @@ test('a track that follows our line says so, and turning it up doesn\'t pretend 
 });
 
 test('a line that may have been taken back only may be followed, until it is drawn again', async () => {
-  const { ask, hangUp } = await together('mcpl', { tracks: ['Drums', 'Bass'] });
+  const { ask, hangUp, logic } = await together('mcpl', { tracks: ['Drums', 'Bass'] });
   const line = { track: 2, name: 'Bass', what: 'volume', curve: '3 0 ~ 5 -12' };
   const bass = async () => rows(await ask('logic_session'))[1]!;
   await ask('logic_automate', line);
@@ -60,9 +60,13 @@ test('a line that may have been taken back only may be followed, until it is dra
   await ask('logic_do', { command: 'Undo Transpose', yes: JSON.parse(/yes: (".*")\. Nothing/.exec(asked)?.[1] ?? assert.fail(asked)) });
   assert.match(await bass(), /\(volume may follow a line\)/);
   assert.match(await ask('logic_session'), /Where it says "may", something was undone since/);
+  const shorter = { ...line, curve: '3 -3 ~ 4 -6' };
+  assert.match(await ask('logic_automate', shorter), /^As we have left it, the volume of track 2 "Bass" still moves after the last place you have written/, 'it is still there');
+  assert.match(await bass(), /\(volume may follow a line\)/);
   assert.match(await ask('logic_set_track', { track: 2, name: 'Bass', volumeDb: -3 }), / logic_automate has drawn a line for its volume\. It may be gone by now, but if it is still there, it counts/);
 
-  await ask('logic_automate', { ...line, curve: '7 -3 ~ 9 -9' });
+  logic.automation.line(logic.tracks[1]!, 'Volume').length = 0; // and now it is gone
+  assert.match(await ask('logic_automate', shorter), / moves now, /);
   assert.match(await bass(), /\(volume follows a line\)/);
   await hangUp();
 });

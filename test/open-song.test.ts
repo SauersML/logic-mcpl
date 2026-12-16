@@ -57,7 +57,7 @@ test('what wasn\'t saved is gone then, and the next line begins from what is the
   assert.match(await open('Solo', { again: true }), /^"Solo" is open, /);
   assert.deepEqual([song(), points()], [saved, []]);
 
-  const said = await draw('1 -10 ~ 3 -2');
+  const said = await draw('1 -10 ~ 3 -2 ~ 5 -8');
   assert.match(said, / moves now, /);
   assert.doesNotMatch(said, /Before, the line there was/);
   await hangUp();
