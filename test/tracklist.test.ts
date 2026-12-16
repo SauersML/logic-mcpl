@@ -64,7 +64,7 @@ test('one new name is a rename, unless a twin beside it may have moved up', asyn
   logic.tracks[1]!.name = 'Low';
   await list.read();
   assert.deepEqual(known(), ['1 Drums -1', '2 Low -2', '3 Keys -3', '4 Keys -4']);
-  assert.deepEqual(changes, [{ place: 2, field: 'name', before: 'Bass', after: 'Low', ours: false }]);
+  assert.deepEqual([...changes], [{ place: 2, field: 'name', before: 'Bass', after: 'Low', ours: false }]);
 
   changes.length = 0;
   logic.tracks[3]!.name = 'Lead'; // or the first Keys went, and Lead came

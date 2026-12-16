@@ -1,13 +1,16 @@
 import type { McplConnection } from '@animalabs/mcpl-core';
 import { Desk } from './desk.js';
 import { gather } from './events.js';
+import type { Listening } from './events.js';
 import { whyNoEdits } from './logic.js';
 import type { Session } from './logic.js';
 import { MackieSurface } from './mackie.js';
+import { NewsStand } from './news.js';
 import { Server } from './server.js';
 import { State } from './state.js';
 import { addTrackTool } from './tools/add-track.js';
 import type { Saw } from './tools/add-track.js';
+import { listenTool } from './tools/listen.js';
 import { sessionTool } from './tools/session.js';
 import { transportTool } from './tools/transport.js';
 import { writePartTool } from './tools/write-part.js';
@@ -19,7 +22,11 @@ import type { Wires } from './wires.js';
  * nothing in Logic is held any more, and the wires are closed. Without wires
  * nothing is known, and there is only the look.
  */
-export async function serve(conn: McplConnection, wires?: Wires, log?: (line: string) => void): Promise<void> {
+export async function serve(conn: McplConnection, wires?: Wires, { log, listening }: {
+  log?(line: string): void;
+  /** How much is sent as events until the agent says otherwise. */
+  listening?: Listening;
+} = {}): Promise<void> {
   const about = (session: () => Session) => ({ version: '0.0.1', whyNoEdits: () => whyNoEdits(session()), log });
   if (!wires) {
     const nothing = (): Session => ({ transport: {}, tracks: [] });
@@ -35,13 +42,18 @@ export async function serve(conn: McplConnection, wires?: Wires, log?: (line: st
   const session = (): Session => ({ ...state.session, transport: desk.transport });
 
   const server = new Server(about(session));
-  const refresh = () => server.between(() => list.read(), () => list.old('An edit is under way'));
+  const news = new NewsStand((event) => server.push(event), clock, listening);
+  const flush = gather(state, clock, (item) => news.tell(item));
+  const refresh = async () => {
+    const problem = await server.between(() => list.read(), () => list.old('An edit is under way'));
+    return [problem, news.collect(flush)];
+  };
   const saw: Saw = (front, tracks, ours) => list.saw(front, tracks, ours);
-  server.add(sessionTool(session, refresh), transportTool(desk), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw));
+  server.add(
+    sessionTool(session, refresh), listenTool(news, () => server.mayPush),
+    transportTool(desk), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw),
+  );
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
-  gather(state, clock, (news) => {
-    if (news.level !== 'busy') void server.push(news);
-  });
   try {
     surface.hello();
     await server.serve(conn);
