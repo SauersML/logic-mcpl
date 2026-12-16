@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { PassThrough } from 'node:stream';
+import { test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { McplConnection } from '@animalabs/mcpl-core';
+import { serve } from '../src/app.js';
+import { macWires, realClock } from '../src/mac/wires.js';
+import { SimLogic } from '../src/sim/logic.js';
+
+const here = (name: string) => fileURLToPath(new URL(name, import.meta.url));
+/** The real helper, but its ports are of cardboard and say back whatever is sent. */
+const cardboard = () => macWires([here('./cardboard.py')]);
+const hex = (message: Uint8Array) => Buffer.from(message).toString('hex');
+
+test('the helper works out times, packets and pieces of SysEx', () => {
+  const { status, stderr } = spawnSync('python3', [here('./helper_test.py')], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+});
+
+test('messages go through in order, each on its own port and with its time', async () => {
+  const wires = await cardboard();
+  const heard: unknown[] = [];
+  wires.surface.onMessage((message, at) => heard.push(['surface', hex(message), at]));
+  const all = new Promise<void>((resolve) => wires.keys.onMessage((message, at) => {
+    heard.push(['keys', hex(message), at]);
+    if (heard.length === 4) resolve();
+  }));
+  wires.surface.send(Uint8Array.of(0x90, 0x5e, 0x7f));
+  wires.surface.send(Uint8Array.of(0x90, 0x5e, 0));
+  wires.keys.send(Uint8Array.of(0x90, 60, 100), 12.5);
+  wires.keys.send(Uint8Array.of(0x80, 60, 0), 13.5);
+  await all;
+  assert.deepEqual(heard, [['surface', '905e7f', null], ['surface', '905e00', null], ['keys', '903c64', 12.5], ['keys', '803c00', 13.5]]);
+  await wires.close();
+});
+
+test('what Logic says before anybody listens is kept', async () => {
+  const wires = await cardboard();
+  const other = new Promise<void>((resolve) => wires.keys.onMessage(() => resolve()));
+  wires.surface.send(Uint8Array.of(0x90, 1, 127));
+  wires.keys.send(Uint8Array.of(0x90, 60, 0));
+  await other; // so the one for the surface is here too
+  const [message] = await new Promise<Uint8Array[]>((resolve) => wires.surface.onMessage((heard) => resolve([heard])));
+  assert.equal(hex(message!), '90017f');
+  await wires.close();
+});
+
+test('closing lets go of what is still held, and then nothing can be sent', async () => {
+  const wires = await cardboard();
+  const heard: string[] = [];
+  wires.surface.onMessage((message) => heard.push(hex(message)));
+  wires.keys.onMessage((message) => heard.push(hex(message)));
+  wires.surface.send(Uint8Array.of(0x90, 0x68, 127)); // a finger on the first fader
+  wires.keys.send(Uint8Array.of(0x90, 60, 100));
+  wires.keys.send(Uint8Array.of(0x90, 64, 100));
+  wires.keys.send(Uint8Array.of(0x80, 60, 0));
+  await wires.close();
+  assert.deepEqual(heard.slice(4), ['906800', '904000']);
+  assert.throws(() => wires.keys.send(Uint8Array.of(0x90, 60, 100)), /closed/);
+});
+
+test('a Ctrl-C reaches the helper too, and it still lets go', async () => {
+  const wires = await cardboard();
+  const heard: string[] = [];
+  wires.keys.onMessage((message) => heard.push(hex(message)));
+  wires.keys.send(Uint8Array.of(0x90, 60, 100));
+  wires.keys.send(Uint8Array.of(0xf0, 0x7c, 0xf7));
+  await wires.close();
+  assert.equal(heard.at(-1), '903c00');
+});
+
+test('when the helper dies, everybody hears why, and sending says it too', async () => {
+  const wires = await cardboard();
+  const why = new Promise<string>((resolve) => wires.onGone!(resolve));
+  wires.surface.send(Uint8Array.of(0xf0, 0x7d, 0xf7));
+  assert.match(await why, /^Logic can't be reached any more\. The helper program ended \(code 3\)\./);
+  assert.throws(() => wires.keys.send(Uint8Array.of(0x90, 60, 100)), /can't be reached any more/);
+  await wires.close();
+});
+
+test('a helper that ends before it is ready is an error with its reason', async () => {
+  await assert.rejects(macWires([here('./no-such-helper.py')]), /The helper program ended \(code 2\)/);
+});
+
+test('real time: never early, can be cancelled, and nothing runs after the end', async () => {
+  const { clock, stop } = realClock();
+  const ran: string[] = [];
+  const began = clock.now();
+  clock.after(5, () => ran.push('cancelled'))();
+  clock.after(40, () => ran.push('too late'));
+  await new Promise<void>((resolve) => clock.after(20, resolve));
+  assert.ok(clock.now() - began >= 20);
+  stop();
+  clock.after(0, () => ran.push('after the end'));
+  await wait(60);
+  assert.deepEqual(ran, []);
+});
+
+test('once Logic is gone, the look knows nothing any more, and playing is refused with the reason', async () => {
+  const logic = new SimLogic({ tracks: ['Drums'] });
+  let lose = (_why: string) => {};
+  const [up, down] = [new PassThrough(), new PassThrough()];
+  const served = serve(McplConnection.fromStreams(up, down), { ...logic.wires, onGone: (listener) => { lose = listener; } });
+  const client = McplConnection.fromStreams(down, up);
+  const ask = async (name: string, args: object = {}) => {
+    const { content, isError } = await logic.clock.finish(client.sendRequest('tools/call', { name, arguments: args })) as any;
+    return { text: content[0].text as string, isError };
+  };
+  await client.sendRequest('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+  await logic.clock.pass(1000);
+  assert.match((await ask('logic_session')).text, /Drums/);
+
+  lose("Logic can't be reached any more. The cable was eaten.");
+  const { text } = await ask('logic_session');
+  assert.match(text, /The cable was eaten\./);
+  assert.doesNotMatch(text, /Drums/);
+  const refused = await ask('logic_transport', { action: 'play' });
+  assert.equal(refused.isError, true);
+  assert.match(refused.text, /The cable was eaten/);
+  assert.equal(logic.state, 'stopped');
+  up.end();
+  await served;
+});
