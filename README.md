@@ -61,8 +61,8 @@ The pretended Logic is made from public documentation and measurements, so the r
 
 - **Done there by this server:** connect, see where the playhead stands, and find commands and sounds, which only reads Logic's files. Its window reader has read three tracks, started by a script of ours.
 - **Open to you, but not tried yet:** see the tracks, and the song as a map; show the piano roll or the Mixer; make a new song; write a part, played in live while Logic records; play, stop and record; set volume, pan, mute and solo; play the song through for its levels; bounce; save.
-- **Built, but locked until we have tried it:** a track's sound, effects, the knobs of plug-ins, notes put in without playing them or read back as text, some bars of a part written anew, taking back a track that your agent has made, audio files, Patina songs, and Logic's other menu commands.
-- **Only pretended so far:** one room or echo for several tracks, volume, pan and knobs that move during the song, another name for a track, an effect of your agent's taken out again, and a play-through from any bar but the first.
+- **Built, but locked until we have tried it:** a track's sound and its name, effects, also taken out again if your agent put them there, the knobs of plug-ins, notes put in without playing them or read back as text, some bars of a part written anew, taking back a track that your agent has made, audio files, Patina songs, and Logic's other menu commands.
+- **Only pretended so far:** one room or echo for several tracks, volume, pan and knobs that move during the song, and a play-through from any bar but the first.
 - **Not possible anywhere yet:** taking out a send, or an effect that your agent hasn't put there itself; correcting an automation line; changing the tempo of a song that is there.
 
 It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way for the server to speak first, so your agent hears it when you record or change something. With an ordinary MCP client the news waits for its next look.
