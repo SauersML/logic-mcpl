@@ -211,8 +211,9 @@ test('the menu bar says what can be chosen, and a press agrees', async () => {
   const ui = logic.wires.ui!;
   const seen = await ui.front();
   const { items, all } = await ui.more!.menus(seen);
-  assert.deepEqual([all, items.map(({ path, on }) => [path.join(' > '), on])], [true, [['Track > New Software Instrument Track', true], ['File > Bounce > Project or Section…', true],
-    ['File > Close Project', true], ['File > Save', true], ['File > Save As…', true], ['Edit > Undo', false], ['Edit > Select > Deselect All', true]]]);
+  assert.deepEqual([all, items.map(({ path, on }) => [path.join(' > '), on])], [true, [['Track > New Software Instrument Track', true], ['Track > New Audio Track', true], ['File > Import > Audio File…', false], ['File > Bounce > Project or Section…', true],
+    ['File > Close Project', true], ['File > Save', true], ['File > Save As…', true], ['Edit > Undo', false], ['Edit > Select > Deselect All', true],
+    ['Mix > Create Track Automation > Create 1 Automation Point for Visible Parameter', true]]]);
   for (const { path, on } of items) {
     if (on) assert.equal(await ui.menu(path, seen), 'pressed');
     else await assert.rejects(ui.menu(path, seen), /greyed out\. Nothing was pressed/);

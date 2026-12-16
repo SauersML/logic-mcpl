@@ -52,9 +52,21 @@ Everything here works in the pretended Logic. That one is made from public docum
 | Bounce to a WAVE file | not yet |
 | Find a command or a sound by what it does | yes; it only reads Logic's own files |
 
-**Not possible yet:** choosing a track's sound, effects and sends, automation, reading notes back, and changing the tempo of a song that is there. The first four are being built.
+**Only with `--pretend` so far:** choosing a track's sound, and volume and pan that move during the song (automation).
+
+**Not possible yet:** effects and sends, getting notes back as text, and changing the tempo of a song that is there. The first two are being built.
 
 It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way for the server to speak first. So your agent hears it when you record or change something. With an ordinary MCP client all tools still work, and what happened waits for the agent's next look.
+
+## With Patina beside it
+
+[Patina](https://github.com/SauersML/patina) is a synthesizer whose songs and sounds are text. If a program called `patina` is in your `PATH`, or `LOGIC_MCPL_PATINA` holds its whole path, three more tools are there, with or without Logic:
+
+- `patina_sounds` searches its patches and knobs.
+- `patina_render` turns a song, or some bars or tracks of it, into a WAV file, and says how long and how loud it is.
+- `patina_listen` says what a mixing engineer would notice. It needs a Patina that has `patina listen`.
+
+Nothing is played, and no file is written over. Logic goes first: Patina works at a low priority, and doesn't render at all during a take.
 
 ## Its manners
 

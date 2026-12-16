@@ -65,8 +65,15 @@ export interface UiWire {
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[]; more?: boolean }>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
-  /** Puts the playhead at the beginning of this bar, on the terms of menu(). Look at the desk's position afterwards. */
-  playhead?(seen: Front, bar: number): Promise<'pressed' | 'unknown'>;
+  /** Puts the playhead at the beginning of this bar, or at a beat, sixteenth and tick in it, each from 1, on the terms of menu(). Look at the desk's position afterwards. */
+  playhead?(seen: Front, bar: number, beat?: number, sixteenth?: number, tick?: number): Promise<'pressed' | 'unknown'>;
+  /**
+   * Shows automation in the tracks area, and this parameter in the lane of the
+   * one selected track, on the terms of menu(). Says which one the lane shows
+   * afterwards, by the name it has there ("Volume"); undefined if that can't be
+   * read. It stays shown: the person is to see it.
+   */
+  lane?(seen: Front, parameter: string): Promise<string | undefined>;
   /**
    * The regions in the tracks area, on the same terms; with a number only those
    * on that track. It rejects if one of them can't be read, or if that track
@@ -116,6 +123,42 @@ export interface UiWire {
    */
   open?(path: string, seen: Front): Promise<'pressed' | 'unknown'>;
   more?: MoreUi;
+  /** Missing where the slots of a channel strip can't be reached yet. */
+  strip?: StripUi;
+}
+
+/** What the inspector shows of the selected track. The names are as short as Logic writes them there: "E-Piano" for Vintage Electric Piano. */
+export interface Strip {
+  /** The track's name. */
+  name: string;
+  /** null if the slot is empty. Missing if the track has none, as an audio track. */
+  instrument?: string | null;
+  /** From the top. */
+  effects: string[];
+}
+
+/** The instrument slot of the selected track, as it was seen. If anything there is different by now, nothing happens. */
+export interface Slot { track: string; holds: string | null }
+
+/** `shows`: the setting that the instrument's window names afterwards. Missing if it couldn't be read. */
+export interface Loaded { took: 'pressed' | 'unknown'; shows?: string | null }
+
+/** The channel strip of the selected track, in the inspector. With the same care as front(), never on a timer. */
+export interface StripUi {
+  look(seen: Front): Promise<Strip>;
+  /**
+   * Opens the slot's menu once and chooses the one item whose path ends with
+   * `item`, ["Synthesizer", "Sculpture"]. If there is none, or more than one,
+   * the menu is closed again, and it rejects with nothing changed. After
+   * "pressed" as after "unknown": look again, and never do it twice.
+   */
+  insert(seen: Front, slot: Slot, item: string[]): Promise<'pressed' | 'unknown'>;
+  /**
+   * The same with one of the instrument's own settings, ["08 Plucked
+   * Instruments", "Nylon Fingered Guitar"]. That takes the instrument's
+   * window, which opens for it and closes again.
+   */
+  load(seen: Front, slot: Slot, item: string[]): Promise<Loaded>;
 }
 
 /** For what has no tool of its own. */

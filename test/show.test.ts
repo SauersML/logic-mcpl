@@ -20,7 +20,7 @@ test('what is opened stays open, and its faders come along', async () => {
   assert.equal(await show('smart controls', false), 'The Smart Controls are closed now.');
   assert.match(await show('automation'), /^Automation is shown now\.\n\nTrack 1 "nylon"[^]*\n\nThe lines can't be read in words yet\.$/);
   assert.equal(await show('automation', false), 'Automation is hidden now.');
-  assert.deepEqual([logic.panes, logic.automation], [SHUT, false]);
+  assert.deepEqual([logic.panes, logic.automation.shown], [SHUT, false]);
   logic.wires.ui!.photo = async () => new Uint8Array();
   assert.match(await show('automation'), /in words yet\. logic_look with picture: true shows them\.$/);
   await hangUp();
@@ -49,14 +49,14 @@ test('all that these calls have changed can be put back at once, and what the pe
   await show('smart controls');
   await show('automation');
   assert.equal(await show('as it was'), 'The window is as it was before.');
-  assert.deepEqual([logic.panes, logic.automation], [{ ...SHUT, Mixer: true }, false]);
+  assert.deepEqual([logic.panes, logic.automation.shown], [{ ...SHUT, Mixer: true }, false]);
   assert.equal(await show('as it was'), 'There is nothing to put back.');
 
   await show('automation');
   await show('smart controls');
   logic.pane('Smart Controls', false); // by the person
   assert.equal(await show('as it was'), 'The window is as it was before.');
-  assert.deepEqual([logic.panes, logic.automation], [{ ...SHUT, Mixer: true }, false]);
+  assert.deepEqual([logic.panes, logic.automation.shown], [{ ...SHUT, Mixer: true }, false]);
 
   logic.pane('Editors', true);
   logic.tab = 'Score';
@@ -66,7 +66,7 @@ test('all that these calls have changed can be put back at once, and what the pe
   await show('automation');
   Object.assign(logic.front, { title: 'Other - Tracks', project: '/Music/Logic/Other.logicx/' });
   assert.equal(await show('as it was'), 'There is nothing to put back.');
-  assert.equal(logic.automation, true);
+  assert.equal(logic.automation.shown, true);
   await hangUp();
 });
 

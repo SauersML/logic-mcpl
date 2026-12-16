@@ -32,16 +32,17 @@ export class SimList {
   stiff = false;
   private shown: Lying[] = [];
 
-  constructor(private readonly clock: HandClock, private readonly tracks: () => Strip[], private readonly count: Count) {}
+  constructor(private readonly clock: HandClock, private readonly tracks: () => Strip[], private readonly count: Count, private readonly audio: () => Lying[] = () => []) {}
 
-  /** What was recorded on a track is one region with the track's name, in whole bars [guess], unless a test has put others there. */
+  /** What was recorded on a track is one region with the track's name, in whole bars, unless a test has put others there. A note may be a little early or late. [guess] */
   private lying(on: Strip): Lying[] {
-    if (on.regions) return on.regions.map((one) => ({ ...one, on }));
+    const sound = this.audio().filter((one) => one.on === on);
+    if (on.regions) return [...sound, ...on.regions.map((one) => ({ ...one, on }))];
     const { bar } = this.count();
-    const all = [...on.notes.map(({ at, length }) => [at, at + length]), ...on.controls.map(({ at }) => [at, at + 1])] as [number, number][];
-    if (!all.length) return [];
-    const from = Math.floor(Math.min(...all.map(([at]) => at)) / bar);
-    return [{ name: on.name, bar: from + 1, bars: Math.ceil(Math.max(...all.map(([, end]) => end)) / bar) - from, on }];
+    const all = on.notes.length ? on.notes.map(({ at, length }) => [at, at + length]) : on.controls.map(({ at }) => [at, at + 1]);
+    if (!all.length) return sound;
+    const from = Math.floor(Math.min(...all.map(([at]) => at!)) / bar + 0.1);
+    return [...sound, { name: on.name, bar: from + 1, bars: Math.max(1, Math.ceil(Math.max(...all.map(([, end]) => end!)) / bar - 0.1) - from), on }];
   }
 
   regions(track?: number): Region[] {
@@ -72,6 +73,7 @@ export class SimList {
     const nothing: EventList = { list: this.front, region: '', count: 0, rows: [], hidden: [] };
     if (this.front !== 'Event' || this.shown.length !== 1) return nothing; // with none or several it shows something else [guess]
     const [{ on, name, bar, bars }] = this.shown as [Lying];
+    if (this.audio().some((one) => same(one, this.shown[0]!))) return nothing; // audio has no events [guess]
     const whole = this.count().bar;
     const [from, to] = [(bar - 1) * whole, (bar - 1 + bars) * whole];
     const mine = on.regions && on.regions.length > 1 ? ({ at }: { at: number }) => at >= from && at < to : () => true;

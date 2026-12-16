@@ -117,13 +117,19 @@ export class Mixer {
   /** A track whose automation is on Read may still go back to its old volume at the next playback. */
   async setVolume(which: Which, db: number): Promise<Volume> {
     let written: number | undefined;
+    let known: boolean | undefined; // whether the fader stood where Logic had put it, when we came
+    let sure: boolean | undefined; // whether we can tell the old volume from the new one, if Logic writes it
+    let unsure = 0; // pushes without that
     const change = await this.approach(which, 'volume', () => {
       const value = this.toFader(db);
       const near = (fader: number) => Math.abs(fader - value) <= ECHO_STEP;
       return {
-        read: (strip) => this.surface.strip(strip).fader,
-        is: near,
-        done: near,
+        read: (strip) => {
+          sure ??= known ??= this.told(strip) !== undefined;
+          return this.surface.strip(strip).fader;
+        },
+        is: (now) => sure! && near(now),
+        done: (now) => near(now) && (sure! || written !== undefined),
         send: (strip) => {
           written = undefined;
           this.slide(strip, value);
@@ -131,15 +137,20 @@ export class Mixer {
         watch: (strip) => { written = this.written(strip) ?? written; },
       };
     }, (before, after) => {
-      if (before === after || written === undefined) return true;
+      if (written === undefined || (sure && before === after)) return true;
       // When we touch a fader, Logic writes its old volume (seen in Logic 13). If it writes no other, it has told us nothing.
-      if (Math.abs(written - this.toDb(before)) < 0.05) written = undefined;
-      if (written === undefined) return true;
+      if (sure && Math.abs(written - this.toDb(before)) < 0.05) {
+        written = undefined;
+        return true;
+      }
+      // Nobody knows the old one, so this may be it. At the next touch the old one is where the fader stands now.
+      if (!sure && unsure++ === 0 && Math.abs(written - db) >= 0.15) return false;
+      sure = true;
       this.learn({ ours: guessDb(after), logic: written });
       return Math.abs(written - db) < 0.15;
     });
     const about = (fader: number | undefined) => (fader === undefined ? undefined : this.toDb(fader));
-    return { ...change, before: about(change.before), after: change.confirmed ? written : undefined, about: about(change.after) };
+    return { ...change, before: known ? about(change.before) : undefined, after: change.confirmed ? written : undefined, about: about(change.after) };
   }
 
   /** From -64 to 63. The desk can only turn a knob on, never say where to. */

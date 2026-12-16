@@ -70,6 +70,19 @@ test('in the pretended Logic a newcomer writes, mixes and bounces, and the numbe
   await leave();
 });
 
+test('a fade that is drawn there is heard in the bounce', async (t) => {
+  const { ask, leave } = await visit(t);
+  assert.match(await ask('logic_write_part', { part: '1-4 | C3 C3 C3 C3 C3 C3 C3 C3 |' }), /^Played/);
+  const steps = async (name: string) => [.../end: ([▁-█ ]+)/.exec(await ask('logic_bounce', { name, lastBar: 4 }))![1]!];
+  const flat = await steps('Flat');
+  assert.match(await ask('logic_automate', { name: 'Inst 1', what: 'volume', curve: '3-4 | 0 ~ ~ ~ | ~ ~ ~ -inf |' }), /^The volume of track 1/);
+  const faded = await steps('Faded');
+  const half = flat.length / 2;
+  assert.equal(faded.slice(0, half).join(''), flat.slice(0, half).join(''));
+  assert.ok(faded.at(-1)! < flat.at(-1)!, faded.join(''));
+  await leave();
+});
+
 test('a new song there keeps its time signature and its tempos, also in the bounce', async (t) => {
   const { ask, leave } = await visit(t);
   assert.match(await ask('logic_new_song', { name: 'Waltz', time: '3/4', tempo: 60, tempoChanges: [{ bar: 3, tempo: 120 }] }), /^Made "Waltz": an empty song at 60 bpm in 3\/4, going to 120 bpm in bar 3/);

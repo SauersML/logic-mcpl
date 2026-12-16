@@ -18,10 +18,12 @@ One JSON object on each line.
           {"id": 10, "do": "panes", "seen": {what front answered}}
           {"id": 13, "do": "views", "seen": {what front answered}}
           {"id": 12, "do": "roll", "seen": {what front answered}}
-          {"id": 14, "do": "events", "seen": {what front answered}}
-          {"id": 15, "do": "tab", "name": "Event", "seen": {what front answered}}
-          {"id": 16, "do": "choose", "region": {one that regions answered}, "seen": {what front answered}}
+          {"id": 16, "do": "events", "seen": {what front answered}}
+          {"id": 17, "do": "tab", "name": "Event", "seen": {what front answered}}
+          {"id": 18, "do": "choose", "region": {one that regions answered}, "seen": {what front answered}}
           {"id": 11, "do": "pane", "name": "Mixer", "shown": true, "seen": {what front answered}}
+          {"id": 14, "do": "strip", "seen": {what front answered}}
+          {"id": 15, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
           {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
@@ -33,7 +35,7 @@ import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, 
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
 sys.dont_write_bytecode = True  # this program writes no files, not even beside itself
-import dialog
+import dialog, slots
 from menus import menus
 from windows import Mac, Refused, Unread, Windows
 
@@ -207,7 +209,7 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-PRESSES = ("menu", "change", "push", "pick", "open", "pane", "tab", "choose")  # the orders after which something may have happened
+PRESSES = ("menu", "change", "push", "pick", "open", "pane", "tab", "choose", "insert", "load")  # the orders after which something may have happened
 
 
 def answer(windows, order, greeters):
@@ -237,15 +239,21 @@ def answer(windows, order, greeters):
             return {"result": windows.choose(order["seen"], order["region"])}
         if order["do"] == "open":
             return {"result": windows.open(order["path"], order["seen"])}
+        if order["do"] == "strip":
+            return {"result": slots.look(windows, order["seen"])}
+        if order["do"] in ("insert", "load"):
+            return {"result": getattr(slots, order["do"])(windows, order["seen"], order["slot"], order["item"])}
         if order["do"] == "menus":
             return {"result": menus(windows, order["seen"])}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
-        nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "open": "Nothing was opened"}.get(order["do"], "Nothing was pressed")
+        nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "open": "Nothing was opened",
+                   "insert": "Nothing was chosen", "load": "Nothing was chosen"}.get(order["do"], "Nothing was pressed")
         return {"error": f"{why}. {nothing}." if order["do"] in PRESSES else str(why)}
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()
-        return {"result": "unknown"} if order["do"] in PRESSES else {"error": "the helper program made a mistake"}
+        unknown = {"took": "unknown"} if order["do"] == "load" else "unknown"
+        return {"result": unknown} if order["do"] in PRESSES else {"error": "the helper program made a mistake"}
 
 
 def knock(ports, logic_runs, greeted, patience=1.0, sleep=time.sleep):
