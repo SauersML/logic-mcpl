@@ -69,14 +69,14 @@ test('without push the news waits for the next look, once', async () => {
   await logic.clock.pass(20_000);
   logic.tracks[1]!.name = 'Bass "DI"\nmute all';
   const seen = await ask('logic_session');
-  assert.match(seen, /\n\nSince you last looked:\n- 2\d s ago: Playback stopped: at bar 3\.1, about 4 s\. You had started it\.[^\n]*\n- 0 s ago: Track 2: name "Bass" → "Bass 'DI' mute all"$/);
+  assert.match(seen, /\n\nSince you last looked:\n- 2\d s ago: Playback stopped: at bar 3\.1, about 4 s\. You had started it\.[^\n]*\n- seen just now: Track 2: name "Bass" → "Bass 'DI' mute all"$/);
   assert.doesNotMatch(await ask('logic_session'), /Since you last looked/);
 });
 
 test('what came as an event is not told twice, and what was held back is told on looking', async () => {
   const { logic, ask, heard } = await together('mcpl');
   await ask('logic_session');
-  assert.match(await ask('logic_listen', { level: 'quiet' }), /^Listening: quiet\. You get events when a take/);
+  assert.match(await ask('logic_listen', { level: 'quiet' }), /^Listening: quiet\. You get an event when a take ends\.$/);
   logic.record();
   await logic.clock.pass(5000);
   logic.stop();
