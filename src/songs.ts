@@ -37,10 +37,14 @@ export interface SongDisk {
   times(path: string): Promise<Times | undefined>;
   /** What time it is for those, in ms. Our own clock begins somewhere else. */
   now(): number;
+  /** The picture of its window that Logic has put into the song since then, as JPEG. Undefined if there is none that new. */
+  picture?(path: string, since: number): Promise<Uint8Array | undefined>;
 }
 
 /** Guess. In bytes: more than any song's notes need. */
 const LARGEST = 20_000_000;
+/** In bytes. An agent can't be shown a larger one. */
+const LARGEST_PICTURE = 3_500_000;
 
 /** A MIDI file from the disk. Rejects, saying why. */
 export async function midiAt(path: string): Promise<Uint8Array> {
@@ -66,6 +70,20 @@ export const songDisk: SongDisk = {
     return { born: all.birthtimeMs, written: Math.max(0, ...written) };
   },
   now: Date.now,
+  /** Each alternative of a song has its own [seen in 13.0.1: 1728 x 997]. The one that was saved has the newest. */
+  async picture(path, since) {
+    const folder = join(path, 'Alternatives');
+    const all = await Promise.all((await readdir(folder)).map(async (name) => {
+      const file = join(folder, name, 'WindowImage.jpg');
+      const about = await stat(file).catch(() => undefined);
+      return about?.isFile() && about.mtimeMs > since ? [{ file, at: about.mtimeMs, size: about.size }] : [];
+    }));
+    const [newest] = all.flat().sort((a, b) => b.at - a.at);
+    if (!newest) return undefined;
+    if (newest.size > LARGEST_PICTURE) throw new Error('it is too large to be shown here');
+    const jpeg = await readFile(newest.file);
+    return jpeg[0] === 0xff && jpeg[1] === 0xd8 && jpeg.at(-2) === 0xff && jpeg.at(-1) === 0xd9 ? jpeg : undefined; // or it is only half written
+  },
 };
 
 export interface Stage { ui: UiWire; clock: Clock; disk: SongDisk }
@@ -102,16 +120,17 @@ export function songIn(front: Front): string | null | undefined {
 
 /**
  * Saves the song in front where it already is. Resolves once the disk has it,
- * with when it was written, and when the time before. Presses nothing else,
- * whatever Logic asks.
+ * with when it was written, when the time before, and when we asked for it.
+ * Presses nothing else, whatever Logic asks.
  */
-export async function saveSong({ ui, clock, disk }: Stage, seen: Front, cancelled: AbortSignal): Promise<{ path: string; before: number; written: number }> {
+export async function saveSong({ ui, clock, disk }: Stage, seen: Front, cancelled: AbortSignal): Promise<{ path: string; before: number; written: number; asked: number }> {
   const name = open(seen);
   const path = seen.project && plain(seen.project);
   const before = path && !neverSaved(seen) ? await disk.times(path) : undefined;
   if (!path || !before) throw new Error(`${name} has never been saved under a name of its own, so the person has to do that first, with File > Save As… in Logic. Nothing was done.`);
   stopIf(cancelled);
   const age = () => (before.written ? `from ${duration(Math.max(0, disk.now() - before.written))} ago` : 'still empty');
+  const pressed = disk.now();
   await ui.menu(LOGIC.save, seen).catch((error) => { // nothing was pressed
     if (!String(error).includes(`${LOGIC.save.join(' > ')} is greyed out`)) throw error;
     // Seen in 13.0.1, with notes that weren't saved, while a window of macOS kept Logic from coming to the front.
@@ -127,7 +146,7 @@ export async function saveSong({ ui, clock, disk }: Stage, seen: Front, cancelle
     last = written;
     return written > before.written && still && !asked ? true : undefined; // the same twice: it isn't being written any more
   });
-  if (done) return { path, before: before.written, written: last };
+  if (done) return { path, before: before.written, written: last, asked: pressed };
   if (asked) throw new Error(`Unknown: ${name} should be saved, and now Logic shows a window: ${quoted(asked, 300)} We pressed nothing in it. The person has to look.`);
   throw new Error(`Unknown: Save was pressed once for ${name}, but its file is ${last > before.written ? 'still changing' : `${age()}, as before. Either there was nothing to save, or Logic didn't do it`}. Ask the person to look before you go on.`);
 }
