@@ -13,7 +13,10 @@ export type TrackKind = 'instrument' | 'audio' | 'drummer' | 'external' | 'aux' 
 export interface Track {
   /** Number in Logic's track list, from 1. It changes when tracks are moved: pass the name as well where it matters. */
   number: number;
+  /** The full name, only when Logic has shown it in full. */
   name?: string;
+  /** The six letters a control surface shows ("DelCls" for "Deluxe Classic"). Many tracks can share one: never pick a track by it. */
+  label?: string;
   kind?: TrackKind;
   instrument?: string;
   /** Fader in dB; -Infinity is all the way down. */
@@ -39,17 +42,40 @@ export interface Session {
   timeSignature?: string;
   key?: string;
   transport: Transport;
+  /** The tracks we have seen, by number. Logic shows long lists only in part. */
   tracks: Track[];
+  /** True only when `tracks` is known to be every track there is. */
+  allTracksSeen?: boolean;
 }
 
+/** Why nothing may be edited now, or undefined if it may. Not knowing is a reason too. */
+export function whyNoEdits({ transport }: Session): string | undefined {
+  if (transport.state === 'recording') return 'A take is running';
+  if (transport.state === undefined) return "Logic hasn't said whether it is recording";
+  return undefined;
+}
+
+/** A note in a part. Time is in Logic's ticks, 960 to a quarter note: a triplet has no exact length in beats. */
 export interface Note {
-  /** Beats from the start of the part; 0 is its first beat. */
+  /** Ticks from the start of the part's first bar. */
   start: number;
-  /** Length in beats. */
+  /** Length in ticks. */
   length: number;
   /** MIDI note number. Logic calls 60 "C3". */
   pitch: number;
+  /** 1 to 127. */
   velocity: number;
+}
+
+/** Notes for one track, in one time signature. */
+export interface Part {
+  /** The bar of the song it starts in. */
+  from: number;
+  /** How many bars it covers, silence included. */
+  bars: number;
+  /** "4/4", "6/8". */
+  time: string;
+  notes: Note[];
 }
 
 /** What an edit did. `confirmed` is true only when Logic itself showed the new value. */

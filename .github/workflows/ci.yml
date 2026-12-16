@@ -24,6 +24,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test
+      - run: python3 tools/check_logic.py self-test
       # The Lua version whose functions (bit32) other people's scripts for Logic use.
       - run: sudo apt-get install -y -qq lua5.2 && lua5.2 test/lua_probe.lua
       - run: python3 tools/lua_probe/run.py self-test
