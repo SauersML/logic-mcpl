@@ -64,8 +64,10 @@ export function pluginTool(ui: Readable, mixer: Pick<Mixer, 'select'>, session: 
       }
       if (!turns) throw new Error(`Knobs can't be turned here yet. ${nothing}`);
       let isListed = false;
-      const did = await withPlugIn(ui, seen, where, () => notAtRest(session().transport), (open) => granted(whose, open, set, cancelled), undefined, () => { isListed = true; });
-      return isListed ? `${did} ${LISTED}` : did;
+      const did = withPlugIn(ui, seen, where, () => notAtRest(session().transport), (open) => granted(whose, open, set, cancelled), undefined, () => { isListed = true; });
+      return did.then((said) => (isListed ? `${said} ${LISTED}` : said), (error: unknown) => {
+        throw isListed ? new Error(`${whyOf(error).replace(/\.?$/, '.')} ${LISTED}`) : error;
+      });
     },
   };
 }

@@ -267,6 +267,20 @@ class Turning(Window):
         self.assertEqual(plug_in.shut(self.windows, FRONT, "Lead", what["drawn"]), {})
         self.assertEqual((self.listed, self.mac.pressed), (False, ["100%", "Editor", "close"]))
 
+    def test_a_look_that_fails_while_the_window_is_built_anew_means_not_yet(self):
+        naps = []
+        def comes_late(_):
+            if naps:
+                naps.append(1)
+                self.window["AXChildren"] = [self.view, {"AXRole": Unread("no", -25200)}]
+                if len(naps) == 4:
+                    self.show(False)
+        self.face(lambda: naps.append(0))
+        self.windows.sleep = comes_late
+        what = self.keep()
+        self.assertEqual(plug_in.shut(self.windows, FRONT, "Lead", what["drawn"]), {})
+        self.assertGreaterEqual(len(naps), 4)
+
     def test_if_its_own_face_does_not_come_that_is_said(self):
         self.face(lambda: None)
         what = self.keep()

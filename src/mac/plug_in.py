@@ -195,12 +195,17 @@ def put_back(windows, pid, seen, window, button):
     try:
         windows.must_be_in_front(pid, seen)
         choose(windows, button, "The View menu", DRAWN)
-        for _ in range(6):
-            windows.sleep(0.5)
-            if not the_list(windows.mac, window):
-                return True
     except (Unread, Refused):
-        pass
+        return False
+    for _ in range(6):
+        windows.sleep(0.5)
+        try:
+            listed = the_list(windows.mac, window)
+        except Unread:  # Logic is building the window anew, and what was asked is just going away
+            continue
+        if not listed:
+            windows.wait_until_steady(pid)
+            return True
     return False
 
 
