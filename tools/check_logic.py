@@ -198,6 +198,16 @@ def typing_role(mac, app):
     return role or "none", role in TEXT_FIELDS
 
 
+def nobody_types(mac, app):
+    """None, or why someone may be typing. While another program is in front, Logic says that nothing has the keyboard."""
+    role, typing = typing_role(mac, app)
+    if typing:
+        return "someone may be typing"
+    if role == "none" and mac.get(app, "AXFrontmost") is not False:
+        return "could not tell where the keyboard is"
+    return None
+
+
 def menu_items(mac, app, path=()):
     """The items of a menu as (title, element), without opening it: () is the menu bar itself. None if there is no such menu."""
     bar = mac.get(app, "AXMenuBar")
@@ -451,9 +461,8 @@ class Trial:
 
     def stop_unless_ours(self):
         """Every press goes through here. Ours is the song whose window carries this run's random name."""
-        role, typing = typing_role(self.mac, self.app)
-        if typing or role == "none":
-            self.stop("someone may be typing" if typing else "could not tell where the keyboard is")
+        if why := nobody_types(self.mac, self.app):
+            self.stop(why)
         if self.mac.window_numbers(self.pid) != self.seen:
             self.mac.wait_until_steady(self.pid)
             self.seen = self.mac.window_numbers(self.pid)
