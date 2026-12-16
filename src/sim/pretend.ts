@@ -20,7 +20,6 @@ import type { Wires } from '../wires.js';
 import { PARTS } from './import.js';
 import { SimLogic } from './logic.js';
 import type { SimNote } from './logic.js';
-import { understudyIn } from './understudy.js';
 import { secondsAt } from './tempos.js';
 
 /** So many ms pass there at once, and then so many here. Not by the real clock: on a busy Mac time there would run ahead of the disk. */
@@ -76,7 +75,6 @@ export function pretendLogic(folder: string, settings = readSettings): { logic: 
       ...wires,
       ui: {
         ...ui,
-        understudy: understudyIn(logic, midiAt),
         menu: (path, seen) => {
           if (path[0] === 'File' && path[1] === 'Bounce') bounce.settings['End:'] = `${lastBar(logic) + 1} 1 1 1`; // as far as the regions go [guess]
           return ui.menu(path, seen);

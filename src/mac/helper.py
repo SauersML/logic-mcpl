@@ -224,7 +224,9 @@ def answer(windows, order, greeters):
             return {"result": condition(windows.mac, greeters)}
         if order["do"] == "front":
             return {"result": windows.front()}
-        if order["do"] in ("tracks", "tempo", "peaks", "photo", "panes", "views", "roll", "events"):
+        if order["do"] == "tracks":
+            return {"result": windows.tracks(order["seen"], order.get("behind", False))}
+        if order["do"] in ("tempo", "peaks", "photo", "panes", "views", "roll", "events"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
         if order["do"] == "regions":
             return {"result": windows.regions(order["seen"], order.get("track"))}

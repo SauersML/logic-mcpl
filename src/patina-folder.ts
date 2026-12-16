@@ -72,7 +72,7 @@ export interface Lane {
 export const isPlayed = (track: PatinaTrack): track is PatinaTrack & Played => 'notes' in track;
 
 /** As many as logic_automate draws in one line. If it begins later than the song, one is for how it was before. */
-const MOST_POINTS = 48;
+const MOST_POINTS = 50;
 const cornersOf = ({ points }: Lane) => points.length + Number(points[0]![0] > 0);
 const VERSION = 1;
 
@@ -102,7 +102,8 @@ export async function readPatina(folder: string): Promise<PatinaSong> {
 
 async function trackOf(one: unknown, where: string, folder: string, parts: Map<string, MidiTrack>, end: number): Promise<PatinaTrack> {
   const played = (one as { notes?: unknown } | null)?.notes === true;
-  const track = new Fields(one, where, ['name', 'volumeDb', 'pan', 'leftOut', ...(played ? ['notes', 'plugIn', 'sound', 'lanes'] : ['audio', 'why'])]);
+  // `wheel`: how far the pitch wheel in song.mid goes. The plug-in is built for it. `knobs`: what each stands at, for a comparison later.
+  const track = new Fields(one, where, ['name', 'volumeDb', 'pan', 'leftOut', ...(played ? ['notes', 'wheel', 'knobs', 'plugIn', 'sound', 'lanes'] : ['audio', 'why'])]);
   const name = track.text('name');
   track.where = `song.json, track ${quoted(name, 60)}`;
   const common = { name, volumeDb: track.number('volumeDb'), pan: track.whole('pan', -64, 63) };
@@ -141,7 +142,7 @@ function laneOf(lane: Fields, end: number): Lane {
   if (!points.length) return lane.wrong('points', 'at least one');
   const start = lane.values.start === undefined ? points[0]![1] : lane.number('start'), [first, value] = points[0]!;
   if (first > 0 && start !== value) points.unshift([0, start], ...(first > 1 ? [[first - 1, start] as [number, number]] : []));
-  const { on, unit: asked } = lane.values, unit = asked === undefined ? undefined : lane.text('unit'), knob = lane.text('knob');
+  const { on, unit: asked } = lane.values, unit = asked === undefined || asked === '' ? undefined : lane.text('unit'), knob = lane.text('knob');
   if (on !== undefined && on !== 'strip') return lane.wrong('on', '"strip", or left out');
   if (on && knob !== 'volume' && knob !== 'pan') return lane.wrong('knob', '"volume" or "pan" on the strip');
   return { ...(on && { on }), knob, id: lane.text('id'), ...(unit !== undefined && { unit }), points };

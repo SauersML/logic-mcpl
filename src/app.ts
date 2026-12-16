@@ -18,6 +18,7 @@ import type { Texts } from './mac/texts.js';
 import { MackieSurface } from './mackie.js';
 import { Mixer } from './mixer.js';
 import { NewsStand } from './news.js';
+import { OurTracks } from './ours.js';
 import { eyesOn } from './picture.js';
 import { Server } from './server.js';
 import { OurSongs } from './songs.js';
@@ -45,6 +46,7 @@ import { canReadKnobs, canTurnKnobs, knobsInWindows } from './plug-in.js';
 import { pluginTool } from './tools/plugin.js';
 import { canRead, readPartTool } from './tools/read-part.js';
 import { renamer } from './tools/rename.js';
+import { canRemove, removePartTool } from './tools/remove-part.js';
 import { saveTool } from './tools/save.js';
 import { canSend, sendTool } from './tools/send.js';
 import { sessionTool } from './tools/session.js';
@@ -108,7 +110,9 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const surface = new MackieSurface(wires.surface, () => clock.now());
   const desk = new Desk(surface, clock);
   const state = new State(clock);
-  const list = new TrackList(wires.ui, state, desk, clock);
+  const tracks = new OurTracks();
+  const list = new TrackList(wires.ui, state, desk, clock, tracks);
+  state.onForget((track) => { if (track === undefined) tracks.forget(); });
   const mixer = new Mixer(surface, desk, wires.ui, clock);
   const lines = new Lines();
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
@@ -154,9 +158,10 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
   const placed = new Placed();
-  const saw: Saw = (front, tracks, ours) => {
-    list.saw(front, tracks, ours);
-    const fresh = ours && tracks.tracks.find((track) => track.selected);
+  const saw: Saw = (front, read, ours, did) => {
+    list.saw(front, read, ours, did);
+    // Only a new track has the sound that Logic gives it.
+    const fresh = did && 'added' in did && read.tracks.find(({ number }) => number === did.added);
     if (fresh) placed.note(front, fresh);
   };
   /** For every tool that changes a track: the last lines of its answer. */
@@ -166,7 +171,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
     transportTool(desk, list, session), addTrackTool(wires, saw, mixer),
-    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(join(homedir(), 'Music/Logic/logic-mcpl parts')), read: parts.read ?? ((path) => readFile(path)), lookAt, saw }) : writePartTool(wires, desk, session, saw, timed, mixer),
+    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(join(homedir(), 'Music/Logic/logic-mcpl parts')), read: parts.read ?? ((path) => readFile(path)), lookAt, saw, ours: tracks }) : writePartTool(wires, desk, session, saw, timed, mixer, tracks),
     findTool(texts, server, sounds),
   );
   if (wires.ui?.regions) server.add(lookTool({ ui: wires.ui, clock, server }, session, lookAt, look, songs.shelf));
@@ -189,9 +194,10 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf }, session, ours), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
       folder, shelf: songs.shelf, ours, saw,
       told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }), select: (which) => mixer.select(which),
+      cameWith: canRemove(wires.ui) ? (...came) => tracks.cameWith(...came) : undefined,
     }));
     const { patina } = songs.shelf;
-    if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, clock, session, refresh: lookNow, folder, disk: songs.shelf, read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
+    if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), clock, session, refresh: lookNow, folder, disk: songs.shelf, read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
   }
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen));
   if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, knobs, clock, time: () => session().timeSignature,
@@ -199,10 +205,14 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts }));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
-  desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
+  desk.onTransport((seen, ours) => {
+    if (seen.state === 'recording') tracks.recording();
+    state.heard('surface', { transport: seen }, { ours });
+  });
   server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
     (number) => session().tracks.find((track) => track.number === number)?.moves,
-    wires.ui?.rename && renamer({ ui: { ...wires.ui, rename: wires.ui.rename }, clock }, placed)));
+    wires.ui?.rename && renamer({ ui: { ...wires.ui, rename: wires.ui.rename }, clock }, placed, (front, read, ours) => list.saw(front, read, ours))));
+  if (canRemove(wires.ui)) server.add(removePartTool(wires.ui, clock, desk, mixer, tracks, saw));
   if (canReadKnobs(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
   if (canAddEffects(wires.ui)) server.add(effectTool({ ui: wires.ui, clock }, settings, mixer, session, placed, lookAt, canSend(wires.ui)));

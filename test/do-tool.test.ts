@@ -56,7 +56,7 @@ test('a dialog that its own press has opened is shown, and one button can be pre
   const { logic, ask, names } = setUp();
   logic.selected = logic.tracks[1]!;
   const yes = 'Track > Delete Track, with track 2 "Bass" selected, in "Untitled"';
-  const shown = 'Track > Delete Track: pressed. A dialog is open, and Logic does nothing else until it is answered: "There are regions on the track. Do you want to delete it?". '
+  const shown = 'Track > Delete Track: pressed. A dialog is open, and Logic does nothing else until it is answered: "Delete Track and Regions? Deleting this track also deletes the regions on the track.". '
     + 'Buttons: "Cancel", "Delete". Press one with logic_do and "press", or leave it to the person.';
   assert.equal(await ask({ command: 'Delete Track', yes }), shown);
   assert.match(await ask({ command: 'Show Tempo Track' }), /^ERROR A dialog is open in Logic: .* It was opened by your last command: answer it with "press"\. Nothing was pressed\.$/);
