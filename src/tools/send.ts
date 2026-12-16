@@ -16,6 +16,8 @@ import { watch } from './sound.js';
 
 /** So far from what was asked, in dB, a send may stand and still be right: its knob has steps. A guess. */
 const NEAR = 0.5;
+/** When to look once more, in ms, one after the other: the inspector may follow a moment after a track is selected [guess]. */
+const LATE = [200, 300, 500];
 const AGAIN = 'The same call again looks first, and goes on from there.';
 
 type Sending = Adding & { sends: SendsUi };
@@ -51,6 +53,18 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
     return now;
   }
 
+  /** The sends of the track that has just been selected. Rejects if the inspector doesn't show it even a second later. */
+  async function shown(now: Front, name: string): Promise<Send[]> {
+    for (const wait of LATE) {
+      try {
+        return await ui.sends.look(now, name);
+      } catch {
+        await new Promise<void>((resolve) => clock.after(wait, resolve));
+      }
+    }
+    return ui.sends.look(now, name);
+  }
+
   /**
    * Selects the track, and reads its sends in the inspector. That may show another strip, although the track is the selected
    * one: the bus we have just furnished, or what the person has clicked in the Mixer. To select the same track again changes
@@ -59,17 +73,17 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
   async function open(one: Which, cancelled: AbortSignal): Promise<{ now: Front; sends: Send[] }> {
     const { track, name } = one, now = await pick(one, cancelled);
     try {
-      return { now, sends: await ui.sends.look(now, name) };
+      return { now, sends: await shown(now, name) };
     } catch (error) {
-      const { name: shown } = await ui.strip.look(now);
-      if (shown === name) throw error;
+      const { name: other } = await ui.strip.look(now);
+      if (other === name) throw error;
       const [near] = (await ui.tracks(now)).tracks.flatMap(({ number, name: called }) => (number === track || called === undefined ? [] : [{ track: number, name: called }]))
         .sort((a, b) => Math.abs(a.track - track) - Math.abs(b.track - track));
-      if (!near) throw new Error(`The inspector shows ${quoted(shown, 60)}, although track ${track} ${quoted(name, 60)} is selected, and there is no other track to select in between. A click on the track in Logic may bring it back`);
+      if (!near) throw new Error(`The inspector shows ${quoted(other, 60)}, although track ${track} ${quoted(name, 60)} is selected, and there is no other track to select in between. A click on the track in Logic may bring it back`);
       await pick(near, cancelled);
     }
     const back = await pick(one, cancelled);
-    return { now: back, sends: await ui.sends.look(back, name) };
+    return { now: back, sends: await shown(back, name) };
   }
 
   /** The bus for this effect: that of the room we have made of it, or else the first that leads nowhere yet. */
