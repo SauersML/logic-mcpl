@@ -29,7 +29,7 @@ export interface Found {
 
 /** In ticks from the beginning of the song. For a track that came out of a MIDI file, that is `track` of takeTrack(), and not all that the file has. */
 type Meant = Pick<MidiTrack, 'notes' | 'messages'>;
-type Shown = Pick<Listed, 'track' | 'others' | 'hidden' | 'untold' | 'mute'>;
+type Shown = Pick<Listed, 'track' | 'others' | 'hidden' | 'untold' | 'mute' | 'beyond'>;
 
 /** So many differences are named. */
 const FEW = 3;
@@ -65,11 +65,14 @@ export function compare({ track, ...rest }: Shown, meant: Meant, time: string): 
   // What was neither meant nor read must not go unsaid either.
   const more = Object.entries(rest.others).filter(([name]) => !kinds.some((kind) => !kind.known && mayBe(name, kind.button)));
   const covered = rest.hidden.filter((name) => name !== NOTES && !kinds.some(({ button }) => mayBe(name, button)));
-  return [
+  const found = [
     notesFound(shown, meant.notes, time), ...kinds.map((kind) => movesFound(kind, shown, meant, time)),
     ...more.map(([name, count]): Found => ({ what: quoted(name, 40), is: 'different', says: `${count} in Logic, none meant` })),
     ...covered.map((name): Found => ({ what: quoted(name, 40), is: 'unknown', says: hiddenBy([name]) })),
   ];
+  // Then what is missing is still there, and drawing the region longer brings it back.
+  const { beyond } = rest, short = beyond && found.some(({ is }) => is === 'different');
+  return short ? [...found, { what: 'region', is: 'different', says: `${beyond === 1 ? '1 event lies' : `${beyond} events lie`} beyond its borders, where Logic doesn't play ${beyond === 1 ? 'it' : 'them'}` }] : found;
 }
 
 /** The buttons above the Event List that show or hide its kinds [measured]. */
@@ -321,7 +324,7 @@ export function placeOf(tick: number, time: string): string {
   const { beats, bar } = meter(time);
   const beat = (((tick % bar) + bar) % bar) / (bar / beats) + 1, rounded = Number(beat.toFixed(2));
   const beside = rounded === beat || !Number.isInteger(rounded) ? '' : beat < rounded ? 'just before ' : 'just after ';
-  const number = Math.floor(tick / bar) + 1 + (rounded > beats ? 1 : 0), inBar = rounded > beats ? 1 : rounded;
+  const next = rounded >= beats + 1, number = Math.floor(tick / bar) + 1 + (next ? 1 : 0), inBar = next ? 1 : rounded;
   return `${beside}bar ${number}${inBar === 1 ? '' : ` beat ${inBar}`}`;
 }
 

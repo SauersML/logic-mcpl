@@ -24,6 +24,8 @@ SWITCHES = {"Mute": "mute", "Solo": "solo", "Record Enable": "armed"}
 PANES = ("Mixer", "Editors", "List Editors", "Smart Controls")
 # The piano roll has a switch of this name [measured]. That the tracks area has one too is a guess, so it only counts if exactly one is left outside the editors.
 AUTOMATION = "Show/Hide Automation"
+# In the same bar. While it is on, all tracks are in sight, "with no blank space" [manual]. That it is a switch like that one, and says its name, is a [guess].
+AUTO_ZOOM = "Vertical Auto Zoom"
 
 # The Drag menu in the bar above the tracks, and all that it can say [manual]. That it is a pop-up which says its name itself,
 # and has the mode as its value, like "Display Mode" in the control bar, is a [guess]: nobody has read it yet.
@@ -61,6 +63,10 @@ class Refused(Exception):
     """Why nothing was pressed, without a full stop."""
 
 
+class Halfway(Refused):
+    """Something was pressed, but not what it was all for. Whole sentences: they say what became of it."""
+
+
 class Mac:
     """What we ask macOS for. Objects live until the end of `asking()`, so that a helper that runs all day doesn't grow."""
     def __init__(self):
@@ -86,7 +92,8 @@ class Mac:
             (ax, "AXValueGetValue", c_bool, c_void_p, c_uint32, c_void_p), (ax, "AXValueGetTypeID", c_long), (ax, "AXValueGetType", c_uint32, c_void_p),
             (ax, "AXUIElementCopyMultipleAttributeValues", c_int32, c_void_p, c_void_p, c_uint32, POINTER(c_void_p)),
             (ax, "CGSessionCopyCurrentDictionary", c_void_p), (ax, "CGPreflightScreenCaptureAccess", c_bool),
-            (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32),
+            (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32), (ax, "CGRectMakeWithDictionaryRepresentation", c_bool, c_void_p, c_void_p),
+            (ax, "AXUIElementCopyElementAtPosition", c_int32, c_void_p, c_float, c_float, POINTER(c_void_p)),
             (ax, "CGEventSourceSecondsSinceLastEventType", c_double, c_int32, c_uint32),
         ):
             function = getattr(lib, name)
@@ -266,12 +273,33 @@ class Mac:
 
     def window_numbers(self, pid):
         """The program's windows as the window server counts them. Logic itself is not asked."""
-        found = self.own(self.ax.CGWindowListCopyWindowInfo(0, 0))
+        return sorted(self.value(self.cf.CFDictionaryGetValue(w, self.name("kCGWindowNumber"))) for w in self.listed(pid, 0))
+
+    def listed(self, pid, which):
+        """What the window server says of each window of the program: of all with 0, of those on the screen with 1."""
+        found = self.own(self.ax.CGWindowListCopyWindowInfo(which, 0))
         if not found:
             raise Unread("macOS gives no list of windows")
-        entry = self.cf.CFDictionaryGetValue
-        owner, number = self.name("kCGWindowOwnerPID"), self.name("kCGWindowNumber")
-        return sorted(self.value(entry(w, number)) for w in self.value(found) if self.value(entry(w, owner)) == pid)
+        return [w for w in self.value(found) if self.value(self.cf.CFDictionaryGetValue(w, self.name("kCGWindowOwnerPID"))) == pid]
+
+    def menus(self, app, pid):
+        """The menus that are open on the screen, the one in front first, with None for one that can't be read. They are found by
+        their place there: one of them hung below something that no list of children names [measured]."""
+        entry, found = self.cf.CFDictionaryGetValue, []
+        for window in self.listed(pid, 1):
+            if self.value(entry(window, self.name("kCGWindowLayer"))) != 101:  # where macOS shows menus [measured]
+                continue
+            place, at = (c_double * 4)(), c_void_p()
+            self.ax.CGRectMakeWithDictionaryRepresentation(entry(window, self.name("kCGWindowBounds")), byref(place))
+            error = self.ax.AXUIElementCopyElementAtPosition(app, place[0] + place[2] / 2, place[1] + 20, byref(at))
+            part = None if error else self.own(at.value)
+            try:
+                while part and self.get(part, "AXRole") != "AXMenu":
+                    part = self.get(part, "AXParent")
+            except Unread:
+                part = None
+            found.append(part)
+        return found
 
 
 def has_keyboard(mac, app):
@@ -308,18 +336,21 @@ class Windows:
     def menu(self, path, seen):
         """Returns "pressed", or "unknown" if Logic didn't answer. Raises Refused or Unread if nothing was pressed."""
         with self.mac.asking():
-            pid = self.logic()
-            self.must_be_in_front(pid, seen)
-            item, name = self.menu_item(self.mac.app(pid), path), " > ".join(path)
-            if not self.mac.get(item, "AXEnabled"):
-                raise Refused(f"The menu item {name} is greyed out")
-            self.must_be_in_front(pid, seen)  # finding the item took a while
-            if self.leaving():
-                raise Refused("The client has left")
-            error = self.mac.press(item)
-            if error in NOT_PRESSED:
-                raise Refused(f"macOS would not press the menu item {name} (error {error})")
-            return "unknown" if error else "pressed"
+            return self.press_item(self.logic(), path, seen)
+
+    def press_item(self, pid, path, seen):
+        """The same for whoever is asking() already."""
+        self.must_be_in_front(pid, seen)
+        item, name = self.menu_item(self.mac.app(pid), path), " > ".join(path)
+        if not self.mac.get(item, "AXEnabled"):
+            raise Refused(f"The menu item {name} is greyed out")
+        self.must_be_in_front(pid, seen)  # finding the item took a while
+        if self.leaving():
+            raise Refused("The client has left")
+        error = self.mac.press(item)
+        if error in NOT_PRESSED:
+            raise Refused(f"macOS would not press the menu item {name} (error {error})")
+        return "unknown" if error else "pressed"
 
     def open(self, path, seen):
         """Hands Logic a song or a MIDI file. The same answers as menu(), on the same terms."""
@@ -370,11 +401,11 @@ class Windows:
                 now = [get(header, "AXDescription") for header in headers]
                 if said != now or chosen != selection() or len(get(rail, "AXChildren") or []) != len(inside):
                     raise Unread("the tracks changed while they were read")
-                if headers and self.may_go_on(rail, headers):
+                if headers and self.may_go_on(pid, rail, headers):
                     return {"tracks": found, "all": True, "shut": shut, "more": True}
             return {"tracks": found, "all": len(found) == len(headers), "shut": shut}
 
-    def may_go_on(self, rail, headers):
+    def may_go_on(self, pid, rail, headers):
         """Whether there may be tracks below the last header. Nobody has seen yet if Logic lists those that are scrolled away.
         Not if the list ends in sight, and not if one that is listed is out of sight: then Logic does list them."""
         try:
@@ -389,7 +420,15 @@ class Windows:
         if None in places:
             return True
         (top, bottom), (_, first_ends), (last_begins, last_ends) = places
-        return not (last_ends < bottom or first_ends <= top or last_begins >= bottom)
+        if last_ends < bottom or first_ends <= top or last_begins >= bottom:
+            return False
+        if last_ends > bottom + 1:
+            return True
+        # It ends just at the edge. So does the last of all tracks while Logic keeps them in sight.
+        try:
+            return not self.view_switches(pid).get(AUTO_ZOOM, (None, False))[1]
+        except Unread:
+            return True
 
     def photo(self, seen):
         """The number of the window in front, for a picture of that one and of nothing else."""
@@ -458,7 +497,8 @@ class Windows:
             return "unknown" if error else "pressed"
 
     def views(self, seen):
-        """Whether automation shows in the tracks area, and whether the open editor is the piano roll. What nobody can tell is left out."""
+        """Whether automation shows in the tracks area, whether all tracks are kept in sight there, and whether the open editor is the piano roll.
+        What nobody can tell is left out."""
         with self.mac.asking():
             pid = self.logic()
             self.must_be_in_front(pid, seen)
@@ -476,7 +516,8 @@ class Windows:
             return False
 
         # In the bar above the tracks it has no name, only a help text: "Show/Hide Automation   A" [measured].
-        lines = [part for role, part, _ in self.parts(pid, is_editor) if role == "AXCheckBox" and (self.called(part) or get(part, "AXHelp") or "").startswith(AUTOMATION)]
+        boxes = [(self.called(part) or get(part, "AXHelp") or "", part) for role, part, _ in self.parts(pid, is_editor) if role == "AXCheckBox"]
+        lines, zooms = ([part for name, part in boxes if name.startswith(start)] for start in (AUTOMATION, AUTO_ZOOM))
         found = {}
         for name, switch in (("Piano Roll", tabs.get("Piano Roll")), ("Automation", lines[0] if len(lines) == 1 else None)):
             if switch:
@@ -484,6 +525,8 @@ class Windows:
                 if shown not in (0, 1):
                     raise Unread(f"Logic's window doesn't say whether {name} is showing")
                 found[name] = switch, bool(shown)
+        if len(zooms) == 1 and get(zooms[0], "AXValue") in (0, 1):  # an odd one takes nothing away from the others
+            found[AUTO_ZOOM] = zooms[0], bool(get(zooms[0], "AXValue"))
         return found
 
     def drag(self, seen):

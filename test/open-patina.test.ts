@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isPlayed, readPatina } from '../src/patina-folder.js';
-import { PARTS } from '../src/sim/import.js';
 import type { SimLogic, SimOptions } from '../src/sim/logic.js';
 import { laneOf } from '../src/sim/automation.js';
 import { midiAt } from '../src/songs.js';
@@ -23,7 +22,7 @@ async function visit(options?: SimOptions, prepare?: (logic: SimLogic) => void) 
   const visitor = await together('mcp', options, undefined, (one) => {
     logic = one;
     Object.assign(logic.songs, { midi, patina: async (folder: string) => (folder === path ? patina : Promise.reject(new Error("song.json can't be read: there is no such file"))) });
-    Object.assign(logic.imports, { folder: join(path, 'audio'), offers: [join(path, 'audio'), PARTS], bars: 4, disk: { [join(path, 'audio')]: ['rain.wav'] } });
+    logic.imports.bars = 4; // its window begins in Logic's own folder, offers no other one, and can't get to the song's
     prepare?.(logic);
   }, { listen });
   visitor.files.set(join(path, 'song.mid'), bytes);
@@ -59,7 +58,7 @@ const WHOLE = [
   { name: 'GM Device 1', volumeDb: 0, pan: 0, notes: 0, lines: [], files: ['Notes, bar 1'] }, // our one silent note, which makes Logic open the file
   { name: 'Pad and Sub pad', volumeDb: -4.2, pan: -8, notes: 12, instrument: 'Patina Test', setting: 'Pad and Sub pad', lines: [{ knob: 'Filter Cutoff', points: [[0, '640 Hz'], [13440, '900 Hz'], [26880, '480 Hz']] }], files: [] },
   { name: 'Pad and Sub sub', volumeDb: -6, pan: 0, notes: 8, instrument: 'Patina Test', setting: 'Pad and Sub sub', lines: [], volume: [[13439, -6], [13440, -6], [20160, -12.5]], files: [] },
-  { name: 'Audio 1', volumeDb: -12, pan: 20, notes: 0, lines: [], files: ['rain, bar 1'] },
+  { name: 'Audio 1', volumeDb: -12, pan: 20, notes: 0, lines: [], files: ['Pad and Sub rain, bar 1'] },
 ];
 
 test('a Patina song becomes a song in Logic, and the answer says what is on each track', async () => {
@@ -93,7 +92,7 @@ Track 3 "Pad and Sub sub": volume -6.0 dB, pan C
   8 notes are on track 3 "Pad and Sub sub", bars 1-4: one region, "sub", which opens in the Piano Roll. They were not played.
 Track 4 "Audio 1": volume -12.0 dB, pan R20
   effects: none
-  regions: "rain" bars 1-4
+  regions: "Pad and Sub rain" bars 1-4
   notes: none
   lines: none
   not looked at: sound
@@ -183,11 +182,54 @@ test('an older sound of ours that had to make room is named, also if it stops af
   }
 });
 
-test('where the window is too low for all tracks it stops at the first that is cut off, and goes on once it is higher', async () => {
+test('where the window is too low for all tracks, Logic is made to keep them in sight, and the answer says so', async () => {
+  for (const rows of [1, 2, 3]) {
+    const { logic, open, song, hangUp } = await visit(undefined, ({ sight }) => { Object.assign(sight, { height: rows * sight.row + 1, least: 10 }); });
+    assert.match(await open(), /^Made "Pad and Sub"[^]*\nAll 3 tracks[^\n]*\nVertical Auto Zoom is on now, [^\n]*\n\nTrack 2 /, `${rows}`);
+    assert.deepEqual([await song(), logic.sight.fills], [WHOLE, true], `${rows}`);
+    assert.doesNotMatch(await open(), /Vertical Auto Zoom/, 'it is on already');
+    await hangUp();
+  }
+});
+
+test('a sound file that can\'t be copied to where Logic\'s window gets to stops it, and no track is made for it', async () => {
+  const { open, song, hangUp } = await visit(undefined, ({ imports }) => { Object.assign(imports, { near: async () => { throw new Error('There is another file there'); } }); });
+  assert.match(await open(), /^Only in part: .* Finished and saved: "pad", "sub"\. It stopped at "rain \(audio\)": There is another file there\. Once nothing is in the way, /);
+  assert.deepEqual(await song(), WHOLE.slice(0, 3));
+  await hangUp();
+});
+
+test('a sound file that a person has brought in by hand counts', async () => {
+  const { logic, open, hangUp } = await visit();
+  await open();
+  logic.audio.find(({ name }) => name === 'Pad and Sub rain')!.name = 'rain';
+  assert.match(await open(), /^"Pad and Sub" was open already, with 3 of these tracks in it\./);
+  assert.equal(logic.tracks.length, WHOLE.length);
+  await hangUp();
+});
+
+test('with many tracks they are kept in sight before one could come out of it, and with a closed stack nothing is pressed for it', async () => {
+  const more = Array.from({ length: 6 }, (_, i) => ({ name: `Theirs ${i + 1}` }));
+  for (const shut of [false, true]) {
+    const { logic, open, hangUp } = await visit({ tempo: 156, beatsPerBar: 7, tracks: [{ name: 'GM Device 1', kind: 'external' }, ...more] }, ({ songs, front, sight, wires }) => {
+      songs.put(HOME, { song: { tempo: 156, beats: 7, unit: 4, markers: [], tracks: 1 } });
+      Object.assign(front, { project: `${HOME}/`, title: 'Pad and Sub.logicx - Tracks' });
+      sight.height = 916;
+      const ui = wires.ui!, { tracks } = ui;
+      if (shut) ui.tracks = async (seen) => ({ ...await tracks(seen), shut: [7] });
+    });
+    const said = await open({ goOn: true });
+    assert.match(said, shut ? /^Only in part: .* It stopped at "pad": Logic doesn't show all of its tracks, .* goes on from there\.$/ : /\nAll 3 tracks[^\n]*\nVertical Auto Zoom is on now, /);
+    assert.equal(logic.sight.fills, !shut);
+    await hangUp();
+  }
+});
+
+test('where nobody can tell which button keeps the tracks in sight, it stops at the first that is cut off, and goes on once the window is higher', async () => {
   for (const [rows, stops] of [[1, 'pad'], [2, 'sub'], [3, 'rain (audio)']] as const) {
-    const { logic, open, song, hangUp } = await visit(undefined, ({ sight }) => { sight.height = rows * sight.row + 1; });
+    const { logic, open, song, hangUp } = await visit(undefined, ({ sight }) => { Object.assign(sight, { height: rows * sight.row + 1, fills: undefined }); });
     const first = await open();
-    assert.ok(first.includes(`It stopped at "${stops}": Logic doesn't show all of its tracks, so nobody can tell what is there already. The person can open closed stacks and make the window higher.`), `${rows}: ${first}`);
+    assert.ok(first.includes(`It stopped at "${stops}": Logic doesn't show all of its tracks, so nobody can tell what is there already. The person can open closed stacks, and turn on Vertical Auto Zoom above the tracks or make the window higher.`), `${rows}: ${first}`);
     logic.sight.height = Infinity;
     assert.match(await open(), /^"Pad and Sub" was open already, with [0-3] of these tracks in it\.\nAll 3 tracks/, `${rows}`);
     assert.deepEqual(await song(), WHOLE, `${rows}`);
@@ -267,6 +309,19 @@ test('only a finished song is compared, and only the one in front', async () => 
   logic.tracks[0]!.name = 'pad';
   logic.show();
   assert.match(await open({ compare: true }), /all of its tracks are there\. "pad": Logic has it 2 times, on tracks 1 and 2, .* Nothing was done\.$/);
+  await hangUp();
+});
+
+test('to compare, all tracks may have to come into sight first, and that is said, also if nothing can be compared then', async () => {
+  const { logic, open, hangUp } = await visit();
+  await open();
+  Object.assign(logic.sight, { height: 2 * logic.sight.row + 1, least: 10 });
+  assert.match(await open({ compare: true }), /^[^\n]*3 of 3 tracks as meant\.[^]*\nVertical Auto Zoom is on now, [^\n]*$/);
+  assert.doesNotMatch(await open({ compare: true }), /Vertical Auto Zoom/, 'it is on already');
+  logic.sight.fills = false;
+  logic.tracks[0]!.name = 'pad';
+  logic.show();
+  assert.match(await open({ compare: true }), /"pad": Logic has it 2 times, .* Nothing else was done\. Vertical Auto Zoom is on now, [^\n]*$/);
   await hangUp();
 });
 

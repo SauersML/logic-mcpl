@@ -9,7 +9,7 @@ import type { State } from './state.js';
 import { duration, quoted } from './view.js';
 import type { Clock, Front, UiWire } from './wires.js';
 
-type List = Awaited<ReturnType<UiWire['tracks']>>;
+export type List = Awaited<ReturnType<UiWire['tracks']>>;
 
 /** Whether the last header is a closed stack. Then nobody can see how many tracks come after it. */
 const endsShut = ({ tracks, shut = [] }: List) => tracks.length > 0 && shut.includes(tracks.at(-1)!.number);

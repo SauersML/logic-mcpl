@@ -75,7 +75,7 @@ export interface UiWire {
   rename?(seen: Front, track: { number: number; name: string }, to: string): Promise<'pressed' | 'unknown'>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
-  /** Puts the playhead at the beginning of this bar, or at a beat, sixteenth and tick in it, each from 1, on the terms of menu(). Look at the desk's position afterwards. */
+  /** Puts the playhead at the beginning of this bar, or at a beat, sixteenth and tick in it, each from 1, on the terms of menu(). On the Mac it takes a window of Logic's: if that may still be open, it rejects and says so. Look at the desk's position afterwards. */
   playhead?(seen: Front, bar: number, beat?: number, sixteenth?: number, tick?: number): Promise<'pressed' | 'unknown'>;
   /**
    * Shows automation in the tracks area, and this parameter in the lane of the
@@ -128,7 +128,7 @@ export interface UiWire {
    */
   panes?(seen: Front): Promise<Partial<Record<Pane, boolean>>>;
   /** Opens or closes one of them, on the terms of menu(). If it is so already, nothing is pressed. */
-  pane?(seen: Front, which: Pane | View, shown: boolean): Promise<'pressed' | 'unknown'>;
+  pane?(seen: Front, which: Pane | View | Zoom, shown: boolean): Promise<'pressed' | 'unknown'>;
   /**
    * The Drag mode of the tracks area in Logic's words, on the same terms:
    * "Overlap", "No Overlap", "X-Fade", "Shuffle L" or "Shuffle R" [manual].
@@ -137,7 +137,7 @@ export interface UiWire {
    */
   drag?(seen: Front): Promise<string | undefined>;
   /** The same for what shows in the tracks area and in the open editor. Left out: what isn't there or can't be told. */
-  views?(seen: Front): Promise<Partial<Record<View, boolean>>>;
+  views?(seen: Front): Promise<Partial<Record<View | Zoom, boolean>>>;
   /** Missing where dialogs can't be worked yet. */
   dialog?: DialogUi;
   /**
@@ -369,6 +369,8 @@ export interface EventRow {
 
 /** The lines on the tracks, and the piano roll among the open editor's tabs. */
 export type View = 'Automation' | 'Piano Roll';
+/** A switch above the tracks. While it is on, Logic makes them just so high that all are in sight [manual]. */
+export type Zoom = 'Vertical Auto Zoom';
 
 /** How loud a channel strip has got. */
 export interface Peak {

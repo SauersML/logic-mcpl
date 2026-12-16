@@ -9,6 +9,7 @@ One JSON object on each line.
     in    {"to": "surface", "bytes": "905e7f", "at": 81234.5}
           {"id": 1, "do": "front"}
           {"id": 2, "do": "menu", "path": ["File", "New"], "seen": {what front answered}}
+          {"id": 20, "do": "playhead", "place": [5, 1, 1, 1], "seen": {what front answered}}
           {"id": 3, "do": "tracks", "seen": {what front answered}}
           {"id": 4, "do": "check"}
           {"id": 5, "do": "tempo", "seen": {what front answered}}
@@ -24,6 +25,7 @@ One JSON object on each line.
           {"id": 17, "do": "tab", "name": "Event", "seen": {what front answered}}
           {"id": 18, "do": "choose", "region": {one that regions answered}, "seen": {what front answered}}
           {"id": 11, "do": "pane", "name": "Mixer", "shown": true, "seen": {what front answered}}
+          {"id": 20, "do": "lane", "seen": {...}, "parameter": "Cutoff", "plugin": "Retro Synth"}; without a plug-in it is one of the channel strip, like "Volume"
           {"id": 14, "do": "strip", "seen": {what front answered}}
           {"id": 15, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
           {"id": 15, "do": "add", "seen": {...}, "slot": {"track": "Bass", "effects": ["Comp"]}, "item": ["Reverb", "ChromaVerb"]}
@@ -34,7 +36,8 @@ One JSON object on each line.
           {"id": 18, "do": "offer", "sound": "/Songs/A/sounds/Pad.aupreset", "plug_in": "Patina Test", "inside": ["logic-mcpl", "A"]}
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
-          {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
+          {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed,
+          and for playhead that OK was not, unless it says so
 `at` is in milliseconds on the clock that Node's process.hrtime() reads too. Going in it may be missing. It is the
 moment a note was meant for: the note leaves at once, and says that it was played then.
 When the input ends, whatever is still held is let go, and the ports close.
@@ -43,9 +46,9 @@ import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, 
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
 sys.dont_write_bytecode = True  # nothing appears beside this program
-import dialog, plug_in, presets, slots
+import dialog, lanes, playhead, plug_in, presets, slots
 from menus import menus
-from windows import Mac, Refused, Unread, Windows
+from windows import Halfway, Mac, Refused, Unread, Windows
 
 # Logic asks on both who we are. Only the surface may answer: from the keys, it could make Logic add a second one.
 # Logic knows a port again by its number. Those of the surface are also in tools/check_logic.py, with which it is set up.
@@ -217,7 +220,7 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-PRESSES = ("menu", "change", "push", "pick", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn")  # the orders after which something may have happened
+PRESSES = ("menu", "playhead", "change", "push", "pick", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn")  # the orders after which something may have happened
 
 
 def answer(windows, order, greeters):
@@ -235,6 +238,8 @@ def answer(windows, order, greeters):
             return {"result": windows.events(order["seen"], order.get("piece"))}
         if order["do"] == "regions":
             return {"result": windows.regions(order["seen"], order.get("track"))}
+        if order["do"] == "playhead":
+            return {"result": playhead.go(windows, order["seen"], order["place"])}
         if order["do"] == "controls":
             return {"result": dialog.controls(windows)}
         if order["do"] == "change":
@@ -251,6 +256,8 @@ def answer(windows, order, greeters):
             return {"result": windows.choose(order["seen"], order["region"])}
         if order["do"] == "open":
             return {"result": windows.open(order["path"], order["seen"])}
+        if order["do"] == "lane":
+            return {"result": lanes.show(windows, order["seen"], order["parameter"], order.get("plugin"), order.get("slot"))}
         if order["do"] == "output":
             return {"result": slots.output(windows, order["seen"])}
         if order["do"] == "strip":
@@ -272,6 +279,8 @@ def answer(windows, order, greeters):
         if order["do"] == "menus":
             return {"result": menus(windows, order["seen"], order.get("only"))}
         return {"result": windows.menu(order["path"], order["seen"])}
+    except Halfway as why:
+        return {"error": str(why)}
     except (Unread, Refused) as why:
         nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "open": "Nothing was opened",
                    "insert": "Nothing was chosen", "load": "Nothing was chosen", "add": "Nothing was chosen", "remove": "Nothing was chosen", "rename": "Nothing was changed", "turn": "Nothing was turned"}.get(order["do"], "Nothing was pressed")

@@ -101,6 +101,6 @@ test('a part can still be written after a Patina song has brought in its sound f
   const { ask, leave } = await visit(t);
   const path = fileURLToPath(new URL('./pad-and-sub', import.meta.url));
   assert.match(await ask('logic_open_patina_song', { path }), /\nAll 3 tracks of Patina's song are in it now/);
-  assert.match(await ask('logic_write_part', { part: 'time 7/4\n1 | C3 . E3 . G3 _ . |' }), /^3 notes are on track \d/); // the import window goes to another folder for that
+  assert.match(await ask('logic_write_part', { part: 'time 7/4\n1 | C3 . E3 . G3 _ . |' }), /^3 notes are on track \d/);
   await leave();
 });
