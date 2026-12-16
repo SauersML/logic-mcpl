@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PORCH_LIGHT, mix, write } from '../songs/porch-light.js';
 import { parsePart } from '../src/notes.js';
-import type { Call } from '../songs/porch-light.js';
+import type { Call, Voice } from '../songs/porch-light.js';
 import { together } from './together.js';
 
 /**
@@ -31,10 +31,16 @@ test('Porch Light, from the first call to the last', async () => {
   // Each part gets a track of its own, below the last one. Then the sounds, and then the mix.
   const numbers = await play(write());
   assert.deepEqual(heard(), []); // it knows what it did itself
-  numbers.forEach((number, i) => { logic.tracks[number - 1]!.name = PORCH_LIGHT[i]!.sound; }); // so far by hand; Logic names the track after it
-  logic.show();
-  await logic.clock.pass(1000);
+  const choose = async (all: Voice[]) => { // so far by hand; Logic names the track after it
+    for (const voice of all) logic.tracks[numbers[PORCH_LIGHT.indexOf(voice)]! - 1]!.name = voice.sound;
+    logic.show();
+    await logic.clock.pass(1000);
+  };
+  const [drums, others] = [PORCH_LIGHT.slice(-1), PORCH_LIGHT.slice(0, -1)];
+  assert.equal(drums[0]!.name, 'Drums');
+  await choose(others);
   await play(mix(PORCH_LIGHT, numbers));
+  await choose(drums);
   heard(); // the new names: those were not ours
 
   PORCH_LIGHT.forEach(({ name, part }, i) => {
@@ -46,7 +52,7 @@ test('Porch Light, from the first call to the last', async () => {
   });
 
   // "Have a listen."
-  assert.match(await ask('logic_session'), /■ Stopped at 1 [^]*\n1 +"Deluxe Classic"[^]*\n8 +"Delicate Bells"/);
+  assert.match(await ask('logic_session'), /■ Stopped at 1 [^]*\n1 +"Deluxe Classic"[^]*\n8 +"Drum Synth Kit"/);
   assert.equal(await ask('logic_transport', { action: 'play' }), 'Playing.');
   await logic.clock.pass(32 * 4 * 500);
   logic.stop(); // the person has heard it to the end

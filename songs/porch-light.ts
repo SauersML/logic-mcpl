@@ -197,15 +197,20 @@ const BELLS = `
   20-21 | . . . . . . C4:44 E4:48 | G4:54 _ _ _ _ . . . |
   31-32 | . . . . . . C4:42 E4:44 | G4:46 _ _ _ _ _ . . |`;
 
-/** In the order in which they are recorded. A new track has the first sound already. In both drum kits all seven drums that play here are where we expect them. */
+/**
+ * In the order in which they are recorded. A new track has the first sound
+ * already. The drums come last, because a drum kit brings a stack of tracks of
+ * its own, and with those there are too many for `mix`. In both kits all seven
+ * drums that play here are where we expect them.
+ */
 export const PORCH_LIGHT: Voice[] = [
   { name: 'Electric piano', sound: 'Deluxe Classic', orElse: 'Classic Suitcase Mk IV', volumeDb: -14, pan: 0, part: KEYS },
   { name: 'Bass', sound: 'Nylon Plucked Bass', orElse: 'Simple Bass', volumeDb: -14, pan: 0, part: BASS },
-  { name: 'Drums', sound: 'Drum Synth Kit', orElse: 'Shockwave', volumeDb: -16, pan: 0, part: DRUMS },
   { name: 'Tune', sound: 'Realistic Vibraphones', orElse: 'Midnight Mallets', volumeDb: -13, pan: 0, part: TUNE },
   { name: 'Guitar', sound: 'Plucked Nylon Guitar', orElse: 'Delicate Touch Plucks', volumeDb: -20, pan: 25, part: GUITAR },
   { name: 'Strings', sound: 'Smooth and Gentle', orElse: 'Authentic Strings', volumeDb: -22, pan: -20, part: STRINGS },
   { name: 'Bells', sound: 'Delicate Bells', orElse: 'Gentle Sine Bells', volumeDb: -22, pan: -30, part: BELLS },
+  { name: 'Drums', sound: 'Drum Synth Kit', orElse: 'Shockwave', volumeDb: -16, pan: 0, part: DRUMS },
 ];
 
 export interface Call {
@@ -225,11 +230,12 @@ export interface Call {
  * is recorded from bar 1 in real time, a good minute each, so give a call two
  * minutes before you call it lost.
  *
- * Still by hand, until there are tools for it: the sounds, between the two
- * halves, and the bounce at the end. Leave the last track selected after the
- * sounds: of exactly eight tracks, the desk only knows the last one for certain
- * while it is selected. If no sounds can be chosen, leave the
- * drums out: the other six also work on the electric piano.
+ * Still by hand, until there are tools for it: the sounds between the two
+ * halves, all but the drum kit. Then select the last track, the drums: of
+ * exactly eight tracks, the desk only knows the last one for certain while it
+ * is selected. After `mix` comes the drum kit, with a look whether its fader
+ * is still where it was, and then the bounce. If no sounds can be chosen, leave
+ * the drums out: the other six also work on the electric piano.
  */
 export function* porchLight(voices = PORCH_LIGHT): Generator<Call, void, string> {
   yield* mix(voices, yield* write(voices));
