@@ -254,6 +254,61 @@ test('an agent puts an instrument in and draws a line for its knob, where knobs 
   }
 });
 
+/** A pad with a synth, and how often the synth's window opens. `where` says which steps Logic refuses while it is open. */
+async function pad(where: { menu?: true; playhead?: true } = {}) {
+  const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', { name: 'Pad', instrument: null }] });
+  await ask('logic_sound', { track: 2, name: 'Pad', sound: 'AU Instruments > Sauers > Patina Test' });
+  const ui = logic.wires.ui!, { menu, playhead } = ui, look = ui.strip!.knobs!.bind(ui.strip), count = { opened: 0, refused: 0 };
+  ui.strip!.knobs = (...what) => { count.opened++; return look(...what); };
+  const refuse = () => { count.refused++; throw new Error("It is greyed out while a plug-in's window is open. Nothing was pressed."); };
+  if (where.menu) ui.menu = async (...what) => (logic.slots.window ? refuse() : menu(...what));
+  if (where.playhead) ui.playhead = async (...what) => (logic.slots.window ? refuse() : playhead!(...what));
+  const line = () => logic.automation.line(logic.tracks[1]!, 'Patina Test > Filter Cutoff').map(({ at, value }) => [at / BAR + 1, logic.tracks[1]!.knobs![0]!.shows(value)]);
+  return { logic, ui, ask, hangUp, count, line, draw: (curve: string) => ask('logic_automate', { name: 'Pad', what: 'Filter Cutoff', curve }) };
+}
+const FOUR = '1 420 Hz ~ 2 2 kHz ~ 3 420 Hz ~ 4 2 kHz', DRAWN = [[1, '420 Hz'], [2, '2.0 kHz'], [3, '420 Hz'], [4, '2.0 kHz']];
+
+test("the plug-in's window opens once for a whole line", async () => {
+  const { logic, count, line, draw, hangUp } = await pad();
+  assert.match(await draw(FOUR), /^The knob "Filter Cutoff" .* moves now/);
+  assert.deepEqual([line(), logic.slots.window, count.opened], [DRAWN, undefined, 1]);
+  assert.match(await draw('9 420 Hz ~ 10 1 kHz'), /moves now/);
+  assert.deepEqual([logic.slots.window, count.opened], [undefined, 2]);
+  await hangUp();
+});
+
+test('a knob may follow its line late, and an old point is seen all the same', async () => {
+  const { logic, ui, line, draw, hangUp } = await pad();
+  await draw('1 420 Hz ~ 3 420 Hz, 4 2 kHz');
+  const old = line(), { playhead } = ui, still = ui.strip!.still!.bind(ui.strip);
+  let jumped = -Infinity, last: Awaited<ReturnType<typeof still>> | undefined;
+  ui.playhead = (...what) => { jumped = logic.clock.now(); return playhead!(...what); };
+  ui.strip!.still = async (...what) => {
+    const now = await still(...what);
+    return last = last && logic.clock.now() - jumped < 1000 ? last : now;
+  };
+  assert.match(await draw('1 420 Hz ~ 4 900 Hz'), /moves already where you want to draw: 0\.42 kHz at 1\.1, 2 kHz at 4\.1\. .* Nothing was drawn/);
+  assert.deepEqual(line(), old);
+  await hangUp();
+});
+
+test("where Logic refuses a step while a plug-in's window is open, that one makes room for it", async () => {
+  for (const where of [{ menu: true }, { playhead: true }] as const) {
+    const { logic, count, line, draw, hangUp } = await pad(where);
+    assert.match(await draw(FOUR), /^The knob "Filter Cutoff" .* moves now/);
+    assert.deepEqual([line(), logic.slots.window, count.refused], [DRAWN, undefined, 1], 'asked once, and remembered');
+    await hangUp();
+  }
+});
+
+test("the person closes the plug-in's window in the middle of a line", async () => {
+  const { logic, ui, count, line, draw, hangUp } = await pad(), { menu } = ui;
+  ui.menu = async (path, seen) => { if (line().length === 1) logic.slots.window = undefined; return menu(path, seen); };
+  assert.match(await draw(FOUR), /window isn't open any more\. 2 of 4 points were asked for, .*Edit > Undo in Logic takes them back/);
+  assert.deepEqual([line().length, logic.slots.window, count.opened], [2, undefined, 1]);
+  await hangUp();
+});
+
 test("Retro Synth's volume goes in the whole steps it has, and nothing else moves with it", async () => {
   const { logic, ask, hangUp } = await together('mcp', { tracks: [{ name: 'Lead', instrument: null, effects: ['Comp'] }] });
   logic.slots.knobsOf.Comp = { missing: 0, knobs: [{ name: 'Output Volume', kind: 'Slider', value: 10, shows: '10', low: 0, high: 84 }] };
