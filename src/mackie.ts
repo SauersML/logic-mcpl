@@ -38,6 +38,8 @@ export const STRIP_BUTTON = { arm: 0x00, solo: 0x08, mute: 0x10, select: 0x18 } 
 export const LIGHT = { save: 0x50, smpte: 0x71, beats: 0x72, anySolo: 0x73 } as const;
 
 const TOUCH = 0x68;
+/** SHIFT, OPTION, CONTROL and CMD. We never hold them, only let go of them. */
+const MODIFIERS = [0x46, 0x47, 0x48, 0x49];
 
 export type Light = 'on' | 'off' | 'blinking';
 
@@ -193,7 +195,18 @@ export class MackieSurface {
 
   /** Announce the desk, as a real one does when it is switched on. */
   hello(): void {
+    this.letGo();
     this.wire.send(say.hello());
+  }
+
+  /**
+   * Take every hand off the desk. For the start too: if we died with a finger
+   * on it, Logic still thinks that finger is there, and a held OPTION would
+   * make the next mute act on all tracks.
+   */
+  letGo(): void {
+    for (const id of MODIFIERS) this.wire.send(bytes(0x90, id, 0));
+    for (let strip = 0; strip <= MASTER; strip++) this.touch(strip, false);
   }
 
   press(button: keyof typeof BUTTON): void {
