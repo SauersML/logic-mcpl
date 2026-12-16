@@ -56,6 +56,21 @@ export class SimList {
     return { notes: notes.filter((one) => !laid.has(one)), controls: controls.filter((one) => !laid.has(one)) };
   }
 
+  /** What is in one region. */
+  private within({ on, it, bar, bars }: Lying): Pick<Strip, 'notes' | 'controls'> {
+    const score = this.scores().find((one) => one === it);
+    if (score) return { notes: on.notes.filter((one) => score.laid?.includes(one)), controls: on.controls.filter((one) => score.laid?.includes(one)) };
+    if (this.audio().some((one) => one === it)) return { notes: [], controls: [] };
+    const { notes, controls } = this.live(on), whole = this.count().bar;
+    const inside = ({ at }: { at: number }) => !on.regions || on.regions.length < 2 || (at >= (bar - 1) * whole && at < (bar - 1 + bars) * whole);
+    return { notes: notes.filter(inside), controls: controls.filter(inside) };
+  }
+
+  /** The selected ones, with what is in them. */
+  isolate(): (Pick<Lying, 'on' | 'it'> & Pick<Strip, 'notes' | 'controls'>)[] {
+    return this.tracks().flatMap((on) => this.lying(on)).filter((one) => this.picked.some((other) => same(other, one))).map((one) => ({ on: one.on, it: one.it, ...this.within(one) }));
+  }
+
   regions(track?: number): Region[] {
     const tracks = this.tracks();
     if (track !== undefined && !tracks[track - 1]) throw new Error(`the tracks area shows no row for track ${track}`);
@@ -93,18 +108,14 @@ export class SimList {
     const nothing: EventList = { list: this.front, region: '', count: 0, rows: [], hidden: [] };
     const there = this.tracks().flatMap((on) => this.lying(on)).filter((one) => this.shown.some((other) => same(other, one)));
     if (this.front !== 'Event' || there.length !== 1) return nothing; // with none or several it shows something else [guess]
-    const [{ on, name, bar, bars, it }] = there as [Lying];
-    if (this.audio().some((one) => one === it)) return nothing; // audio has no events [guess]
-    const whole = this.count().bar;
-    const [from, to] = [(bar - 1) * whole, (bar - 1 + bars) * whole];
-    const inside = ({ at }: { at: number }) => !on.regions || on.regions.length < 2 || (at >= from && at < to);
-    const score = this.scores().find((one) => one === it);
-    const mine = score ? { notes: on.notes.filter((one) => score.laid?.includes(one)), controls: on.controls.filter((one) => score.laid?.includes(one)) } : this.live(on);
+    const [shown] = there as [Lying];
+    if (this.audio().some((one) => one === shown.it)) return nothing; // audio has no events [guess]
+    const { name } = shown, mine = this.within(shown);
     const rows: (EventRow & { tick: number })[] = [
-      ...mine.controls.filter(inside).map(({ at, bytes: [status = 0, number = 0, value = 0] }) => ({
+      ...mine.controls.map(({ at, bytes: [status = 0, number = 0, value = 0] }) => ({
         tick: at, kind: KINDS[status & 0xf0] ?? '?', at: this.place(at), ...((status & 0xf0) === 0xb0 && { channel: 1, number, value }),
       })),
-      ...mine.notes.filter(inside).map(({ at, length, pitch, velocity }) => ({ tick: at, kind: 'Note', at: this.place(at), channel: 1, number: pitch, value: velocity, length: this.parts(length) })),
+      ...mine.notes.map(({ at, length, pitch, velocity }) => ({ tick: at, kind: 'Note', at: this.place(at), channel: 1, number: pitch, value: velocity, length: this.parts(length) })),
     ];
     const seen = rows.filter(({ kind }) => !this.hidden.includes(`${kind}s`) && !(kind === 'Control' && this.hidden.includes('Controller')))
       .sort((a, b) => a.tick - b.tick).map(({ tick: _, ...row }) => row);

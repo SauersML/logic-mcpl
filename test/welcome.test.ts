@@ -20,7 +20,9 @@ test('what a tool brings is no longer called impossible', () => {
   assert.doesNotMatch(without, /bouncing|choosing the sound|menus/);
   assert.match(without, /exporting single tracks/);
   assert.doesNotMatch(without, /removing a track/, 'logic_do has Delete Track');
-  assert.match(welcome((tool) => tool !== 'logic_do'), /taking back a part or removing a track/);
+  assert.match(welcome((tool) => tool !== 'logic_do'), /removing a track of the person's/);
+  assert.doesNotMatch(welcome((tool) => tool !== 'logic_do') + welcome((tool) => tool !== 'logic_remove_part'), /taking back/, 'either of them can do that');
+  assert.match(welcome((tool) => !['logic_do', 'logic_remove_part'].includes(tool)), /taking back a part, removing a track/);
 });
 
 test('without Logic there is no list of what is missing', () => {

@@ -4,6 +4,7 @@
  */
 import { BEND, LIFT, messagesOf, RANGES, STEP } from './curves.js';
 import type { Curve, Note, Part, Point, Shape } from './logic.js';
+import { laneOf } from './midiread.js';
 import type { Message, MidiTrack } from './midiread.js';
 import { byTime, chordName, DRUMS, meter, parsePart, pitchName, ROLL, VELOCITY } from './notes.js';
 
@@ -45,7 +46,7 @@ export function heardIn({ notes, messages }: Pick<MidiTrack, 'notes' | 'messages
   const room = from > 1 && mine.some((n) => n.start < 0) ? 1 : 0;
   /** What a controller was at before is where it begins. */
   const before = new Map<string, Told>();
-  for (const m of messages) if (m.at < start - room * bar) before.set(String(m.bytes[0] === 0xb0 ? m.bytes.slice(0, 2) : m.bytes[0]), { ...m, at: 0, before: true });
+  for (const m of messages) if (m.at < start - room * bar) before.set(laneOf(m), { ...m, at: 0, before: true });
   const during = messages.filter(({ at }) => at >= start - room * bar && at < start + over).map((m) => ({ ...m, at: m.at - start + room * bar }));
   return {
     from: from - room, bars: bars + room, time,

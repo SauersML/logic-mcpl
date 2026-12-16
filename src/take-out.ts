@@ -1,0 +1,80 @@
+/** Takes one whole region off its track, and nothing else. What it was is the caller's to know: here nobody looks at its notes. */
+import { editorInTheWay, sameRegion, sameRegions, theOnlyOne } from './regions.js';
+import { until } from './songs.js';
+import { sameProject } from './tools/add-track.js';
+import { notNowFor } from './tools/place-part.js';
+import { quoted } from './view.js';
+import type { Clock, Front, Region, UiWire } from './wires.js';
+
+const LOGIC = {
+  deselect: ['Edit', 'Select', 'Deselect All'],
+  remove: ['Edit', 'Delete'], // and not Cut, which would take the place of what the person has copied
+};
+/** Guess. */
+const PATIENCE_MS = 5000;
+
+export type Taking = UiWire & Required<Pick<UiWire, 'regions' | 'choose' | 'panes'>>;
+export const canTakeOut = (ui: UiWire | undefined): ui is Taking => !!(ui?.regions && ui.choose && ui.panes);
+
+/**
+ * `busy` tells why Logic must be left alone now. Throws if the region isn't
+ * plainly gone, or if anything else is; the last sentence says what is known
+ * about it then. It presses Delete once, and never again. Automation has to be
+ * hidden by then, or Logic doesn't tell its regions.
+ */
+export async function takeOut(region: Region, { ui, clock }: { ui: Taking; clock: Clock }, home: Front, busy: () => string | undefined, cancelled: AbortSignal): Promise<void> {
+  const it = `the region ${quoted(region.name, 60)} on track ${region.track}`;
+  const here = async (): Promise<Front> => {
+    const front = await ui.front();
+    const why = busy() ?? notNowFor(front) ?? (sameProject(front, home) ? undefined : 'Another project is in front now');
+    if (why) throw new Error(why);
+    return front;
+  };
+  const look = async () => {
+    const front = await here();
+    return { front, regions: await ui.regions(front) };
+  };
+  /** Waits for it. If it doesn't come because somebody has, that is the reason. */
+  const wait = async (is: (regions: Region[]) => boolean, otherwise: string) => {
+    const found = await until(clock, PATIENCE_MS, undefined, async () => {
+      const now = await look();
+      return is(now.regions) ? now : undefined;
+    });
+    if (found) return found;
+    await here();
+    throw new Error(otherwise);
+  };
+  const onlyIt = (regions: Region[]) => {
+    const one = theOnlyOne(regions);
+    return one !== undefined && sameRegion(one, region);
+  };
+  const noEditor = async (front: Front) => {
+    const why = await editorInTheWay(ui, front, 'Delete');
+    if (why) throw new Error(why);
+  };
+
+  let left = `${it[0]!.toUpperCase()}${it.slice(1)} is still there`;
+  try {
+    if (cancelled.aborted) throw new Error('Cancelled');
+    const first = await look();
+    const twins = first.regions.filter((one) => sameRegion(one, region)).length;
+    if (twins !== 1) throw new Error(twins ? `${twins} regions there have the same name and the same bars, and nobody can tell which is which` : `There is no such region any more: ${it}`);
+    await noEditor(first.front);
+    // One that is scrolled out of the window can be selected without anyone seeing it, and would go with it.
+    await ui.menu(LOGIC.deselect, first.front);
+    const free = await wait((regions) => regions.every(({ selected }) => selected === false), "Logic was asked to select nothing, and it can't be seen that it did");
+    await ui.choose(free.front, region);
+    await wait(onlyIt, `Logic was asked to select ${it} and no other, and it can't be seen that it did`);
+    // Everything once more, right before the press.
+    const last = await look();
+    await noEditor(last.front);
+    if (!onlyIt(last.regions) || !sameRegions(last.regions, first.regions)) throw new Error('Somebody has changed something meanwhile');
+    if (cancelled.aborted) throw new Error('Cancelled');
+    left = `Unknown: Edit > Delete was pressed once for ${it}, and it can't be seen what came of it. Look before you try again. Edit > Undo in Logic brings back what is gone`;
+    await ui.menu(LOGIC.remove, last.front);
+    await wait((regions) => sameRegions(regions, first.regions.filter((one) => !sameRegion(one, region))), 'Logic shows something else than all regions but this one');
+  } catch (error) {
+    const why = (error instanceof Error ? error.message : String(error)).replace(/( Nothing was (done|pressed))?\.?$/, '');
+    throw new Error(`${why.replace(/\.$/, '')}. ${left}.`);
+  }
+}

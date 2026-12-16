@@ -6,6 +6,7 @@ import type { Part, Session, Track, Transport } from '../logic.js';
 import { takeTrack } from '../midi-in.js';
 import type { Mixer } from '../mixer.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
+import type { OurTracks } from '../ours.js';
 import { automationAside } from '../panes.js';
 import { playPart, type Played } from '../play.js';
 import type { Tool } from '../server.js';
@@ -16,6 +17,7 @@ import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
 import { notYet, placeScore, scoreOf } from './place-part.js';
 import type { Placing, Score } from './place-part.js';
+import { canRemove } from './remove-part.js';
 import { canShow } from './show.js';
 
 /** A part that ends after this bar is only recorded if the agent has said that it can wait. */
@@ -30,7 +32,7 @@ export type Timed = (bpm: number | undefined) => void;
  * Records a part, played live, onto a new track of its own. It never touches
  * a track that was there before: if another one would record too, nothing starts.
  */
-export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>): Promise<string> {
+export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>, ours?: OurTracks): Promise<string> {
   if (part.notes.length === 0) throw new Error('The part has no notes. Nothing was done.');
   const { ui } = wires;
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. Nothing was done.");
@@ -66,8 +68,13 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const other = othersListening(list.tracks.filter((one) => one !== selected)) ?? withoutHeader(list) ?? notReady(desk.transport);
   if (other) throw empty(other);
   if (cancelled.aborted) throw empty('Cancelled');
-  const take = await desk.record().catch(refused);
+  ours?.taking(track.number);
+  const take = await desk.record().catch((error) => {
+    ours?.wrote(track.number, undefined, []);
+    return refused(error);
+  });
   if (!take.confirmed) {
+    ours?.wrote(track.number, undefined, undefined);
     throw new Error(`Unknown: record was pressed once, but Logic didn't show that it records. No note was played. Look whether it does; ${called} is new and was empty.`);
   }
 
@@ -87,6 +94,9 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
     trouble = reasonOf(error);
   }
   let still = await endTake(desk); // also when we were cancelled
+  const count = part.notes.length === 1 ? '1 note' : `${part.notes.length} notes`;
+  const wrote = played ? `${count} in ${bars(part)}` : begun ? `what was played of ${count}` : undefined;
+  ours?.wrote(track.number, wrote, still ? undefined : await ui.front().then((front) => ui.regions?.(front, track.number)).catch(() => undefined));
   const shaped = begun ? (part.curves ?? []).map(({ shape }) => shape).filter((shape) => shape !== 'pedal') : []; // the pedal is up by now
   // Only once nothing records any more, or it would end up in the take.
   if (begun && !still) for (const bytes of backToRest(part)) wires.keys.send(Uint8Array.from(bytes));
@@ -98,7 +108,6 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const pitches = part.notes.map((note) => note.pitch);
   const [low, high] = [Math.min(...pitches), Math.max(...pitches)];
   const range = low === high ? pitchName(low) : `${pitchName(low)} to ${pitchName(high)}`;
-  const count = part.notes.length === 1 ? '1 note' : `${part.notes.length} notes`;
   const late = played.latestMs > 10 ? ` The latest left ${Math.round(played.latestMs)} ms late, because this computer was busy.` : '';
   const uneven = played.furthest > UNEVEN
     ? ` Logic's time didn't run evenly meanwhile, so notes may be off by up to ${played.furthest} ticks (a quarter has 960). A tempo change in the song does that.` : '';
@@ -221,13 +230,14 @@ export function placePartTool(placing: Placing): Tool {
 }
 
 /** The way back where no window can be used: plays them live. */
-export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>): Tool {
+export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>, ours?: OurTracks): Tool {
   return {
     name: 'logic_write_part',
     description: 'Write notes into the song. Each part gets a new software instrument track of its own, below the selected one; you need no logic_add_track first. '
       + (wires.ui?.strip ? 'Its sound is the one Logic gives new tracks, for drums too, until logic_sound gives it another. '
         : "Its sound is the one Logic gives new tracks. Choosing another isn't possible yet, and drums come out as notes of that sound too, so tell the person. ")
-      + 'Nothing that is there already changes. To correct a part, write all of it again: that makes another track, and the old one goes on playing beside it, so mute it or ask the person to. '
+      + 'Nothing that is there already changes. To correct a part, write all of it again: that makes another track, and the old one goes on playing beside it, so '
+      + (canRemove(wires.ui) ? 'take that one back with logic_remove_part once the new one is there. ' : 'mute it or ask the person to. ')
       + 'The notes are played live while Logic records, always from bar 1, so a part that ends in bar 40 takes as long as 40 bars.\n\n'
       + NOTATION,
     effect: 'edits',
@@ -241,7 +251,7 @@ export function writePartTool(wires: Wires, desk: Desk, session: () => Session, 
       const part = parsePart(text);
       const last = part.from + part.bars - 1;
       if (last > SOON && !canWait) throw new Error(`This would record from bar 1 to the end of bar ${last}${duration(last, part.time, session().tempo)}. If that is fine, call again with canWait: true. Nothing was done.`);
-      return writePart(part, wires, desk, cancelled, saw, timed, mixer);
+      return writePart(part, wires, desk, cancelled, saw, timed, mixer, ours);
     },
   };
 }

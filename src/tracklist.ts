@@ -4,6 +4,7 @@
  * renaming in another project.
  */
 import type { Track, Transport } from './logic.js';
+import type { Did, OurTracks } from './ours.js';
 import type { State } from './state.js';
 import { duration, quoted } from './view.js';
 import type { Clock, Front, UiWire } from './wires.js';
@@ -49,6 +50,7 @@ export class TrackList {
     private readonly state: State,
     private readonly desk: { readonly transport: Transport },
     private readonly clock: Clock,
+    private readonly ours?: OurTracks,
   ) {}
 
   /** Looks once. If the list couldn't be read, or not to its end, this says why, and how old it is. */
@@ -85,10 +87,11 @@ export class TrackList {
     return state === 'stopped' && position === this.tempo?.at ? this.tempo?.bpm : undefined;
   }
 
-  /** Also for a tool that has read the list itself. `ours`: all that is different since the last time is that tool's doing. */
-  saw(front: Front, list: List, ours = false): void {
+  /** Also for a tool that has read the list itself. `ours`: all that is different since the last time is that tool's doing, and `did` is what it did. */
+  saw(front: Front, list: List, ours = false, did?: Did): void {
     this.takeProject(front);
     this.takeTracks(list.tracks, list.all && !endsShut(list) && !list.more, ours);
+    this.ours?.saw(list, ours, did);
     this.readAt = this.clock.now();
     this.latest = list;
   }
