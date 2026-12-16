@@ -185,8 +185,8 @@ async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mix
     const back = await goBack(begun, goTo, line);
     return [
       `The ${what} of ${title} moves now, as a line on the track: ${line.stretches.map((stretch) => stretchText(what, stretch, old, line)).join('; ')}.`,
-      `Logic has shown it so at ${looks} places. ${same ? `Before, it was ${say(old(first!.from))} there` : 'Before, it stood still in each of these stretches'}.`,
       ...line.again?.map((words) => `${words}.`) ?? [],
+      `Logic has shown it so at ${looks} places. ${same ? `Before, it was ${say(old(first!.from))} there` : 'Before, it stood still in each of these stretches'}.`,
       seenTo === undefined ? '' : `We can't see where the song ends, and have looked for older points only up to ${placeText(seenTo, line)}: any that come later are still there.`,
       back,
     ].filter(Boolean).join(' ');

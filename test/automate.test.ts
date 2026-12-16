@@ -176,7 +176,7 @@ test('an open end looks for old points up to the last region', async () => {
 test('the same pattern a second time is no news to the bar lines, but to its corners', async () => {
   const { line, drawn, hangUp } = await studio();
   const pattern = { curve: '13-16 | 0 ~ ~ -inf |' };
-  assert.match(await line(pattern), /\. The pattern of one bar comes 4 times in bars 13-16\.$/);
+  assert.match(await line(pattern), / dB\)\. The pattern of one bar comes 4 times in bars 13-16; one slope over all of them is written as places\. Logic has shown/);
   const { length } = drawn(2);
   assert.match(await line(pattern), /moves already where you want to draw: 0\.0 dB at 13\.1, -∞ dB at 13\.4\. Its old points .*\. Nothing was drawn/);
   assert.equal(drawn(2).length, length);
@@ -284,7 +284,8 @@ test('mistakes are named with their place', () => {
     assert.equal(parseLine('pan', `5 ${text}`).stretches[0]!.points[0]!.value, pan, text);
   }
   assert.deepEqual(parseLine('volume', '1-8 | -6 _ | -6 |').again, []);
-  assert.deepEqual(parseLine('volume', '1-8 | -6 ~ | -12 |').again, ['The pattern of 2 bars comes 4 times in bars 1-8']);
+  assert.deepEqual(parseLine('volume', '1-8 | -6 ~ | -12 |').again, ['The pattern of 2 bars comes 4 times in bars 1-8; one slope over all of them is written as places']);
+  assert.deepEqual(parseLine('pan', '1-2 | L30 R30 |').again, ['The pattern of one bar comes 2 times in bars 1-2']);
   assert.match(said('volume', '5 0, 4 -6, 7 20%'), /^"4 -6" is not after the place before it\n"20%" is not a volume/);
   assert.match(said('volume', '5 0 ~'), /^the last ~ leads nowhere/);
   assert.match(said('volume', '~ 5 0'), /^a ~ needs a place before it/);
