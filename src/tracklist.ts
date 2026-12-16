@@ -6,6 +6,7 @@
 import type { Track, Transport } from './logic.js';
 import type { Did, OurTracks } from './ours.js';
 import type { State } from './state.js';
+import { oddRows } from './tools/add-track.js';
 import { duration, quoted } from './view.js';
 import type { Clock, Front, UiWire } from './wires.js';
 
@@ -75,6 +76,7 @@ export class TrackList {
       const { state, position: at } = this.desk.transport;
       const bpm = state === 'stopped' ? await this.ui.tempo?.(front).catch(() => undefined) : undefined; // not every display mode shows it
       this.tempo = bpm === undefined ? undefined : { bpm, at };
+      if (list.odd?.length) return `${oddRows(list.odd)}. What is said here is about the others.`;
       return list.all ? this.hidden(list) : 'The list of tracks could not be read to its end.';
     } catch (error) {
       return this.old(`Logic's window can't be read (${error instanceof Error ? error.message : String(error)})`);

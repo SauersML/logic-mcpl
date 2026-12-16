@@ -182,6 +182,15 @@ test('while someone types, or a dialog is open, or a take runs, the old list sta
   assert.match((await blind.read())!, /Accessibility isn't allowed.*windows can't be read, .*hasn't been read yet/);
 });
 
+test('a row that cannot be read is named, and the others are there', async () => {
+  const { logic, state, list } = window('Drums', 'Bass', 'Keys');
+  const { tracks } = logic.wires.ui!;
+  logic.wires.ui!.tracks = async (seen) => { const read = await tracks(seen); return { ...read, tracks: read.tracks.filter(({ number }) => number !== 2), all: false, odd: [2] }; };
+  assert.match((await list.read())!, /^Row 2 of Logic's list of tracks, counted from the top, can't be read: Logic words that track's header in a way we don't know\. What is said here is about the others\.$/);
+  assert.deepEqual(state.session.tracks.map(({ number }) => number), [1, 3]);
+  assert.equal(state.session.allTracksSeen, false);
+});
+
 test('half a list is kept as half a list', async () => {
   const { logic, state, list, known } = window('Drums', 'Bass', 'Keys');
   await list.read();

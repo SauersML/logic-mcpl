@@ -162,7 +162,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
     // For replace and onTop. Whoever believes a wrong "Overlap" could lose a region, so this opens only once somebody has compared it with the screen in two modes.
     ...(untried.has('drag') && { drag: async (seen: Front) => (await ask<string | null>({ do: 'drag', seen })) ?? undefined }),
-    // playhead.py: for a part or a line that begins later than bar 1, and for playing from there. runs/goto/goto.py asks the real Logic what its window takes.
+    // playhead.py: for a part or a line that begins later than bar 1, and for playing from there. The numbers in the control bar have been turned by hand in the real Logic, with a script; this way through the server hasn't been tried.
     ...(untried.has('playhead') && { playhead: (seen: Front, bar: number, beat = 1, sixteenth = 1, tick = 1) => ask<'pressed' | 'unknown'>({ do: 'playhead', seen, place: [bar, beat, sixteenth, tick] }, 'unknown') }),
     // logic_locators, which needs `playhead` too. "Left Locator" has worked by hand. Nobody has seen yet whether the desk sets them.
     ...(untried.has('locators') && { locator: (seen: Front, end: 'left' | 'right') => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Navigate', 'Go To', end === 'left' ? 'Left Locator' : 'Right Locator'], seen }, 'unknown') }),

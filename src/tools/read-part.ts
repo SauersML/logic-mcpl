@@ -11,7 +11,7 @@ import { heardIn, home, textOf } from '../print.js';
 import type { Tool } from '../server.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock } from '../wires.js';
-import { LIST_CUT, notNow } from './add-track.js';
+import { notNow, whyCut } from './add-track.js';
 import type { Saw } from './add-track.js';
 
 /** What a live take is off by, in ticks. At 120 bpm that is 6 ms. */
@@ -54,7 +54,7 @@ export function readPartTool(ui: Listing, clock: Clock, session: () => Session, 
       const why = notNow(front);
       if (why) nothing(new Error(why));
       const list = await ui.tracks(front).catch(nothing);
-      if (!list.all) nothing(new Error(LIST_CUT));
+      if (!list.all) nothing(new Error(whyCut(list)));
       saw(front, list, false);
       const meant = await (async () => findTrack({ transport: {}, tracks: list.tracks, allTracksSeen: true }, { number, name }))().catch(nothing);
       const called = `Track ${number} ${quoted(meant.name!, 60)}`;

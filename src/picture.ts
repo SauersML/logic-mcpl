@@ -3,6 +3,7 @@
  * its answer with this, so that an agent learns to read one picture and sees
  * at once what came of its step. logic_look shows the same.
  */
+import { placeOf } from './event-list.js';
 import type { Session, Track } from './logic.js';
 import { pitchName } from './notes.js';
 import { nameOf, panned, quoted, volumeOf } from './view.js';
@@ -109,19 +110,28 @@ function listed<T>(all: T[] | undefined, say: (one: T) => string): string | unde
 
 const bars = (from: number, to: number) => (from === to ? `bar ${from}` : `bars ${from}-${to}`);
 
+/** Logic's words for a place: "1 bar", or within one "130 bars 3 beats" [both measured]. That it says divisions and ticks the same way is a [guess]. */
+const PLACE = /^\s*-?\d+ bars?(?:,? \d+ (?:beat|division|tick)s?)*\s*$/;
+
+const isInside = ([, ...within]: number[]) => within.some((one) => one !== 1);
+
 /**
- * The first and the last bar that a region touches. Logic says "1 bar" and
- * "71 bars", and the second is where the next one could begin [measured]. What
- * it says of a place within a bar, nobody has seen: undefined then.
+ * The first and the last bar that a region touches. The end that Logic says is
+ * where the next one could begin [measured], so "71 bars" means up to bar 70,
+ * and "71 bars 2 beats" up to somewhere in bar 71.
  */
 export function barsOf({ start, end }: Region): { from: number; to: number } | undefined {
-  const [from, next] = [start, end].map((place) => Number(/^\s*(-?\d+) bars?\s*$/.exec(place)?.[1] ?? NaN)) as [number, number];
-  return next > from ? { from, to: next - 1 } : undefined;
+  if (!PLACE.test(start) || !PLACE.test(end)) return undefined;
+  const until = placeOf(end), from = placeOf(start)[0]!, to = until[0]! - (isInside(until) ? 0 : 1);
+  return to >= from ? { from, to } : undefined;
 }
 
+/** In bars, or if it begins or ends within one, from place to place as Logic's display writes them. */
 export function whereIs(region: Region): string {
   const seen = barsOf(region);
-  return seen ? bars(seen.from, seen.to) : `from ${quoted(region.start, 40)} to ${quoted(region.end, 40)}`;
+  if (!seen) return `from ${quoted(region.start, 40)} to ${quoted(region.end, 40)}`;
+  const [start, end] = [placeOf(region.start), placeOf(region.end)];
+  return isInside(start) || isInside(end) ? `from ${start.join(' ')} to ${end.join(' ')}` : bars(seen.from, seen.to);
 }
 
 /** Nobody has seen yet whether Logic tells of rows and regions that are scrolled away. */
@@ -134,10 +144,10 @@ const WIDEST = 64;
 export function mapOf(tracks: Track[], regions: Region[]): string {
   const placed = regions.flatMap((region) => {
     const seen = barsOf(region);
-    return seen && region.track !== undefined ? [{ ...seen, track: region.track }] : [];
+    return seen && region.track !== undefined ? [{ ...region, ...seen, track: region.track }] : [];
   });
   const other = regions.length - placed.length;
-  const rest = other ? `${other === 1 ? 'One region is' : `${other} regions are`} not in the map, because Logic says their place in a way we don't know.` : '';
+  const rest = other ? `${other === 1 ? 'One region is' : `${other} regions are`} not in the map, because Logic says ${other === 1 ? 'its place or its track' : 'their place or their track'} in a way we don't know.` : '';
   if (!placed.length) return [...tracks.map((track) => `${track.number} ${nameOf(track)}`), '', `${rest || 'No regions in sight.'} ${SIGHT}`].join('\n');
   const [first, last] = [Math.min(1, ...placed.map(({ from }) => from)), Math.max(...placed.map(({ to }) => to))];
   let step = 1;
@@ -156,7 +166,7 @@ export function mapOf(tracks: Track[], regions: Region[]): string {
   return [
     `${''.padEnd(margin)}  ${ruler.trimEnd()}`,
     ...rows.map(([name, signs]) => `${name}${' '.repeat(margin - [...name].length)}  ${signs}`),
-    '', `One sign is ${step === 1 ? 'a bar' : `${step} bars`}. A region begins at "[". ${SIGHT}`,
+    '', `One sign is ${step === 1 ? 'a bar' : `${step} bars`}. A region begins at "["${placed.some(({ start, end }) => isInside(placeOf(start)) || isInside(placeOf(end))) ? ', and some begin or end inside a bar' : ''}. ${SIGHT}`,
     ...(rest ? [rest] : []),
   ].join('\n');
 }

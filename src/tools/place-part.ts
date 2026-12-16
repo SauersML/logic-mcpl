@@ -16,7 +16,7 @@ import { MAY_GO_ON } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
 import { isPlaceholder } from '../weave.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
-import { LIST_CUT, notNow, sameProject } from './add-track.js';
+import { notNow, sameProject, whyCut } from './add-track.js';
 import type { Saw } from './add-track.js';
 import { one } from './bounce.js';
 import { fileWindow } from './file-window.js';
@@ -189,7 +189,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     if (why) throw new Error(why);
     if (home && !sameProject(front, home)) throw new Error('Another project is in front now');
     const list = await ui.tracks(front);
-    if (!list.all) throw new Error(home ? "The track list couldn't be read to its end" : LIST_CUT); // once we have begun, nobody should simply try again: the notes could be there twice
+    if (!list.all) throw new Error(home ? "The track list couldn't be read to its end" : whyCut(list)); // once we have begun, nobody should simply try again: the notes could be there twice
     const regions = await ui.regions(front);
     if (regions.some(({ track }) => track === undefined)) throw new Error("Logic doesn't say of every region on which track it lies");
     return { front, list, tracks: list.tracks, regions };

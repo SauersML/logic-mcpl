@@ -173,16 +173,29 @@ test('a picture comes with the words, and the words without it if there is none'
   await hangUp();
 });
 
+test('regions that begin or end inside a bar are on the map', () => {
+  const inside = (name: string, start: string, end: string): Region => ({ name, track: 1, start, end });
+  const map = mapOf([{ number: 1, name: 'A' }], [inside('a', '2 bars 3 beats', '5 bars'), inside('b', '6 bars', '8 bars 4 beats'), inside('c', '10 bars 2 beats', '10 bars 3 beats 2 divisions')]);
+  assert.deepEqual(map.split('\n'), [
+    '       1       9',
+    '1 "A"  .[==.[==.[',
+    '',
+    'One sign is a bar. A region begins at "[", and some begin or end inside a bar. What is scrolled out of Logic\'s window may be missing.',
+  ]);
+  assert.match(pictureOf({ number: 1, name: 'A' }, {}, [inside('a', '2 bars 3 beats', '5 bars'), inside('b', '6 bars', '8 bars'), inside('c', '9 bars', '10 bars 1 fathom')]),
+    /"a" from 2 3 1 1 to 5 1 1 1; "b" bars 6-7; "c" from "9 bars" to "10 bars 1 fathom"/);
+});
+
 test('a long song gets fewer signs, and a place that we cannot read is said', () => {
   const tracks = [{ number: 1, name: 'A' }, { number: 12, name: 'B' }];
-  const map = mapOf(tracks, [region(1, 'a', -1, 131), region(12, 'b', 9, 10), { name: 'odd', track: 12, start: '3 bars 2 beats', end: '5 bars' }]);
+  const map = mapOf(tracks, [region(1, 'a', -1, 131), region(12, 'b', 9, 10), { name: 'odd', track: 12, start: '3 bars 2 fathoms', end: '5 bars' }]);
   assert.deepEqual(map.split('\n'), [
     '        -1      31      63      95      127',
     `1 "A"   [${'='.repeat(32)}`,
     `12 "B"  ..[${'.'.repeat(30)}`,
     '',
     'One sign is 4 bars. A region begins at "[". What is scrolled out of Logic\'s window may be missing.',
-    "One region is not in the map, because Logic says their place in a way we don't know.",
+    "One region is not in the map, because Logic says its place or its track in a way we don't know.",
   ]);
   const many = Array.from({ length: 9 }, (_, i) => region(1, `r${i}`, i + 1, i + 2));
   assert.match(pictureOf({ number: 1, name: 'A' }, {}, many), /"r5" bar 6; and 3 more/);

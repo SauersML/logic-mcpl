@@ -46,11 +46,11 @@ def song(title="Untitled - Tracks", document=None):
 
 
 def header(number, name, stack=None, **switches):
-    """As others have seen it in Logic 13.0: mute, solo and armed are 0 or 1, and `stack` is 1 if it is open."""
+    """As seen in Logic 13.0.1: mute, solo and armed are 0 or 1, and `stack` is 1 if it is open. What is muted or on solo says so in its name, too."""
     boxes = [{"AXRole": "AXCheckBox", "AXDescription": word, "AXValue": switches.get(key, 0)}
              for word, key in (("Mute", "mute"), ("Solo", "solo"), ("Record Enable", "armed"), ("Input Monitoring", "monitor"))]
     arrow = [] if stack is None else [{"AXRole": "AXDisclosureTriangle", "AXValue": stack}]
-    return {"AXRole": "AXLayoutItem", "AXDescription": f"Track {number} “{name}”",
+    return {"AXRole": "AXLayoutItem", "AXDescription": f"Track {number} “{name}”" + "".join(f", {word}" for word in ("mute", "solo") if switches.get(word) == 1),
             "AXChildren": [{"AXRole": "AXRadioButton", "AXDescription": "Has Focus"}, *arrow, *boxes, {"AXRole": "AXTextField", "AXDescription": name}]}
 
 

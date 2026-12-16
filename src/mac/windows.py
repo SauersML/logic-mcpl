@@ -12,10 +12,11 @@ from urllib.parse import unquote, urlparse
 
 TEXT_FIELDS = ("AXTextField", "AXTextArea", "AXComboBox")
 DIALOGS = ("AXDialog", "AXSystemDialog")
-# A track's header is an AXLayoutItem that says 'Track 3 "Bass"', with curly quotes. Its switches are checkboxes, and a
-# stack has a triangle. Others have measured this in Logic 12.3 and 13.0 (MongLong0214/logic-pro-mcp, docs/observations);
-# we haven't yet. In other languages Logic uses other words, and then nothing is found.
-RAIL, HEADER = "Tracks header", re.compile(r"Track (\d+) “(.*)”", re.DOTALL)
+# A track's header is an AXLayoutItem that says 'Track 3 "Bass"', with curly quotes, and once the track is muted or on solo
+# 'Track 3 "Bass", mute' or '…, solo' [measured in 13.0.1]. That both can stand there, and other such words, is a [guess]. The row
+# in the tracks area is called the same. Its switches are checkboxes, and a stack has a triangle: others have measured this in
+# Logic 12.3 and 13.0 (MongLong0214/logic-pro-mcp, docs/observations). In other languages Logic uses other words, and then nothing is found.
+RAIL, HEADER = "Tracks header", re.compile(r"Track (\d+) “(.*)”(?:, [a-z][a-z ]*)*", re.DOTALL)
 SWITCHES = {"Mute": "mute", "Solo": "solo", "Record Enable": "armed"}
 # The button in a header that selects its track and what lies on it. In 13.0.1 it picked track 3 although track 1 had the same name [measured].
 FOCUS = "Has Focus"
@@ -453,7 +454,8 @@ class Windows:
             return "pressed" if self.mac.hand_over(pid, path) else "unknown"
 
     def tracks(self, seen, behind=False):
-        """The headers from the top, as far as nobody types and no window comes or goes. `behind`: also with a dialog open, if it is the one that was seen."""
+        """The headers from the top, as far as nobody types and no window comes or goes. `behind`: also with a dialog open, if it is the one that was seen.
+        `odd` are the rows, counted from 1, whose header isn't worded as expected: they are left out, and then these aren't `all`."""
         get = self.mac.get
         with self.mac.asking():
             pid = self.logic()
@@ -470,17 +472,18 @@ class Windows:
                 return [any(self.mac.same(header, one) for one in chosen) for header in headers]
 
             chosen = selection()
-            found, shut, said = [], [], []
-            for header in headers:
+            found, shut, said, odd = [], [], [], []
+            for i, header in enumerate(headers):
                 if self.keyboard(app).get("typing") is not False or self.mac.window_numbers(pid) != self.steady or self.leaving():
                     break
                 said.append(get(header, "AXDescription"))
                 number_and_name = HEADER.fullmatch(said[-1] or "")
                 if not number_and_name:
-                    raise Unread("a track's header doesn't say its number and name as expected")
+                    odd.append(i + 1)
+                    continue
                 track = {"number": int(number_and_name[1]), "name": number_and_name[2]}
                 if any(chosen):  # In Logic one always is. Otherwise it hasn't told us which.
-                    track["selected"] = chosen[len(found)]
+                    track["selected"] = chosen[i]
                 if self.switches(header, track):
                     shut.append(track["number"])
                 found.append(track)
@@ -490,9 +493,11 @@ class Windows:
                 now = [get(header, "AXDescription") for header in headers]
                 if said != now or chosen != selection() or len(get(rail, "AXChildren") or []) != len(inside):
                     raise Unread("the tracks changed while they were read")
+                if odd and not found:
+                    raise Unread("no track's header says its number and name as expected")
                 if headers and self.may_go_on(pid, rail, headers):
-                    return {"tracks": found, "all": True, "shut": shut, "more": True}
-            return {"tracks": found, "all": len(found) == len(headers), "shut": shut}
+                    return {"tracks": found, "all": not odd, "shut": shut, "more": True, **({"odd": odd} if odd else {})}
+            return {"tracks": found, "all": len(found) == len(headers), "shut": shut, **({"odd": odd} if odd else {})}
 
     def track(self, seen, track):
         """Selects the track with this number and name, by its header. The same answers as menu(), on the same terms; tracks() tells whether it is selected."""

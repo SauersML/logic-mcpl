@@ -496,6 +496,21 @@ class Headers(unittest.TestCase):
             {**off, "number": 3, "name": "Größe\n2", "armed": True},
         ]})
 
+    def test_what_stands_behind_the_name_is_no_part_of_it(self):
+        one, two = header(1, "Drums", mute=1, solo=1), header(2, "Bass, mute", solo=1)
+        self.assertEqual([one["AXDescription"], two["AXDescription"]], ["Track 1 “Drums”, mute, solo", "Track 2 “Bass, mute”, solo"])
+        self.assertEqual([(track["name"], track["mute"], track["solo"]) for track in self.show(one, two)["tracks"]], [("Drums", True, True), ("Bass, mute", False, True)])
+        self.assertEqual(self.windows.track(HOME, {"number": 1, "name": "Drums"}), "pressed")
+
+    def test_one_header_that_cannot_be_read_does_not_hide_the_others(self):
+        odd = {**header(2, "Bass"), "AXDescription": "Track two “Bass”"}
+        read = self.show(header(1, "Drums"), odd, header(3, "Keys", stack=0), selected=2)
+        self.assertEqual([(track["number"], track["name"], track["selected"]) for track in read["tracks"]], [(1, "Drums", False), (3, "Keys", True)])
+        self.assertEqual((read["all"], read["odd"], read["shut"]), (False, [2], [3]))
+        with self.assertRaisesRegex(Refused, "no header of track 2"):
+            self.windows.track(HOME, {"number": 2, "name": "Bass"})
+        self.assertEqual(self.mac.pressed, [])
+
     def test_what_a_solo_hides_is_left_out(self):
         one, two = self.show(header(1, "Drums", solo=1), header(2, "Bass", mute=-1))["tracks"]
         self.assertNotIn("mute", one)
@@ -1210,6 +1225,14 @@ class Song(unittest.TestCase):
             {"name": "Größe, “2” ", "start": "1 bar 3 beats", "end": "9 bars, 2 beats", "track": 3},
             {"name": "", "start": "9 bars", "end": "11 bars", "track": 3},
         ])
+
+    def test_the_regions_of_a_muted_track_belong_to_it(self):
+        lanes = area(("Bass", [region("one", "130 bars 3 beats ", "147 bars ", "MIDI")]), ("Keys", [region("two")]))
+        lanes["AXChildren"][0]["AXChildren"][0]["AXDescription"] += ", mute"
+        self.window(lanes)
+        self.assertEqual(self.windows.regions(HOME), [{"name": "one", "start": "130 bars 3 beats", "end": "147 bars", "track": 1}, {"name": "two", "start": "1 bar", "end": "71 bars", "track": 2}])
+        self.assertEqual([found["name"] for found in self.windows.regions(HOME, 1)], ["one"])
+        self.assertEqual(self.windows.choose(HOME, self.windows.regions(HOME)[0]), "pressed")
 
     def test_which_regions_are_selected(self):
         self.window(area(("Bass", [{**region("one"), "AXSelected": True}, {**region("two"), "AXSelected": False}, region("three")])))
