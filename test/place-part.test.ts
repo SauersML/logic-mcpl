@@ -373,6 +373,20 @@ test('someone who moves a region meanwhile stops us, and is told where the notes
   await hangUp();
 });
 
+test('a window that stands beside our folder, or far below it, gets there by the folder above both', async () => {
+  for (const [folder, ...offers] of [
+    ['/Music/Logic/other stems'],
+    ['/Music/Logic/songs/of/mine'],
+    ['/Music/Logic/logic-mcpl parts/deep'],
+    ['/Music/Logic/other stems', '/Users/someone/Logic'], // two are called Logic, so the way goes one higher
+  ] as const) {
+    const { write, hangUp, logic, scores } = await studio(undefined, (logic) => { Object.assign(logic.imports, { folder, offers }); });
+    assert.match(await write(), /^6 notes/, folder);
+    assert.deepEqual([logic.imports.folder, scores().length], ['/Music/Logic/logic-mcpl parts', 2], folder);
+    await hangUp();
+  }
+});
+
 test('a window that stands elsewhere is closed again, and the song is as it was', async () => {
   const { write, hangUp, logic, names, scores } = await studio(undefined, (logic) => { logic.imports.folder = '/Users/someone/Desktop'; });
   assert.equal(await write(), 'The file can\'t be chosen in Logic\'s import window: The window doesn\'t show the folder "logic-mcpl parts". The window is closed again. Nothing has changed in the song.');

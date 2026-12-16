@@ -125,6 +125,13 @@ test('the window goes to the folder of the files if it offers it, and is closed 
   assert.match(await near.add(), /^Added all 8 files/);
   await near.hangUp();
 
+  // It isn't offered, but a folder above both is, as after stems that came from somewhere else.
+  const beside = await studio();
+  beside.imports.folder = '/Music/Logic/other stems';
+  assert.match(await beside.add(), /^Added all 8 files/);
+  assert.equal(beside.imports.folder, FOLDER);
+  await beside.hangUp();
+
   const far = await studio();
   far.imports.folder = '/Users/someone/Desktop';
   const said = await far.add();
