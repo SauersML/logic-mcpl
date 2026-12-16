@@ -285,13 +285,39 @@ test('if the person starts playback or a take while we read the list, nothing is
 test('more tracks than strips, or an order that proves nothing: it says so and leaves all as it is', async () => {
   const many = await studio(Array.from({ length: 9 }, (_, i) => `Track ${i + 1}`));
   await assert.rejects(many.clock.finish(many.set(1, { mute: true })), /There are 9 tracks, and so far .* up to 8\. Nothing was done/);
-  const alike = await studio(Array<string>(8).fill('Deluxe Classic')); // no output in view behind them
-  await assert.rejects(alike.clock.finish(alike.set(5, { mute: true })), /Select the track in Logic and ask again. Nothing was done/);
-  assert.deepEqual([many.pushed, alike.pushed], [[], []]);
-  alike.logic.select(alike.logic.tracks[4]!);
-  await alike.clock.pass(3000);
-  assert.equal(await alike.clock.finish(alike.set(5, { mute: true })), 'Track 5 "Deluxe Classic": muted.');
-  assert.deepEqual(alike.logic.tracks.map((track) => track.mute), [false, false, false, false, true, false, false, false]);
+  // Seven tracks, but the desk shows a strip too few for that, as if two of them shared one.
+  const { logic, clock, set, pushed } = await studio(Array<string>(6).fill('Deluxe Classic'));
+  const read = logic.wires.ui!.tracks.bind(logic.wires.ui);
+  logic.wires.ui!.tracks = async (seen) => {
+    const { tracks, all } = await read(seen);
+    return { tracks: [...tracks, { ...tracks[0]!, number: 7, selected: false }], all };
+  };
+  await assert.rejects(clock.finish(set(5, { mute: true })), /Select the track in Logic and ask again. Nothing was done/);
+  assert.deepEqual([many.pushed, pushed], [[], []]);
+  logic.select(logic.tracks[4]!);
+  await clock.pass(3000);
+  assert.equal(await clock.finish(set(5, { mute: true })), 'Track 5 "Deluxe Classic": muted.');
+  assert.deepEqual(logic.tracks.map((track) => track.mute), [false, false, false, false, true, false]);
+});
+
+test('the Master is never moved instead of a track with a similar name', async () => {
+  for (const selected of [0, 2, 4]) {
+    const { logic, clock, set } = await studio(['Keys 2', 'Keys 2', 'Keys 2', 'Stereo Outro', 'Master Keys']);
+    logic.select(logic.tracks[selected]!);
+    await clock.pass(3000);
+    assert.match(await clock.finish(set(5, { volumeDb: -14 })), /^Track 5 "Master Keys": volume -14\.0 dB/);
+    assert.deepEqual([...logic.tracks, logic.stereoOut, logic.master].map(({ volumeDb }) => Math.round(volumeDb)), [0, 0, 0, 0, -14, 0, 0]);
+  }
+});
+
+test('of eight tracks with one name, each can be set, whichever is selected', async () => {
+  for (const [wanted, selected] of [[8, 1], [5, 1], [1, 8], [8, 8]] as const) {
+    const { logic, clock, set } = await studio(Array<string>(8).fill('Deluxe Classic')); // no output in view behind them
+    logic.select(logic.tracks[selected - 1]!);
+    await clock.pass(3000);
+    assert.equal(await clock.finish(set(wanted, { mute: true })), `Track ${wanted} "Deluxe Classic": muted.`);
+    assert.deepEqual(logic.tracks.flatMap((track, i) => (track.mute ? [i + 1] : [])), [wanted]);
+  }
 });
 
 test('with another track soloed nobody can see what is muted, and with a dialog nothing at all', async () => {

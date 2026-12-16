@@ -53,7 +53,9 @@ export function numbersOf(strips: SeenStrip[], tracks: Track[], fromFirst: boole
     if (pin.alone || (right && agree(pins[i - 1], pin))) certain[pin.strip] = pin.number;
     if (right && next) for (let k = 1; k < next.strip - pin.strip; k++) certain[pin.strip + k] = pin.number + k;
   }
-  return certain;
+  // A track called "Master" could be the Master itself. Only the light tells them apart.
+  const lit = pins.find((pin) => pin.alone)?.strip;
+  return certain.map((number, i) => (i !== lit && OUTPUT.test(strips[i]!.label.trim()) ? undefined : number));
 }
 
 function findPins(strips: SeenStrip[], tracks: Track[], fromFirst: boolean): Pin[] {
@@ -67,7 +69,11 @@ function findPins(strips: SeenStrip[], tracks: Track[], fromFirst: boolean): Pin
     // An output, or a track that isn't in the list. The count agrees only for the first output.
     else if (!tracks.some((track) => fits(strip.label, track.name))) pins.push({ strip: i, number: behindLast });
   }
-  return pins;
+  // With as many tracks as strips there is no output in view. But what comes after the last strip comes after the last track.
+  if (fromFirst && strips.length === behindLast - 1) pins.push({ strip: strips.length, number: behindLast });
+  // No track has two strips. Where one seems to, at least one of them is something else.
+  const claims = (number: number) => pins.filter((pin) => pin.number === number).length;
+  return pins.filter((pin) => pin.alone || pin.number === behindLast || claims(pin.number) === 1);
 }
 
 function couldBe(strip: SeenStrip, track: Track): boolean {
@@ -77,15 +83,20 @@ function couldBe(strip: SeenStrip, track: Track): boolean {
 
 /** Spelled as the desk's 7-bit letters do it: "ä" becomes "ae" (manual). */
 const SPELLED: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', ø: 'oe', œ: 'oe', ß: 'ss' };
+/** The outputs, as the desk writes them (seen in Logic 12 and 13), and as they are called. */
+const [OUTPUT, OUTPUT_NAME] = [/^(master|st ?out)$/i, /^(master|st out|stereo out)$/i];
 
 /**
  * Whether these letters can stand for that name. How Logic shortens a name is
  * not known. In all we have seen, the letters stand in the name in the same
  * order: "TrckNm" for "My very long track name". Where we can't say, they can.
+ * But "Master" is not taken for "Master Keys": it would be the main volume that
+ * we turn down.
  */
 export function fits(label: string, name: string | undefined): boolean {
   if (!label) return false;
   if (name === undefined) return true;
+  if (OUTPUT.test(label.trim())) return OUTPUT_NAME.test(name.trim());
   const letters = name.normalize('NFC').toLowerCase().replace(/[äöüøœß]/g, (letter) => SPELLED[letter]!).normalize('NFD').replace(/\p{M}/gu, '');
   if (/[^\x20-\x7e]/.test(letters)) return true;
   let from = 0;
