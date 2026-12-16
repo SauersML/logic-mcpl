@@ -9,8 +9,8 @@ interface Asked { track: number; name: string; select?: true; volumeDb?: number;
 /** Says what Logic shows now. Throws if that isn't what was asked for. */
 type Step = [what: string, set: () => Promise<string>];
 
-/** `tell` gets what Logic has confirmed, as facts about the track. */
-export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { number: number }) => void = () => {}): Tool {
+/** `tell` gets what Logic has confirmed, as facts about the track. `moves`: what follows a line on it, as far as we know. */
+export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { number: number }) => void = () => {}, moves: (track: number) => Track['moves'] = () => []): Tool {
   return {
     name: 'logic_set_track',
     description: "Set one track's volume, pan, mute or solo, or select it, several at once if you like. Takes a few seconds for each. "
@@ -45,10 +45,15 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
           throw new Error(`${done}${whyOf(error).replace(/\.?$/, '.')} ${done ? `Not set: ${left}.` : 'Nothing was done.'}`);
         }
       }
-      return `${which}: ${said.join(', ')}.`;
+      const back = (moves(asked.track) ?? []).filter((what) => (what === 'volume' ? asked.volumeDb : asked.pan) !== undefined);
+      return `${which}: ${said.join(', ')}.${back.length ? ` But ${goesBack(back.join(' and '))}` : ''}`;
     },
   };
 }
+
+/** Nobody would hear the change, and look for the mistake somewhere else. */
+const goesBack = (what: string) => `logic_automate has drawn a line for its ${what}: when the song plays, that counts, and not what was set now. `
+  + "Old points can't be taken out from here yet. The person can, in Logic's Mix menu, or by hand on the track.";
 
 /** Something was sent, and it isn't, or may not be, as asked. */
 class Unsure extends Error {}
