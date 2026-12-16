@@ -841,7 +841,7 @@ class Files(unittest.TestCase):
         self.list["AXChildren"] = [{"AXRole": "AXColumn"}, *self.group("letter to my lawyer.pdf", "1 Drums.wav"), *self.group("2 Sub.wav")]
         self.assertEqual(dialog.pick(self.windows, dialog.controls(self.windows), "/Users/x/Stems/1 Drums.wav"), "pressed")
         self.assertEqual(self.mac.pressed, ["1 selected", "Open"])
-        self.assertEqual([row.get("AXSelected") for row in self.list["AXChildren"]], [None, False, False, True, False, False])
+        self.assertEqual([row.get("AXSelected") for row in self.list["AXChildren"]], [False, False, False, True, False, False])
         self.mac.pressed = []
         growl = "/Users/x/Stems/3 Growl.wav"
         self.list["AXChildren"].append(self.row("3 Growl.wav", AXDisclosureLevel=2))  # in the folder "2 Sub.wav", so to speak

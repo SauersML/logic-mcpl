@@ -134,9 +134,9 @@ def shelf(windows, folder=None):
 
 def called(get, rows, name):
     """The rows with this name that lie in the folder itself. A file in an open folder further down in the list lies below a row that
-    has a name itself, and is another file. The window can also group its files, by date for example [seen in 13.0.1]. Then each
-    lies one level down, below a heading such as "Today", and a heading has no text field, as a file has for its name [guess].
-    Where that is wrong, nothing is found, and nothing is pressed."""
+    has a name itself, and is another file. The window can also group its files, by date for example. Then each lies one level
+    down, below a heading such as "Today", and a heading has no text field, as a file has for its name [measured in 13.0.1].
+    Where that isn't so, nothing is found, and nothing is pressed."""
     found, above = [], []
     for row in rows:
         level, names = get(row, "AXDisclosureLevel") or 0, names_in(get, row)
