@@ -16,6 +16,8 @@ export interface Turning<S extends Stand> {
   step?: number;
   /** Turns it, and says how it stands then: undefined if Logic didn't say. Rejects if nothing was moved. */
   turn(place: number): Promise<S | undefined>;
+  /** Why it may not be moved now, asked before each turn. From then on it stays where it is, and isn't put back either. */
+  halt?(): string | undefined;
 }
 
 export interface Fulfilled<S> {
@@ -27,6 +29,8 @@ export interface Fulfilled<S> {
   back?: true;
   /** Logic didn't answer a move, so where the knob is now is unknown. */
   unknown?: true;
+  /** Why it was left on its way, at `after`. */
+  halted?: string;
   /** Words that Logic showed on the way. */
   saw: string[];
 }
@@ -43,13 +47,17 @@ const DULL = 10;
  * knob goes to the closest number there is; for a wish in words, which has no
  * closest one, it goes back to where it was.
  */
-export async function fulfil<S extends Stand>({ now: before, step: steps, turn }: Turning<S>, wish: string, cancelled?: AbortSignal): Promise<Fulfilled<S>> {
+export async function fulfil<S extends Stand>({ now: before, step: steps, turn, halt }: Turning<S>, wish: string, cancelled?: AbortSignal): Promise<Fulfilled<S>> {
   const saw: string[] = [];
   if (fits(before.shows, wish)) return { before, after: before, done: true, saw };
   let after: S | undefined = before;
   let begun = false;
-  /** False: Logic said nothing, or the knob is out of reach by now, as when someone closes the window. */
+  let halted: string | undefined;
+  /** False: Logic said nothing, or the knob is out of reach by now, as when someone closes the window, or it may not be moved any more. */
   const move = async (place: number): Promise<boolean> => {
+    halted = halt?.();
+    if (halted && !begun) throw new Error(halted);
+    if (halted) return false;
     try {
       after = await turn(place);
       begun = true;
@@ -60,7 +68,7 @@ export async function fulfil<S extends Stand>({ now: before, step: steps, turn }
     if (after && !saw.includes(after.shows)) saw.push(after.shows);
     return after !== undefined;
   };
-  const lost = (): Fulfilled<S> => ({ before, after, done: false, unknown: true, saw });
+  const lost = (): Fulfilled<S> => ({ before, after, done: false, ...halted ? { halted } : { unknown: true }, saw });
   const granted = (): Fulfilled<S> => ({ before, after, done: true, saw });
   const back = async (): Promise<Fulfilled<S>> => (await move(before.place) && after?.shows === before.shows ? { before, after, done: false, back: true, saw } : lost());
   const done = () => after !== undefined && fits(after.shows, wish);

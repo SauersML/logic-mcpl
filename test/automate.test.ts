@@ -38,6 +38,17 @@ test('a climb, and the line meets the old one at both ends', async () => {
   await hangUp();
 });
 
+test('a line leaves the song unsaved, and a call that draws nothing doesn\'t', async () => {
+  const { line, hangUp, logic } = await studio();
+  assert.equal(logic.songs.edited, false);
+  assert.match(await line(), /^The volume of track 2 "Bass" moves now/);
+  assert.equal(logic.songs.edited, true);
+  logic.songs.edited = false; // the person saves
+  assert.match(await line(), /moves like that already.* Nothing was drawn/);
+  assert.equal(logic.songs.edited, false);
+  await hangUp();
+});
+
 test('the answer ends with the picture of the track', async () => {
   const { whole, hangUp } = await studio();
   assert.match(await whole({ curve: '13 0 ~ 17 -inf' }), /there\.\n\nTrack 2 "Bass"[^\n]*\n(?:  .*\n)*  lines: volume in bars 13-17, -∞ dB to 0\.0 dB\n/);
