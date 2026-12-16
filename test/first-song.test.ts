@@ -16,21 +16,21 @@ const DRUMS = `
  * tools, as any client has them. What it can't do yet stands where it belongs.
  */
 test('the first song', async () => {
-  const { logic, ask, heard, hangUp } = await together('mcpl', { tracks: ['Humming'], tempo: 100 });
+  const { logic, ask, heard, hangUp } = await together('mcpl', { tracks: ['Humming', 'Guitar'], tempo: 100 });
 
   // It looks around first.
-  assert.match(await ask('logic_session'), /■ Stopped[^]*\n1 +"Humming"/);
+  assert.match(await ask('logic_session'), /■ Stopped[^]*\n1 +"Humming"[^]*\n2 +"Guitar"/);
 
-  // A bass, then drums. Each gets a track of its own, below the last one.
-  assert.match(await ask('logic_write_part', { part: BASS }), /^Played 40 notes, E1 to A1, into bars 1-8 of the new track 2 "Inst 2", at 100 bpm\./);
-  assert.match(await ask('logic_write_part', { part: DRUMS }), /^Played 104 notes, C1 to F#1, into bars 1-8 of the new track 3 "Inst 3", at 100 bpm\./);
+  // A bass, then drums. Each gets a track of its own, below the last one, and the guitar moves down.
+  assert.match(await ask('logic_write_part', { part: BASS }), /^Played 40 notes, E1 to A1, into bars 1-8 of the new track 2 "Inst 3", at 100 bpm\./);
+  assert.match(await ask('logic_write_part', { part: DRUMS }), /^Played 104 notes, C1 to F#1, into bars 1-8 of the new track 3 "Inst 4", at 100 bpm\./);
   assert.deepEqual(heard(), []); // it knows what it did itself
 
   // Not yet: choosing the instruments. The answers say so, and the person picks them.
   // Not yet: levels and pans.
 
   // "Have a listen."
-  assert.match(await ask('logic_session'), /■ Stopped at 9 [^]*\n1 +"Humming"[^]*\n2 +"Inst 2"[^]*\n3 +"Inst 3"/);
+  assert.match(await ask('logic_session'), /■ Stopped at 9 [^]*\n1 +"Humming"[^]*\n2 +"Inst 3"[^]*\n3 +"Inst 4"[^]*\n4 +"Guitar"/);
   assert.equal(await ask('logic_transport', { action: 'to start' }), 'At bar 1.');
   assert.equal(await ask('logic_transport', { action: 'play' }), 'Playing.');
   await logic.clock.pass(8 * 4 * 600);
@@ -43,9 +43,9 @@ test('the first song', async () => {
   // Not yet: the bounce.
   await hangUp();
 
-  // What is in the song now: every note where it was written, and nothing on the person's track.
-  const [humming, bass, drums] = logic.tracks;
-  assert.equal(humming!.notes.length, 0);
+  // What is in the song now: every note where it was written, and nothing on the person's tracks.
+  const [humming, bass, drums, guitar] = logic.tracks;
+  assert.deepEqual([humming!.notes.length, guitar!.notes.length], [0, 0]);
   for (const [track, part] of [[bass, BASS], [drums, DRUMS]] as const) {
     const inOrder = (notes: { at: number; pitch: number }[]) => notes.sort((a, b) => a.pitch - b.pitch || a.at - b.at);
     const written = inOrder(parsePart(part).notes.map(({ start, pitch }) => ({ at: start, pitch })));

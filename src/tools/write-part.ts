@@ -5,6 +5,7 @@ import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
+import type { Saw } from './add-track.js';
 
 /**
  * What recording needs from the control surface. A call rejects if it pressed
@@ -32,7 +33,7 @@ const SOON = 24;
  * Records a part, played live, onto a new track of its own. It never touches
  * a track that was there before: if another one would record too, nothing starts.
  */
-export async function writePart(part: Part, wires: Wires, deck: Deck, cancelled: AbortSignal): Promise<string> {
+export async function writePart(part: Part, wires: Wires, deck: Deck, cancelled: AbortSignal, saw?: Saw): Promise<string> {
   if (part.notes.length === 0) throw new Error('The part has no notes. Nothing was done.');
   const { ui } = wires;
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. Nothing was done.");
@@ -45,7 +46,7 @@ export async function writePart(part: Part, wires: Wires, deck: Deck, cancelled:
   const listening = othersListening(tracks) ?? withoutHeader(tracks);
   if (listening) throw new Error(`${listening}. Nothing was done.`);
 
-  const added = await addTrack(wires, cancelled);
+  const added = await addTrack(wires, cancelled, saw);
   if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No note was played. Look at the track list before you try again, or there may be two.`);
   const { track } = added;
   const called = `track ${track.number}${track.name === undefined ? '' : ` ${quoted(track.name, 60)}`}`;
@@ -152,7 +153,7 @@ function bars({ from, bars: count }: Part): string {
   return count === 1 ? `bar ${from}` : `bars ${from}-${from + count - 1}`;
 }
 
-export function writePartTool(wires: Wires, deck: Deck, session: () => Session): Tool {
+export function writePartTool(wires: Wires, deck: Deck, session: () => Session, saw?: Saw): Tool {
   return {
     name: 'logic_write_part',
     description: 'Write notes into the song: they are recorded, played live, onto a new software instrument track below the selected one. '
@@ -170,7 +171,7 @@ export function writePartTool(wires: Wires, deck: Deck, session: () => Session):
       const part = parsePart(text);
       const last = part.from + part.bars - 1;
       if (last > SOON && !canWait) throw new Error(`This would record from bar 1 to the end of bar ${last}${duration(last, part.time, session().tempo)}. If that is fine, call again with canWait: true. Nothing was done.`);
-      return writePart(part, wires, deck, cancelled);
+      return writePart(part, wires, deck, cancelled, saw);
     },
   };
 }
