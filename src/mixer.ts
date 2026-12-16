@@ -20,7 +20,7 @@ import type { Heard, MackieSurface, Strip } from './mackie.js';
 import { likelyStrip, numbersOf } from './strips.js';
 import { notNow } from './tools/add-track.js';
 import { findTrack } from './view.js';
-import type { Clock, UiWire } from './wires.js';
+import type { Clock, Front, UiWire } from './wires.js';
 
 /** Logic writes "Volume" over the names for 2 s (seen in Logic 13); how long is a setting (manual). */
 const SETTLE_MS = 5000;
@@ -39,6 +39,8 @@ const SAME = 0.01;
 const RESTING_MS = 500;
 /** Guess. After this long, Logic won't act any more on a push it hasn't answered. */
 const LATE_MS = 10_000;
+/** Guess. How often we look whether a track is selected now, after its header was pressed. */
+const SELECTED_MS = 300;
 /** How often we push for one value. */
 const PUSHES = 5;
 /** The most clicks of a knob that fit into one message. */
@@ -214,17 +216,24 @@ export class Mixer {
   }
 
   /**
-   * Makes this the one selected track. Letters of its own are enough to try it: a wrong selection changes no sound, and
-   * Logic's list says afterwards which track it is. `after` is what the list says then. Never tried a second time, and not
-   * at all if somebody selects a track while we are still looking for this one.
+   * Makes this the one selected track, by the button in its header: the header has its number, so twins are told apart, and it
+   * doesn't matter which strip is whose. If nothing could be pressed there, the desk tries. For that, letters of its own are
+   * enough: a wrong selection changes no sound, and Logic's list says afterwards which track it is. `after` is what the list
+   * says then. Never pressed a second time, and the desk doesn't press at all if somebody selects a track while we are still
+   * looking for this one.
    */
   select(which: Which): Promise<Change<Track>> {
     return this.desk.alone(async () => {
       this.ready('select');
-      const { tracks } = await this.list();
+      const { tracks, seen } = await this.list();
       const wanted = findTrack({ transport: {}, tracks, allTracksSeen: true }, which);
       const before = theSelected(tracks);
       if (before === wanted) return { before, after: before, confirmed: true };
+      this.ready('select'); // reading the list took a while
+      if (which.cancelled?.aborted) throw refused('Cancelled');
+      const { number, name } = wanted;
+      const pressed = name === undefined ? undefined : await this.ui?.track?.(seen, { number, name }).catch(() => undefined);
+      if (pressed) return this.selected(wanted, before, await this.onceSelected(before));
 
       const others = (now: Track[]) => theSelected(now)?.number !== before?.number;
       const { strip, tracks: now } = await this.seek(which, Math.ceil(tracks.at(-1)!.number / STRIPS) + 1, others);
@@ -237,11 +246,28 @@ export class Mixer {
       if (which.cancelled?.aborted) throw refused('Cancelled');
       this.surface.pressStrip('select', strip);
       await this.settled(() => this.strips().every(({ selected }, i) => selected === (i === strip)));
-      const after = await this.list().then((list) => theSelected(list.tracks), () => undefined);
-      const confirmed = after?.number === wanted.number && after.name === wanted.name;
-      if (!confirmed) this.late.set('select', this.clock.now() + LATE_MS);
-      return { before, after, confirmed };
+      return this.selected(wanted, before, await this.nowSelected());
     });
+  }
+
+  private selected(wanted: Track, before: Track | undefined, after: Track | undefined): Change<Track> {
+    const confirmed = after?.number === wanted.number && after.name === wanted.name;
+    if (!confirmed) this.late.set('select', this.clock.now() + LATE_MS);
+    return { before, after, confirmed };
+  }
+
+  /** What Logic's list says. Undefined if it can't be read, or if it isn't one track. */
+  private nowSelected(): Promise<Track | undefined> {
+    return this.list().then(({ tracks }) => theSelected(tracks), () => undefined);
+  }
+
+  /** The same, once it is another track than before, or after a few seconds. */
+  private async onceSelected(before: Track | undefined): Promise<Track | undefined> {
+    for (const end = this.clock.now() + SETTLE_MS; ;) {
+      await this.desk.until(() => false, SELECTED_MS);
+      const now = await this.nowSelected();
+      if ((now && now.number !== before?.number) || this.clock.now() >= end) return now;
+    }
   }
 
   /**
@@ -360,14 +386,14 @@ export class Mixer {
     return this.stirs === stirs && this.surface.layout !== undefined ? say(this.strips(), whole) : undefined;
   }
 
-  private async list(): Promise<List> {
+  private async list(): Promise<List & { seen: Front }> {
     if (!this.ui) throw refused("macOS Accessibility isn't allowed for this program, and without the track list the desk can't tell the tracks apart");
     const seen = await this.ui.front();
     const why = notNow(seen);
     if (why) throw refused(why);
     const list = await this.ui.tracks(seen);
     if (!list.all) throw refused("The track list couldn't be read to its end");
-    return list;
+    return { ...list, seen };
   }
 
   /** Throws unless it is safe to push, and the desk is on its page of names, volumes and pans. */

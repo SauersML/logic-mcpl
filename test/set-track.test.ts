@@ -51,6 +51,9 @@ async function studio(tracks: SimOptions['tracks'] = BAND, wire = (surface: Midi
   return { logic, clock, surface, mixer, set, cancel, pushed, says: (...bytes: number[]) => says(Uint8Array.from(bytes)) };
 }
 
+/** The headers can't be pressed, so that the desk has to find the track. */
+const byDesk = (logic: SimLogic) => { delete logic.wires.ui!.track; };
+
 const looks = ({ name, volumeDb, pan, mute, solo }: Strip) => ({ name, volumeDb, pan, mute, solo });
 const NEW = { volumeDb: 0, pan: 0, mute: false, solo: false };
 
@@ -349,6 +352,7 @@ const [LEFT, RIGHT] = ['902e7f', '902f7f'];
 test('if the kit takes the selection to a drum of its own, the desk is at another bank, and select brings track 8 back', async () => {
   for (const closed of [false, true]) {
     const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES.map((name) => ({ name, noHeader: closed }))]);
+    byDesk(logic);
     if (closed) closedStacks(logic, [8]);
     logic.select(logic.tracks[9]!);
     await clock.pass(3000);
@@ -362,9 +366,34 @@ test('if the kit takes the selection to a drum of its own, the desk is at anothe
   }
 });
 
+test('select goes by the number in the header: twins, a second bank and a shared strip are no trouble, and the desk stays still', async () => {
+  // As in the song that had seven tracks "Deluxe Classic": Logic gives both tracks "GM Device 1" one strip [measured].
+  const { logic, clock, set, pushed } = await studio([{ name: 'GM Device 1', kind: 'external' }, ...Array<string>(7).fill('Deluxe Classic'), 'Flute', 'Flute']);
+  logic.tracks.push({ ...logic.tracks[0]!, shares: logic.tracks[0] });
+  for (const number of [3, 8, 2, 10, 9, 11, 1]) {
+    const { name } = logic.tracks[number - 1]!;
+    assert.equal(await clock.finish(set(number, { select: true })), `Track ${number} "${name}": selected.`);
+    assert.equal(logic.selected, logic.tracks[number - 1]);
+  }
+  assert.equal(await clock.finish(set(1, { select: true })), 'Track 1 "GM Device 1": selected already.');
+  assert.deepEqual(pushed, []);
+  assert.match(String(await clock.finish(set(5, { select: true, volumeDb: -9 }))), /^Track 5 "Deluxe Classic": selected, volume -9\.0 dB/);
+  assert.deepEqual(logic.tracks.map(({ volumeDb }) => volumeDb), [0, 0, 0, 0, -9, 0, 0, 0, 0, 0, 0]);
+});
+
+test('a header that was pressed for nothing is not pressed again, and the desk doesn\'t press either', async () => {
+  const { logic, clock, set, pushed } = await studio(TWINS);
+  let presses = 0;
+  logic.wires.ui!.track = async () => { presses++; return 'unknown'; };
+  await assert.rejects(clock.finish(set(3, { select: true, mute: true })), /^Error: Track 1 "Kick" is the selected one now, not this one\..* Not tried: mute\.$/);
+  await assert.rejects(clock.finish(set(3, { select: true })), /hasn't answered our last push on select.*Nothing was done/);
+  assert.deepEqual([presses, pushed, mutedOf(logic)], [1, [], []]);
+});
+
 test('select finds a track three banks away, and does nothing if it is selected already', async () => {
   const song = [...PORCH, ...PIECES, ...PORCH, 'Violin', 'Cello', 'Harp', 'Flute', 'Oboe', 'Horn'];
   const { logic, clock, set, pushed } = await studio(song);
+  byDesk(logic);
   assert.equal(await clock.finish(set(28, { select: true })), 'Track 28 "Flute": selected.');
   assert.equal(logic.selected, logic.tracks[27]);
   assert.deepEqual(pushed.filter((message) => message === RIGHT).length, 3);
@@ -373,12 +402,14 @@ test('select finds a track three banks away, and does nothing if it is selected 
   assert.equal(pushed.length, before);
   // Two banks that look the same: then nobody can tell whether there is another one.
   const wall = await studio([...Array<string>(24).fill('Deluxe Classic'), 'Flute']);
+  byDesk(wall.logic);
   await assert.rejects(wall.clock.finish(wall.set(25, { select: true })), /Select it in Logic by hand. Nothing was done/);
 });
 
-test('of twins none is tried, and the desk goes back to where it was', async () => {
+test('without the headers, of twins none is tried, and the desk goes back to where it was', async () => {
   for (const selected of [1, 12]) {
     const { logic, clock, surface, set, pushed } = await studio([...PORCH, ...PIECES, ...PORCH]);
+    byDesk(logic);
     logic.select(logic.tracks[selected - 1]!);
     await clock.pass(3000);
     const labels = () => Array.from({ length: 8 }, (_, i) => surface.strip(i).label);
@@ -392,6 +423,7 @@ test('of twins none is tried, and the desk goes back to where it was', async () 
 
 test('if select hits a double that the list does not have, it says so, and nothing else is done', async () => {
   const { logic, clock, set } = await studio([...PORCH, ...PORCH.map((name) => ({ name, noHeader: true }))]);
+  byDesk(logic);
   closedStacks(logic, [8]);
   logic.select(logic.tracks[9]!);
   await clock.pass(3000);
@@ -404,6 +436,7 @@ test('the person wins: a track they select during our search or after our press 
   for (const clicked of [1, 3, 12]) {
     for (let wait = 40 * clicked; wait <= 6500; wait += 230) {
       const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES]);
+      byDesk(logic);
       logic.select(logic.tracks[9]!);
       await clock.pass(3000);
       let pressed: boolean | undefined;
@@ -439,6 +472,7 @@ test('what a passing message leaves of a name is not taken for a name', async ()
   }
   // "Acid" is in the next bank. The "d" is on Harp's strip, and no other name has one.
   const { logic, clock, set, pushed } = await studio([...eight.slice(0, 7), 'Harp', 'Violin', 'Acid']);
+  byDesk(logic);
   logic.select(logic.tracks[6]!);
   await clock.pass(100);
   assert.equal(await clock.finish(set(10, { select: true })), 'Track 10 "Acid": selected.');
@@ -454,6 +488,7 @@ test('a letter that never leaves the gap keeps nothing from being set', async ()
 test('if the person selects the very track we are looking for, nothing is pressed', async () => {
   for (const wait of [100, 1500, 3000, 4100, 5500]) { // the click covers the letters for a while
     const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES]);
+    byDesk(logic);
     logic.select(logic.tracks[9]!);
     await clock.pass(3000);
     clock.after(wait, () => logic.select(logic.tracks[7]!));

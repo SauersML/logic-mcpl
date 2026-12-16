@@ -11,6 +11,7 @@ One JSON object on each line.
           {"id": 2, "do": "menu", "path": ["File", "New"], "seen": {what front answered}}
           {"id": 20, "do": "playhead", "place": [5, 1, 1, 1], "seen": {what front answered}}
           {"id": 3, "do": "tracks", "seen": {what front answered}}
+          {"id": 22, "do": "track", "track": {"number": 3, "name": "Bass"}, "seen": {what front answered}}
           {"id": 4, "do": "check"}
           {"id": 5, "do": "tempo", "seen": {what front answered}}
           {"id": 6, "do": "regions", "seen": {what front answered}, "track": 3}; without a track, those of all tracks
@@ -221,7 +222,7 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-PRESSES = ("menu", "playhead", "change", "push", "pick", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
+PRESSES = ("menu", "track", "playhead", "change", "push", "pick", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
 
 
 def answer(windows, order, greeters):
@@ -233,6 +234,8 @@ def answer(windows, order, greeters):
             return {"result": windows.front()}
         if order["do"] == "tracks":
             return {"result": windows.tracks(order["seen"], order.get("behind", False))}
+        if order["do"] == "track":
+            return {"result": windows.track(order["seen"], order["track"])}
         if order["do"] in ("tempo", "peaks", "photo", "panes", "views", "drag", "roll"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
         if order["do"] == "events":
