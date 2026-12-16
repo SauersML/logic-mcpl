@@ -21,8 +21,9 @@ function studio() {
   const news: News[] = [];
   gather(state, clock, (item) => news.push(item));
   const track = (number: number, facts: Partial<Track>, ours = false) => state.heard('surface', { track: { number, ...facts } }, { ours });
+  /** As the desk does it: no position while it moves. */
   const transport = (now: Transport['state'], position?: string, ours = false) =>
-    state.heard('surface', { transport: position === undefined ? { state: now } : { state: now, position } }, { ours });
+    state.heard('surface', { transport: { state: now, position } }, { ours });
   const pass = (seconds: number) => {
     const until = ms + seconds * 1000;
     for (;;) {
@@ -73,7 +74,7 @@ test('what we did ourselves is not told, and clears what waited there', () => {
   track(3, { mute: true });
   track(3, { mute: false }, true);
   track(1, { volumeDb: -2 }, true);
-  transport('playing', '9 1 1 1', true);
+  transport('playing', undefined, true);
   pass(5);
   transport('stopped', '11 1 1 1', true);
   pass(60);
@@ -85,21 +86,21 @@ test('a take is not disturbed, and what waited comes just before its end', () =>
   track(3, { armed: true });
   pass(10);
   told();
-  transport('recording', '9 1 1 1');
+  transport('recording');
   pass(1);
   assert.deepEqual(told(), ['Recording started at bar 9 on 3 "Vocals".']);
   track(1, { mute: true });
   pass(120);
   assert.deepEqual(told(), []);
 
-  transport('playing', '17 1 1 1'); // the lights go out one by one
+  transport('playing'); // the lights go out one by one
   transport(undefined);
-  transport('stopped');
+  transport('stopped', '17 1 1 1');
   pass(0.3);
   assert.deepEqual(news.map((item) => item.level), ['companion', 'quiet']);
   assert.deepEqual(told(), [
     'Track 1 "Kick": muted\nSome of this can be automation, not a person.',
-    'Recording stopped: 3 "Vocals", from bar 9 to bar 17, about 2 min 1 s.',
+    'Recording stopped: 3 "Vocals", from bar 9 to bar 17.',
   ]);
   pass(60);
   assert.deepEqual(told(), []);
@@ -122,15 +123,36 @@ test('a take that ends behind a dialog, or in playback, has ended all the same',
   transport('playing');
   transport(undefined);
   pass(1);
-  transport('playing', '12 1 1 1');
+  transport('playing');
   pass(1);
-  assert.deepEqual(told(), ['Recording stopped: from bar 9 to bar 12, about 2 s.']);
+  assert.deepEqual(told(), ['Recording stopped: from bar 9, about 1 s.']);
+});
+
+test('if only the end is known, that is what is told', () => {
+  const { state, transport, pass, told } = studio();
+  state.forget();
+  transport('stopped');
+  transport('playing');
+  pass(16);
+  transport('stopped', '9 1 1 1');
+  pass(1);
+  assert.deepEqual(told(), ['Playback stopped: at bar 9, about 16 s.']);
+});
+
+test('in a cycle the bars don\'t tell how much was played', () => {
+  const { state, transport, pass, told } = studio();
+  state.heard('surface', { transport: { cycle: true } });
+  transport('playing');
+  pass(200);
+  transport('stopped', '12 1 1 1');
+  pass(1);
+  assert.deepEqual(told(), ['Playback stopped: from bar 9, about 3 min 20 s, with cycle on.']);
 });
 
 test('a take that was running before we listened has an end too', () => {
   const { state, transport, pass, told } = studio();
   state.forget();
-  transport('recording', '5 1 1 1');
+  transport('recording');
   pass(60);
   assert.deepEqual(told(), []);
   transport('stopped', '7 1 1 1');
@@ -150,7 +172,7 @@ test('faders that move while the song plays wait for the stop', () => {
   pass(10.3);
   assert.deepEqual(news.map((item) => item.level), ['busy', 'companion']);
   assert.deepEqual(told(), [
-    'Playback stopped: from bar 9 to bar 65, about 2 min 0 s.',
+    'Playback stopped: from bar 9 to bar 65.',
     'Track 3 "Vocals": fader -6.0 dB → -15.9 dB\nSome of this can be automation, not a person.',
   ]);
 });

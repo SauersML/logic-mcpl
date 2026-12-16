@@ -75,6 +75,11 @@ export class State {
     return told && { from: told.from, age: this.clock.now() - told.at };
   }
 
+  /** The last value we knew, even if we can't see it now. */
+  last(place: Place, field: string): unknown {
+    return this.told.get(`${place} ${field}`)?.last;
+  }
+
   /** Forget one track that is gone, or everything, as when another project opens. This is not reported as changes. */
   forget(track?: number): void {
     for (const listener of this.forgetting) listener(track);
