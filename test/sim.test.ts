@@ -13,6 +13,7 @@ const hex = (message: Uint8Array) => Array.from(message, (byte) => byte.toString
 async function connect(options: SimOptions) {
   const logic = new SimLogic(options);
   const all: string[] = [];
+  const log: { at: number; part: 'display' | 'lights' }[] = [];
   const text = Array<string>(112).fill(' ');
   const lights = new Map<number, number>();
   const faders: number[] = [];
@@ -20,6 +21,7 @@ async function connect(options: SimOptions) {
   logic.wires.surface.onMessage((message) => {
     all.push(hex(message));
     const [status = 0, a = 0, b = 0] = message;
+    log.push({ at: logic.clock.now(), part: status === 0xf0 || (status === 0xb0 && a >= 0x40) ? 'display' : 'lights' });
     if (status === 0xf0 && message[5] === 0x12) message.slice(7, -1).forEach((byte, i) => (text[(message[6] ?? 0) + i] = String.fromCharCode(byte)));
     if (status === 0x90) lights.set(a, b);
     if (status >> 4 === 0xe) faders[status & 15] = a | (b << 7);
@@ -30,11 +32,14 @@ async function connect(options: SimOptions) {
   return {
     logic,
     all,
+    log,
     faders,
     send,
     upper: () => text.slice(0, 56).join(''),
     lower: () => text.slice(56).join(''),
     lit: (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i).filter((id) => lights.get(id)),
+    /** The time display as letters: a dialog's kind. */
+    kind: () => digits.slice(0, 10).reverse().map((digit) => String.fromCharCode((digit & 0x3f) < 0x20 ? digit + 0x40 : digit)).join('').trim(),
     time: () => digits.slice(0, 10).reverse().map((digit) => String.fromCharCode(digit & 0x3f) + (digit & 0x40 ? '.' : '')).join(''),
     async press(button: number, wait = 100) {
       send(0x90, button, 0x7f);
@@ -161,6 +166,10 @@ test('a new track, eight bars played into it, and nothing on the others', async 
   const { ui, keys, clock } = logic.wires;
   const seen = await ui!.front();
   assert.equal(await ui!.menu(['Track', 'New Software Instrument Track'], seen), 'pressed');
+  assert.equal(logic.tracks.length, 2); // pressed is not yet done
+  await logic.clock.pass(500);
+  const { tracks, all } = await ui!.tracks(await ui!.front());
+  assert.deepEqual([all, tracks.map(({ number, name, selected }) => [number, name, selected])], [true, [[1, 'Drums', false], [2, 'Inst 3', true], [3, 'Bass', false]]]);
   assert.deepEqual(logic.tracks.map((track) => track.name), ['Drums', 'Inst 3', 'Bass']);
   assert.equal(logic.selected, logic.tracks[1]);
 
@@ -181,12 +190,29 @@ test('a new track, eight bars played into it, and nothing on the others', async 
   assert.deepEqual(logic.tracks[1]?.notes.at(-1), { at: 7 * 4 * 960, length: 1920, pitch: 36, velocity: 100 });
 });
 
+test('the track list stops where someone starts typing', async () => {
+  const { logic } = await connect({ tracks: SONG });
+  const ui = logic.wires.ui!;
+  const seen = await ui.front();
+  logic.tracks[1]!.mute = true;
+  logic.typingAfter = 2;
+  assert.deepEqual(await ui.tracks(seen), {
+    all: false,
+    tracks: [
+      { number: 1, name: 'Absolute Zero', selected: true, armed: false, mute: false, solo: false },
+      { number: 2, name: 'Audio 1', selected: false, armed: false, mute: true, solo: false },
+    ],
+  });
+  await assert.rejects(ui.tracks(seen), /typing/);
+});
+
 test('menus refuse when someone types or something else is in front', async () => {
   const { logic } = await connect({ tracks: ['Drums'] });
   const ui = logic.wires.ui!;
   const seen = await ui.front();
-  logic.front.dialog = 'Do you want to save the changes?';
+  logic.openDialog('Do you want to save the changes?', ['Save', 'Cancel']);
   await assert.rejects(ui.menu(['Track', 'New Software Instrument Track'], seen), /Nothing was pressed/);
+  await assert.rejects(ui.menu(['Track', 'New Software Instrument Track'], await ui.front()), /greyed out/);
   logic.front.typing = true;
   assert.deepEqual(await ui.front(), { typing: true });
   assert.equal(logic.tracks.length, 1);
@@ -195,4 +221,44 @@ test('menus refuse when someone types or something else is in front', async () =
 test('a button it does not know is an error, not a silence', async () => {
   const { press } = await connect({ tracks: ['Drums'] });
   await assert.rejects(press(0x50), /0x50/);
+});
+
+for (const first of ['display', 'lights'] as const) {
+  test(`a dialog puts the lights out and takes the display, ${first} first`, async () => {
+    const { logic, press, lit, upper, lower, kind, log } = await connect({ tracks: ['Drums', 'Bass'], tempo: 120 });
+    logic.drawsFirst = first;
+    await press(0x5e, 1000);
+    const before = { upper: upper(), lower: lower(), lit: lit(0, 0x73) };
+    assert.ok(before.lit.includes(0x5e));
+
+    log.length = 0;
+    logic.openDialog('Do you want to save the changes?', ["Don't Save", 'Cancel', 'Save'], 'Caution');
+    assert.equal(log.length, 0); // never at once
+    await logic.clock.pass(100);
+    assert.deepEqual(lit(0, 0x73), []); // also STOP: this is not "playing", and not "stopped"
+    assert.equal(kind(), 'CAUTION');
+    assert.equal(upper().trim(), 'Do you want to save the changes?');
+    assert.equal(lower().slice(49), 'Save   ');
+    const [display, lights] = (['display', 'lights'] as const).map((part) => log.find((entry) => entry.part === part)?.at ?? NaN) as [number, number];
+    assert.ok(first === 'display' ? display < lights : lights < display);
+
+    await press(0x5d); // does nothing behind a dialog
+    assert.equal(logic.state, 'playing');
+    logic.closeDialog();
+    await logic.clock.pass(100);
+    assert.deepEqual({ upper: upper(), lower: lower(), lit: lit(0, 0x73) }, before);
+  });
+}
+
+test('a dialog that comes up right after a press hides what the press did', async () => {
+  const { logic, send, press, lit } = await connect({ tracks: ['Drums'] });
+  send(0x90, 0x5e, 0x7f);
+  logic.openDialog('There is a file select dialog on the screen', []);
+  await logic.clock.pass(1000);
+  assert.deepEqual(lit(0x5d, 0x5f), []); // playing, and nothing says so
+  assert.equal(logic.state, 'playing');
+  await assert.rejects(press(0x53), /would have answered the open dialog/);
+  logic.closeDialog();
+  await logic.clock.pass(100);
+  assert.deepEqual(lit(0x5d, 0x5f), [0x5e]);
 });

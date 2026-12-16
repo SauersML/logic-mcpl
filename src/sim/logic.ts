@@ -11,9 +11,10 @@
  * catch us contradicting what we already know.
  */
 
+import type { Track } from '../logic.js';
 import type { Front, Wires } from '../wires.js';
 import { HandClock } from './clock.js';
-import { changes, greeting, type Face } from './face.js';
+import { changes, greeting, type Face, type Part } from './face.js';
 import { plain, squeeze } from './squeeze.js';
 
 const QUARTER = 960; // Logic's ticks
@@ -46,8 +47,9 @@ export interface SimOptions {
   countIn?: number;
   /** The strip under the first fader when the surface is greeted, from 0. The recorded greeting began at the ninth strip, not the first [measured]. */
   firstStrip?: number;
-  /** How long Logic takes to answer. [guess] */
+  /** How long Logic takes to answer, and how much later the second half of the answer comes. [guess] */
   answerMs?: number;
+  apartMs?: number;
 }
 
 const strip = (from: Partial<Strip> & { name: string }): Strip => ({
@@ -68,11 +70,17 @@ export class SimLogic {
   click = false;
   /** In ticks. Bars 1 to 4 are a [guess] at a new song's own setting. */
   cycle = { on: false, from: 0, to: 16 * QUARTER };
+  /** Which half of an answer comes first. Nobody has measured it, so a test should try both. */
+  drawsFirst: Part = 'display';
   front: Front = { typing: false, project: null, title: 'Untitled - Tracks', dialog: null };
+
+  /** A person starts typing once this many tracks have been read from the list. */
+  typingAfter = Infinity;
 
   private readonly bar: number;
   private readonly countIn: number;
   private readonly answerMs: number;
+  private readonly apartMs: number;
 
   private running: 'stopped' | 'playing' | 'recording' = 'stopped';
   private place = 0; // ticks, where we stand or where we set off
@@ -84,7 +92,8 @@ export class SimLogic {
   // The surface.
   private listeners: ((message: Uint8Array) => void)[] = [];
   private sent?: Face;
-  private answering = false;
+  private answering = new Set<Part>();
+  private dialog?: { buttons: string[]; kind: string };
   private closed = false;
   private first = 0; // the strip under the first fader
   private touched = new Set<number>();
@@ -101,6 +110,7 @@ export class SimLogic {
     this.bar = (options.beatsPerBar ?? 4) * QUARTER;
     this.countIn = options.countIn ?? 1;
     this.answerMs = options.answerMs ?? 30;
+    this.apartMs = options.apartMs ?? 20;
     this.first = options.firstStrip ?? 0;
     this.wires = {
       surface: {
@@ -111,7 +121,7 @@ export class SimLogic {
         },
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
-      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen) },
+      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen) },
       clock: this.clock,
       close: async () => {
         this.closed = true;
@@ -183,21 +193,34 @@ export class SimLogic {
     this.say(target, 'Record Enable', on ? 'On' : 'Off'); // the upper row [measured], the lower a [guess]
   }
 
-  /** Draw the surface again, after a change. Many changes at once make one answer. */
+  /**
+   * A dialog comes up, at any moment and in any state. All lights go out, the
+   * text takes the upper row and the buttons the lower one, and the time
+   * display says what kind it is [manual]. What was playing plays on [guess].
+   * A file panel says "There is a file select dialog on the screen" [manual].
+   */
+  openDialog(text: string, buttons = ['OK'], kind: 'Message' | 'Alert' | 'Attention' | 'Caution' = 'Alert'): void {
+    this.dialog = { buttons, kind };
+    this.front.dialog = text;
+    this.show();
+  }
+
+  /** Lights and names come back as they are by then [manual]. */
+  closeDialog(): void {
+    this.dialog = undefined;
+    this.front.dialog = null;
+    this.show();
+  }
+
+  /** Draw the surface again, after a change. Never at once, and in two halves. Many changes at once make one answer. */
   show(): void {
     if (!this.blinking) this.blink();
-    if (!this.sent || this.answering) return;
-    this.answering = true;
-    this.clock.after(this.answerMs, () => {
-      this.answering = false;
-      const before = this.sent;
-      if (!before) return;
-      const now = this.face();
-      // Logic does not push against a finger [guess].
-      for (const i of this.touched) now.faders[i] = before.faders[i] ?? 0;
-      this.sent = now;
-      for (const message of changes(before, now)) this.emit(message);
-    });
+    if (!this.sent) return;
+    for (const part of ['display', 'lights'] as const) {
+      if (this.answering.has(part)) continue;
+      this.answering.add(part);
+      this.clock.after(this.answerMs + (part === this.drawsFirst ? 0 : this.apartMs), () => this.draw(part));
+    }
   }
 
   // --- The surface --------------------------------------------------------
@@ -221,6 +244,18 @@ export class SimLogic {
     this.sent = this.face();
     for (const message of greeting(this.sent)) this.emit(message);
     this.show();
+  }
+
+  private draw(part: Part): void {
+    this.answering.delete(part);
+    const before = this.sent;
+    if (!before) return;
+    const now = this.face();
+    // Logic does not push against a finger [guess].
+    for (const i of this.touched) now.faders[i] = before.faders[i] ?? 0;
+    const { text, digits } = part === 'display' ? now : before;
+    this.sent = { ...(part === 'display' ? before : now), text, digits };
+    for (const message of changes(before, now)[part]) this.emit(message);
   }
 
   private emit(message: Uint8Array): void {
@@ -252,10 +287,21 @@ export class SimLogic {
     const cells = Array.from({ length: 8 }, (_, i) => shown[i]);
     const upper = cells.map((one) => (one ? label(one) : '').padEnd(7)).join('');
     const lower = cells.map((one) => (one && one.kind !== 'master' ? panText(one.pan) : '').padEnd(7)).join('');
-    const { message } = this;
+    const { message, dialog } = this;
+    const faders = [...cells, this.master].map((one) => (one ? toFader(one.volumeDb) : 0));
+    if (dialog) {
+      const buttons = dialog.buttons.slice(0, 8).map((name) => squeeze(name).padEnd(7)).join('');
+      return {
+        lights: new Map(),
+        faders,
+        rings: new Array<number>(8).fill(0),
+        text: plain(this.front.dialog ?? '').slice(0, 56).padEnd(56) + buttons.padStart(56), // a long text would scroll [manual]; here it does not
+        digits: [...Array.from(dialog.kind.toUpperCase().padEnd(10), (letter) => letter.charCodeAt(0) & 0x3f).reverse(), 0x0e, 0x10], // from the left: [guess]
+      };
+    }
     return {
       lights,
-      faders: [...cells, this.master].map((one) => (one ? toFader(one.volumeDb) : 0)),
+      faders,
       rings: cells.map((one) => (one && one.kind !== 'master' ? ring(one.pan) : 0)), // no pan on the master [guess]
       text: message ? over(upper, message.from, message.upper) + over(lower, message.from, message.lower) : upper + lower,
       // Blank, with neither time light on, until something moves: the greeting is so [measured], the rest is a [guess].
@@ -331,6 +377,9 @@ export class SimLogic {
 
   private press(button: number): void {
     const { shown } = this;
+    const answersDialog = (button >= 0x20 && button <= 0x27) || button === 0x52 || button === 0x53; // knob pushes, CANCEL, ENTER [manual]
+    if (this.dialog && !answersDialog) return; // nothing else works behind a dialog [guess]
+    if (this.dialog) throw new Error(`Button 0x${button.toString(16)} would have answered the open dialog "${this.front.dialog}".`);
     if (button < 0x20) {
       const target = shown[button % 8];
       if (!target) return;
@@ -365,15 +414,16 @@ export class SimLogic {
   private moveFader(i: number, value: number): void {
     const target = i === 8 ? this.master : this.shown[i];
     if (!target) return;
-    target.volumeDb = toDb(value);
+    if (!this.dialog) target.volumeDb = toDb(value);
     if (this.sent) this.sent.faders[i] = -1; // Logic answers with the place it took, which need not be ours [guess]
+    if (this.dialog) return this.show();
     this.say(target, 'Volume', dbText(target.volumeDb)); // [manual]
   }
 
   /** One click of a knob is one step of pan [guess]. */
   private turn(i: number, clicks: number): void {
     const target = this.shown[i];
-    if (!target || target.kind === 'master') return;
+    if (!target || target.kind === 'master' || this.dialog) return;
     target.pan = Math.max(-64, Math.min(63, target.pan + clicks));
     this.show();
   }
@@ -423,19 +473,37 @@ export class SimLogic {
     return this.front.typing ? { typing: true } : { ...this.front };
   }
 
-  private async menu(path: string[], seen: Front): Promise<'pressed'> {
+  private mustBeInFront(seen: Front): void {
     const now = this.look();
     if (now.typing !== false) throw new Error('Someone is typing in Logic. Nothing was pressed.');
     for (const key of ['project', 'title', 'dialog'] as const) {
       if (now[key] === undefined || now[key] !== seen[key]) throw new Error(`What is in front in Logic is not what was seen before (${key}). Nothing was pressed.`);
     }
+  }
+
+  private async menu(path: string[], seen: Front): Promise<'pressed'> {
+    this.mustBeInFront(seen);
+    if (this.front.dialog !== null) throw new Error('A dialog is open in Logic, so its menus are greyed out. Nothing was pressed.'); // [guess]
     if (path.join(' > ') !== 'Track > New Software Instrument Track') throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
-    // Below the selected track [manual], and then selected; its name is a [guess].
+    this.clock.after(200, () => this.addTrack()); // Logic takes its time after a press [guess]
+    return 'pressed';
+  }
+
+  /** Volume and pan may be in the headers too, but nobody of us has seen them there yet. */
+  private list(seen: Front): { tracks: Track[]; all: boolean } {
+    this.mustBeInFront(seen);
+    const read = this.tracks.slice(0, this.typingAfter);
+    const all = this.tracks.length <= this.typingAfter;
+    if (!all) this.front.typing = true;
+    return { tracks: read.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed, mute: one.mute, solo: one.solo })), all };
+  }
+
+  /** Below the selected track [manual], and then selected; its name is a [guess]. */
+  addTrack(): void {
     const track = strip({ name: `Inst ${this.tracks.filter((one) => one.kind === 'instrument').length + 1}` });
     const above = this.tracks.indexOf(this.selected);
     this.tracks.splice(above < 0 ? this.tracks.length : above + 1, 0, track);
     this.select(track);
-    return 'pressed';
   }
 
   private isTrack(one: Strip): boolean {

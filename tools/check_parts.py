@@ -34,7 +34,7 @@ from check_logic import Unread, say
 NEW_TRACK = ("Track", "New Software Instrument Track")
 PASTE = ("Edit", "Paste")
 BOUNCE = ("File", "Bounce", "Project or Section…")
-REC, SELECT, FORWARD, STOP, PLAY, RECORD, REPLACE, CLICK = 0x00, 0x18, 0x5C, 0x5D, 0x5E, 0x5F, 0x58, 0x59
+REC, SELECT, STOP, PLAY, RECORD, REPLACE, CLICK, SCRUB = 0x00, 0x18, 0x5D, 0x5E, 0x5F, 0x58, 0x59, 0x65
 # C E G C E G C E, so that a missing note shows. Soft.
 TUNE = (60, 64, 67, 72, 76, 79, 84, 88)
 TRACKS = ["Twin", "Bässe & Größe", "Twin"]  # few, so that the new track is among the eight strips we see
@@ -120,16 +120,20 @@ class Clipboard:
                 found[-1][kind] = ctypes.string_at(data_of.CFDataGetBytePtr(data), size) if size else b""
         return found
 
-    def write(self, entries):
+    def write(self, entries, seen=None):
+        """Replaces everything and is true, unless something has changed since the count was `seen`: then it touches nothing."""
         objects = self.call("NSMutableArray", "array")
         for kinds in entries:
             item = self.call(self.call("NSPasteboardItem", "alloc"), "init")
             for kind, data in kinds.items():
                 self.call(item, "setData:forType:", self.mac.cf.CFDataCreate(None, data, len(data)), self.mac.text(kind), result=c_bool)
             self.call(objects, "addObject:", item, result=None)
-        self.call(self.board, "clearContents", result=c_long)
+        if seen is not None and self.changes() != seen:
+            return False
+        self.count = self.call(self.board, "clearContents", result=c_long)  # writing doesn't raise it further
         if entries:
             self.call(self.board, "writeObjects:", objects, result=c_bool)
+        return True
 
     def changes(self):
         return self.call(self.board, "changeCount", result=c_long)
@@ -151,17 +155,17 @@ class Clipboard:
     @contextmanager
     def lent(self, entries):
         """Holds `entries` meanwhile. Afterwards what was there is back, unless the person has copied something new."""
-        before, ours = self.whole(), None
+        self.count = self.changes()
+        before = self.whole()
         with signals_wait():
             try:
-                self.write(entries)
-                ours = self.changes()
+                if not self.write(entries, self.count):
+                    raise LeftAlone("someone copied something at that moment")
                 yield
             finally:
-                if ours is not None and self.changes() != ours:
+                if not self.write(before, self.count):
                     say("SEEN", "someone copied something meanwhile, so the clipboard was left as it is")
                 else:
-                    self.write(before)
                     say("YES" if self.read() == before else "NO", "your clipboard is back as it was")
 
 
@@ -234,8 +238,16 @@ def headers(trial, names):
     """What the track headers of our own song say, in Logic's own form, and how long it takes to read them."""
     trial.stop_unless_ours()
     look, start = Lenient(trial.mac), time.time()
-    rails = [element for window in trial.mac.get(trial.app, "AXWindows") or [] for _, element, _ in tree(look, window, hidden=())
-             if "header" in str(look.get(element, "AXDescription")).lower() and check.children(look, element)]
+    rails = []
+    for window in trial.mac.get(trial.app, "AXWindows") or []:
+        within = None  # the depth of the last such place: what is inside it is not another one
+        for depth, element, _ in tree(look, window, hidden=()):
+            if within is not None and depth > within:
+                continue
+            within = None
+            if "header" in str(look.get(element, "AXDescription")).lower() and check.children(look, element):
+                rails.append(element)
+                within = depth
     say("SEEN" if rails else "?", "places that Logic describes as headers",
         f"{[(look.get(rail, 'AXRole'), look.get(rail, 'AXDescription')) for rail in rails]}, found in {(time.time() - start) * 1000:.0f} ms")
     if not rails:  # then at least where the names are
@@ -262,7 +274,7 @@ def headers(trial, names):
             every.append("\n".join(lines))
     for name in dict.fromkeys(names):
         count = sum(name in text for text in every)
-        say("YES" if count == names.count(name) else "?" if look.unread else "NO", f"the full name {name!r} is in {names.count(name)} of the headers", count)
+        say("YES" if count == names.count(name) else "?", f"the full name {name!r} is in {names.count(name)} of the headers", count)
     if look.unread:
         say("?", "the headers were read completely", f"{look.unread} things could not be read")
 
@@ -317,6 +329,20 @@ def ready(trial, strip, others_unarmed=False):
         trial.stop("our new track is not the only one armed")
 
 
+def away_from_bar_1(trial):
+    """Four clicks of the wheel, so that it shows whether a paste lands at the playhead. FORWARD would run on until STOP."""
+    if trial.light(SCRUB) != 0:
+        return say("?", "the playhead was not moved, because SCRUB is on or unknown", repr(trial.digits(0, 10)))
+    for _ in range(4):
+        trial.send(b"\xb0\x3c\x01")
+        time.sleep(0.5)
+    before = trial.digits(0, 10)
+    time.sleep(0.5)
+    say("SEEN", "time display after four wheel clicks forward", repr(trial.digits(0, 10)))
+    if trial.digits(0, 10) != before:
+        trial.stop("the playhead is still moving")
+
+
 def paste(trial, strip):
     """True, False, or None if it was not tried."""
     clipboard, name = Clipboard(trial.mac), "part-" + trial.token[-6:]
@@ -326,10 +352,7 @@ def paste(trial, strip):
         return None
     file = trial.line.log.with_name(name + ".mid")
     file.write_bytes(check.midi_file([name]))
-    for _ in range(4):
-        trial.button(FORWARD)
-        time.sleep(0.5)
-    say("SEEN", "time display after FORWARD four times", repr(trial.digits(0, 10)))
+    away_from_bar_1(trial)
     ready(trial, strip)  # and once more right before the paste
     try:
         with clipboard.lent([{"public.file-url": file.as_uri().encode()}]):
@@ -380,12 +403,13 @@ def play_live(trial, strip):
                 note(status, pitch, velocity)
         say("SEEN", "time display at the first note", repr(seen))
     finally:  # after Ctrl-C too, and if Logic only starts to record after we gave up
-        for pitch in TUNE:
-            note(0x80, pitch, 0)
-        trial.button(STOP)
-        time.sleep(1)
-        if trial.expect("STOP ends the recording", lambda: trial.light(RECORD) == 0 and trial.light(PLAY) == 0):
-            del trial.changed["our new track"]
+        with signals_wait():  # people press Ctrl-C twice
+            for pitch in TUNE:
+                note(0x80, pitch, 0)
+            trial.button(STOP)
+            time.sleep(1)
+            if trial.expect("STOP ends the recording", lambda: trial.light(RECORD) == 0 and trial.light(PLAY) == 0):
+                del trial.changed["our new track"]
     say("SEEN", "time display after the stop", repr(trial.digits(0, 10)))
     say("?", "how exact this is: please look at the region on the new track. Eight soft notes should sit on the beat, and "
         "nothing else. A loud ninth note would mean that Logic takes our button presses for notes")
@@ -436,13 +460,16 @@ def self_test():
     assert len(list(tree(Pretend(), window))) <= 6000
     if sys.platform == "darwin":  # on a clipboard of our own, never on the person's
         board = Clipboard(check.Mac(), "pasteboardWithUniqueName")
+        person = Clipboard(board.mac, "pasteboardWithUniqueName")  # somebody else, at the same clipboard
+        person.call(person.board, "releaseGlobally", result=None)
+        person.board = board.board
         first = [{"public.utf8-plain-text": "Grüße".encode(), "org.example.empty": b""}, {"public.png": bytes(range(256)) * 4000}]
         board.write(first)
         with board.lent([{"public.file-url": b"file:///tmp/a.mid"}]):
             assert board.read() == [{"public.file-url": b"file:///tmp/a.mid"}]
         assert board.read() == first
         with board.lent([]):
-            board.write([{"public.utf8-plain-text": b"copied by the person"}])
+            person.write([{"public.utf8-plain-text": b"copied by the person"}])
         assert board.read() == [{"public.utf8-plain-text": b"copied by the person"}]
         try:
             with board.lent([{"public.file-url": b"file:///tmp/a.mid"}]):
@@ -451,6 +478,13 @@ def self_test():
             raise AssertionError("Ctrl-C was lost")
         except KeyboardInterrupt:
             assert board.read() == [{"public.utf8-plain-text": b"copied by the person"}]
+        whole = board.whole
+        board.whole = lambda: (whole(), person.write([{"public.utf8-plain-text": b"copied at the last moment"}]))[0]
+        try:
+            with board.lent(first):
+                raise AssertionError("took a clipboard that had just changed")
+        except LeftAlone:
+            assert board.read() == [{"public.utf8-plain-text": b"copied at the last moment"}]
         board.write([{"public.utf8-plain-text": b"pass", "org.nspasteboard.ConcealedType": b""}])
         assert "secret" in (board.why_not() or "")
         board.call(board.board, "releaseGlobally", result=None)

@@ -5,7 +5,7 @@
  */
 
 import type { Change, Transport } from './logic.js';
-import { ECHO_STEP, type MackieSurface } from './mackie.js';
+import { ECHO_STEP, STRIPS, type MackieSurface } from './mackie.js';
 import type { Clock } from './wires.js';
 
 /** Guess. In recordings of Logic 12.3 the first answer took about 0.3 s. */
@@ -15,10 +15,15 @@ const LASTS_MS = 150;
 
 /** Guess. A fader that moved this recently may still be in somebody's hand. */
 const RESTING_MS = 500;
+/** Guess. After this long, what we pressed for may as well be somebody else's doing. */
+const OURS_MS = 5000;
 
 type Button = 'play' | 'stop' | 'cycle' | 'click';
 /** These undo each other, so while one is unanswered the other can't be trusted either. */
 const MOVES: Button[] = ['play', 'stop'];
+
+type Field = keyof Transport;
+const FIELDS: Field[] = ['state', 'position', 'cycle', 'click'];
 
 export class Desk {
   private last: Promise<unknown> = Promise.resolve();
@@ -28,10 +33,19 @@ export class Desk {
   /** When a fader last moved without us, by strip. */
   private readonly moved = new Map<number, number>();
 
+  private readonly listeners: ((seen: Partial<Transport>, ours: boolean) => void)[] = [];
+  private seen: Transport = {};
+  private told: Transport = {};
+  /** Stops the timer that waits for a field to be still. */
+  private readonly settling = new Map<Field, () => void>();
+  /** What we last pressed for. */
+  private readonly asked = new Map<Field, { value: unknown; until: number }>();
+
   constructor(private readonly surface: MackieSurface, private readonly clock: Clock) {
     surface.onHeard((heard, ours) => {
       if (heard.kind === 'fader' && !ours) this.moved.set(heard.strip, clock.now());
       for (const look of [...this.waiting]) look();
+      this.follow();
     });
   }
 
@@ -42,6 +56,17 @@ export class Desk {
       cycle: this.surface.isLit('cycle'),
       click: this.surface.isLit('click'),
     };
+  }
+
+  /**
+   * Called with each thing that changed in the transport, once it has been
+   * still for a moment: Logic sends its lights one by one. `undefined` means
+   * that we no longer know. The position is unknown while it moves; ask
+   * `transport` for it then. `ours` means that we pressed for exactly this. If
+   * not, it need not be a person: a song also stops at its end.
+   */
+  onTransport(listener: (seen: Partial<Transport>, ours: boolean) => void): void {
+    this.listeners.push(listener);
   }
 
   /** Does nothing if it is playing: a second press would jump back to where playback started (seen in Logic 13). */
@@ -65,11 +90,13 @@ export class Desk {
   /**
    * Put the volume fader of a strip at `value`, 0 to FADER_TOP. `layout` is
    * the surface's, from the moment the strip was picked: if it has changed, the
-   * strip may be another track. We push once. If somebody else moves the fader
-   * after that, it stays where they put it. A track whose automation is on Read
-   * may still go back to its old volume at the next playback.
+   * strip may be another track. Refuses if a second strip in view has the same
+   * letters. Twins out of view can't be seen from here, so whoever picks the
+   * strip must know that there are none. We push once. If somebody else moves
+   * the fader after that, it stays where they put it. A track whose automation
+   * is on Read may still go back to its old volume at the next playback.
    */
-  moveFader(strip: number, value: number, layout: number): Promise<Change<number>> {
+  moveFader(strip: number, value: number, layout: number | undefined): Promise<Change<number>> {
     return this.alone(async () => {
       const before = this.surface.strip(strip).fader;
       this.ready();
@@ -77,7 +104,13 @@ export class Desk {
         throw refused("While Logic plays, a moved fader can write over the track's automation, and we can't see whether that is on. "
           + 'It works once playback has stopped');
       }
-      if (this.surface.layout !== layout) throw refused('The strips may show other tracks by now');
+      if (layout === undefined || this.surface.layout !== layout) throw refused('The strips may show other tracks by now');
+      const labels = Array.from({ length: STRIPS }, (_, other) => this.surface.strip(other).label);
+      const label = labels[strip];
+      if (!label) throw refused("Logic hasn't shown a name for this strip");
+      if (labels.indexOf(label) !== labels.lastIndexOf(label)) {
+        throw refused('Two strips show the same letters, and tracks like that can change places without the desk noticing');
+      }
       // On other pages, or with FLIP on, a fader can be a pan, a send or an EQ (manual, "Fader Behavior in Other Modes").
       if (this.surface.mode !== 'PN' || this.surface.isLit('flip') !== false) throw refused("The desk's faders may not be the volume now");
       if (before === undefined) throw refused("Logic hasn't shown where this fader is");
@@ -125,10 +158,13 @@ export class Desk {
       if (before === wanted) return { before, after: before, confirmed: true };
 
       const lit = this.surface.isLit(button);
+      const field = button === 'cycle' || button === 'click' ? button : 'state';
+      this.asked.set(field, { value: wanted, until: this.clock.now() + OURS_MS });
       this.surface.press(button);
       const confirmed = await this.shown(() => read() === wanted);
       if (!confirmed) void this.awaitAnswer(button, lit);
-      return { before, after: read(), confirmed };
+      // With all lights out, "off" is not what Logic shows, it shows nothing.
+      return { before, after: this.state === undefined ? undefined : read(), confirmed };
     });
   }
 
@@ -138,6 +174,27 @@ export class Desk {
     let answered = false;
     while (!answered) answered = await this.shown(() => this.surface.isLit(button) === !lit, Infinity);
     this.unanswered.delete(button);
+  }
+
+  private follow(): void {
+    const now = this.transport;
+    for (const field of FIELDS) {
+      if (now[field] === this.seen[field]) continue;
+      this.settling.get(field)?.();
+      this.settling.set(field, this.clock.after(LASTS_MS, () => this.tell(field, now[field])));
+      if (field === 'position') this.tell(field, undefined);
+    }
+    this.seen = now;
+  }
+
+  private tell(field: Field, value: Transport[Field]): void {
+    if (this.told[field] === value) return;
+    const seen = { [field]: value } as Partial<Transport>;
+    this.told = { ...this.told, ...seen };
+    const asked = this.asked.get(field);
+    const ours = asked !== undefined && asked.value === value && this.clock.now() <= asked.until;
+    if (value !== undefined) this.asked.delete(field);
+    for (const listener of this.listeners) listener(seen, ours);
   }
 
   /** Tool calls can overlap; the desk has one pair of hands. */
