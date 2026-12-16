@@ -17,12 +17,13 @@ What it does and doesn't do
     `surface` and `make` refuse while a project is open. `look` and `surface` press nothing in Logic. `make`
     presses only what a control surface has, looks before every press that its own song is in front, saves
     nothing, and stops at the first surprise. It is audible: eleven soft notes for about two seconds.
+    Logic comes to the front when `make` opens its song, and may keep that song in its list of recent projects.
     `look` never prints the names of projects. `surface` writes down what Logic shows on a control surface:
     if you open a project while it listens, that project's track names are in the report and in the log.
 
 Each line starts with YES, NO, "?" (could not tell) or SEEN (just what was there).
 """
-import argparse, ctypes, json, platform, plistlib, secrets, struct, subprocess, sys, tempfile, time
+import argparse, ctypes, json, platform, plistlib, re, secrets, struct, subprocess, sys, tempfile, time
 from ctypes import POINTER, byref, c_bool, c_char_p, c_double, c_float, c_int32, c_long, c_uint16, c_uint32, c_void_p
 from pathlib import Path
 
@@ -408,6 +409,9 @@ def midi_file(names):
     return chunk(b"MThd", struct.pack(">HHH", 1, len(names) + 1, 480)) + track("") + b"".join(track(n, note) for n in names)
 
 
+PAN = "pan 1"
+
+
 class Trial:
     """Presses a control surface's buttons in our own song, and only there."""
     def __init__(self, mac, pid, line, token):
@@ -472,7 +476,7 @@ class Trial:
         self.fader()
         self.knob()
         self.banks()
-        if self.changed:
+        if set(self.changed) - {PAN}:  # a pan one click off makes nothing loud
             self.stop("nothing will be played while something is not back as it was")
         self.transport()
 
@@ -491,42 +495,66 @@ class Trial:
                 return say("NO", f"{name} light stays off")
         del self.changed[name]
 
+    def push(self, position, held=0.0):
+        """One move of fader 1 with a finger on it. The finger is lifted however this ends."""
+        self.stop_unless_ours()
+        try:
+            self.line.send(b"\x90\x68\x7f")
+            self.line.send(bytes([0xE0, position & 0x7F, position >> 7]))
+            time.sleep(held)
+        finally:
+            self.line.send(b"\x90\x68\x00")
+
+    def upper_row(self, seconds):
+        """What the upper row shows from now on, each time it changes: at 40 ms 'Volume'."""
+        seen, start = [], time.time()
+        while time.time() - start < seconds:
+            if not seen or self.row() != seen[-1][1]:
+                seen.append((round((time.time() - start) * 1000), self.row()))
+            time.sleep(0.01)
+        return ", ".join(f"at {at} ms {row!r}" for at, row in seen)
+
+    def page(self, button, letters):
+        """Press TRACK or PAN until the mode display shows its page."""
+        for _ in range(3):
+            if self.digits(10, 12) == letters:
+                break
+            self.button(button)
+            time.sleep(0.5)
+
     def fader(self):
         """How Logic answers a fader, which position is how many dB, and back to where it was."""
         start = self.surface.faders.get(0)
         if start is None:
             return say("?", "Logic never told us where fader 1 is, so it was not moved")
 
-        def move(position):
-            return bytes([0xE0, position & 0x7F, position >> 7])
-
         def text():
             return self.row(lower=True)[:7].strip()
-        touch, release = b"\x90\x68\x7f", b"\x90\x68\x00"
-        for _ in range(3):  # TRACK until the mode display reads "TR", then volumes are in the lower row
-            if self.digits(10, 12) == "TR":
-                break
-            self.button(0x28)
-            time.sleep(0.5)
-        if not any(letter.isdigit() for letter in text()):
+        self.page(0x28, "TR")  # there the lower row shows volumes
+        names_shown = not any(letter.isdigit() for letter in text())
+        if names_shown:
             self.button(0x34)  # NAME/VALUE
             time.sleep(0.5)
         say("SEEN", "mode display and lower row for the fader scale", f"{self.digits(10, 12)!r} {self.row(lower=True)!r}")
         text_before = text()
+
+        self.page(0x2A, "PN")  # where our tools move faders
+        time.sleep(2.5)  # passing messages leave the display
         self.changed["fader 1"] = "moved"
-        for how, first, held in (("without a touch", (move(8192),), 0), ("with a touch", (touch, move(9216), release), 0),
-                                 ("with a touch held for 1 s", (touch, move(10240)), 1)):
+        for how, move in (("without a touch", lambda: self.send(bytes([0xE0, 0, 8192 >> 7]))), ("with a touch", lambda: self.push(9216)),
+                          ("with a touch held for 1 s", lambda: self.push(10240, held=1))):
             self.surface.faders.pop(0, None)
-            self.send(*first)
-            if held:
-                time.sleep(held)
-                self.line.send(release)  # a finger is always lifted, whatever is in front by now
-            time.sleep(1)
+            say("SEEN", "upper row before the move", repr(self.row()))
+            move()
+            shown = self.upper_row(4)
             say("SEEN", f"fader 1 moved {how}: Logic answers", self.surface.faders.get(0, "nothing"))
+            say("SEEN", f"fader 1 moved {how}: upper row", shown)
+
+        self.page(0x28, "TR")
         scale = {}
         for position in (*range(0, 16384, 512), 16383, start):
             self.surface.faders.pop(0, None)
-            self.send(touch, move(position), release)
+            self.push(position)
             time.sleep(0.3)
             scale[position] = (self.surface.faders.get(0), text())
         say("SEEN", "fader 1: position sent = (position Logic sent back, display)", scale)
@@ -536,21 +564,25 @@ class Trial:
         say("YES" if same else "NO", "Logic shows fader 1 back where it was", f"{start} {text_before!r}, now {back} {text()!r}")
         if same:
             del self.changed["fader 1"]
-        self.button(0x2A)  # back to PAN
+        if names_shown:
+            self.button(0x34)
+        self.page(0x2A, "PN")
 
     def knob(self):
+        def shown():
+            return self.surface.rings.get(0), self.row(lower=True)[:7]
         time.sleep(2.5)  # passing messages leave the display
-        before = seen = self.surface.rings.get(0), self.row(lower=True)[:7]
-        self.changed["pan 1"] = "one step off"
+        before = seen = shown()
+        self.changed[PAN] = "could not tell"
+        answers = []
         for way, turn in (("right", b"\xb0\x10\x01"), ("left", b"\xb0\x10\x41")):
             self.send(turn)
-            self.expect(f"one knob click {way} changes the ring or the display",
-                        lambda: (self.surface.rings.get(0), self.row(lower=True)[:7]) != seen)
+            answers.append(self.expect(f"one knob click {way} changes the ring or the display", lambda: shown() != seen))
             time.sleep(2.5)
-            seen = self.surface.rings.get(0), self.row(lower=True)[:7]
+            seen = shown()
             say("SEEN", "ring and display then", seen)
-        if seen == before:
-            del self.changed["pan 1"]
+        if all(answers) and seen == before:  # silence is not "back": Logic must have shown it going and coming
+            del self.changed[PAN]
 
     def banks(self):
         rows = [self.row()]
@@ -569,10 +601,12 @@ class Trial:
         say("SEEN", "time display", repr(before))
         self.changed["transport"] = "may be playing"
         self.button(0x5E)
-        playing = self.expect("PLAY lights the PLAY light", lambda: self.light(0x5E) == 0x7F)
-        self.expect("the time display runs", lambda: clock() != before)
-        time.sleep(1.5)
-        self.button(0x5D)
+        try:
+            playing = self.expect("PLAY lights the PLAY light", lambda: self.light(0x5E) == 0x7F)
+            self.expect("the time display runs", lambda: clock() != before)
+            time.sleep(1.5)
+        finally:  # after Ctrl-C too
+            self.button(0x5D)
         if playing and self.expect("STOP ends it", lambda: not self.light(0x5E)):
             del self.changed["transport"]
         stopped = clock()
@@ -674,6 +708,14 @@ out again, select it in the same Setup window and delete it. This script changes
     line.surface.show()
 
 
+def named(window, token):
+    """What a window is called, as far as that may be printed: only our own name and Logic's default ones."""
+    title, document = window["title"] or "", window["document"] or ""
+    default = re.fullmatch(r"(Untitled|Project)( ?\d+)?( - (Tracks|Mixer))?", title)
+    said = f"title {title.replace(token, 'OURS')!r}" if token in title or default else "a title that is not ours" if title else "no title"
+    return f"{said}, " + ("our document" if token in document else "a document that is not ours" if document else "no document")
+
+
 def make(seconds, answer):
     stop_unless_empty()
     mac, (pid, _, bundle) = Mac(), find_logic()
@@ -694,9 +736,7 @@ def make(seconds, answer):
         mac.wait_until_steady(pid)
         trial = Trial(mac, pid, line, token)
         for window in windows(mac, trial.app):
-            title = repr(window["title"].replace(token, "OURS")) if token in (window["title"] or "") else "title not ours"
-            say("SEEN", "window", f"{title}, {window['kind']}, modal {window['modal']}, sheet {window['sheet']}, "
-                f"{'has' if window['document'] else 'no'} document")
+            say("SEEN", "window", f"{named(window, token)}, {window['kind']}, modal {window['modal']}, sheet {window['sheet']}")
         trial.stop_unless_ours()
         say("YES", "a MIDI file opens as a song of its own")
         if not line.surface.lights:
@@ -735,6 +775,11 @@ def self_test():
     assert surface.lit() == ["PLAY"] and surface.lights[0x5D] == 0
     assert surface.faders == {0: 12443} and surface.rings == {0: 0x56} and surface.meters == 1
     assert surface.digits[9] == "1." and surface.asked == ["14:13"] and not surface.other
+    for title, document, said in (("ab12 - Tracks", None, "title 'OURS - Tracks', no document"),
+                                  ("Untitled 3 - Tracks", "file:///ab12.mid", "title 'Untitled 3 - Tracks', our document"),
+                                  ("Project", "", "title 'Project', no document"), (None, None, "no title, no document"),
+                                  ("Untitled - for Anna", "file:///x", "a title that is not ours, a document that is not ours")):
+        assert named({"title": title, "document": document}, "ab12") == said, title
     song = midi_file(TRACKS)
     assert song.count(b"MTrk") == len(TRACKS) + 1 and b"\xff\x51" not in song
     at, chunks = 14, 0
