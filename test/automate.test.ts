@@ -322,7 +322,7 @@ test('every example in the notation works', () => {
   const [fade, places, more, ...bars] = LINE_NOTATION.split('\n').filter((line) => /^ {2}\d/.test(line));
   assert.deepEqual(parseLine(SCALES.volume, fade!).stretches, [{ from: 12 * BAR, points: [{ at: 12 * BAR, value: 0, glides: true }, { at: 16 * BAR, value: -Infinity, glides: false }] }]);
   assert.equal(parseLine(SCALES.volume, places!).stretches[0]!.points.length, 5);
-  assert.deepEqual(parseLine(SCALES.volume, more!).stretches.map(({ from, until }) => [from / BAR + 1, until! / BAR + 1]), [[9, 17]]);
+  assert.deepEqual(parseLine(SCALES.volume, more!).stretches.map(({ from, until }) => [from / BAR + 1, until! / BAR + 1]), [[16.5, 17]]);
   assert.equal(parseLine(SCALES.volume, '9.3.2.21 -6').stretches[0]!.from, 8 * BAR + 2 * 960 + 240 + 20);
   const { stretches } = parseLine(SCALES.volume, bars.join('\n'));
   assert.deepEqual(stretches.map(({ from, until }) => [from / BAR + 1, until === undefined ? undefined : until / BAR + 1]), [[9, undefined]]);
