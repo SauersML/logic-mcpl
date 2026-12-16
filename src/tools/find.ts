@@ -2,7 +2,7 @@ import { Finder, meaning } from '../commands.js';
 import type { Findable } from '../commands.js';
 import { elsewhere, TOOLS } from '../elsewhere.js';
 import type { Texts } from '../mac/texts.js';
-import type { Tool } from '../server.js';
+import type { Server, Tool } from '../server.js';
 import { findSounds } from '../sounds.js';
 import type { Hit, Sound } from '../sounds.js';
 
@@ -10,7 +10,7 @@ const NOT_SEEN = "Nothing was pressed. The names come from Logic's own files; wh
 const NO_MENU = 'Where only a key command is named, we know no menu that has it. The person can look up or set its key in Logic Pro > Key Commands > Edit Assignments.';
 
 /** Commands and sounds are each read once, at the first search in them. The server tells which of our own tools it offers, and whether an edit is under way. */
-export function findTool(read: () => Texts, server: { has(tool: string): boolean; busy?: boolean }, readSounds: () => Sound[] = () => []): Tool {
+export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEditing'>, readSounds: () => Sound[] = () => []): Tool {
   let sounds: Sound[] | undefined;
   /** `aside`: what is no command. If it fits about as well, it comes first, so that nobody goes around our own tools. */
   let ready: { finder: Finder<Findable>; aside: Set<Findable>; source: string; translated: string[] } | undefined;
@@ -36,7 +36,7 @@ export function findTool(read: () => Texts, server: { has(tool: string): boolean
     },
     required: ['for'],
     run({ for: wish, among, count = 5 }: { for: string; among?: 'commands' | 'sounds'; count?: number }) {
-      if (server.busy) throw new Error('An edit is under way in Logic, and a search could make its notes late. Nothing was looked up. Ask again when it is done.');
+      if (server.isEditing) throw new Error('An edit is under way in Logic, and a search could make its notes late. Nothing was looked up. Ask again when it is done.');
       if (among === 'sounds') return soundsFor(sounds ??= readSounds(), wish, count);
       const { finder, aside, source, translated } = ready ??= open();
       const groups = new Map<string, Findable[]>();

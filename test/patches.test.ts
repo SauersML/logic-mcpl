@@ -96,7 +96,7 @@ test('a sound is found by name, by folder and by character', () => {
 });
 
 test('the answer says what is missing, and what would need a download', () => {
-  const tool = findTool(() => assert.fail('commands were not asked for'), { has: () => true }, () => SOUNDS);
+  const tool = findTool(() => assert.fail('commands were not asked for'), { has: () => true, isEditing: false }, () => SOUNDS);
   const answer = (said: string) => tool.run({ for: said, among: 'sounds' }, new AbortController().signal) as string;
   assert.match(answer('grand piano'), /\n1\. (?:Synth Piano|Wide Suitcase) .*Not known as "grand"\n[^]*may start a download, so ask the person first: Steinway Grand Piano \(Keyboard > Acoustic Piano\)\./);
   assert.match(answer('tough kit'), /^1\. Tough Kit - Drums > Electronic Drums\. aggressive\. Brings several tracks/m);
