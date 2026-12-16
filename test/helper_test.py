@@ -489,5 +489,93 @@ class Dialogs(unittest.TestCase):
         self.refused("can't be seen whether", dialog.controls)
 
 
+class Files(unittest.TestCase):
+    """The window that Logic 13.0.1 opens for an audio file, as far as we saw it."""
+    def setUp(self):
+        self.mac, self.gone = CardboardMac(), False
+        self.windows = Windows(self.mac, lambda: self.gone, self.meanwhile, lambda: 0.0)
+        self.windows.steady = self.mac.window_numbers(77)
+        self.later = lambda: None
+        self.list = {"AXRole": "AXOutline", "AXIdentifier": "ListView", "AXChildren": [
+            {"AXRole": "AXColumn"}, *(self.row(name) for name in ("letter to my lawyer.pdf", "1 Drums.wav", "2 Sub.wav"))]}
+        self.where = {"AXRole": "AXPopUpButton", "AXIdentifier": "where popup", "AXValue": "Stems", "AXEnabled": True}
+        self.button = {"AXRole": "AXButton", "AXTitle": "Open", "AXIdentifier": "OKButton", "AXEnabled": True}
+        self.window = {"AXRole": "AXWindow", "AXSubrole": "AXDialog", "AXModal": True, "AXTitle": "Open File", "AXIdentifier": "open-panel", "AXChildren": [
+            {"AXRole": "AXButton", "AXTitle": "Options", "AXEnabled": False}, self.where,
+            {"AXRole": "AXSplitGroup", "AXChildren": [{"AXRole": "AXOutline", "AXIdentifier": "sidebar"}, {"AXRole": "AXScrollArea", "AXChildren": [self.list]}]}, self.button]}
+        self.mac.logic.update(AXWindows=[self.window, song()], AXFocusedUIElement=self.list)
+
+    def row(self, name, **more):
+        return {"AXRole": "AXRow", "AXSelected": False, "AXChildren": [{"AXRole": "AXCell", "AXChildren": [{"AXRole": "AXTextField", "AXValue": name}]}], **more}
+
+    def meanwhile(self, seconds):
+        self.later()
+
+    def refused(self, why, path="/Users/x/Stems/1 Drums.wav", pressed=()):
+        with self.assertRaisesRegex((Refused, Unread), why) as caught:
+            dialog.pick(self.windows, dialog.controls(self.windows), path)
+        self.assertNotIn("lawyer", str(caught.exception))
+        self.assertEqual(self.mac.pressed, list(pressed))
+        self.mac.pressed = []
+
+    def test_one_file_is_selected_and_opened_and_no_other_is_told(self):
+        seen = dialog.controls(self.windows)
+        self.assertNotIn("lawyer", str(seen))
+        self.assertEqual(dialog.pick(self.windows, seen, "/Users/x/Stems/1 Drums.wav"), "pressed")
+        self.assertEqual(self.mac.pressed, ["1 selected", "Open"])
+        self.assertEqual([row.get("AXSelected") for row in self.list["AXChildren"]], [False, False, True, False])
+
+    def test_a_letter_written_in_two_ways_is_the_same(self):
+        self.list["AXChildren"].append(self.row("Cafe\u0301.wav"))
+        self.where["AXValue"] = "Me\u0301lodie"
+        self.assertEqual(dialog.pick(self.windows, dialog.controls(self.windows), "/Users/x/M\u00e9lodie/Caf\u00e9.wav"), "pressed")
+
+    def test_nothing_is_selected_if_it_is_not_that_file(self):
+        growl = "/Users/x/Stems/3 Growl.wav"
+        self.refused("no file '3 Growl.wav'", growl)
+        self.refused("doesn't show the folder 'Bounces'", "/Users/x/Bounces/1 Drums.wav")
+        for path in ("Stems/1 Drums.wav", "/1 Drums.wav", "/Users/x/Stems/", ""):
+            self.refused("not the whole path", path)
+        self.list["AXChildren"].append(self.row("3 Growl.wav", AXDisclosureLevel=1))  # in a folder that is open further down
+        self.refused("no file '3 Growl.wav'", growl)
+        self.list["AXChildren"].append(self.row("1 Drums.wav"))
+        self.refused("more than one file '1 Drums.wav'")
+        self.list["AXIdentifier"] = "IconView"
+        self.refused("doesn't show its files as a list")
+        self.window["AXIdentifier"] = "save-panel"
+        self.refused("No window for opening a file")
+
+    def test_nothing_is_selected_if_someone_is_here_or_something_has_changed(self):
+        seen = dialog.controls(self.windows)
+        self.where["AXEnabled"] = False
+        with self.assertRaisesRegex(Refused, "not what was seen"):
+            dialog.pick(self.windows, seen, "/Users/x/Stems/1 Drums.wav")
+        self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField", "AXSubrole": "AXSearchField", "AXWindow": self.window}
+        self.refused("Someone is typing")
+
+    def test_the_button_is_only_pressed_for_what_is_selected_then(self):
+        one = ["1 selected"]
+        self.later = lambda: self.list["AXChildren"][3].update(AXSelected=True)  # a person adds one
+        self.refused("should be selected, and nothing else", pressed=one)
+        self.later = lambda: [row.update(AXSelected=row is self.list["AXChildren"][3]) for row in self.list["AXChildren"]]  # or takes another
+        self.refused("should be selected, and nothing else", pressed=one)
+        self.later = lambda: self.where.update(AXValue="Desktop")
+        self.refused("doesn't show the folder", pressed=one)
+        self.where["AXValue"] = "Stems"
+        self.later = lambda: self.button.update(AXTitle="Delete")
+        self.refused("has another name", pressed=one)
+        self.button["AXTitle"] = "Open"
+        self.later = lambda: self.button.update(AXEnabled=False)
+        self.refused("can't be pressed", pressed=one)
+        self.button["AXEnabled"] = True
+        self.later = lambda: setattr(self, "gone", True)
+        self.refused("client has left", pressed=one)
+
+    def test_no_answer_after_the_press_is_unknown(self):
+        self.later = lambda: setattr(self.mac, "error", -25204)
+        self.assertEqual(dialog.pick(self.windows, dialog.controls(self.windows), "/Users/x/Stems/1 Drums.wav"), "unknown")
+        self.assertEqual(self.mac.pressed, ["1 selected", "Open"])
+
+
 if __name__ == "__main__":
     unittest.main()
