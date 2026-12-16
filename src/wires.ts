@@ -72,9 +72,13 @@ export interface MoreUi {
    * tracks(), and like there, `all` is false if something came between. Left
    * out are menus within windows, the Apple menu, what other programs offer,
    * and the names of songs: those under Open Recent and in the Window menu.
+   * `empty` has the paths of submenus that show nothing while they are closed:
+   * what is in them, nobody knows from here.
    */
-  menus(seen: Front): Promise<{ items: MenuItem[]; all: boolean }>;
+  menus(seen: Front): Promise<MenuBar>;
 }
+
+export interface MenuBar { items: MenuItem[]; empty: string[][]; all: boolean }
 
 export interface MenuItem {
   /** As menu() takes it. */

@@ -12,7 +12,7 @@
  */
 
 import type { Track } from '../logic.js';
-import type { Front, MenuItem, Wires } from '../wires.js';
+import type { Front, MenuBar, MenuItem, Wires } from '../wires.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
 import { plain, squeeze } from './squeeze.js';
@@ -557,10 +557,10 @@ export class SimLogic {
     return 'pressed';
   }
 
-  private menus(seen: Front): { items: MenuItem[]; all: boolean } {
+  private menus(seen: Front): MenuBar {
     this.mustBeInFront(seen);
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic.');
-    return { items: MENUS.map((item) => ({ ...item })), all: true };
+    return { items: MENUS.map((item) => ({ ...item })), empty: [], all: true };
   }
 
   /** Volume and pan may be in the headers too, but nobody of us has seen them there yet. */
