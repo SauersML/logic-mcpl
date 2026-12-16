@@ -321,10 +321,12 @@ test('somebody begins to play after the playhead has jumped, and nothing is move
     let drawn = 0, then: number | undefined;
     ui.menu = async (...asked) => { drawn++; return menu(...asked); };
     ui.playhead = async (...to) => {
-      await playhead!(...to);
-      if (drawn !== 2 || then !== undefined) return;
-      then = moves();
-      logic.clock.after(400, () => logic.play()); // it has arrived, and is given a moment more
+      const took = await playhead!(...to);
+      if (drawn === 2 && then === undefined) {
+        then = moves();
+        logic.clock.after(400, () => logic.play()); // it has arrived, and is given a moment more
+      }
+      return took;
     };
     assert.match(await ask('logic_automate', { name: 'Pad', what, curve: what === 'volume' ? '1 -20 ~ 2 -10 ~ 3 -20 ~ 4 -10' : FOUR }), /^(?:Logic is playing; stop it with logic_transport first|While Logic plays, this can write over .*)\. 2 of 4 points were asked for, up to 2\.1, /);
     assert.ok(then! > 0, what);
