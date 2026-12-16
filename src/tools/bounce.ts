@@ -220,7 +220,7 @@ async function putAway(ui: UiWire, { dialog, clock }: Pick<Pressing, 'dialog' | 
 }
 
 /** Selecting a track selects its regions, and then Logic takes only those [manual]. */
-const selecting = (firstBar: number, lastBar: number | undefined) => `the person can choose Edit > Select All in Logic, or you select a track that has notes from bar ${firstBar} to ${lastBar === undefined ? 'the end' : `bar ${lastBar}`} with logic_set_track. Then send the call again`;
+const selecting = (firstBar: number, lastBar: number | undefined) => `the person can choose Edit > Select > All in Logic, or you select a track that has notes from bar ${firstBar} to ${lastBar === undefined ? 'the end' : `bar ${lastBar}`} with logic_set_track. Then send the call again`;
 
 /** Where the only one like this is. Two would be as bad as none. */
 function one(list: Control[], like: Partial<Control>): number | undefined {
@@ -384,7 +384,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     busy: 'Logic is bouncing',
     args: {
       name: { type: 'string', description: 'The name of the file, without folder or ending' },
-      firstBar: { type: 'integer', minimum: -99, description: 'The first bar that has to be in the file. 1 if left out; 0 or less if the song begins before bar 1' },
+      firstBar: { type: 'integer', minimum: -99, description: 'The first bar that has to be in the file. 1 if left out. If the song begins before bar 1, say so with 0 or less, or that beginning can be missing without a word' },
       lastBar: { type: 'integer', minimum: 1, description: 'The last bar with notes in it, without the tail. It only checks where Logic wants to end, and changes nothing there' },
       soloed: { type: 'boolean', description: 'true for a file with only the soloed tracks. Solo them with logic_set_track first, and end that afterwards' },
       float: { type: 'boolean', description: 'true for 32-bit float: what goes over 0 dB is not cut off in it, so you see how far over it is. For measuring and for working on it, not for giving away' },
