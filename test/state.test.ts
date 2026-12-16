@@ -41,7 +41,7 @@ test('what we no longer know is unknown, and a change behind a dialog is still a
   assert.deepEqual(changes, []);
   show(undefined);
   show('stopped');
-  assert.deepEqual(changes, [{ place: 'transport', field: 'state', before: 'recording', after: 'stopped', ours: false }]);
+  assert.deepEqual(changes, [{ place: 'transport', field: 'state', before: 'recording', after: 'stopped', ours: false, gap: true }]);
 });
 
 test('a change is ours only if the driver says so', () => {
@@ -58,7 +58,7 @@ test('another track at an old number: only the name has changed, nobody unmuted 
   state.replaced('window', { number: 3, name: 'Bass' });
   assert.deepEqual(state.session.tracks, [{ number: 3, name: 'Bass' }]);
   state.heard('surface', { track: { number: 3, mute: false, volumeDb: 0 } });
-  assert.deepEqual(changes, [{ place: 3, field: 'name', before: 'Vocals', after: 'Bass', ours: false }]);
+  assert.deepEqual(changes, [{ place: 3, field: 'name', before: 'Vocals', after: 'Bass', ours: false, replaced: true }]);
 
   state.replaced('window', { number: 3, name: 'Bass' }); // two tracks can share a name
   assert.deepEqual(state.session.tracks, [{ number: 3, name: 'Bass' }]);

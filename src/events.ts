@@ -28,8 +28,11 @@ const PROJECT_MS = 3000;
 
 interface Edit { place: number | 'song'; field: string; before: unknown; after: unknown; moving: boolean }
 
-/** A take, or playback: where and when it began, and whether we began it. `tracks` are the armed ones, for a take. */
-interface Run { bar?: number; at: number; tracks: string; ours: boolean }
+/** A take, or playback: where and when it began, and whether we began it. For a take also which tracks it goes to, if `sure`. */
+interface Run { from?: Place; at: number; tracks: string; sure: boolean; ours: boolean }
+
+/** Where the playhead is: bar, beat, division and tick, each from 1. */
+type Place = [bar: number, beat: number, division: number, tick: number];
 
 const SWITCHES: Record<string, [on: string, off: string]> = {
   mute: ['muted', 'unmuted'], solo: ['solo on', 'solo off'], armed: ['armed', 'disarmed'], selected: ['selected', ''],
@@ -49,6 +52,8 @@ const VALUES: Record<string, [name: string, show: (value: unknown) => string]> =
 export function gather(state: State, clock: Clock, tell: (news: News) => void): void {
   const { session } = state;
   const edits = new Map<string, Edit>();
+  /** Some numbers belong to other tracks since the last edits were told. */
+  let shuffled = false;
   let firstEdit = 0;
   let stopWaiting: (() => void) | undefined;
   let stopNaming: (() => void) | undefined;
@@ -59,6 +64,7 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
   let start: Run | undefined;
   let settling = false;
   let byUs = false;
+  let hidden = false;
 
   state.onChange((change) => {
     if (change.place === 'transport') transport(change);
@@ -67,10 +73,10 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
 
   state.onForget((track) => {
     if (track !== undefined) {
-      // The name waits on: another track may be taking the number, and that is news.
-      for (const [key, { place, field }] of edits) if (place === track && field !== 'name') edits.delete(key);
+      for (const [key, { place }] of edits) if (place === track) edits.delete(key);
       return;
     }
+    shuffled = false; // the numbers go with the project
     tellEdits({ all: true });
     // The take ends with its project, or it had just ended and was still settling.
     if (was === 'recording' && !(byUs && lastState() !== 'recording')) tellTake(start);
@@ -87,6 +93,7 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
     if (change.field === 'state') {
       was ??= change.before as Transport['state'];
       byUs = change.ours;
+      hidden = change.gap === true;
     }
     if (settling || lastState() === was) return;
     settling = true;
@@ -110,7 +117,7 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
     if (before !== undefined && (now === 'playing' || now === 'recording')) {
       // From rest it begins where the playhead stood: by now a count-in may be running, in the bar before.
       const from = before === 'stopped' ? state.last('transport', 'position') : session.transport.position;
-      start = { bar: barOf(from), at: clock.now(), tracks: now === 'recording' ? armed() : '', ours: byUs };
+      start = { from: placeOf(from), at: clock.now(), ours: byUs, ...(now === 'recording' ? target() : { tracks: '', sure: true }) };
     }
 
     if (before === 'recording' && !byUs) {
@@ -123,35 +130,58 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
       else tell({ text, tags: ['logic:transport'], level: 'busy' });
     }
     if (now === 'recording' && start && !byUs) {
-      const where = start.bar === undefined ? '' : ` at bar ${start.bar}`;
-      tell({ text: `Recording started${where}${start.tracks && ` on ${start.tracks}`}.`, tags: ['logic:transport'], level: 'companion' });
+      const where = start.from ? ` at bar ${shown(start.from)}` : '';
+      const on = start.tracks && `${start.sure ? '' : ', probably'} on ${start.tracks}`;
+      tell({ text: `Recording started${where}${on}.`, tags: ['logic:transport'], level: 'companion' });
     }
-    if (edits.size) wait();
+    if (edits.size || shuffled) wait();
   }
 
   function tellTake(began: Run | undefined): void {
     tell({ text: `Recording stopped${told(began)}.`, tags: ['logic:take'], level: 'quiet' });
   }
 
-  /** ": 3 "Vocals", from bar 9 to bar 17", or how long it took if the bars don't tell. */
+  /** ": 3 "Vocals", bars 9-16", or how long it took if the bars don't tell. */
   function told(began: Run | undefined): string {
     if (!began) return '';
-    const { position, cycle } = session.transport;
-    const [from, to] = [began.bar, barOf(position)];
-    const time = `about ${duration(clock.now() - began.at)}${cycle ? ', with cycle on' : ''}`;
-    let where = `from bar ${from}, ${time}`;
-    if (from === undefined) where = to === undefined ? time : `at bar ${to}, ${time}`;
-    else if (to !== undefined && to > from && !cycle) where = `from bar ${from} to bar ${to}`;
-    return `: ${began.tracks && `${began.tracks}, `}${where}`;
+    const { state: now, position, cycle } = session.transport;
+    const [from, to] = [began.from, placeOf(position)];
+    // It may have ended when a dialog came.
+    const unseen = hidden || (now === undefined && lastState() === 'recording');
+    const time = `${unseen ? 'at most' : 'about'} ${duration(clock.now() - began.at)}${cycle ? ', with cycle on' : ''}`;
+    let where = `from bar ${from && shown(from)}, ${time}`;
+    if (!from) where = to ? `at bar ${shown(to)}, ${time}` : time;
+    else if (to && isAfter(to, from) && !cycle) where = range(from, to);
+    return `: ${began.tracks && `${began.sure ? '' : 'probably '}${began.tracks}, `}${where}`;
   }
 
-  function armed(): string {
-    const tracks = session.tracks.filter((t) => t.armed);
-    return tracks.length > 4 ? `${tracks.length} tracks` : tracks.map(called).join(', ');
+  /**
+   * Where a take goes: to the armed tracks, or with none armed to the selected
+   * one. The surface shows both at any moment. What only the window has shown
+   * may have changed since, so that isn't sure.
+   */
+  function target(): Pick<Run, 'tracks' | 'sure'> {
+    const { tracks, allTracksSeen } = session;
+    const live = (field: 'armed' | 'selected') => (t: Track) => state.source(t.number, field)?.from === 'surface';
+    const armed = tracks.filter((t) => t.armed);
+    if (armed.length) {
+      const names = armed.length > 4 ? `${armed.length} tracks` : armed.map(called).join(', ');
+      return { tracks: names, sure: armed.every(live('armed')) };
+    }
+    const [selected, ...more] = tracks.filter((t) => t.selected);
+    if (!selected || more.length) return { tracks: '', sure: false };
+    const sure = allTracksSeen === true && tracks.every((t) => t.armed === false && live('armed')(t)) && live('selected')(selected);
+    return { tracks: called(selected), sure };
   }
 
-  function edit(place: number | 'song', { field, before, after, ours }: Change): void {
+  function edit(place: number | 'song', { field, before, after, ours, replaced }: Change): void {
     const key = `${place} ${field}`;
+    if (replaced) {
+      if (ours) return;
+      shuffled = true;
+      wait();
+      return;
+    }
     if (ours) {
       edits.delete(key); // the tool's answer has just said what it was and what it is
       return;
@@ -184,6 +214,10 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
       if (wording(edit)) ready.push(edit); // back where it was is no news
     }
     const lines = sentences(ready.filter((e) => e.field !== 'selected'));
+    if (shuffled && (all || was !== 'recording')) {
+      shuffled = false;
+      lines.unshift('Tracks were added, moved, deleted or renamed. A number may mean another track now, so look at the session before you use one.');
+    }
     if (lines.length) tell({ text: lines.join('\n'), tags: ['logic:edit'], level: 'companion' });
     const [selected, ...more] = session.tracks.filter((t) => t.selected);
     if (selected && !more.length && ready.some((e) => e.field === 'selected')) {
@@ -193,24 +227,37 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
 
   function sentences(ready: Edit[]): string[] {
     const lines: string[] = [];
-    const renamed = ready.filter((e) => e.field === 'name');
-    if (renamed.length === 1) lines.push(`Track ${renamed[0]!.place}: ${wording(renamed[0]!)}`);
-    if (renamed.length > 1) lines.push('Tracks were added, moved or renamed. A number may mean another track now.');
-    // Under a new name it may be another track, and the rest then only compares the two.
-    const rest = ready.filter((e) => !renamed.some((r) => r.place === e.place));
-    const places = [...new Set(rest.map((e) => e.place))].sort((a, b) => (Number(a) || 0) - (Number(b) || 0));
+    const places = [...new Set(ready.map((e) => e.place))].sort((a, b) => (Number(a) || 0) - (Number(b) || 0));
     for (const place of places) {
-      const who = place === 'song' ? 'Song' : `Track ${called(session.tracks.find((t) => t.number === place)!)}`;
-      lines.push(`${who}: ${rest.filter((e) => e.place === place).map(wording).join(', ')}`);
+      const here = ready.filter((e) => e.place === place);
+      const track = session.tracks.find((t) => t.number === place);
+      const renamed = here.some((e) => e.field === 'name'); // then both names follow
+      const who = track ? `Track ${renamed ? place : called(track)}` : 'Song';
+      lines.push(`${who}: ${here.map(wording).join(', ')}`);
     }
-    if (rest.some((e) => e.moving && e.place !== 'song')) lines.push('Some of this can be automation, not a person.');
+    if (ready.some((e) => e.moving && e.place !== 'song')) lines.push('Some of this can be automation, not a person.');
     return lines;
   }
 }
 
-function barOf(position: unknown): number | undefined {
-  const found = /^-?\d+/.exec(String(position));
-  return found ? Number(found[0]) : undefined;
+/** "17 1 1 1", as Logic shows it. A part that isn't shown counts as 1. */
+function placeOf(position: unknown): Place | undefined {
+  const [bar, beat = 1, division = 1, tick = 1] = String(position).split(/[ .]+/).map(Number);
+  return bar === undefined || Number.isNaN(bar) ? undefined : [bar, beat, division, tick];
+}
+
+function isAfter(a: Place, b: Place): boolean {
+  const differs = a.findIndex((value, i) => value !== b[i]);
+  return differs >= 0 && a[differs]! > b[differs]!;
+}
+
+const isBarLine = ([, ...rest]: Place) => rest.every((value) => value === 1);
+const shown = (place: Place) => (isBarLine(place) ? `${place[0]}` : `${place[0]}.${place[1]}`);
+
+/** As a part is written, the last bar included: from 9.1 to 17.1 is "bars 9-16". */
+function range(from: Place, to: Place): string {
+  if (!isBarLine(from) || !isBarLine(to)) return `from bar ${shown(from)} to ${to[0]}.${to[1]}`;
+  return to[0] - from[0] === 1 ? `bar ${from[0]}` : `bars ${from[0]}-${to[0] - 1}`;
 }
 
 function called(track: Track): string {

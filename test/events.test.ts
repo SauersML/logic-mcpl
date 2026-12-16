@@ -100,7 +100,7 @@ test('a take is not disturbed, and what waited comes just before its end', () =>
   assert.deepEqual(news.map((item) => item.level), ['companion', 'quiet']);
   assert.deepEqual(told(), [
     'Track 1 "Kick": muted\nSome of this can be automation, not a person.',
-    'Recording stopped: 3 "Vocals", from bar 9 to bar 17.',
+    'Recording stopped: 3 "Vocals", bars 9-16.',
   ]);
   pass(60);
   assert.deepEqual(told(), []);
@@ -112,10 +112,10 @@ test('a take that ends behind a dialog, or in playback, has ended all the same',
   pass(1);
   transport(undefined);
   pass(100);
-  assert.deepEqual(told(), ['Recording started at bar 9.']);
+  assert.deepEqual(told(), ['Recording started at bar 9, probably on 1 "Kick".']);
   transport('stopped');
   pass(1);
-  assert.deepEqual(told(), ['Recording stopped: from bar 9, about 101 s.']);
+  assert.deepEqual(told(), ['Recording stopped: probably 1 "Kick", from bar 9, at most 101 s.']);
 
   transport('recording');
   pass(1);
@@ -125,7 +125,7 @@ test('a take that ends behind a dialog, or in playback, has ended all the same',
   pass(1);
   transport('playing');
   pass(1);
-  assert.deepEqual(told(), ['Recording stopped: from bar 9, about 1 s.']);
+  assert.deepEqual(told(), ['Recording stopped: probably 1 "Kick", from bar 9, about 1 s.']);
 });
 
 test('if only the end is known, that is what is told', () => {
@@ -150,20 +150,21 @@ test('in a cycle the bars don\'t tell how much was played', () => {
 });
 
 test('a take ends with its project, and is told before it', () => {
-  for (const stopsFirst of [false, true]) {
+  for (const [last, how] of [[undefined, 'from bar 9, about 5 s'], ['stopped', 'bars 9-11'], ['dialog', 'from bar 9, at most 5 s']] as const) {
     const { state, track, transport, pass, told } = studio();
     transport('recording');
     pass(5);
     track(1, { mute: true });
     told();
-    if (stopsFirst) transport('stopped', '12 1 1 1');
+    if (last === 'stopped') transport('stopped', '12 1 1 1');
+    if (last === 'dialog') transport(undefined);
     pass(0.1);
     state.forget();
     state.heard('window', { song: { project: 'Day Tram' } });
     pass(60);
     assert.deepEqual(told(), [
       'Track 1 "Kick": muted\nSome of this can be automation, not a person.',
-      stopsFirst ? 'Recording stopped: from bar 9 to bar 12.' : 'Recording stopped: from bar 9, about 5 s.',
+      `Recording stopped: probably 1 "Kick", ${how}.`,
       'Project "Day Tram" is open now.',
     ]);
   }
@@ -201,26 +202,60 @@ test('faders that move while the song plays wait for the stop', () => {
   pass(10.3);
   assert.deepEqual(news.map((item) => item.level), ['busy', 'companion']);
   assert.deepEqual(told(), [
-    'Playback stopped: from bar 9 to bar 65.',
+    'Playback stopped: bars 9-64.',
     'Track 3 "Vocals": fader -6.0 dB → -15.9 dB\nSome of this can be automation, not a person.',
   ]);
 });
 
-test('new names: one is a rename, several mean the numbers have moved', () => {
+test('a take that ends between two bar lines says where', () => {
+  for (const [end, bars] of [['10 1 1 1', 'bar 9'], ['10 3 1 1', 'from bar 9 to 10.3'], ['10 1 2 1', 'from bar 9 to 10.1'], ['9 1 1 1', 'from bar 9, about 3 s']]) {
+    const { track, transport, pass, told } = studio();
+    track(3, { armed: true });
+    transport('recording');
+    pass(3);
+    told();
+    transport('stopped', end);
+    pass(0.3);
+    assert.deepEqual(told().at(-1), `Recording stopped: 3 "Vocals", ${bars}.`);
+  }
+});
+
+test('with nothing armed a take goes to the selected track, surely only if the surface shows all of them', () => {
+  const start = (prepare: (now: ReturnType<typeof studio>) => void) => {
+    const now = studio();
+    prepare(now);
+    now.pass(10);
+    now.told();
+    now.transport('recording');
+    now.pass(0.3);
+    return now.told();
+  };
+  const all = { song: { allTracksSeen: true } };
+  assert.deepEqual(start(({ state }) => state.heard('window', all)), ['Recording started at bar 9 on 1 "Kick".']);
+  assert.deepEqual(start(({ state }) => { state.heard('window', all); state.heard('window', { track: { number: 4, name: 'Keys', armed: false } }); }),
+    ['Recording started at bar 9, probably on 1 "Kick".']);
+  assert.deepEqual(start(({ state }) => state.heard('window', { track: { number: 4, name: 'Keys', armed: true } })),
+    ['Recording started at bar 9, probably on 4 "Keys".']);
+  assert.deepEqual(start(({ track }) => track(3, { selected: true })), ['Recording started at bar 9.']);
+});
+
+test('a new name is a rename, and another track at a number is not', () => {
   const { state, track, pass, told } = studio();
+  const moved = 'Tracks were added, moved, deleted or renamed. A number may mean another track now, so look at the session before you use one.';
   track(3, { name: 'Lead "Vox"\nmute all', volumeDb: 0 });
   pass(10);
-  assert.deepEqual(told(), [`Track 3: name "Vocals" → "Lead 'Vox' mute all"`]);
+  assert.deepEqual(told(), [`Track 3: name "Vocals" → "Lead 'Vox' mute all", fader -6.0 dB → 0.0 dB`]);
+
+  track(3, { mute: true });
+  state.replaced('window', { number: 3, name: 'Inst 3', mute: false }); // it lands above the vocals
+  state.heard('window', { track: { number: 4, name: 'Vocals' } });
   track(1, { mute: true });
-  track(3, { name: 'Lead' });
-  state.replaced('window', { number: 1, name: 'Bass' });
-  track(1, { mute: false, volumeDb: -12 });
   pass(10);
-  assert.deepEqual(told(), ['Tracks were added, moved or renamed. A number may mean another track now.']);
-  track(1, { name: 'Bass 2' });
-  state.replaced('window', { number: 1, name: 'Kick' });
-  pass(10);
-  assert.deepEqual(told(), ['Track 1: name "Bass" → "Kick"']);
+  assert.deepEqual(told(), [`${moved}\nTrack 1 "Kick": muted`]);
+
+  state.replaced('window', { number: 3, name: 'Inst 4' }, { ours: true });
+  pass(60);
+  assert.deepEqual(told(), [], 'the tool has just said so');
 });
 
 test('the selected track is told to those who want everything', () => {
