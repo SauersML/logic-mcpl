@@ -59,7 +59,7 @@ const MARKS = /^(?::(\d+))?(?:(')|=(\d+))?([+-]\d+)?$/;
 /** The text has mistakes. The message names each one: line, bar, cell, and what to write instead. */
 export class NotationError extends Error {}
 
-function pitchName(pitch: number): string {
+export function pitchName(pitch: number): string {
   return `${NAMES[pitch % 12]}${Math.floor(pitch / 12) - 2}`;
 }
 

@@ -35,6 +35,8 @@ export interface Strip {
   mute: boolean;
   solo: boolean;
   armed: boolean;
+  /** In a closed stack, or hidden: no header in the window, and the numbers go on as if there were one. [guess] */
+  noHeader: boolean;
   notes: SimNote[];
 }
 
@@ -58,7 +60,7 @@ export interface SimOptions {
 export type Fate = 'arrives' | 'lost' | 'twice' | { late: number };
 
 const strip = (from: Partial<Strip> & { name: string }): Strip => ({
-  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, notes: [], ...from,
+  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], ...from,
 });
 
 export class SimLogic {
@@ -323,7 +325,7 @@ export class SimLogic {
     const lights = new Map<number, boolean>();
     const soloed = this.tracks.some((track) => track.solo);
     shown.forEach((one, i) => {
-      lights.set(0x00 + i, one.armed && this.blinkOn);
+      lights.set(0x00 + i, one.armed && (this.blinkOn || running === 'recording')); // steady while it records [manual]
       lights.set(0x08 + i, one.solo);
       // A solo lights the mute light of every track it silences, though their own mute is off [measured].
       lights.set(0x10 + i, one.mute || (soloed && !one.solo && this.isTrack(one)));
@@ -511,9 +513,9 @@ export class SimLogic {
     const at = Math.round(this.position);
     // What is played before the recording begins is lost [guess].
     if (kind === 0x80 || velocity === 0 || this.running !== 'recording' || at < this.recordFrom) return;
-    // Onto every armed track; with none armed, onto the selected one [manual].
+    // Onto the selected track, armed or not, and onto every other armed one [manual].
     const armed = this.tracks.filter((track) => track.armed);
-    const onto = (armed.length ? armed : [this.selected]).filter((track) => track.kind === 'instrument');
+    const onto = [...new Set([this.selected, ...armed])].filter((track) => track.kind === 'instrument');
     this.held.set(pitch, { at, velocity, onto });
   }
 
@@ -554,7 +556,8 @@ export class SimLogic {
     const read = this.tracks.slice(0, this.typingAfter);
     const all = this.tracks.length <= this.typingAfter;
     if (!all) this.front.typing = true;
-    return { tracks: read.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed, mute: one.mute, solo: one.solo })), all };
+    const headers = read.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed, mute: one.mute, solo: one.solo }));
+    return { tracks: headers.filter((_, i) => !read[i]!.noHeader), all };
   }
 
   /** Below the selected track [manual], and then selected; its name is a [guess]. */
