@@ -1,9 +1,17 @@
 """The knobs of one plug-in, read from its own window. helper.py uses this.
 
 Logic can show every plug-in in two ways: as its maker drew it ("Editor"), and as a plain list ("Controls"). In the list each
-row has one cell with the knob's name as a text, "Cutoff:", and beside it a slider, a menu or a switch, which has no name of
-its own. So others have measured it in Logic 12.3 (MongLong0214/logic-pro-mcp, docs/observations); we haven't seen it in
-13.0.1 yet. Rows with only a text are titles, and rows called "-" are empty places.
+row has one cell with the knob's name as a text, "Cutoff:", and beside it what turns it, without a name of its own. Retro Synth
+in Logic 13.0.1, all 89 rows seen:
+
+    a number    a slider in a group, which says the value in words, and beside the group a second slider without words
+                (one knob was greyed out and had only the first)
+    a menu      a pop-up button
+    on or off   a checkbox
+    this or that    radio buttons, each with its word as its title
+
+Rows with only a text are titles. Others have measured rows called "-" with a slider in Logic 12.3, which are empty places
+(MongLong0214/logic-pro-mcp, docs/observations); Retro Synth has quite empty rows instead.
 """
 from dialog import choose
 from slots import as_seen, first, its_window
@@ -12,7 +20,7 @@ from windows import Refused, Unread
 LIST, DRAWN = "Controls", "Editor"  # as the window's View menu calls them [seen in its help text]
 KNOBS = ("AXSlider", "AXPopUpButton", "AXCheckBox", "AXRadioButton")
 OTHERS = ("AXTextField", "AXComboBox")  # nobody has seen one in the list. A row with one is counted, not read
-ASKED = ("AXRole", "AXChildren", "AXValue", "AXValueDescription", "AXMinValue", "AXMaxValue", "AXEnabled")
+ASKED = ("AXRole", "AXChildren", "AXValue", "AXValueDescription", "AXMinValue", "AXMaxValue", "AXEnabled", "AXTitle", "AXDescription")
 TABLE = "AXTable"
 DEEP = 4  # from a row down to its knob: a cell, and perhaps a group in it
 EARLY = 20  # among so many rows Logic's list has a knob [guess]
@@ -75,7 +83,7 @@ def has_knobs(mac, table):
             texts, controls = inside(mac, mac.get(row, "AXChildren") or [])
         except Unread:
             continue
-        if texts and len(controls) == 1 and controls[0]:
+        if texts and together(controls):
             return True
     return False
 
@@ -111,8 +119,8 @@ def those(mac, rows, start=0):
             title = texts[0] if len(texts) == 1 else title
         elif texts[:1] == ["-"]:
             continue
-        elif len(controls) == 1 and controls[0] and texts:
-            found.append({"name": texts[0], "row": at, **({"under": title} if title else {}), **controls[0]})
+        elif texts and (knob := together(controls)):
+            found.append({"name": texts[0], "row": at, **({"under": title} if title else {}), **knob})
         else:
             missing += 1
     return {"knobs": found, "missing": missing}
@@ -139,6 +147,23 @@ def inside(mac, level):
     return texts, controls
 
 
+def together(controls):
+    """The one knob that the controls of a row are, or None if that isn't clear."""
+    if not controls or None in controls:
+        return None
+    kinds = {control["kind"] for control in controls}
+    if kinds == {"RadioButton"}:
+        words, on = [control.get("title") for control in controls], [control for control in controls if control.get("value") is True]
+        if len(on) != 1 or None in words:
+            return None
+        return {**{key: what for key, what in on[0].items() if key != "title"}, "value": on[0]["title"], "shows": on[0]["title"], "choices": words}
+    if len(controls) == 1:
+        return controls[0]
+    places = {tuple(control.get(key) for key in ("value", "low", "high")) for control in controls}
+    worded = [control for control in controls if "shows" in control]
+    return worded[0] if kinds == {"Slider"} and len(controls) == 2 and len(places) == len(worded) == 1 else None
+
+
 def sure(answer):
     if isinstance(answer, Unread):
         raise answer
@@ -152,7 +177,8 @@ def told(role, said):
         value = bool(value)
     knob = {
         "kind": role.removeprefix("AX"), "value": value if isinstance(value, (str, int, float)) else None,
-        "shows": words if isinstance(words, str) and words else value if isinstance(value, str) else None,
+        "shows": words.strip() if isinstance(words, str) else value if isinstance(value, str) else None,
         "low": said["AXMinValue"], "high": said["AXMaxValue"], "enabled": said["AXEnabled"],
+        "title": (said["AXTitle"] or said["AXDescription"]) if role == "AXRadioButton" else None,
     }
     return {key: what for key, what in knob.items() if what is not None and what != "" and not isinstance(what, Unread)}

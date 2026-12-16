@@ -35,7 +35,7 @@ test('it is written back the way a person would write it', () => {
 
 test('swells, a pedal, a bend and swing come back word for word', () => {
   for (const text of [
-    'time 3/4\nvel 58\n1 | (A2 C3 E3) |\n2 | F2 (A2 C3):64 (A2 C3) |\n1-2 pedal | down |',
+    'time 3/4\nvel 58\n1 | {Am} |\n2 | F2 (A2 C3):64 (A2 C3) |\n1-2 pedal | down |',
     '1 | C3 |\n2 | E3 |\n1 expression | 30 ~ ~ ~ |\n2 expression | 110 |',
     '1-4 | C3 |\n1-4 expression | 30 ~ ~ ~ 110 ~ ~ ~ |',
     '9 | D3 |\n9 bend | 0 _ ~ 2 |',
@@ -49,6 +49,50 @@ test('swells, a pedal, a bend and swing come back word for word', () => {
     const { text: again, about, left } = around(text);
     assert.deepEqual([again, about, left], [text, [], []]);
   }
+});
+
+test('a glide that was played in live comes back as it was written, however often', () => {
+  const below = dice(4);
+  for (const text of [
+    '1 | A2 |\n1 bend | 0 _ ~ 2 0 _ _ _ |',
+    '4 | A2 |\n4 bend | 0 _ ~ 2 0 _ _ _ |',
+    '1 | A2 |\n1 bend | -1.5 _ ~ 2 _ ~ -2 _ |',
+    '1-4 | C3 |\n1-4 expression | 40 ~ 110 ~ |',
+  ]) {
+    for (const lag of [3, 12]) {
+      let again = text;
+      for (let k = 0; k < 3; k++) {
+        const part = parsePart(again);
+        let last = 0;
+        const messages = messagesOf(part).map(({ at, bytes }) => ({ at: last = Math.max(last, at + below(lag + 1)), bytes }));
+        const { text: read, left } = textOf({ ...part, messages }, {}, 12);
+        assert.deepEqual([read, left], [text, []]);
+        again = read;
+      }
+    }
+  }
+});
+
+test('chords have names, and black keys the ones of the key', () => {
+  const back = (text: string) => printPart(parsePart(text));
+  for (const text of [
+    '1 | {Bbmaj7} {Eb/G} {Cm7} {F7} |', // B flat major
+    '1 | {Em} {C} {D/F#} {B7} |', // E minor
+    '1 | A2 G#2 {Am} {E}:100 |', // A minor, with its leading note
+    '1 | E3 B3 D#3 G3 |\n2 | A3 C4 B3 D#4 |', // E minor, also without its F#
+    '1 | (C2 G2) (C3 E3 G3) (C2 E2 G2 Bb4) . |', // two notes, an octave higher, one more on top
+  ]) assert.equal(back(text), text);
+  assert.equal(back('1 | (C2:80 E2 G2) |'), '1 | (C2:80 E2 G2) |');
+  assert.equal(printPart(parsePart('1 | {Bbmaj7} |'), { flats: false }), '1 | {A#maj7} |');
+});
+
+test('drums say only what is played, always in the same order, and no velocity for all that would surprise a new hit', () => {
+  const beat = '1-4 kick | x . . . x . . . |\n1 snare | . . x . . . x . |\n3-4 snare | . . x . . . x . |\n1-4 hat | x:50 x:50 x:50 x:50 x:50 x:50 x:50 x:50 |';
+  assert.equal(printPart(parsePart(beat), { lanes: true }), beat);
+  const pause = 'vel 70\n1-4 kick | x . | x . | . | x . |\n1-2 snare | . x |\n4 snare | . x |';
+  const text = printPart(parsePart(pause), { lanes: true });
+  assert.equal(text, 'vel 70\n1-2 kick | x . |\n3 kick | . |\n4 kick | x . |\n1-2 snare | . x |\n4 snare | . x |');
+  assert.deepEqual(parsePart(text), parsePart(pause));
 });
 
 test('any notes come back from their text exactly', () => {
@@ -128,8 +172,15 @@ test('notes played in live are put on the beat, and those that were meant to be 
   assert.deepEqual(notes.map(({ start, length }) => [start, length]), [[0, 240], [240, 240], [480, 480], [1000, 100], [1440, 480]]);
   assert.deepEqual([moved, cut], [4, 0]);
   const twice = [0, 300].map((start) => ({ start, length: 480, pitch: 60, velocity: 90 }));
-  assert.deepEqual(tidy(twice, 12), { notes: [{ ...twice[0], length: 300 }, twice[1]], moved: 0, cut: 1 });
+  assert.deepEqual(tidy(twice, 12), { notes: [{ ...twice[0], length: 300 }, twice[1]], moved: 0, cut: 1, twice: 0, off: 0 });
   assert.deepEqual(twice[0]!.length, 480); // what was read stays as it was
+});
+
+test('a flam stays one, and a doubled note is written once', () => {
+  const hit = (start: number, length: number, velocity: number) => ({ start, length, pitch: 38, velocity });
+  const { text, left } = textOf({ from: 1, bars: 1, time: '4/4', messages: [], notes: [hit(955, 20, 40), hit(962, 240, 110), hit(2880, 200, 60), hit(2880, 240, 90)] }, { lanes: true }, 12);
+  assert.deepEqual(left, ['one note that was there twice at the same moment: the louder one is in the text']);
+  assert.deepEqual(parsePart(text).notes.map(({ start, length, velocity }) => [start, length, velocity]), [[955, 7, 40], [962, 238, 110], [2880, 240, 90]]);
 });
 
 test('played by a person, it is read as one would write it', () => {
@@ -155,6 +206,18 @@ test('a note belongs to the bar where one would write it, and brings its control
   const later = heardIn(track, 7680, { from: 3, bars: 1, time: '4/4' });
   assert.deepEqual([later.from, later.notes.map(({ start }) => start), later.messages.map(({ at, bytes }) => [at, bytes[2]])], [2, [3830], [[0, 40], [60, 50], [3850, 60]]]);
   assert.deepEqual(parsePart(textOf(later).text).notes, later.notes);
+});
+
+test('what still sounds from before, or stands in a bar that is only there for an early note, is named', () => {
+  const note = (start: number, length: number, pitch: number) => ({ start, length, pitch, velocity: 90 });
+  const pad = [note(0, 7680, 48), note(0, 5280, 52), note(3000, 845, 72), note(3840, 960, 60)]; // the C5 is let go five ticks late
+  const read = (notes: Note[], messages: Message[] = []) => textOf(heardIn({ notes, messages }, 3840, { from: 9, bars: 1, time: '4/4' }), {}, 12);
+  assert.deepEqual(read(pad).left, ['E2 from before, still sounding until bar 9, beat 2.5', 'C2 from before, still sounding until bar 10']);
+  assert.equal(read(pad).text, '9 | C3 . . . |');
+  const early = [note(0, 960, 60), note(960, 960, 62), note(3830, 960, 64)];
+  assert.deepEqual([read(early).text, read(early).left], ['8 | . |\n9 | E3 . . . |', ['2 other notes in bar 8, which is only here because a note comes early']]);
+  assert.deepEqual(read(pad.slice(3), cc(7, [0, 100])).left, ['controller 7 (volume): set before bar 9']);
+  assert.deepEqual(read(pad.slice(3), cc(7, [0, 100], [4000, 90])).left, ['controller 7 (volume): once in bar 9, and before']);
 });
 
 test('a bend too small to hear, and one that sways, both leave text that can be read', () => {
