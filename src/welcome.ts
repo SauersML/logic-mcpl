@@ -17,7 +17,7 @@ const WISHES: { what: string; by?: string }[] = [
   { what: 'hearing the music' },
   { what: 'seeing regions', by: 'logic_look' },
   { what: 'seeing notes', by: 'logic_show' },
-  { what: 'taking back a part or removing a track' },
+  { what: 'taking back a part or removing a track', by: 'logic_do' }, // Delete Track is in a menu, and logic_do asks before it
   { what: "and whatever else is only in Logic's menus, such as cutting, copying, stacks, colors and undo", by: 'logic_do' },
 ];
 
