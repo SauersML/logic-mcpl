@@ -136,7 +136,7 @@ test('if Logic writes only the old volume, as it does on a touch, that is no ans
 });
 
 test('the person wins: a fader they move while we do stays where they put it', async () => {
-  for (const wait of [0, 20, 60, 500, 2100, 2300]) {
+  for (const wait of [0, 20, 60, 90, 160, 200, 500, 2300, 2400]) { // not 100 to 150: then it is still on its way when we push
     const { logic, clock, set } = await studio();
     const setting = set(2, { volumeDb: -12, pan: 10 });
     await clock.pass(wait);
@@ -144,8 +144,9 @@ test('the person wins: a fader they move while we do stays where they put it', a
     logic.show();
     const said = await clock.finish(setting).then(String, (error: Error) => `refused: ${error.message}`);
     await clock.pass(20_000);
-    if (wait > 0) assert.equal(logic.tracks[1]!.volumeDb, -3, `${wait} ms: ${said}`);
-    if (wait > 0 && wait < 2100) assert.match(said, /refused: .*Unknown: volume was sent.*Not tried: pan/s, `${wait} ms`);
+    assert.equal(logic.tracks[1]!.volumeDb, -3, `${wait} ms: ${said}`);
+    if (wait < 150) assert.match(said, /refused: Somebody or something has just moved this fader. Nothing was done/, `${wait} ms`);
+    else if (wait < 2100) assert.match(said, /refused: .*Unknown: volume was sent.*Not tried: pan/s, `${wait} ms`);
   }
 });
 
@@ -225,6 +226,20 @@ test('if anything stirs while we read the list, we look again, even if all looks
   }
 });
 
+test('a click on another track, just before or while we read, never leads to that track', async () => {
+  for (const reading of [0, 100]) {
+    for (let wait = 0; wait <= 300; wait += 5) {
+      const { logic, clock, set } = await studio(['Keys', 'Keys', 'Bass']);
+      const [first, second] = logic.tracks;
+      slowList(logic, reading);
+      logic.select(second!); // the list knows at once, the desk only when Logic has drawn it
+      await clock.pass(wait);
+      await clock.finish(set(2, { mute: true })).catch(() => {});
+      assert.equal(first!.mute, false, `reading for ${reading} ms, ${wait} ms after the click`);
+    }
+  }
+});
+
 test('nothing is sent unless it is surely this track, surely its volume and surely safe', async () => {
   type Room = Awaited<ReturnType<typeof studio>>;
   const spoils: [string, (room: Room) => void, RegExp][] = [
@@ -240,7 +255,7 @@ test('nothing is sent unless it is surely this track, surely its volume and sure
     ['another page', ({ says }) => says(0xb0, 0x4b, 0x05), /may not be volume and pan/],
     ['one track across all knobs', ({ says }) => says(0xb0, 0x4a, 0x4e), /may not be volume and pan/],
     ['another name', ({ logic }) => void (logic.tracks[1]!.name = 'Tuba'), /is "Tuba", not "Bass"/],
-    ['a hand on the fader', ({ says }) => says(0xe1, 0, 0x10), /moving this fader/],
+    ['a hand on the fader', ({ says }) => says(0xe1, 0, 0x10), /just moved this fader/],
   ];
   for (const [what, spoil, why] of spoils) {
     const room = await studio();

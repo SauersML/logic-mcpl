@@ -5,9 +5,11 @@
  * more once something stirs: then we look again, or refuse.
  *
  * What is left: somebody moves a track in the few milliseconds before our push
- * arrives. Then it lands on another track, and we never say "confirmed". And if
- * two tracks with the same letters change places, we notice it only by the
- * selection. That dragging a track selects it is a guess.
+ * arrives. Then it lands on another track, and we never say "confirmed". If it
+ * is our fader that they move just then, ours comes last; as long as they hold
+ * it, their next move wins. And if two tracks with the same letters change
+ * places, we notice it only by the selection. That dragging a track selects it
+ * is a guess.
  */
 import { refused } from './desk.js';
 import type { Desk } from './desk.js';
@@ -24,6 +26,8 @@ const SETTLE_MS = 5000;
 /** How often we look for the strip before we give up, and how long we wait in between. The names may be covered. */
 const LOOKS = 4;
 const LOOK_AGAIN_MS = 1000;
+/** Guess. How much later than its window Logic changes the desk. In Logic 13 text came after 16 ms, a light after 80. */
+const DRAWN_MS = 150;
 /** Guess. A fader that moved this recently may still be in somebody's hand. */
 const RESTING_MS = 500;
 /** Guess. After this long, Logic won't act any more on a push it hasn't answered. */
@@ -183,6 +187,7 @@ export class Mixer {
   /** One push for one track. Rejects if nothing was sent. `left`: where our last push left it. */
   private push<T>(which: Which, control: Control, { read, is, done, send, watch }: Push<T>, left?: T): Promise<Change<T>> {
     return this.desk.alone(async () => {
+      const began = this.clock.now();
       this.ready(control);
       const strip = await this.find(which);
       this.ready(control); // the look took a while
@@ -190,7 +195,7 @@ export class Mixer {
       if (before === undefined) throw refused(UNREAD[control]);
       if (left !== undefined && before !== left) throw refused('Somebody or something else has moved it since');
       if (is(before)) return { before, after: before, confirmed: true };
-      if (this.clock.now() - (this.moved.get(strip) ?? -Infinity) < RESTING_MS) throw refused('Somebody or something is moving this fader');
+      if ((this.moved.get(strip) ?? -Infinity) > began - RESTING_MS) throw refused('Somebody or something has just moved this fader');
 
       const [names, strangers] = [this.names(), this.strangers];
       const same = () => this.names() === names && this.strangers === strangers;
@@ -212,8 +217,10 @@ export class Mixer {
       const { stirs } = this;
       const tracks = await this.list();
       const { number } = findTrack({ transport: {}, tracks, allTracksSeen: true }, which);
-      const last = Math.max(...tracks.map((track) => track.number));
+      const last = Math.max(...tracks.map((track) => track.number)); // of all, the hidden ones too
       if (last > STRIPS) throw refused(`There are ${last} tracks, and so far we can do this only in a project with up to ${STRIPS}`);
+      // The list can know of a click that isn't on the desk yet. They are from the same moment if nothing comes for a while.
+      await this.desk.until(() => this.stirs !== stirs, DRAWN_MS);
       const still = this.stirs === stirs && this.surface.layout !== undefined;
       const strip = still ? numbersOf(this.strips(), tracks, true).indexOf(number) : -1;
       if (strip >= 0) return strip;
