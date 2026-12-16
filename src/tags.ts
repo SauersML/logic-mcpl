@@ -2,7 +2,7 @@
  * The kinds of event we send, and how we suggest a host treats them. The host
  * decides: a suggestion counts only once its agent or operator accepts it.
  */
-import type { TagDescriptor, TagOntology } from '@animalabs/mcpl-core';
+import type { TagDescriptor, TagOntology, TreatmentRule } from '@animalabs/mcpl-core';
 
 const TAGS = {
   'logic:take': { desc: 'A recording stopped: which track, which bars, how long.' },
@@ -17,8 +17,11 @@ const TAGS = {
 
 export type LogicTag = keyof typeof TAGS;
 
+/** The specification's name and `rationale` (16.4, 16.5), which mcpl-core 0.4.0 on npm doesn't type yet. */
+type Suggesting = TagOntology & { suggestedTreatment: (TreatmentRule & { rationale: string })[] };
+
 /** First match wins, so a take that clipped is treated as a take. */
-export const ontology: TagOntology = {
+export const ontology: Suggesting = {
   tags: TAGS,
   suggestedTreatment: [
     {
