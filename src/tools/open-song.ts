@@ -76,7 +76,7 @@ export function openSongTool({ ui, clock }: { ui: UiWire; clock: Clock }, sessio
       const list = await until(clock, LISTS_MS, cancelled, async () => {
         const front = await ui.front(), now = isSong(front, path) ? await ui.tracks(front) : undefined;
         if (!now?.all || !now.tracks.length) return undefined;
-        saw(front, now);
+        saw(front, now, false);
         return now;
       });
       // Logic never tells us a song's tempo. Its file does.
