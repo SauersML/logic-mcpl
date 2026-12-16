@@ -7,15 +7,20 @@ import { gather } from './events.js';
 import type { Listening } from './events.js';
 import { whyNoEdits } from './logic.js';
 import type { Session } from './logic.js';
+import { readSounds } from './mac/patches.js';
+import { readTexts } from './mac/texts.js';
+import type { Texts } from './mac/texts.js';
 import { MackieSurface } from './mackie.js';
 import { Mixer } from './mixer.js';
 import { NewsStand } from './news.js';
 import { Server } from './server.js';
+import type { Sound } from './sounds.js';
 import { State } from './state.js';
 import { addTrackTool } from './tools/add-track.js';
 import type { Saw } from './tools/add-track.js';
 import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
+import { findTool } from './tools/find.js';
 import { listenTool } from './tools/listen.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
@@ -32,12 +37,16 @@ const SILENT = 'Logic has not said anything on the MIDI ports "logic-mcpl" yet. 
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {} }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, texts = readTexts, sounds = readSounds }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
   /** Where bounces go; Logic's own folder for them if nothing is said. */
   bounces?: { folder?: string; disk?: Disk };
+  /** Where the names of Logic's commands come from. */
+  texts?(): Texts;
+  /** Which sounds there are. */
+  sounds?(): Sound[];
 } = {}): Promise<void> {
   const nothing: Session = { transport: {}, tracks: [] };
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
@@ -45,7 +54,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const about = (session: () => Session) => ({ version: '0.0.1', whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
   if ('problem' in wires) {
     const { problem } = wires;
-    return new Server(about(() => nothing)).add(sessionTool(() => nothing, async () => [problem]), checkTool(async () => problem)).serve(conn);
+    const server = new Server(about(() => nothing));
+    return server.add(sessionTool(() => nothing, async () => [problem]), checkTool(async () => problem), findTool(texts, server, sounds)).serve(conn);
   }
 
   const { clock, check } = wires;
@@ -75,6 +85,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
     transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw),
+    findTool(texts, server, sounds),
   );
   const left = new AbortController();
   if (wires.ui?.dialog) {

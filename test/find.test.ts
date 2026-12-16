@@ -1,0 +1,171 @@
+import { McplConnection } from '@animalabs/mcpl-core';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { PassThrough } from 'node:stream';
+import { test } from 'node:test';
+import { serve } from '../src/app.js';
+import { Finder, readCommands } from '../src/commands.js';
+import type { Command } from '../src/commands.js';
+import { TOOLS } from '../src/elsewhere.js';
+import { chosen, readTexts } from '../src/mac/texts.js';
+import { findTool } from '../src/tools/find.js';
+import { NOT_YET, PHRASES } from './phrases.js';
+
+/** A server with these tools, and no edit under way. For one with an edit, see server.test.ts. */
+const offers = (has: (name: string) => boolean = () => true) => ({ has, isEditing: false });
+
+/** Made up, in the form of Logic's two files. */
+const STRINGS = String.raw`/* Alert Button
+   Key Command (Global)
+   Menu Item (Song > Send Off) */
+"Sing" = "Sing";
+
+/* Key command (Kazoo Window)
+Key Command (Legacy Kazoo) */
+"Buzz#key" = "Buzz \"Loudly\"…";
+
+/*    Menu item (Kazoo: View) */
+"Tune" = "Tune";
+
+/* Submenu Item (Song) */
+"Send Off" = "Send Off";
+
+/* Explanation why a menu item is disabled */
+"it is asleep" = "it is asleep";
+
+/* Key Command (Legacy Kazoo) */
+"Wax Cylinder" = "Wax Cylinder";
+
+/* Key Command (Global) */
+"Sing %@" = "Sing %@";
+`;
+const HELP = `<plist><dict>
+  <key>KCE_001_Sing</key><dict><key>Anchor</key><string>a</string>
+    <key>_LOCALIZABLE_</key><dict><key>Text</key><string>High &amp; low.</string><key>Title</key><string>Sing</string></dict></dict>
+  <key>PAB_002_Sing</key><dict>
+    <key>_LOCALIZABLE_</key><dict><key>Text</key><string>Not this one.</string><key>Title</key><string>Sing</string></dict></dict>
+  <key>AFE_003_Tune</key><dict>
+    <key>_LOCALIZABLE_</key><dict><key>Text</key><string>One of two.</string><key>Title</key><string>Tune</string></dict></dict>
+  <key>MIX_004_Tune</key><dict>
+    <key>_LOCALIZABLE_</key><dict><key>Text</key><string>The other.</string><key>Title</key><string>Tune</string></dict></dict>
+</dict></plist>`;
+
+test("reads commands from Logic's notes, and only the explanation that is surely theirs", () => {
+  assert.deepEqual(readCommands(STRINGS, HELP), [
+    { name: 'Sing', keys: ['Global'], menus: ['Song > Send Off'], help: 'High & low.' },
+    { name: 'Buzz "Loudly"…', keys: ['Kazoo Window'], menus: [], help: undefined },
+    { name: 'Tune', keys: [], menus: ['Kazoo: View'], help: undefined },
+  ]);
+});
+
+/** The commands that the phrases mean, and those that come close: names and places as in Logic 13.0.1. */
+const some: Command[] = readFileSync(new URL('commands.txt', import.meta.url), 'utf8').trim().split('\n').map((line) => {
+  const [name = '', keys, menus] = line.split(/ \| ?/);
+  return { name, keys: keys ? keys.split('; ') : [], menus: menus ? menus.split('; ') : [] };
+});
+
+/** The phrases for which nothing right is among the first three answers, with what came instead. */
+function lost(commands: Command[]): string[] {
+  const tool = findTool(() => ({ commands }), offers((name) => name in TOOLS));
+  return PHRASES.flatMap(([said, ...right]) => {
+    const answer = tool.run({ for: said, count: 3 }, new AbortController().signal) as string;
+    const names = [...answer.matchAll(/^(?:\d+\.|   or:) (.*?)(?: - (?:menu|key command) .*)?$/gm)].map(([, name]) => name!);
+    return right.some((name) => names.includes(name)) ? [] : [`${said}: ${names.join(' / ')}`];
+  });
+}
+
+// Which words are rare depends on the whole list, and this is a small part of it. So here a few may be missed.
+test('nearly all everyday phrases find the right command', () => assert.ok(lost(some).length <= 5, lost(some).join('\n')));
+
+const HERE = '/Applications/Logic Pro.app';
+test("the same among all commands of the real Logic", { skip: !existsSync(HERE) && 'no Logic Pro on this computer' }, () => {
+  const { commands } = readTexts(HERE);
+  assert.ok(commands.length > 2000, `only ${commands.length} commands`);
+  assert.deepEqual(lost(commands).map((line) => line.split(':')[0]), NOT_YET);
+});
+
+test('what deletes is found by whoever asks for it, and never more than that', () => {
+  const finder = new Finder(some);
+  const first = (said: string) => finder.find(said)[0]?.thing.name;
+  assert.equal(first('add a marker here'), 'Create Marker');
+  assert.equal(first('delete all automation on this track'), 'Delete All Automation on Selected Track');
+});
+
+test('says where a command is, puts the same ones together, and sends nobody to a tool that is missing', () => {
+  const ask = (said: string, ...tools: string[]) => findTool(() => ({ version: '13.0.1', commands: some }), offers((name) => tools.includes(name)))
+    .run({ for: said, count: 1 }, new AbortController().signal) as string;
+  const lines = ask('export stems').split('\n');
+  assert.equal(lines[0], `From the ${some.length} commands of Logic Pro 13.0.1:`);
+  assert.equal(lines[1], '1. All Tracks as Audio Files… - menu File > Export');
+  assert.equal(lines[2], '   or: Export All Tracks as Audio Files… - key command (Global)');
+  assert.match(lines[3]!, /^Nothing was pressed\./);
+  assert.match(ask('freeze this track'), /1\. Toggle Track Freeze - key command \(Tracks\)[^]*we know no menu that has it\./);
+  assert.match(ask('insert a reverb'), /1\. an effect\n {3}Not a command:/);
+  assert.match(ask('play the song', 'logic_transport'), /1\. logic_transport\n/);
+  assert.doesNotMatch(ask('play the song'), /logic_transport/);
+  assert.match(ask('flibbertigibbet'), /^Nothing fits among the /);
+});
+
+test('our own tools come first when they are meant, and only then', () => {
+  const tool = findTool(() => ({ commands: some }), offers((name) => name in TOOLS));
+  const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
+  for (const said of ['play', 'pause the song', 'stop', 'record', 'start recording']) assert.match(answer(said), /\n1\. logic_transport\n/, said);
+  for (const said of ['is Logic connected', 'why does nothing work']) assert.match(answer(said), /\n1\. logic_check\n/, said);
+  for (const said of ['copy this to another track', 'add a marker here']) assert.doesNotMatch(answer(said), /logic_/, said);
+});
+
+test('it says what does not fit, and which menus are inside a window', () => {
+  const tool = findTool(() => ({ commands: [
+    { name: 'Flatten Take Folder', keys: ['Tracks'], menus: [] },
+    { name: 'Region to New Track', keys: [], menus: ['Tracks: Edit > Move'] },
+    { name: 'Quantize Notes', keys: [], menus: ['Piano Roll: Functions'] },
+    { name: 'Print', keys: [], menus: ['File'] },
+  ] }), offers());
+  const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
+  assert.match(answer('flatten the take folder'), /:\n1\. Flatten Take Folder - key command/);
+  assert.match(answer('flatten the take folder of my yodelling uncle'), /\nOnly part of it fits: the first one says nothing about "yodelling", "uncle"\.\n1\. Flatten Take Folder/);
+  assert.match(answer('yodel'), /^Nothing fits among .*freeze track/);
+  assert.match(answer('move region to new track'), / - menu Edit > Move \(inside the Tracks area\)$/m);
+  assert.match(answer('quantize notes'), / - menu Functions \(inside the Piano Roll\)$/m);
+  assert.match(answer('print'), / - menu File$/m);
+});
+
+test('a search never holds up the rest', () => {
+  const tool = findTool(() => ({ commands: some }), offers());
+  const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
+  assert.match(answer('make it swell'), /1\. a curve\n   In a part you write, logic_write_part does it/);
+
+  const before = process.cpuUsage(); // not the clock: a busy computer may be ten times slower
+  answer('add new song takes to loop later and copy the drums notes louder before the verse section, change key time and tempo faster, chop glue merge the parts, move color everything after the chorus twice'.slice(0, 200));
+  const { user, system } = process.cpuUsage(before);
+  assert.ok(user + system < 2_000_000, `${(user + system) / 1000} ms`);
+});
+
+test('it says when the menus show other names', () => {
+  const answer = (language?: string) => findTool(() => ({ commands: some, language }), offers()).run({ for: 'loop this region' }, new AbortController().signal) as string;
+  assert.doesNotMatch(answer('en'), /English/);
+  assert.match(answer('de'), /English names\. By this Mac's settings Logic runs in German/);
+  assert.match(answer(), /English names\. If Logic runs in another language/);
+
+  const has = ['de.lproj', 'en.lproj', 'zh_CN.lproj', 'Library.bundle'];
+  assert.equal(chosen('(\n    "en-US"\n)\n', has), 'en');
+  assert.equal(chosen('(\n    "da-DK",\n    "de-DE",\n    en\n)\n', has), 'de', 'Logic has no Danish');
+  assert.equal(chosen('(\n    "zh-Hans-CN"\n)\n', has), 'zh');
+  assert.equal(chosen('(\n    da\n)\n', has), 'en');
+});
+
+test('without a Logic it says so', () => {
+  assert.throws(() => readTexts('/no/such.app'), /^Error: There is no \/no\/such\.app on this computer/);
+});
+
+test('how something is done can be asked even without a way into Logic', async () => {
+  const [up, down] = [new PassThrough(), new PassThrough()];
+  const texts = () => ({ commands: [{ name: 'Sing', keys: ['Global'], menus: [] }] });
+  const served = serve(McplConnection.fromStreams(up, down), { problem: 'There are no ports.' }, { texts });
+  const host = McplConnection.fromStreams(down, up);
+  await host.sendRequest('initialize', { protocolVersion: '2024-11-05', clientInfo: { name: 'test', version: '0' }, capabilities: {} });
+  const { content } = await host.sendRequest('tools/call', { name: 'logic_find', arguments: { for: 'sing' } }) as { content: { text: string }[] };
+  assert.match(content[0]!.text, /^1\. Sing - key command \(Global\)$/m);
+  up.end();
+  await served;
+});

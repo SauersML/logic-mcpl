@@ -1,0 +1,62 @@
+/**
+ * What people look for that isn't a command of Logic: what our own tools do,
+ * and what is done by hand in one of its windows. logic_find has these too, so
+ * that nobody is sent through the menus for "play", or finds nothing at all.
+ */
+import type { Findable } from './commands.js';
+
+export interface Elsewhere extends Findable {
+  also: string[];
+  help: string;
+}
+
+const BY_HAND = 'No tool here can do that yet, so ask the person.';
+
+/** Each thing with a verb or two, as people ask for it. */
+const wishes = (things: string, ...verbs: string[]) => things.split(', ').flatMap((thing) => [thing, ...verbs.map((verb) => `${verb} ${thing}`)]);
+
+/** `has` tells which of our own tools this server offers. */
+export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
+  {
+    name: 'an effect',
+    also: [
+      ...wishes('effect, plug-in, plugin, reverb, delay, echo, eq, equalizer, compressor, compression, sidechain, limiter, distortion, chorus effect, de-esser', 'insert', 'add'),
+      ...wishes('boomy, muddy, harsh, too sharp, hiss, hum, noise, breaths, breaths too loud, s sounds, guitar amp, amp sound, frequency spectrum, too quiet in places, uneven volume'),
+    ],
+    help: `Not a command: an effect goes into an empty Audio FX slot of the track's channel strip, in the Mixer. ${BY_HAND}`,
+  },
+  {
+    name: 'a sound',
+    also: wishes('sound, instrument, preset, patch, piano, organ, pad, strings, bass sound, synth, drum kit', 'choose', 'change'),
+    help: `Not a command: to see which sounds there are, ask again with among: "sounds". One is given to the selected track in the Library, which the View menu opens. ${BY_HAND}`,
+  },
+  {
+    name: 'a send',
+    also: wishes('send, send to bus, send to aux, send level, output to bus', 'add', 'automate'),
+    help: `Not a command: a send goes into an empty Sends slot of the track's channel strip, in the Mixer. ${BY_HAND}`,
+  },
+  {
+    name: 'a curve',
+    also: wishes('automation, volume automation, volume curve, swell, swell up and down, fade in, louder in verse only, pitch bend, slide note, vibrato, change over time', 'draw'),
+    help: has('logic_write_part')
+      ? 'In a part you write, logic_write_part does it: swells, bends, the mod wheel and the pedal. On what is there already, it is drawn by hand, once "Show/Hide Automation" has made the curves visible: ask the person.'
+      : `Not a command: whatever changes over time is drawn on the track, once "Show/Hide Automation" has made the curves visible. ${BY_HAND}`,
+  },
+  {
+    name: 'undo',
+    also: ['undo last step', 'undo last edit', 'take back last thing', 'go back', 'step back'],
+    help: "In Logic's Edit menu. It takes back the last step, whoever made it, so it may be the person's. No tool here does it: "
+      + 'set back what you changed, or ask the person.',
+  },
+];
+
+/** Words for our own tools. Only those that this server really has are found. */
+export const TOOLS: Record<string, string[]> = {
+  logic_session: ['which tracks', 'list tracks', 'tracks and regions', 'track names', 'what\'s in song', 'what is in the song', 'session at a glance', 'what happened'],
+  logic_transport: ['play', 'stop', 'play song', 'start playing', 'stop playing', 'pause', 'record', 'record take', 'record another try', 'start recording', 'stop recording', 'go to start', 'go to beginning', 'cycle on', 'cycle off', 'click on', 'click off', 'metronome on', 'metronome off', 'clicking sound off'],
+  logic_check: ['is logic connected', 'is logic set up', 'connection to logic', 'nothing works', 'why does nothing work', 'permission missing', 'control surface missing'],
+  logic_listen: ['events', 'leave alone', 'be quiet', 'notify'],
+  logic_add_track: ['make drums', 'add instrument track', 'new software instrument track', 'add track'],
+  logic_write_part: ['write notes', 'write part', 'write melody', 'write chords', 'add chords', 'bass line', 'drum beat', 'midi notes'],
+  logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'pan left', 'pan right', 'more to left', 'more to right', 'mute track', 'solo track', 'fader'],
+};
