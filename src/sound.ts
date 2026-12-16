@@ -13,6 +13,21 @@ export interface Sound {
   picture: string;
 }
 
+/** "12.0 s, stereo, 48 kHz". */
+export function kindOf({ seconds, channels, sampleRate }: Sound): string {
+  return `${duration(seconds)}, ${channels === 1 ? 'mono' : channels === 2 ? 'stereo' : `${channels} channels`}, ${sampleRate / 1000} kHz`;
+}
+
+function duration(seconds: number): string {
+  const whole = Math.round(seconds);
+  return whole < 60 ? `${seconds.toFixed(1)} s` : `${Math.floor(whole / 60)} min ${whole % 60} s`;
+}
+
+/** "Peak -3.2 dB, loudness -14.0 LUFS". */
+export function loudnessOf({ peakDb, lufs }: Sound): string {
+  return `Peak ${peakDb.toFixed(1)} dB${lufs === undefined ? '' : `, loudness ${lufs.toFixed(1)} LUFS`}`;
+}
+
 /** The file isn't a whole WAVE file yet: Logic may still be writing it. */
 export class UnfinishedError extends Error {}
 

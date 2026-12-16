@@ -17,6 +17,7 @@ import { NewsStand } from './news.js';
 import { eyesOn } from './picture.js';
 import { Server } from './server.js';
 import { OurSongs } from './songs.js';
+import type { Patina } from './patina.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
 import { addTrackTool } from './tools/add-track.js';
@@ -30,6 +31,7 @@ import { lookTool } from './tools/look.js';
 import { newSongTool } from './tools/new-song.js';
 import type { Shelf } from './tools/new-song.js';
 import { canPlayThrough, playThroughTool } from './tools/play-through.js';
+import { patinaTools } from './tools/patina.js';
 import { saveTool } from './tools/save.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
@@ -52,7 +54,7 @@ const NEW_MS = 5000;
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, texts = readTexts, sounds = readSounds, before = '' }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, texts = readTexts, sounds = readSounds, patina, before = '' }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
@@ -64,6 +66,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   texts?(): Texts;
   /** Which sounds there are. */
   sounds?(): Sound[];
+  /** Another synthesizer, for sounds that are made as text. Its tools work without Logic, too. */
+  patina?: Patina;
   /** What the agent reads before the welcome. */
   before?: string;
 } = {}): Promise<void> {
@@ -73,7 +77,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const about = (session: () => Session) => ({ version: '0.0.1', instructions: (has: (tool: string) => boolean) => before + welcome(has), whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
   if ('problem' in wires) {
     const { problem } = wires;
-    const server = new Server(about(() => nothing));
+    const server = new Server(about(() => nothing)).add(...(patina ? patinaTools(patina) : []));
     return server.add(sessionTool(() => nothing, async () => [problem]), checkTool(async () => problem), findTool(texts, server, sounds)).serve(conn);
   }
 
@@ -153,6 +157,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock, time: () => session().timeSignature,
     drew: (line) => lines.drew(line) }));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
+  if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
     (number) => session().tracks.find((track) => track.number === number)?.moves));
