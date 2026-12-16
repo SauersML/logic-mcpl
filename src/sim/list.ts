@@ -10,7 +10,10 @@ const QUARTER = 960;
 
 /** In whole bars of the song. */
 export interface SimRegion { name: string; bar: number; bars: number }
-interface Lying extends SimRegion { on: Strip }
+/** `it` is what makes it this region: its place and its name may change, and another can have the same. */
+interface Lying extends SimRegion { on: Strip; it: object }
+/** A region that was brought in, with what was laid onto its track for it. */
+interface Placed extends SimRegion { on: Strip; laid?: object[] }
 
 /** How the song is counted, in ticks: a bar, and a division of it. */
 type Count = () => { bar: number; division: number };
@@ -32,17 +35,25 @@ export class SimList {
   stiff = false;
   private shown: Lying[] = [];
 
-  constructor(private readonly clock: HandClock, private readonly tracks: () => Strip[], private readonly count: Count, private readonly audio: () => Lying[] = () => []) {}
+  constructor(private readonly clock: HandClock, private readonly tracks: () => Strip[], private readonly count: Count, private readonly audio: () => Placed[] = () => [], private readonly scores: () => Placed[] = () => []) {}
 
-  /** What was recorded on a track is one region with the track's name, in whole bars, unless a test has put others there. A note may be a little early or late. [guess] */
+  /** What was recorded live on a track is one region with the track's name, in whole bars, unless a test has put others there. A note may be a little early or late. [guess] */
   private lying(on: Strip): Lying[] {
-    const sound = this.audio().filter((one) => one.on === on);
-    if (on.regions) return [...sound, ...on.regions.map((one) => ({ ...one, on }))];
+    const lie = ({ name, bar, bars }: SimRegion, it: object): Lying => ({ name, bar, bars, on, it });
+    const brought = [...this.audio(), ...this.scores()].filter((one) => one.on === on).map((one) => lie(one, one));
+    if (on.regions) return [...brought, ...on.regions.map((one) => lie(one, one))];
     const { bar } = this.count();
-    const all = on.notes.length ? on.notes.map(({ at, length }) => [at, at + length]) : on.controls.map(({ at }) => [at, at + 1]);
-    if (!all.length) return sound;
+    const { notes, controls } = this.live(on);
+    const all = notes.length ? notes.map(({ at, length }) => [at, at + length]) : controls.map(({ at }) => [at, at + 1]);
+    if (!all.length) return brought;
     const from = Math.floor(Math.min(...all.map(([at]) => at!)) / bar + 0.1);
-    return [...sound, { name: on.name, bar: from + 1, bars: Math.max(1, Math.ceil(Math.max(...all.map(([, end]) => end!)) / bar - 0.1) - from), on }];
+    return [...brought, lie({ name: on.name, bar: from + 1, bars: Math.max(1, Math.ceil(Math.max(...all.map(([, end]) => end!)) / bar - 0.1) - from) }, on)];
+  }
+
+  /** What is on a track and in none of the regions that were brought in. */
+  private live({ notes, controls }: Strip): Pick<Strip, 'notes' | 'controls'> {
+    const laid = new Set(this.scores().flatMap(({ laid = [] }) => laid));
+    return { notes: notes.filter((one) => !laid.has(one)), controls: controls.filter((one) => !laid.has(one)) };
   }
 
   regions(track?: number): Region[] {
@@ -54,6 +65,15 @@ export class SimList {
   /** Its regions are selected along with a track [measured]. */
   withTrack(on: Strip): void {
     this.pick(this.lying(on));
+  }
+
+  /** These of the regions that were brought in, and no others. */
+  pickOnly(brought: object[]): void {
+    this.pick(this.tracks().flatMap((on) => this.lying(on)).filter(({ it }) => brought.includes(it)));
+  }
+
+  isPicked(one: object): boolean {
+    return this.picked.some(({ it }) => it === one);
   }
 
   pick(regions: Lying[]): void {
@@ -71,17 +91,20 @@ export class SimList {
   events(open: boolean): EventList | null {
     if (!open) return null;
     const nothing: EventList = { list: this.front, region: '', count: 0, rows: [], hidden: [] };
-    if (this.front !== 'Event' || this.shown.length !== 1) return nothing; // with none or several it shows something else [guess]
-    const [{ on, name, bar, bars }] = this.shown as [Lying];
-    if (this.audio().some((one) => same(one, this.shown[0]!))) return nothing; // audio has no events [guess]
+    const there = this.tracks().flatMap((on) => this.lying(on)).filter((one) => this.shown.some((other) => same(other, one)));
+    if (this.front !== 'Event' || there.length !== 1) return nothing; // with none or several it shows something else [guess]
+    const [{ on, name, bar, bars, it }] = there as [Lying];
+    if (this.audio().some((one) => one === it)) return nothing; // audio has no events [guess]
     const whole = this.count().bar;
     const [from, to] = [(bar - 1) * whole, (bar - 1 + bars) * whole];
-    const mine = on.regions && on.regions.length > 1 ? ({ at }: { at: number }) => at >= from && at < to : () => true;
+    const inside = ({ at }: { at: number }) => !on.regions || on.regions.length < 2 || (at >= from && at < to);
+    const score = this.scores().find((one) => one === it);
+    const mine = score ? { notes: on.notes.filter((one) => score.laid?.includes(one)), controls: on.controls.filter((one) => score.laid?.includes(one)) } : this.live(on);
     const rows: (EventRow & { tick: number })[] = [
-      ...on.controls.filter(mine).map(({ at, bytes: [status = 0, number = 0, value = 0] }) => ({
+      ...mine.controls.filter(inside).map(({ at, bytes: [status = 0, number = 0, value = 0] }) => ({
         tick: at, kind: KINDS[status & 0xf0] ?? '?', at: this.place(at), ...((status & 0xf0) === 0xb0 && { channel: 1, number, value }),
       })),
-      ...on.notes.filter(mine).map(({ at, length, pitch, velocity }) => ({ tick: at, kind: 'Note', at: this.place(at), channel: 1, number: pitch, value: velocity, length: this.parts(length) })),
+      ...mine.notes.filter(inside).map(({ at, length, pitch, velocity }) => ({ tick: at, kind: 'Note', at: this.place(at), channel: 1, number: pitch, value: velocity, length: this.parts(length) })),
     ];
     const seen = rows.filter(({ kind }) => !this.hidden.includes(`${kind}s`) && !(kind === 'Control' && this.hidden.includes('Controller')))
       .sort((a, b) => a.tick - b.tick).map(({ tick: _, ...row }) => row);
@@ -102,8 +125,7 @@ export class SimList {
 
 const bars = (bar: number) => `${bar} ${bar === 1 ? 'bar' : 'bars'}`; // [measured]
 const told = ({ name, bar, bars: long }: Lying, track: number, selected: boolean): Region => ({ name, start: bars(bar), end: bars(bar + long), track, selected });
-/** By its place: a region that gets another name, as with its track, stays selected. */
-const same = (one: Lying, other: Lying) => one.on === other.on && one.bar === other.bar && one.bars === other.bars;
+const same = (one: Lying, other: Lying) => one.it === other.it && one.on === other.on;
 const matches = (one: Region, other: Region) => one.name === other.name && one.track === other.track && one.start === other.start && one.end === other.end;
 
 /** What `ui` of the simulator does with it. */

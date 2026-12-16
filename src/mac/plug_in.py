@@ -13,50 +13,151 @@ in Logic 13.0.1, all 89 rows seen:
 Rows with only a text are titles. Others have measured rows called "-" with a slider in Logic 12.3, which are empty places
 (MongLong0214/logic-pro-mcp, docs/observations); Retro Synth has quite empty rows instead.
 """
+from collections import namedtuple
 from dialog import choose
-from slots import as_seen, first, its_window
-from windows import Refused, Unread
+from slots import as_seen, close, first, in_front, its_window, named
+from windows import NOT_PRESSED, Refused, Unread
 
 LIST, DRAWN = "Controls", "Editor"  # as the window's View menu calls them [seen in its help text]
 KNOBS = ("AXSlider", "AXPopUpButton", "AXCheckBox", "AXRadioButton")
-OTHERS = ("AXTextField", "AXComboBox")  # nobody has seen one in the list. A row with one is counted, not read
+AROUND = ("AXCell", "AXGroup")  # what else is in a row, with the controls inside. A row with anything different is counted as not read
 ASKED = ("AXRole", "AXChildren", "AXValue", "AXValueDescription", "AXMinValue", "AXMaxValue", "AXEnabled", "AXTitle", "AXDescription")
 TABLE = "AXTable"
 DEEP = 4  # from a row down to its knob: a cell, and perhaps a group in it
 EARLY = 20  # among so many rows Logic's list has a knob [guess]
+Whose = namedtuple("Whose", "app name")  # as much of slots.Strip as named() needs
 
 
-def knobs(windows, seen, slot):
-    """As Knobs in src/wires.ts. It opens the window and closes it again; no knob is touched."""
+def knobs(windows, seen, slot, only=None, keep=False):
+    """As PlugInKnobs in src/wires.ts. It opens the window and closes it again; no knob is touched. `only`: see read().
+    With `keep` the window stays open with its list, for turn(). Whoever wants that has to call shut() too, with `drawn` from here."""
     with windows.mac.asking():
-        strip = as_seen(windows, seen, slot)
-        with its_window(windows, strip, slot) as window:
+        strip, stays = as_seen(windows, seen, slot), False
+        with its_window(windows, strip, slot, keep) as window:
             view = as_list(windows, strip.pid, seen, window)
             try:
-                return read(windows.mac, the_list(windows.mac, window))
+                table = the_list(windows.mac, window)
+                if not table:
+                    raise Unread("The plug-in's list of knobs went away before it was read")
+                what = read(windows.mac, table, only, lambda: calm(windows, strip.app))
+                stays = keep
+                return {**what, "drawn": bool(view)} if keep else what
             finally:
-                if view:
+                if view and not stays:
                     put_back(windows, strip.pid, seen, view)
+
+
+def shut(windows, seen, track, drawn):
+    """Closes what knobs() has kept open, and before that shows the view that the person had: `drawn`."""
+    with windows.mac.asking():
+        pid, app = in_front(windows, seen)
+        for window in named(windows, Whose(app, track)):
+            if drawn and (button := view_button(windows.mac, window)):
+                put_back(windows, pid, seen, button)
+            close(windows, pid, window)
+
+
+def turn(windows, seen, track, knob, to):
+    """Moves one knob in the window that knobs() has kept open: {"knob": how it stands then}, or {} if that can't be told.
+
+    `knob` has its "name" and its "row". `to` is a number on the slider's own scale, True or False for a switch, and for a menu
+    or a choice its word. A number is there twice. Of the first slider, the one with the words, a new value only moves it by one
+    step; the second one goes there at once, and the words follow [measured in 13.0.1 with Retro Synth]."""
+    mac = windows.mac
+    with mac.asking():
+        pid, app = in_front(windows, seen)
+        found = named(windows, Whose(app, track))
+        table = the_list(mac, found[0]) if len(found) == 1 else None
+        if not table:
+            raise Refused("The plug-in's window isn't open any more, or doesn't show its list")
+        now, parts = at_its_row(mac, table, knob)
+        if not now:
+            raise Refused(f"{knob['name']!r} isn't in its row any more")
+        if now.get("enabled") is False:
+            raise Refused(f"{knob['name']!r} is greyed out")
+        if windows.leaving():
+            raise Refused("The client has left")
+        error = move(windows, knob["name"], now, parts, to)
+        if error in NOT_PRESSED:
+            raise Refused(f"macOS would not touch {knob['name']!r} (error {error})")
+        return settled(windows, table, knob, to)
+
+
+def move(windows, name, now, parts, to):
+    """The error, 0 for none and for what is so already."""
+    mac, kind = windows.mac, now["kind"]
+    if kind == "Slider":
+        low, high = now.get("low"), now.get("high")
+        if isinstance(to, (bool, str)) or low is None or high is None or not low <= to <= high:
+            raise Refused(f"{name!r} doesn't go to {to!r}, only from {low} to {high}")
+        plain = [part for part, said in parts if "shows" not in said]
+        if len(plain) != 1:
+            raise Refused(f"{name!r} can only be moved step by step, and that isn't built yet")
+        return mac.put_number(plain[0], "AXValue", to)
+    if kind == "CheckBox":
+        if not isinstance(to, bool) or "value" not in now:
+            raise Refused(f"{name!r} is on or off, not {to!r}")
+        return mac.press(parts[0][0]) if now["value"] is not to else 0
+    if kind == "RadioButton":
+        button = next((part for part, said in parts if said.get("title") == to), None)
+        if not button:
+            raise Refused(f"{name!r} is one of {', '.join(now['choices'])}, not {to!r}")
+        return mac.press(button) if now["value"] != to else 0
+    if now.get("value") != to:
+        choose(windows, parts[0][0], f"The menu of {name!r}", to)
+    return 0
+
+
+def settled(windows, table, knob, to):
+    """Both sliders have to say the same before it counts, so this waits up to a second for the words."""
+    now = None
+    for _ in range(20):
+        windows.sleep(0.05)
+        try:
+            now, _ = at_its_row(windows.mac, table, knob)
+        except Unread:
+            now = None
+        if now and reached(now, to):
+            break
+    return {"knob": {"name": knob["name"], "row": knob["row"], **now}} if now else {}
+
+
+def reached(now, to):
+    """A plug-in that counts in fractions may round them a little."""
+    if now["kind"] == "Slider":
+        return "value" in now and abs(now["value"] - to) <= (now["high"] - now["low"]) / 1e5
+    return now.get("value") == to
+
+
+def at_its_row(mac, table, knob):
+    """What the knob says, and the parts it is made of, if it is still in this row. Another choice in a menu can change the list."""
+    row = (mac.get(table, "AXChildren") or [])[knob["row"]:][:1]
+    texts, controls, parts = inside(mac, mac.get(row[0], "AXChildren") or []) if row else ([], [], [])
+    return (together(controls) if texts[:1] == [knob["name"]] else None), list(zip(parts, controls))
 
 
 def as_list(windows, pid, seen, window):
     """Shows the list, if it isn't there already. The View button, if it was used."""
     if the_list(windows.mac, window):
         return None
-    get = windows.mac.get
-    buttons = [part for part in get(window, "AXChildren") or [] if get(part, "AXRole") == "AXMenuButton"
-               and "view" in {str(get(part, name)).lower() for name in ("AXTitle", "AXDescription")}]
-    if len(buttons) != 1:
+    button = view_button(windows.mac, window)
+    if not button:
         raise Unread("The plug-in's window has no View menu")
     windows.must_be_in_front(pid, seen)  # nobody has begun to type meanwhile, and Logic asks nothing
-    choose(windows, buttons[0], "The View menu", LIST)
+    choose(windows, button, "The View menu", LIST)
     for _ in range(5):
         windows.sleep(0.5)
         windows.wait_until_steady(pid)
         if the_list(windows.mac, window):
-            return buttons[0]
-    put_back(windows, pid, seen, buttons[0])
+            return button
+    put_back(windows, pid, seen, button)
     raise Unread("The plug-in's window doesn't show its list of knobs")
+
+
+def view_button(mac, window):
+    found = [part for part in mac.get(window, "AXChildren") or [] if mac.get(part, "AXRole") == "AXMenuButton"
+             and "view" in {str(mac.get(part, name)).lower() for name in ("AXTitle", "AXDescription")}]
+    return found[0] if len(found) == 1 else None
 
 
 def put_back(windows, pid, seen, button):
@@ -77,7 +178,7 @@ def the_list(mac, window):
 def has_knobs(mac, table):
     for row in (mac.get(table, "AXChildren") or [])[:EARLY]:
         try:
-            texts, controls = inside(mac, mac.get(row, "AXChildren") or [])
+            texts, controls, _ = inside(mac, mac.get(row, "AXChildren") or [])
         except Unread:
             continue
         if texts and together(controls):
@@ -85,15 +186,40 @@ def has_knobs(mac, table):
     return False
 
 
-def read(mac, table):
-    """Each knob from the top. `missing` counts the rows that have a knob we can't name or read: a part is never taken for the whole."""
+def calm(windows, app):
+    """Our questions can take the keyboard away from somebody who begins to type, and a long list is many questions."""
+    if windows.keyboard(app).get("typing") is not False:
+        raise Unread("Someone began to type while the knobs were read")
+    if windows.leaving():
+        raise Unread("The client has left")
+
+
+def read(mac, table, only=None, between=lambda: None):
+    """The knobs by name, each with its row. `missing` counts the rows that have a knob we can't name or read: a part is never taken
+    for the whole. `only` is one of them, {"name": "Cutoff", "row": 12}. Its row is looked at first; the others are only read if it
+    isn't there, or no row was given. Whoever gives a row has read the whole list before, and knows whether the name is in it twice. `between` is called every ten rows."""
+    rows = mac.get(table, "AXChildren") or []
+    if not only:
+        return those(mac, rows, 0, between)
+    wanted, at = only["name"], only.get("row")
+    for start, some in ([] if at is None else [(at, rows[at:at + 1])]) + [(0, rows)]:
+        found = those(mac, some, start, between)
+        found["knobs"] = [knob for knob in found["knobs"] if knob["name"] == wanted]
+        if found["knobs"]:
+            break
+    return found
+
+
+def those(mac, rows, start, between):
     found, title, missing = [], None, 0
-    for row in mac.get(table, "AXChildren") or []:
+    for at, row in enumerate(rows, start):
+        if at % 10 == 0:
+            between()
         try:
             said = mac.many(row, ("AXRole", "AXChildren"))
             if sure(said["AXRole"]) != "AXRow":
                 continue
-            texts, controls = inside(mac, sure(said["AXChildren"]) or [])
+            texts, controls, _ = inside(mac, sure(said["AXChildren"]) or [])
         except Unread:
             missing += 1
             continue
@@ -102,31 +228,48 @@ def read(mac, table):
         elif texts[:1] == ["-"]:
             continue
         elif texts and (knob := together(controls)):
-            found.append({"name": texts[0], **({"under": title} if title else {}), **knob})
+            found.append({"name": texts[0], "row": at, **({"under": title} if title else {}), **knob})
         else:
             missing += 1
     return {"knobs": found, "missing": missing}
 
 
 def inside(mac, level):
-    """The texts and the knobs of one row, in their order. Each part is asked for everything at once: 117 rows are many questions."""
-    texts, controls = [], []
+    """The texts of one row, what its controls say, and the controls. Each part is asked for everything at once: 117 rows are many questions."""
+    texts, controls, parts = [], [], []
     for _ in range(DEEP):
         below = []
         for part in level:
-            said = mac.many(part, ASKED)
+            said = asked(mac, part)
             role, value = sure(said["AXRole"]), said["AXValue"]
             if role == "AXStaticText":
                 if isinstance(sure(value), str) and value.strip():
                     texts.append(value.strip().removesuffix(":").rstrip())
             elif role in KNOBS:
                 controls.append(told(role, said))
-            elif role in OTHERS:
-                controls.append(None)
-            else:
+                parts.append(part)
+            elif role in AROUND:
                 below += sure(said["AXChildren"]) or []
+            else:
+                controls.append(None)
+                parts.append(part)
         level = below
-    return texts, controls
+    return texts, controls, parts
+
+
+def asked(mac, part):
+    """In our first run in the real Logic the four switches of Retro Synth were missing, though single questions find them
+    [measured in 13.0.1]. Perhaps they don't tell their role when they are asked for everything at once [guess]."""
+    said = mac.many(part, ASKED)
+    if said["AXRole"] is not None:
+        return said
+    alone = {}
+    for name in ASKED:
+        try:
+            alone[name] = mac.get(part, name)
+        except Unread as why:
+            alone[name] = why
+    return alone
 
 
 def together(controls):
@@ -159,7 +302,7 @@ def told(role, said):
         value = bool(value)
     knob = {
         "kind": role.removeprefix("AX"), "value": value if isinstance(value, (str, int, float)) else None,
-        "shows": words.strip() if isinstance(words, str) else value if isinstance(value, str) else None,
+        "shows": words.strip() if isinstance(words, str) and words else value if isinstance(value, str) else None,
         "low": said["AXMinValue"], "high": said["AXMaxValue"], "enabled": said["AXEnabled"],
         "title": (said["AXTitle"] or said["AXDescription"]) if role == "AXRadioButton" else None,
     }

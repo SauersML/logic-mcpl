@@ -71,7 +71,7 @@ class Mac:
             (cf, "CFBooleanGetValue", c_bool, c_void_p), (cf, "CFArrayGetCount", c_long, c_void_p),
             (cf, "CFArrayCreate", c_void_p, c_void_p, c_void_p, c_long, c_void_p),
             (cf, "CFArrayGetValueAtIndex", c_void_p, c_void_p, c_long),
-            (cf, "CFNumberGetValue", c_bool, c_void_p, c_long, c_void_p),
+            (cf, "CFNumberGetValue", c_bool, c_void_p, c_long, c_void_p), (cf, "CFNumberCreate", c_void_p, c_void_p, c_long, c_void_p),
             (cf, "CFDictionaryGetValue", c_void_p, c_void_p, c_void_p), (cf, "CFRelease", None, c_void_p),
             (cf, "CFEqual", c_bool, c_void_p, c_void_p),
             (ax, "AXIsProcessTrusted", c_bool), (ax, "AXUIElementCreateApplication", c_void_p, c_int32),
@@ -88,7 +88,7 @@ class Mac:
             function = getattr(lib, name)
             function.restype, function.argtypes = result, arguments
         self.types = {}
-        for kind in ("String", "Boolean", "Array", "Number"):
+        for kind in ("String", "Boolean", "Array", "Number", "Null"):
             get_id = getattr(cf, f"CF{kind}GetTypeID")
             get_id.restype = c_long
             self.types[get_id()] = kind
@@ -129,7 +129,7 @@ class Mac:
             return number.value
         if kind == "Array":
             return [self.value(self.cf.CFArrayGetValueAtIndex(ref, i)) for i in range(self.cf.CFArrayGetCount(ref))]
-        return ref
+        return None if kind == "Null" else ref
 
     def get(self, element, attribute):
         """One attribute, or None if it has no value or doesn't exist. Anything else that goes wrong raises Unread."""
@@ -186,6 +186,10 @@ class Mac:
     def put(self, element, attribute, text):
         """Writes a text into an attribute, without the keyboard. The error, 0 for none."""
         return self.ax.AXUIElementSetAttributeValue(element, self.name(attribute), self.own(self.cf.CFStringCreateWithCString(None, text.encode(), 0x08000100)))
+
+    def put_number(self, element, attribute, number):
+        """The error, 0 for none; whether it is so has to be read."""
+        return self.ax.AXUIElementSetAttributeValue(element, self.name(attribute), self.own(self.cf.CFNumberCreate(None, 13, byref(c_double(number)))))
 
     def select(self, table, rows):
         """Makes these the selected rows of a list. The error, 0 for none; whether it is so has to be read."""
@@ -801,7 +805,8 @@ class Windows:
         return found[0]
 
     def look(self, pid):
-        """What is in front. What is left out could not be read."""
+        """What is in front. What is left out could not be read. With a plug-in's window in front it is told as well: the Edit
+        menu is another one then, without Select, and Undo is the plug-in's [measured]."""
         if self.mac.screen_locked():  # then Logic seems to have one nameless, empty window [measured]
             raise Unread("The screen is locked")
         get, app = self.mac.get, self.mac.app(pid)
@@ -819,6 +824,8 @@ class Windows:
             dialogs = [dialog for window in windows for dialog in self.dialogs_in(window)]
             front["dialog"] = " / ".join(self.words(dialog) for dialog in dialogs) if dialogs else None
             main = self.main_of(windows)
+            if any(get(window, "AXMain") and self.is_plug_in(window) for window in windows):
+                front["plugIn"] = True
             if not windows:
                 front.update(title="", project=None)
             elif main is not None and main not in dialogs:

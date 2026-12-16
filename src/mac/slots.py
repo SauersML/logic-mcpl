@@ -69,8 +69,8 @@ def load(windows, seen, slot, item):
 
 
 @contextmanager
-def its_window(windows, strip, slot):
-    """The window of the plug-in in this slot, for as long as it is needed. Then it is closed again.
+def its_window(windows, strip, slot, keep=False):
+    """The window of the plug-in in this slot, for as long as it is needed. Then it is closed again. With `keep` it stays, unless something goes wrong.
 
     A plug-in's window carries only the name of the track, and several tracks can have one name. So whatever is open under
     this name is closed first, and the one that then comes out of our slot is the right one."""
@@ -92,11 +92,14 @@ def its_window(windows, strip, slot):
             break
     if len(found) != 1:
         raise Refused(f"The {what}'s window {'came more than once' if found else 'did not come'}")
+    stays = False
     try:
         yield found[0]
+        stays = keep
     finally:
         try:
-            close(windows, pid, found[0])
+            if not stays:
+                close(windows, pid, found[0])
         except Unread:  # then it stays open, and that harms nothing
             pass
 

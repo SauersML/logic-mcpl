@@ -15,7 +15,7 @@ test('a part that was played in is read back as it was written, can be written a
   logic.regions.front = 'Marker';
   let text = PART;
   for (const number of [2, 3]) {
-    assert.match(await ask('logic_write_part', { part: text }), /^Played 8 notes/);
+    assert.match(await ask('logic_write_part', { part: text }), /^8 notes/);
     const answer = await read(number, `Inst ${number}`);
     assert.match(answer, new RegExp(`^Track ${number} "Inst ${number}", bars 1-2: 8 notes\\.\\n\\n`));
     text = answer.split('\n\n')[1]!;
