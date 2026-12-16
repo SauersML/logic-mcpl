@@ -40,7 +40,12 @@ type Asked = { track: number; name: string; sound: string; replaces?: string };
 
 /** Waits for the strip to be as it should be. Says why, if nobody can tell; `else_`: what it shows instead. */
 export function stripWatch({ ui, clock }: { ui: UiWire & { strip: StripUi }; clock: Clock }, else_: (strip: Strip) => string) {
-  return async (is: (strip: Strip) => boolean, home: Front, cancelled: AbortSignal): Promise<{ now: Front; strip: Strip } | string> => {
+  return watch({ ui, clock }, (now) => ui.strip.look(now), else_);
+}
+
+/** The same for anything that `read` finds in the inspector. */
+export function watch<T>({ ui, clock }: { ui: UiWire; clock: Clock }, read: (now: Front) => Promise<T>, else_: (strip: T) => string) {
+  return async (is: (strip: T) => boolean, home: Front, cancelled: AbortSignal): Promise<{ now: Front; strip: T } | string> => {
     let missing = '';
     for (const wait of LOOKS) {
       await new Promise<void>((resolve) => clock.after(wait, resolve));
@@ -50,7 +55,7 @@ export function stripWatch({ ui, clock }: { ui: UiWire & { strip: StripUi }; clo
         const why = notNow(now);
         if (why) return `${lowered(why)}. Leave that to the person`;
         if (!sameProject(now, home)) return 'another project is in front now';
-        const strip = await ui.strip.look(now);
+        const strip = await read(now);
         if (is(strip)) return { now, strip };
         missing = else_(strip);
       } catch (error) {

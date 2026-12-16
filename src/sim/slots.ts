@@ -117,7 +117,7 @@ export class SimSlots implements StripUi {
   /** What a number says. Output Volume is measured at four places, in between it is a [guess]. */
   readonly wordsOf: Record<string, (value: number) => string> = {
     Cutoff: (value) => (value / 500).toFixed(3), 'Output Volume': (value) => decibels(value), 'Oscillator 1 Shape': (value) => (value / 1000).toFixed(3),
-    'Filter Cutoff': (value) => hertz(value), 'Filter Resonance': (value) => `${Math.round(value * 100)} %`,
+    Dry: (value) => `${value} %`, Wet: (value) => `${value} %`, 'Filter Cutoff': (value) => hertz(value), 'Filter Resonance': (value) => `${Math.round(value * 100)} %`,
   };
   /** By what the slot says. A track where one was put in has its own `knobs` for those that a line can move. Some of Retro Synth's 70 knobs, as its list shows them in 13.0.1; two of one name is a [guess]. */
   readonly knobsOf: Record<string, PlugInKnobs> = {
@@ -127,6 +127,8 @@ export class SimSlots implements StripUi {
       { name: 'Cutoff', under: 'Filter', kind: 'Slider', value: 242, shows: '0.484', low: 0, high: 500, enabled: true }, { name: 'Filter Type', under: 'Filter', kind: 'PopUpButton', value: 'LP 24dB Lush', shows: 'LP 24dB Lush' },
       { name: 'Mono', kind: 'CheckBox', value: true }, { name: 'Filter State', kind: 'RadioButton', value: 'Active', shows: 'Active', choices: ['Bypass', 'Active'] }, { name: 'Width', kind: 'Slider', value: 25, low: 0, high: 100 }, { name: 'Bend', kind: 'Slider', enabled: false }] },
     Patina: patina(), 'Patina Test': patina(),
+    // What a new ChromaVerb lets through, and what its knobs say, is a [guess].
+    ChromaVerb: { missing: 0, knobs: [{ name: 'Dry', kind: 'Slider', value: 100, shows: '100 %', low: 0, high: 100, enabled: true }, { name: 'Wet', kind: 'Slider', value: 100, shows: '100 %', low: 0, high: 100, enabled: true }] },
   };
 
   async knobs(seen: Front, { track, holds, effect }: PlugInSlot, { only, keep }: PlugInLook = {}): Promise<PlugInKnobs> {
