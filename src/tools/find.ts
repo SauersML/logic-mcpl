@@ -3,12 +3,15 @@ import type { Findable } from '../commands.js';
 import { elsewhere, TOOLS } from '../elsewhere.js';
 import type { Texts } from '../mac/texts.js';
 import type { Server, Tool } from '../server.js';
+import { findSounds } from '../sounds.js';
+import type { Hit, Sound } from '../sounds.js';
 
 const NOT_SEEN = "Nothing was pressed. The names come from Logic's own files; whether one can be chosen at this moment, only Logic's menus show.";
 const NO_MENU = 'Where only a key command is named, we know no menu that has it. The person can look up or set its key in Logic Pro > Key Commands > Edit Assignments.';
 
-/** `read` is asked once, at the first search. The server tells which of our own tools it offers, and whether an edit is under way. */
-export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEditing'>): Tool {
+/** Commands and sounds are each read once, at the first search in them. The server tells which of our own tools it offers, and whether an edit is under way. */
+export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEditing'>, readSounds: () => Sound[] = () => []): Tool {
+  let sounds: Sound[] | undefined;
   /** `aside`: what is no command. If it fits about as well, it comes first, so that nobody goes around our own tools. */
   let ready: { finder: Finder<Findable>; aside: Set<Findable>; source: string; translated: string[] } | undefined;
   const open = () => {
@@ -23,15 +26,18 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
     description: 'What is it called in Logic? Say one thing to do, such as "export stems" or "loop this region", and get the '
       + "single commands that fit, by Logic's own names: in which menu they are, or that they are key commands, and what they do. "
       + 'It knows no ways to a goal that take several steps, and no settings inside plug-ins. If nothing fits, name the thing itself: "take", "tempo", "latency". '
-      + 'It also says when one of the other tools here does it. It only looks things up: nothing happens in Logic.',
+      + 'It also says when one of the other tools here does it. With among: "sounds" it looks for a software instrument\'s sound instead, by name or character: "warm electric piano". '
+      + 'It only looks things up: nothing happens in Logic.',
     effect: 'reads',
     args: {
       for: { type: 'string', minLength: 2, maxLength: 200, description: 'What you want to do, in a few words. One thing at a time' },
+      among: { enum: ['commands', 'sounds'], description: 'commands if left out' },
       count: { type: 'integer', minimum: 1, maximum: 8, description: 'How many answers, 5 if left out' },
     },
     required: ['for'],
-    run({ for: wish, count = 5 }: { for: string; count?: number }) {
+    run({ for: wish, among, count = 5 }: { for: string; among?: 'commands' | 'sounds'; count?: number }) {
       if (server.isEditing) throw new Error('An edit is under way in Logic, and a search could make its notes late. Nothing was looked up. Ask again when it is done.');
+      if (among === 'sounds') return soundsFor(sounds ??= readSounds(), wish, count);
       const { finder, aside, source, translated } = ready ??= open();
       const groups = new Map<string, Findable[]>();
       // A hint in the wrong direction is worse than none, above all to a tool that records.
@@ -54,6 +60,21 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
       ].join('\n');
     },
   };
+}
+
+function soundsFor(sounds: Sound[], wish: string, count: number): string {
+  const [here, away] = [sounds.filter((sound) => sound.here), sounds.filter((sound) => !sound.here)];
+  const found = findSounds(here, wish, count), better = findSounds(away, wish, 3).filter(({ score }) => score > (found[0]?.score ?? 0));
+  const asked = (word: string) => Number(wish.toLowerCase().includes(word));
+  const place = ({ sound }: Hit) => (sound.place.length ? sound.place.join(' > ') : 'at the top of the Library');
+  return [
+    `Of Logic's own sounds for software instruments, ${here.length} have all they need on this Mac, and ${away.length} don't, or don't say.`,
+    ...found.map((hit, i) => `${i + 1}. ${hit.sound.name} - ${place(hit)}. ${[hit.sound.plugIns.join(' and '), [...hit.sound.words].sort((a, b) => asked(b) - asked(a)).slice(0, 7).join(', ')].filter(Boolean).join(': ')}`
+      + (hit.sound.stack ? '. Brings several tracks, folded into one' : '') + (hit.unmet.length ? `. Not known as "${hit.unmet.join('", "')}"` : '')),
+    ...found.length ? [] : ['Nothing fits among those that are here. Try one word for the instrument and one for its character, such as "warm pad".'],
+    ...better.length ? [`Closer, but choosing one of these may start a download, so ask the person first: ${better.map((hit) => `${hit.sound.name} (${place(hit)})`).join(', ')}.`] : [],
+    "The words are Logic's own. Nothing was chosen, and nobody has listened.",
+  ].join('\n');
 }
 
 function translated(language: string | undefined): string[] {
