@@ -17,6 +17,7 @@ import { Server } from './server.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
 import { addTrackTool } from './tools/add-track.js';
+import { automateTool, canDraw } from './tools/automate.js';
 import type { Saw } from './tools/add-track.js';
 import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
@@ -126,6 +127,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
       told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }),
     }));
   }
+  if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock }));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true })));

@@ -8,7 +8,7 @@ const WISHES: { what: string; by?: string }[] = [
   { what: 'choosing the sound of a track', by: 'logic_sound' },
   { what: 'setting the tempo of a song that is there' },
   { what: 'effects and sends' },
-  { what: 'a track volume that changes during the song' },
+  { what: 'a track volume that changes during the song', by: 'logic_automate' },
   { what: 'bouncing the song to a file', by: 'logic_bounce' },
   { what: 'exporting single tracks' },
   { what: 'hearing the music' },
@@ -20,7 +20,7 @@ const WISHES: { what: string; by?: string }[] = [
 /** The tools that WISHES has been checked against. A test asks for each new one, so that nothing here gets out of date. */
 export const CHECKED = [
   'logic_session', 'logic_listen', 'logic_transport', 'logic_check', 'logic_find', 'logic_add_track', 'logic_write_part', 'logic_set_track',
-  'logic_bounce', 'logic_sound', 'logic_new_song',
+  'logic_bounce', 'logic_sound', 'logic_new_song', 'logic_automate',
 ];
 
 /** `has` tells which tools this server offers. */

@@ -149,9 +149,9 @@ export function checkPart(part: Part): void {
   }
 }
 
-type Cell = string | Cell[];
+export type Cell = string | Cell[];
 
-function cellsOf(text: string): Cell[] {
+export function cellsOf(text: string): Cell[] {
   const top: Cell[] = [];
   const open: Cell[][] = [top];
   for (const token of text.match(/\([^()]*\)[^\s\]]*|\{[^{}]*\}[^\s\]]*|\[|\]|[^\s[\]]+/g) ?? []) {
