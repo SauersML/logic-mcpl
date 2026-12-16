@@ -163,6 +163,22 @@ test('a knob that runs backwards, one that cannot go so far, and a word it does 
   assert.deepEqual([word.done, word.back, word.after?.shows, word.saw], [false, true, 'Saw', ['Saw', 'Square', 'Noise']]);
 });
 
+test('someone selects another track in the middle of a wish: unknown, and nothing more is sent', async () => {
+  const { logic, panels, run, sent } = await studio();
+  const panel = await run(panels.panel());
+  let turns = 0;
+  logic.knobs.gremlin = (line) => {
+    if (line.startsWith('value|knob') && ++turns === 3) logic.select(logic.tracks[1]!);
+    return true;
+  };
+  const { done, unknown, after } = await run(fulfil(panels, panel, 0, '4 kHz'));
+  assert.deepEqual([done, unknown, after], [false, true, undefined]);
+  const moves = sent.filter((bytes) => /^b0[01]/.test(bytes)).length;
+  await assert.rejects(run(fulfil(panels, panel, 0, '4 kHz')), /aren't as they were.*Nothing was changed/);
+  assert.equal(sent.filter((bytes) => /^b0[01]/.test(bytes)).length, moves);
+  assert.ok(logic.tracks[1]!.written.length === 0);
+});
+
 test('switches, long lists, and rows of numbers that begin with a word', async () => {
   const hold: SimKnob = { name: 'Hold', place: 0, shows: (at) => (at < 0.004 ? 'Off' : `${Math.round(at * 100)} ms`) };
   const list = choice('Algorithm', Array.from({ length: 60 }, (_, i) => `Room ${String.fromCharCode(65 + (i % 26))}${i}`));
