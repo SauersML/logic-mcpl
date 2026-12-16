@@ -84,7 +84,7 @@ class Mac:
             function = getattr(lib, name)
             function.restype, function.argtypes = result, arguments
         self.types = {}
-        for kind in ("String", "Boolean", "Array", "Number"):
+        for kind in ("String", "Boolean", "Array", "Number", "Null"):
             get_id = getattr(cf, f"CF{kind}GetTypeID")
             get_id.restype = c_long
             self.types[get_id()] = kind
@@ -125,7 +125,7 @@ class Mac:
             return number.value
         if kind == "Array":
             return [self.value(self.cf.CFArrayGetValueAtIndex(ref, i)) for i in range(self.cf.CFArrayGetCount(ref))]
-        return ref
+        return None if kind == "Null" else ref
 
     def get(self, element, attribute):
         """One attribute, or None if it has no value or doesn't exist. Anything else that goes wrong raises Unread."""

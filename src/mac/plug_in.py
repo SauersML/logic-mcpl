@@ -36,7 +36,7 @@ def knobs(windows, seen, slot, only=None):
                 table = the_list(windows.mac, window)
                 if not table:
                     raise Unread("The plug-in's list of knobs went away before it was read")
-                return read(windows.mac, table, only)
+                return read(windows.mac, table, only, lambda: calm(windows, strip.app))
             finally:
                 if view:
                     put_back(windows, strip.pid, seen, view)
@@ -88,25 +88,35 @@ def has_knobs(mac, table):
     return False
 
 
-def read(mac, table, only=None):
+def calm(windows, app):
+    """Our questions can take the keyboard away from somebody who begins to type, and a long list is many questions."""
+    if windows.keyboard(app).get("typing") is not False:
+        raise Unread("Someone began to type while the knobs were read")
+    if windows.leaving():
+        raise Unread("The client has left")
+
+
+def read(mac, table, only=None, between=lambda: None):
     """The knobs by name, each with its row. `missing` counts the rows that have a knob we can't name or read: a part is never taken
     for the whole. `only` is one of them, {"name": "Cutoff", "row": 12}. Its row is looked at first; the others are only read if it
-    isn't there, or no row was given. Whoever gives a row has read the whole list before, and knows whether the name is in it twice."""
+    isn't there, or no row was given. Whoever gives a row has read the whole list before, and knows whether the name is in it twice. `between` is called every ten rows."""
     rows = mac.get(table, "AXChildren") or []
     if not only:
-        return those(mac, rows)
+        return those(mac, rows, 0, between)
     wanted, at = only["name"], only.get("row")
     for start, some in ([] if at is None else [(at, rows[at:at + 1])]) + [(0, rows)]:
-        found = those(mac, some, start)
+        found = those(mac, some, start, between)
         found["knobs"] = [knob for knob in found["knobs"] if knob["name"] == wanted]
         if found["knobs"]:
             break
     return found
 
 
-def those(mac, rows, start=0):
+def those(mac, rows, start, between):
     found, title, missing = [], None, 0
     for at, row in enumerate(rows, start):
+        if at % 10 == 0:
+            between()
         try:
             said = mac.many(row, ("AXRole", "AXChildren"))
             if sure(said["AXRole"]) != "AXRow":
@@ -177,7 +187,7 @@ def told(role, said):
         value = bool(value)
     knob = {
         "kind": role.removeprefix("AX"), "value": value if isinstance(value, (str, int, float)) else None,
-        "shows": words.strip() if isinstance(words, str) else value if isinstance(value, str) else None,
+        "shows": words.strip() if isinstance(words, str) and words else value if isinstance(value, str) else None,
         "low": said["AXMinValue"], "high": said["AXMaxValue"], "enabled": said["AXEnabled"],
         "title": (said["AXTitle"] or said["AXDescription"]) if role == "AXRadioButton" else None,
     }
