@@ -72,10 +72,11 @@ export interface UiWire {
    * one selected track, on the terms of menu(). Says which one the lane shows
    * afterwards, by the name it has there ("Volume"); undefined if that can't be
    * read. It stays shown: the person is to see it. For a knob, `plugin` is the
-   * plug-in it belongs to, because two on a track can each have a "Mix". It
+   * plug-in it belongs to, because two on a track can each have a "Mix", and
+   * `slot` is its place from the top if two have that name as well. It
    * rejects if it can't tell which of them it would show.
    */
-  lane?(seen: Front, parameter: string, plugin?: string): Promise<string | undefined>;
+  lane?(seen: Front, parameter: string, plugin?: string, slot?: number): Promise<string | undefined>;
   /**
    * The regions in the tracks area, on the same terms; with a number only those
    * on that track. It rejects if one of them can't be read, or if that track

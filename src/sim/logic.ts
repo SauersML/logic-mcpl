@@ -235,10 +235,10 @@ export class SimLogic {
           else if (this.panes[which] !== shown) this.clock.after(200, () => this.pane(which, shown));
           return 'pressed';
         },
-        lane: async (seen, parameter, plugin) => {
+        lane: async (seen, parameter, plugin, slot) => {
           this.mustBeInFront(seen);
           this.automation.shown = true;
-          const lane = plugin === undefined ? parameter : laneOf({ plugin, name: parameter });
+          const lane = plugin === undefined ? parameter : laneOf({ plugin, slot, name: parameter });
           if (['Volume', 'Pan', ...(this.selected.knobs ?? []).map(laneOf)].includes(lane)) this.automation.lanes.set(this.selected, lane);
           return (this.automation.lanes.get(this.selected) ?? 'Volume').split(' > ').at(-1); // that it doesn't name the plug-in is a [guess]
         },

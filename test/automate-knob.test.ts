@@ -15,25 +15,28 @@ import { Desk } from '../src/desk.js';
 const BAR = 3840;
 const hertz = (place: number) => { const hz = 20 * 1000 ** place; return hz < 1000 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(1)} kHz`; };
 const knob = (name: string, place: number, shows: SimKnob['shows'], plugin = 'Retro Synth'): SimKnob => ({ plugin, name, place, shows });
+const decibels = (place: number) => `${((Math.round(place * 400) - 200) / 10).toFixed(1)} dB`;
 const percent = (place: number) => `${Math.round(place * 100)} %`;
 
 /** `places`: how many a knob has. */
 async function studio(change: (logic: SimLogic, knobs: Knobs) => void = () => {}, places = 16384) {
   const logic = new SimLogic({ tracks: ['Drums', { name: 'Bass', knobs: [
     knob('Cutoff', 0.5, hertz), knob('Resonance', 0.2, percent), knob('Mix', 0.5, percent), knob('Mix', 1, percent, 'ChromaVerb'), knob('Wave', 0, (place) => (place < 0.5 ? 'Saw' : 'Square')), knob('Volume', 0.5, percent),
+    { ...knob('Gain', 0.5, decibels, 'Compressor'), slot: 2 }, { ...knob('Gain', 0.75, decibels, 'Compressor'), slot: 4 },
+    { ...knob('Volume', 0.5, (place) => (place ? decibels(place) : '-∞ dB'), 'Compressor'), slot: 2 },
   ] }] });
   const { clock, wires } = logic;
   const turned: string[] = [];
   const knobs: Knobs = {
-    async find(track, name, plugin) {
+    async find(track, name, plugin, slot) {
       if (logic.selected.name !== track) throw new Error(`Track "${logic.selected.name}" is selected now, not "${track}"`);
-      const found = (logic.selected.knobs ?? []).filter((one) => one.name === name && (plugin === undefined || one.plugin === plugin));
+      const found = (logic.selected.knobs ?? []).filter((one) => one.name === name && (plugin === undefined || one.plugin === plugin) && (slot === undefined || one.slot === slot));
       if (found.length !== 1) throw new Error(found.length ? `Several plug-ins have a knob "${name}": ${found.map((one) => one.plugin).join(', ')}. Say which with plugin` : `No plug-in on this track has a knob "${name}"`);
       const [one] = found;
-      return { track, name, plugin: one!.plugin, shows: one!.shows(one!.place) };
+      return { track, name, plugin: one!.plugin, slot: one!.slot, shows: one!.shows(one!.place) };
     },
-    async set({ name, plugin }, wish) {
-      const one = logic.selected.knobs!.find((each) => each.name === name && each.plugin === plugin)!;
+    async set({ name, plugin, slot }, wish) {
+      const one = logic.selected.knobs!.find((each) => each.name === name && each.plugin === plugin && each.slot === slot)!;
       const goal = read(wish)!.value;
       turned.push(wish);
       const off = (place: number) => Math.abs(read(one.shows(place))!.value - goal);
@@ -112,6 +115,25 @@ test('a plug-in can have a knob called Volume, and the track has a fader', async
   assert.match(await line({ what: 'Volume', plugin: 'Retro Synth', curve: '9 20 %' }), /^The knob "Volume" \("Retro Synth"\) of track 2 "Bass" moves now/);
   assert.match(await line({ what: 'volume', curve: '9 -6' }), /^The volume of track 2 "Bass" moves now/);
   assert.deepEqual([drawn('Volume').at(-1), logic.automation.line(logic.tracks[1]!, 'Volume').at(-1)], [[9, '20 %'], { at: 8 * BAR, value: -6 }]);
+});
+
+test('two plug-ins of one name are told apart by their slot', async () => {
+  const { line, logic, bass, told } = await studio();
+  const gains = () => [2, 4].map((slot) => logic.automation.line(bass, `Compressor ${slot} > Gain`).map(({ at, value }) => [at / BAR + 1, decibels(value)]));
+  assert.match(await line({ what: 'Gain', plugin: 'Compressor', curve: '9 5' }), /^Several plug-ins have a knob "Gain"/);
+  assert.match(await line({ what: 'Gain', plugin: 'Compressor', slot: 4, curve: '9 5' }), /^The knob "Gain" \("Compressor", slot 4\) of track 2 "Bass" moves now, [^]*\n  lines: "Gain" \(slot 4\) in /);
+  assert.deepEqual([gains(), told[0]], [[[], [[9 - TICK, '10.0 dB'], [9, '5.0 dB']]], '"Gain" (slot 4)']);
+  assert.match(await line({ what: 'Gain', slot: 2, curve: '9 -5' }), /^The knob "Gain" \("Compressor", slot 2\)/);
+  assert.deepEqual(gains()[0], [[9 - TICK, '0.0 dB'], [9, '-5.0 dB']]);
+});
+
+test('how near is near enough depends on how far the line goes, but not for Hz', async () => {
+  const { line } = await studio(({ tracks }) => { tracks[1]!.knobs!.find(({ slot }) => slot === 4)!.place = 151 / 301; }, 301); // no place shows 0.0 dB: 0.1 is the nearest
+  assert.match(await line({ what: 'Gain', slot: 2, curve: '9 -12 ~ 13 0' }), /It stands at the nearest places it has: [^.]*-?0\.1 dB for 0 dB/);
+  assert.match(await line({ what: 'Gain', slot: 4, curve: '9 0 ~ 13 0.5' }), /doesn't go to 0 dB\. The nearest it shows is "-?0\.1 dB"\. Nothing was drawn/);
+  assert.match(await line({ what: 'Volume', slot: 2, curve: '9 -inf ~ 13 40' }), /^The knob "Volume" \("Compressor", slot 2\) doesn't go to 40 dB\. The nearest it shows is "20\.0 dB"/, 'from silence, the way has no length');
+  const coarse = await studio(undefined, 20);
+  assert.match(await coarse.line({ curve: '9 25 Hz ~ 13 20 kHz' }), /doesn't go to 25 Hz\. The nearest it shows is "28 Hz"\. Nothing was drawn/);
 });
 
 test('what someone else has turned meanwhile is theirs', async () => {

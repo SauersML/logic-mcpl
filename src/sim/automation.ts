@@ -7,12 +7,12 @@
  * that a knob's line has the name that its plug-in shows.
  */
 export interface SimPoint { at: number; value: number }
-/** "Volume", "Pan", or a plug-in and its knob: "Retro Synth > Cutoff". */
+/** "Volume", "Pan", or a plug-in and its knob: "Retro Synth > Cutoff", or "Compressor 2 > Mix" with its slot. */
 export type Lane = string;
-export const laneOf = ({ plugin, name }: Pick<SimKnob, 'plugin' | 'name'>): Lane => `${plugin} > ${name}`;
+export const laneOf = ({ plugin, slot, name }: Pick<SimKnob, 'plugin' | 'slot' | 'name'>): Lane => `${plugin}${slot === undefined ? '' : ` ${slot}`} > ${name}`;
 
-/** A knob of a plug-in. `place` runs from 0 to 1, and `shows` is what the plug-in writes for a place. */
-export interface SimKnob { plugin: string; name: string; place: number; shows(place: number): string }
+/** A knob of a plug-in; with `slot` if the track has two of that name. `place` runs from 0 to 1, and `shows` is what the plug-in writes for a place. */
+export interface SimKnob { plugin: string; slot?: number; name: string; place: number; shows(place: number): string }
 interface Moved { volumeDb: number; pan: number }
 
 export class SimAutomation<T extends Moved & { knobs?: SimKnob[] }> {

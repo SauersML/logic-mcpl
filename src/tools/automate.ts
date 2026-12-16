@@ -49,7 +49,7 @@ export interface Drawing {
   time(): string | undefined;
   lookAt: LookAt;
 }
-interface Asked { track?: number; name: string; what: string; plugin?: string; curve: string }
+interface Asked { track?: number; name: string; what: string; plugin?: string; slot?: number; curve: string }
 
 export function automateTool(drawing: Drawing): Tool {
   return {
@@ -64,7 +64,10 @@ export function automateTool(drawing: Drawing): Tool {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list. Needed if several have the same name" },
       name: { type: 'string', minLength: 1, description: 'Its full name' },
       what: { type: 'string', description: drawing.knobs ? 'volume, pan, or the name of a knob as its plug-in shows it, like Cutoff. Its values are written as it shows them, like 900 Hz or 45 %' : 'volume or pan' },
-      ...(drawing.knobs && { plugin: { type: 'string', description: 'The plug-in, if several on the track have a knob of that name' } }),
+      ...(drawing.knobs && {
+        plugin: { type: 'string', description: 'The plug-in, if several on the track have a knob of that name' },
+        slot: { type: 'integer', minimum: 1, description: 'The place of the effect from the top, if the track has two of that name' },
+      }),
       curve: { type: 'string', description: 'The line, in the notation above' },
     },
     required: ['name', 'what', 'curve'],
@@ -72,8 +75,8 @@ export function automateTool(drawing: Drawing): Tool {
   };
 }
 
-async function draw({ track, name, what: called, plugin, curve }: Asked, { ui, desk, mixer, knobs, clock, time, drew, lookAt }: Drawing, cancelled: AbortSignal): Promise<string> {
-  const strip = movingOf(called, plugin, knobs !== undefined);
+async function draw({ track, name, what: called, plugin, slot, curve }: Asked, { ui, desk, mixer, knobs, clock, time, drew, lookAt }: Drawing, cancelled: AbortSignal): Promise<string> {
+  const strip = movingOf(called, plugin ?? slot, knobs !== undefined);
   let mover = strip && onTheStrip(strip, mixer, ui);
   const song = time();
   let line = parseLine(mover?.scale ?? ANY_KNOB, curve, song);
@@ -141,7 +144,7 @@ async function draw({ track, name, what: called, plugin, curve }: Asked, { ui, d
     const { confirmed } = await mixer.select(which);
     if (!confirmed) throw new Error(`${title} was selected once, and Logic doesn't show that it is`);
     if (!mover) {
-      mover = await theKnob(knobs!, which.name, called, plugin);
+      mover = await theKnob(knobs!, which.name, called, plugin, slot);
       line = parseLine(mover.scale, curve, song);
     }
     thing = mover;
@@ -160,7 +163,8 @@ async function draw({ track, name, what: called, plugin, curve }: Asked, { ui, d
         ? `The desk doesn't show the ${what} of ${title}. Perhaps the track isn't among the eight that it shows: select it in Logic, and ask again`
         : `The ${what} shows no number with the playhead at ${placeText(at, line)}`);
     };
-    const move = async (value: number): Promise<Seen> => ours = await thing.put(which, value);
+    let span = 0; // from the line's lowest value to its highest, once we know them
+    const move = async (value: number): Promise<Seen> => ours = await thing.put(which, value, span);
 
     const end = await songEnd(ui, home, line);
     const before = new Map<number, Seen>();
@@ -189,6 +193,8 @@ async function draw({ track, name, what: called, plugin, curve }: Asked, { ui, d
     const marks = line.stretches.map((stretch) => marksOf(stretch, old));
     const count = marks.flat().length;
     if (count > MOST_POINTS) throw new Error(`This line has ${count} corners, and each takes about four seconds. ${MOST_POINTS} are the most in one call: write fewer bars at a time`);
+    const heights = marks.flat().map(({ value }) => value).filter(Number.isFinite);
+    span = heights.length ? Math.max(...heights) - Math.min(...heights) : 0;
 
     // A knob may not go as far as was asked. Better to learn that now than with half a line drawn.
     if (thing.tries) {
@@ -210,7 +216,7 @@ async function draw({ track, name, what: called, plugin, curve }: Asked, { ui, d
       const now = await ui.tracks(seen);
       const selected = now.tracks.filter((one) => one.selected);
       if (selected.length !== 1 || selected[0]!.number !== which.number || selected[0]!.name !== which.name) throw new Error('Someone has selected another track');
-      const shows = await ui.lane(seen, thing.lane, thing.plugin);
+      const shows = await ui.lane(seen, thing.lane, thing.plugin, thing.slot);
       if (shows !== thing.lane) throw new Error(`The track's automation should show ${strip ? thing.lane : quoted(thing.lane, 60)}, and ${shows === undefined ? "we can't read what it shows" : `shows ${quoted(shows)}`}`);
       if (!isAt(at)) throw new Error('Someone has moved the playhead');
       if (cancelled.aborted) throw new Error('Cancelled');
@@ -260,7 +266,7 @@ function spanOf({ short: what, scale: { say } }: Mover, { from, until, points }:
 }
 
 /** Volume or pan; undefined if it can only be a knob. */
-function movingOf(called: string, plugin: string | undefined, knobs: boolean): Moving | undefined {
+function movingOf(called: string, plugin: string | number | undefined, knobs: boolean): Moving | undefined {
   const what = called.trim().toLowerCase();
   if (plugin === undefined && (what === 'volume' || what === 'pan')) return what;
   if (knobs) return undefined;
