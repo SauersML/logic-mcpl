@@ -1,5 +1,6 @@
 import { basename, extname, isAbsolute } from 'node:path';
 import type { Desk } from '../desk.js';
+import { automationAside } from '../panes.js';
 import { measureAll } from '../sound.js';
 import type { Tool } from '../server.js';
 import { duration, quoted } from '../view.js';
@@ -85,6 +86,7 @@ interface Placed { title: string; number: number; end: string }
 export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw = () => {}, listen: Listen = measureAll): Tool {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
   const { opened, choose, letGo } = fileWindow(ui, clock, (...what) => ui.dialog.file(...what));
+  const aside = automationAside({ ui, clock }, () => (desk.transport.state === 'stopped' ? undefined : 'Logic is running'));
 
   /** Throws, with nothing pressed, if anything speaks against bringing in one more file now. */
   const mayGoOn = async ({ tempo }: Args, titles: string[]): Promise<Front> => {
@@ -158,8 +160,15 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
 
   const run = async (args: Args, cancelled: AbortSignal): Promise<string> => {
     const began = clock.now();
-    const { titles, bars, text, peakDb } = await lookAt(args, listen);
-    if (args.check) return `${text}\nNothing was done.`;
+    const look = await lookAt(args, listen);
+    if (args.check) return `${look.text}\nNothing was done.`;
+    return aside.during(async () => {
+      await aside.hide().catch((error) => { throw new Error(`${reasonOf(error)}. No file was brought in.`); });
+      return bringAll(args, look, began, cancelled);
+    });
+  };
+
+  const bringAll = async (args: Args, { titles, bars, text, peakDb }: Look, began: number, cancelled: AbortSignal): Promise<string> => {
     const done: Placed[] = [];
     /** What is in, and what isn't. */
     const soFar = () => {

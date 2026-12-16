@@ -58,6 +58,7 @@ test('a Patina song becomes a song in Logic, and the answer says what is on each
   const said = await open();
   assert.deepEqual(await song(), WHOLE);
   assert.equal(logic.songs.edited, false);
+  assert.equal(logic.automation.shown, true, 'the person sees the lines');
   const saved = logic.songs.files.get(HOME)!.song!;
   assert.deepEqual([saved.beats, saved.unit, saved.markers.map(({ name }) => name), saved.tempos!.length], [7, 4, ['ROOM', 'SMALL'], 3]);
   // What the wheel and the pedal do goes along with the notes.

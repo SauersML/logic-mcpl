@@ -267,7 +267,7 @@ export class SimLogic {
           return 'pressed';
         },
         peaks: async (seen) => this.levels(seen),
-        ...listWires(this.regions, () => this.panes['List Editors'], (seen) => this.mustBeInFront(seen), this.clock),
+        ...listWires(this.regions, () => this.panes['List Editors'], (seen) => this.mustBeInFront(seen), this.clock, () => this.automation.shown),
         panes: async (seen) => {
           this.mustBeInFront(seen);
           return { ...this.panes };
