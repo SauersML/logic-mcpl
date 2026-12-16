@@ -64,6 +64,8 @@ export interface UiWire {
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
+  /** Puts the playhead at the beginning of this bar, on the terms of menu(). Look at the desk's position afterwards. */
+  playhead?(seen: Front, bar: number): Promise<'pressed' | 'unknown'>;
   /**
    * The regions in the tracks area, on the same terms; with a number only those
    * on that track. It rejects if one of them can't be read, or if that track
