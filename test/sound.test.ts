@@ -50,6 +50,18 @@ test('the filters are the ones BS.1770 prints for 48 kHz', () => {
   hearingFilters(48000).forEach((filter, i) => filter.forEach((x, j) => near(x, printed[i]![j]!, 1e-7)));
 });
 
+test('in a file of floating-point numbers, what goes over 0 dB is all there', async () => {
+  const whole = wave(() => 0, { seconds: 1, channels: 1 }), frames = 36_000; // the same bytes, but four for each sample
+  whole.writeUInt16LE(3, 30);
+  whole.writeUInt16LE(4, 42);
+  whole.writeUInt16LE(32, 44);
+  for (let i = 0; i < frames; i++) whole.writeFloatLE(tone(6)(i / 48_000), 54 + i * 4);
+  const sound = await measure(await saved(whole));
+  near(sound.peakDb, 6, 0.05);
+  assert.deepEqual([sound.float, sound.seconds], [true, 0.75]);
+  assert.ok(!('float' in await measure(await saved(wave(tone(-6), { seconds: 1 })))));
+});
+
 test('a stereo tone at -23 dB reads -23 LUFS at any sample rate (EBU Tech 3341, case 1)', async () => {
   for (const rate of [44100, 48000, 96000]) {
     const sound = await measure(await saved(wave(tone(-23), { rate })));

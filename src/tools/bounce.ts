@@ -46,6 +46,8 @@ const LOGIC = {
     { kind: 'CheckBox', name: 'Add to Project', to: false },
     { kind: 'CheckBox', name: 'Add to Apple Music Library', to: false },
   ],
+  /** Instead of 24-bit, if it was asked for. Others have seen it in Logic on the Mac; these exact words are a [guess]. */
+  float: { name: 'Bit Depth:', to: '32-bit float' },
   /**
    * The pop-up has no name and comes right after this text [measured]. In real
    * time Logic plays the whole song through the speakers, and "Automatic"
@@ -81,8 +83,8 @@ class YourTurn extends Error {
   }
 }
 
-/** The bars that have to be in the file, whether Logic may play the song aloud for it, and whether only the soloed tracks are wanted. */
-type How = { firstBar?: number; lastBar?: number; aloud?: boolean; soloed?: boolean };
+/** The bars that have to be in the file, whether Logic may play the song aloud for it, whether only the soloed tracks are wanted, and whether nothing may be cut off over 0 dB. */
+type How = { firstBar?: number; lastBar?: number; aloud?: boolean; soloed?: boolean; float?: boolean };
 
 type Pressing = { dialog: DialogUi; clock: Clock; cancelled: AbortSignal };
 
@@ -94,7 +96,7 @@ export { YourTurn, change, confirm, one, opened, reasonOf, said };
  * Every setting is read back, and each window is confirmed only as it was
  * read. Returns what there is to say about it.
  */
-async function press(goal: Target, { firstBar = 1, lastBar, aloud = false }: How, on: Pressing, disk: Disk): Promise<string[]> {
+async function press(goal: Target, { firstBar = 1, lastBar, aloud = false, float = false }: How, on: Pressing, disk: Disk): Promise<string[]> {
   const notes: string[] = [];
   const changed: string[] = [];
   let seen = await opened(on, (list) => one(list, LOGIC.first) !== undefined, 'the Bounce window');
@@ -107,7 +109,8 @@ async function press(goal: Target, { firstBar = 1, lastBar, aloud = false }: How
   const mode = modeOf(seen);
   notes.push(heardWith(mode));
 
-  for (const { kind, name, to } of LOGIC.wishes) {
+  for (const { kind, name, to: usual } of LOGIC.wishes) {
+    const to = float && name === LOGIC.float.name ? LOGIC.float.to : usual;
     const which = one(seen, { kind, name });
     if (which === undefined) throw new YourTurn(`there is no single ${quoted(name, 40)} in the Bounce window`);
     const was = seen[which]!.value;
@@ -217,7 +220,7 @@ async function putAway(ui: UiWire, { dialog, clock }: Pick<Pressing, 'dialog' | 
 }
 
 /** Selecting a track selects its regions, and then Logic takes only those [manual]. */
-const selecting = (firstBar: number, lastBar: number | undefined) => `select a track that has notes from bar ${firstBar} to ${lastBar === undefined ? 'the end' : `bar ${lastBar}`} with logic_set_track, and send the call again`;
+const selecting = (firstBar: number, lastBar: number | undefined) => `the person can choose Edit > Select All in Logic, or you select a track that has notes from bar ${firstBar} to ${lastBar === undefined ? 'the end' : `bar ${lastBar}`} with logic_set_track. Then send the call again`;
 
 /** Where the only one like this is. Two would be as bad as none. */
 function one(list: Control[], like: Partial<Control>): number | undefined {
@@ -373,7 +376,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
 
   return {
     name: 'logic_bounce',
-    description: `Bounce the song: write it to a new WAVE file, 24 bit, at the level of the mix, in ${folder}. Never over an old file. `
+    description: `Bounce the song: write it to a new WAVE file, 24 bit or 32-bit float, at the level of the mix, in ${folder}. Never over an old file. `
       + 'Give lastBar, or the end may be cut off unnoticed: with regions selected, Logic bounces only as far as they go. You get its path, length, peak, loudness and a picture of the level. '
       + 'Logic makes the file without playing the song aloud, and an instrument outside the Mac is missing in it then. '
       + 'Logic must be stopped, with cycle and click off and no track soloed. If something in its windows is not as it has to be, nothing is bounced, the window is closed again, and the answer says what helps.',
@@ -381,9 +384,10 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     busy: 'Logic is bouncing',
     args: {
       name: { type: 'string', description: 'The name of the file, without folder or ending' },
-      firstBar: { type: 'integer', minimum: 1, description: 'The first bar that has to be in the file. 1 if left out' },
+      firstBar: { type: 'integer', minimum: -99, description: 'The first bar that has to be in the file. 1 if left out; 0 or less if the song begins before bar 1' },
       lastBar: { type: 'integer', minimum: 1, description: 'The last bar with notes in it, without the tail. It only checks where Logic wants to end, and changes nothing there' },
       soloed: { type: 'boolean', description: 'true for a file with only the soloed tracks. Solo them with logic_set_track first, and end that afterwards' },
+      float: { type: 'boolean', description: 'true for 32-bit float: what goes over 0 dB is not cut off in it, so you see how far over it is. For measuring and for working on it, not for giving away' },
       aloud: { type: 'boolean', description: 'true lets Logic play the song aloud meanwhile, which it has to for instruments outside the Mac. Only if the person wants that' },
     },
     required: ['name'],
