@@ -46,6 +46,7 @@ import { pluginTool } from './tools/plugin.js';
 import { canRead, readPartTool } from './tools/read-part.js';
 import { renamer } from './tools/rename.js';
 import { saveTool } from './tools/save.js';
+import { canSend, sendTool } from './tools/send.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { canShow, showTool } from './tools/show.js';
@@ -204,7 +205,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     wires.ui?.rename && renamer({ ui: { ...wires.ui, rename: wires.ui.rename }, clock }, placed)));
   if (canReadKnobs(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
-  if (canAddEffects(wires.ui)) server.add(effectTool({ ui: wires.ui, clock }, settings, mixer, session, lookAt));
+  if (canAddEffects(wires.ui)) server.add(effectTool({ ui: wires.ui, clock }, settings, mixer, session, lookAt, canSend(wires.ui)));
+  if (canSend(wires.ui)) server.add(sendTool({ ui: wires.ui, clock }, settings, mixer, session));
   try {
     surface.hello();
     await server.serve(conn);

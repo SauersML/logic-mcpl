@@ -143,6 +143,37 @@ export interface UiWire {
   offer?(sound: string, plugIn: { name: string }, song: string): Promise<Offered>;
   /** Missing where the slots of a channel strip can't be reached yet. */
   strip?: StripUi;
+  /** Missing where sends can't be reached yet. */
+  sends?: SendsUi;
+}
+
+/** So much of a track's sound goes to a bus. */
+export interface Send {
+  /** "Bus 1". */
+  bus: string;
+  /** null if nothing goes there. Missing if it can't be read. */
+  db?: number | null;
+}
+
+/** A send as it was seen, `at` counted from 0 at the top. If it is different by now, nothing happens. */
+export interface SendSlot { track: string; at: number; bus: string }
+
+/** The sends of the selected track, in the inspector. `track` is its name, as a check. With the same care as front(), never on a timer. */
+export interface SendsUi {
+  /** From the top. */
+  look(seen: Front, track: string): Promise<Send[]>;
+  /** Every bus that the free slot's menu offers. `to`: the channel strip it leads to, if there is one. The menu opens for it, and closes with nothing chosen. */
+  buses(seen: Front, track: string): Promise<{ bus: string; to?: string }[]>;
+  /**
+   * Chooses this bus in the free slot, once. The sends that are there stay. A
+   * bus that leads nowhere gets a channel strip from Logic. After "pressed" as
+   * after "unknown": look again, and never do it twice.
+   */
+  add(seen: Front, slot: { track: string; sends: string[] }, bus: string): Promise<'pressed' | 'unknown'>;
+  /** Sets how much goes there, and says how much it is then. Rejects if nothing was moved. */
+  turn(seen: Front, slot: SendSlot, db: number): Promise<{ db?: number | null }>;
+  /** Brings the channel strip that the bus leads to into the inspector: StripUi is about that one then, until a track is selected again. */
+  follow(seen: Front, slot: SendSlot): Promise<Strip>;
 }
 
 /** What the inspector shows of the selected track. The names are as short as Logic writes them there: "E-Piano" for Vintage Electric Piano. */

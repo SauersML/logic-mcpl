@@ -35,7 +35,8 @@ export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
   {
     name: 'a send',
     also: wishes('send, send to bus, send to aux, send level, output to bus', 'add', 'automate'),
-    help: `Not a command: a send goes into an empty Sends slot of the track's channel strip, in the Mixer. ${BY_HAND}`,
+    help: has('logic_send') ? 'logic_send puts one or more tracks into the same room or echo: it makes the sends, and the bus with its effect. A send that changes during the song is drawn by hand.'
+      : `Not a command: a send goes into an empty Sends slot of the track's channel strip, in the Mixer. ${BY_HAND}`,
   },
   {
     name: 'a curve',
@@ -86,6 +87,7 @@ export const TOOLS: Record<string, string[]> = {
   logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'pan left', 'pan right', 'more to left', 'more to right', 'mute track', 'solo track', 'fader'],
   logic_plugin: ['plug-in settings', 'plugin parameters', 'read knobs', 'which plug-ins', 'which effects'],
   logic_effect: ['put effect on track', 'audio effect slot'],
+  logic_send: ['reverb bus', 'reverb on bus', 'aux', 'tracks in same room', 'shared reverb', 'shared delay', 'reverb for all tracks', 'further back in mix', 'send slot'],
   logic_sound: ['choose instrument', 'change instrument', 'choose sound', 'load preset', 'load plug-in setting', 'software instrument slot', 'instrument slot'],
   logic_import_audio: ['import stems', 'add stems', 'stems', 'import audio', 'import wav', 'add audio file', 'bring in audio', 'drag in audio', 'load samples into song'],
   logic_play_through: ['play song through', 'play whole song', 'how loud is each track', 'how loud is bar', 'hear bars', 'peak of each track', 'track levels', 'what clips', 'is anything clipping', 'which track is silent', 'does every track sound'],
