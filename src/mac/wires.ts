@@ -7,7 +7,7 @@ import { availableParallelism, loadavg } from 'node:os';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { photograph } from './camera.js';
-import type { Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, UiWire, Wires } from '../wires.js';
+import type { Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MarkerList, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -154,6 +154,11 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       events: (seen: Front, piece?: EventPiece) => ask<EventList | null>({ do: 'events', seen, piece }),
       tab: (seen: Front, name: string) => ask<'pressed' | 'unknown'>({ do: 'tab', seen, name }, 'unknown'),
       choose: (seen: Front, region: Region) => ask<'pressed' | 'unknown'>({ do: 'choose', seen, region }, 'unknown'),
+    }),
+    // logic_markers, which needs `read` for the list's tab and `playhead` too. What Rename Marker opens, nobody has seen yet.
+    ...(untried.has('markers') && {
+      markers: (seen: Front) => ask<MarkerList | null>({ do: 'markers', seen }),
+      nameMarker: (seen: Front, from: string, to: string) => ask<'pressed' | 'unknown'>({ do: 'name marker', seen, from, to }, 'unknown'),
     }),
     panes: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['panes']>>>>({ do: 'panes', seen }),
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),

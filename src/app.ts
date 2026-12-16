@@ -42,6 +42,7 @@ import { canImportAudio, importAudioTool } from './tools/import-audio.js';
 import type { Listen } from './tools/import-audio.js';
 import { listenTool } from './tools/listen.js';
 import { lookTool } from './tools/look.js';
+import { canMark, markersTool } from './tools/markers.js';
 import { newSongTool } from './tools/new-song.js';
 import type { Saved, Shelf } from './tools/new-song.js';
 import { canLay, openPatinaTool } from './tools/open-patina.js';
@@ -195,6 +196,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, usual: bounces.folder === undefined, left: left.signal, disk: bounces.disk, about: bounces.about }));
   }
   if (canRead(wires.ui)) server.add(readPartTool(wires.ui, clock, session, saw));
+  if (canMark(wires.ui)) server.add(markersTool({ ui: wires.ui, desk, clock }));
   const changed = new Changed();
   if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock, ours: changed }, session, lookNow, lookAt));
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));

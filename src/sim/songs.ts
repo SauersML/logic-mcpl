@@ -32,6 +32,8 @@ export class SimSongs implements DialogUi, Shelf {
   light?: () => void;
   /** What is in the open song at this moment. What it returns brings that back, once the song is open again. */
   content?: () => () => void;
+  /** The markers of the open song at this moment, once one of them has changed. A save writes them into its file. */
+  marks?: () => SimSong['markers'];
   private readonly kept = new Map<string, () => void>();
   private changes = false;
   /** Whether Logic writes a song again when nothing in it is new. Nobody has seen that yet, so that it does is a [guess]. */
@@ -124,9 +126,10 @@ export class SimSongs implements DialogUi, Shelf {
     const path = this.front.project!.replace(/\/$/, ''), file = this.files.get(path);
     if (!this.edited && !this.rewrites) return;
     this.edited = false;
-    const content = this.content?.();
+    const content = this.content?.(), markers = this.marks?.();
     if (file && this.savesMs < Infinity) this.clock.after(this.savesMs, () => {
       file.written = this.clock.now();
+      if (file.song && markers) file.song = { ...file.song, markers };
       if (content) this.kept.set(path, content);
     });
   }
@@ -186,14 +189,14 @@ export class SimSongs implements DialogUi, Shelf {
     this.clock.after(300, () => {
       this.to(undefined, null);
       if (name !== 'Save' || open !== 'save') return; // only a person may answer a question in another way than by Cancel
-      const { song } = this.files.get(this.front.project!.replace(/\/$/, ''))!;
+      const { song } = this.files.get(this.front.project!.replace(/\/$/, ''))!, markers = this.marks?.();
       const path = `/Music/${this.where}/${this.name}.logicx`;
       this.front.project = `${path}/`;
       this.front.title = `${this.name}.logicx - Tracks`;
       this.edited = false;
       const content = this.content?.();
       this.clock.after(this.savesMs, () => {
-        this.put(path, { song });
+        this.put(path, { song: song && markers ? { ...song, markers } : song });
         if (content) this.kept.set(path, content);
       });
     });

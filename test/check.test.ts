@@ -53,7 +53,7 @@ test('what nobody has seen in the real Logic yet comes with what the person can 
     return text.split('\n').filter((line) => line.startsWith('- '));
   };
   const all = await told('');
-  assert.equal(all.length, 11, all.join('\n'));
+  assert.equal(all.length, 12, all.join('\n'));
   for (const line of all) assert.match(line, /: .*\b(?:the person|you) .*[^.…]\.$/);
   for (const [untried, gone] of [
     ['rename', /^- Names for tracks/], ['playhead', /^- A later bar/], ['playhead,lane', /^- (?:A later bar|logic_automate)/],

@@ -32,6 +32,7 @@ One JSON object on each line.
           {"id": 15, "do": "add", "seen": {...}, "slot": {"track": "Bass", "effects": ["Comp"]}, "item": ["Reverb", "ChromaVerb"]}
           {"id": 15, "do": "remove", "seen": {...}, "slot": {"track": "Bass", "effects": ["Comp", "Chroma"], "at": 1}}
           {"id": 15, "do": "rename", "seen": {...}, "track": {"number": 3, "name": "Inst 3"}, "to": "Bass"}
+          {"id": 15, "do": "name marker", "seen": {...}, "from": "Marker 3", "to": "Chorus"}, for the one at the playhead
           {"id": 16, "do": "knobs", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}}; "effect": 0 in it for the first effect. "only": {"name": "Cutoff", "row": 12} for one knob, "row" if it was read before. "keep": true leaves the window open
           {"id": 17, "do": "turn", "seen": {...}, "track": "Bass", "knob": {"name": "Cutoff", "row": 12}, "to": 242}, then {"do": "shut", "seen": {...}, "track": "Bass", "drawn": true}
           {"id": 21, "do": "still", "seen": {...}, "track": "Bass", "knob": {"name": "Cutoff", "row": 12}} says how it stands in that same window
@@ -222,7 +223,7 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-PRESSES = ("menu", "track", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
+PRESSES = ("menu", "track", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "name marker", "turn", "send", "level")  # the orders after which something may have happened
 
 
 def answer(windows, order, greeters):
@@ -280,6 +281,8 @@ def answer(windows, order, greeters):
             return {"result": slots.remove(windows, order["seen"], order["slot"])}
         if order["do"] == "rename":
             return {"result": slots.rename(windows, order["seen"], order["track"], order["to"])}
+        if order["do"] == "name marker":
+            return {"result": slots.name_marker(windows, order["seen"], order["from"], order["to"])}
         if order["do"] in ("insert", "load", "add"):
             return {"result": getattr(slots, order["do"])(windows, order["seen"], order["slot"], order["item"])}
         if order["do"] == "sends":
@@ -303,7 +306,7 @@ def answer(windows, order, greeters):
         return {"error": str(why)}
     except (Unread, Refused) as why:
         nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "path": "The file was not opened", "open": "Nothing was opened",
-                   "insert": "Nothing was chosen", "load": "Nothing was chosen", "add": "Nothing was chosen", "remove": "Nothing was chosen", "rename": "Nothing was changed", "turn": "Nothing was turned", "send": "Nothing was chosen", "level": "Nothing was turned"}.get(order["do"], "Nothing was pressed")
+                   "insert": "Nothing was chosen", "load": "Nothing was chosen", "add": "Nothing was chosen", "remove": "Nothing was chosen", "rename": "Nothing was changed", "name marker": "Nothing was changed", "turn": "Nothing was turned", "send": "Nothing was chosen", "level": "Nothing was turned"}.get(order["do"], "Nothing was pressed")
         return {"error": f"{why}. {nothing}." if order["do"] in PRESSES else str(why)}
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()

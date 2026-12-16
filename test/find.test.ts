@@ -145,7 +145,8 @@ test('our own tools come first when they are meant, and only then', () => {
   const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
   for (const said of ['play', 'pause the song', 'stop', 'record', 'start recording']) assert.match(answer(said), /\n1\. logic_transport\n/, said);
   for (const said of ['is Logic connected', 'why does nothing work']) assert.match(answer(said), /\n1\. logic_check\n/, said);
-  for (const said of ['copy this to another track', 'add a marker here']) assert.doesNotMatch(answer(said), /logic_/, said);
+  assert.match(answer('add a marker at bar 9'), /\n1\. logic_markers\n/);
+  assert.doesNotMatch(answer('copy this to another track'), /logic_/);
 });
 
 test('every tool that the server offers is known here, and stands in an area', async () => {

@@ -138,7 +138,8 @@ export class SimList {
     return [Math.floor(ticks / bar), Math.floor(inBar / QUARTER), Math.floor((inBar % QUARTER) / division), (inBar % QUARTER) % division];
   }
 
-  private place(tick: number): number[] {
+  /** Where a tick is, as the lists write it. */
+  place(tick: number): number[] {
     return this.parts(tick).map((one) => one + 1);
   }
 }

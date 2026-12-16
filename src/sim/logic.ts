@@ -28,6 +28,7 @@ import { SimSlots } from './slots.js';
 import { onwards, secondsAt, tempoAt } from './tempos.js';
 import type { Tempo } from './tempos.js';
 import { SimSongs } from './songs.js';
+import type { SimSong } from './songs.js';
 import { plain, squeeze } from './squeeze.js';
 
 const QUARTER = 960; // Logic's ticks
@@ -159,6 +160,8 @@ export class SimLogic {
   drag = 'Overlap';
   /** Where a MIDI file goes: onto a track that Logic makes for it [measured], or onto the selected one, which nobody has seen. */
   midiGoes: 'a track of its own' | 'the selected track' = 'a track of its own';
+  /** From the beginning of the song on. */
+  markers: SimSong['markers'] = [];
   /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
   readonly songs: SimSongs;
 
@@ -263,6 +266,8 @@ export class SimLogic {
       // Each has a region: the one of our own file is "Notes", from bar 1 to 2 [measured]. In a file from elsewhere it is another name [guess].
       this.audio.splice(0, Infinity, ...song ? this.tracks.map((on) => ({ name: 'Notes', bar: 1, bars: 1, on })) : []);
       this.scores = [];
+      this.markers = song?.markers ?? [];
+      this.songs.marks = undefined;
       this.steps = []; // "Can’t Undo" [measured in a new song]
       this.place = 0;
       this.show();
@@ -325,6 +330,21 @@ export class SimLogic {
             if (this.deaf.has('rename')) return;
             Object.assign(track, { name: to, unnamed: false }); // that a sound leaves such a name alone is a [guess]
             this.did('Rename Track', () => Object.assign(track, { name: old, unnamed }));
+          });
+          return 'pressed';
+        },
+        markers: async (seen) => {
+          this.mustBeInFront(seen);
+          const { front } = this.regions;
+          return this.panes['List Editors'] ? { list: front, markers: front === 'Marker' ? this.markers.map(({ at, name }) => ({ at: this.regions.place(at), name })) : [] } : null;
+        },
+        nameMarker: async (seen, from, to) => {
+          this.mustBeInFront(seen);
+          const here = this.markers.find(({ at }) => at === this.place);
+          if (here?.name !== from) throw new Error(`The marker at the playhead isn't called "${from}". Nothing was changed.`);
+          if (this.behind) this.comeForward("A marker's name can't be written", 'Nothing was changed.');
+          this.clock.after(200, () => {
+            if (!this.deaf.has('name marker')) this.mark('Rename Marker', this.markers.map((one) => (one.at === here.at ? { ...one, name: to } : one)));
           });
           return 'pressed';
         },
@@ -921,6 +941,7 @@ export class SimLogic {
       'Edit > Delete': () => this.deleteRegions(),
       'Edit > Select > All': () => {}, // which regions are selected, nobody sees from outside
       'Navigate > Go To > Position…': () => this.openDialog('Go to Position', ['Cancel', 'OK']),
+      'Navigate > Create Marker': () => this.addMarker(),
       'Window > Hide All Plug-in Windows': () => { this.plugInFront = false; }, // that the song's window is in front then is a [guess]
       'Track > Global Tracks > Show Tempo Track': () => { this.tempoTrack = true; },
       'Track > Global Tracks > Hide Tempo Track': () => { this.tempoTrack = false; },
@@ -978,6 +999,7 @@ export class SimLogic {
       { path: ['Track', 'Global Tracks', `${this.tempoTrack ? 'Hide' : 'Show'} Tempo Track`], on: true, keys: '⇧⌘T' },
       { path: ['Navigate', 'Go To', 'Position…'], on: true },
       { path: ['Navigate', 'Go To', 'Next Marker'], on: false },
+      { path: ['Navigate', 'Create Marker'], on: true, keys: '⌥\'' },
       { path: ['Mix', 'Create Track Automation', 'Create 1 Automation Point for Visible Parameter'], on: true },
     ];
     if (!this.plugInFront) return all;
@@ -992,6 +1014,20 @@ export class SimLogic {
     this.steps.push({ name, back });
     this.songs.edited = true;
     this.show();
+  }
+
+  /** At the playhead, with a name that counts them. Where one is already, nothing happens [both a guess]. */
+  private addMarker(): void {
+    const { markers, place: at } = this;
+    if (!markers.some((one) => one.at === at)) this.mark('Create Marker', [...markers, { at, name: `Marker ${markers.length + 1}` }].sort((a, b) => a.at - b.at));
+  }
+
+  /** The markers from now on. What Undo calls such a step is a [guess]. */
+  private mark(step: string, markers: SimSong['markers']): void {
+    const before = this.markers;
+    this.markers = markers;
+    this.songs.marks = () => this.markers;
+    this.did(step, () => { this.markers = before; });
   }
 
   /** With anything on it, Logic asks first: the words are from its own files, the buttons a [guess]. The one below is selected then, or the last [guess]. */
