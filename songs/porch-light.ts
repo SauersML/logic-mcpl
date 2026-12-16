@@ -197,11 +197,11 @@ const BELLS = `
   20-21 | . . . . . . C4:44 E4:48 | G4:54 _ _ _ _ . . . |
   31-32 | . . . . . . C4:42 E4:44 | G4:46 _ _ _ _ _ . . |`;
 
-/** In the order in which they are recorded. A new track has the first sound already. */
+/** In the order in which they are recorded. A new track has the first sound already. In both drum kits all seven drums that play here are where we expect them. */
 export const PORCH_LIGHT: Voice[] = [
   { name: 'Electric piano', sound: 'Deluxe Classic', orElse: 'Classic Suitcase Mk IV', volumeDb: -14, pan: 0, part: KEYS },
   { name: 'Bass', sound: 'Nylon Plucked Bass', orElse: 'Simple Bass', volumeDb: -14, pan: 0, part: BASS },
-  { name: 'Drums', sound: 'Drum Synth Kit', orElse: 'Synthia', volumeDb: -16, pan: 0, part: DRUMS },
+  { name: 'Drums', sound: 'Drum Synth Kit', orElse: 'Shockwave', volumeDb: -16, pan: 0, part: DRUMS },
   { name: 'Tune', sound: 'Realistic Vibraphones', orElse: 'Midnight Mallets', volumeDb: -13, pan: 0, part: TUNE },
   { name: 'Guitar', sound: 'Plucked Nylon Guitar', orElse: 'Delicate Touch Plucks', volumeDb: -20, pan: 25, part: GUITAR },
   { name: 'Strings', sound: 'Authentic Strings', orElse: 'Smooth and Gentle', volumeDb: -22, pan: -20, part: STRINGS },
