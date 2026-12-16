@@ -57,14 +57,18 @@ const WISHES: Wish[] = [
   },
   {
     wish: 'Bend one guitar note up a whole tone, slowly, with vibrato at the end',
-    calls: [['logic_write_part', { part: '1 | D3 |\n1 bend | 0 ~ ~ 2 |' }]],
+    calls: [['logic_write_part', { part: '1 | E3 _ _ _ |\n1 bend | -2 ~ 0 _ |\n1 vibrato | 0 _ ~ 30 |' }]],
     check({ tracks }) {
       const { controls } = tracks.find((track) => track.notes.length)!;
-      const wheel = controls.filter(({ bytes }) => bytes[0] === 0xe0).map(({ bytes: [, low, high] }) => low! + high! * 128);
-      assert.deepEqual([wheel[0], wheel.at(-1)], [8192, 16383]); // from the middle to the very top, which is a whole tone in most sounds
-      assert.ok(wheel.length > 50 && wheel.every((value, i) => i === 0 || value > wheel[i - 1]!), 'not one slow bend');
+      // In cents, if the sound bends by two semitones, as most do.
+      const bend = controls.filter(({ bytes }) => bytes[0] === 0xe0).map(({ at, bytes: [, low, high] }) => ({ at, cents: ((low! + high! * 128 - 8192) * 200) / 8192 }));
+      const up = bend.filter(({ at }) => at < 1915).map(({ cents }) => cents);
+      assert.ok(up.length > 50 && up[0] === -200 && up.at(-1)! > -5 && up.every((one, i) => i === 0 || one > up[i - 1]!), 'not one slow bend from D to E');
+      const end = bend.filter(({ at }) => at > 2850).map(({ cents }) => cents); // from just before the last quarter, where a wave begins
+      assert.ok(Math.abs(Math.max(...end) - 30) < 1 && Math.abs(Math.min(...end) + 30) < 1, `the end sways from ${Math.min(...end)} to ${Math.max(...end)} cents`);
+      assert.equal(end.filter((one, i) => i > 0 && one > 0 && end[i - 1]! <= 0).length, 3, 'waves in the last quarter');
     },
-    missing: ['the vibrato', NO_SOUND],
+    missing: [NO_SOUND],
   },
   { wish: 'Make the chorus louder, but not louder than the drop', missing: ['a volume that changes over time', 'hearing how loud each is'], waitsFor: ['logic_bounce'] },
   { wish: 'Change the tempo to 92 and slow down over the last two bars', missing: ['setting the tempo'] },
