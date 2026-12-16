@@ -13,7 +13,7 @@ export function setTrackTool(mixer: Mixer): Tool {
   return {
     name: 'logic_set_track',
     description: "Set one track's volume, pan, mute or solo, several at once if you like. Takes a few seconds for each. "
-      + 'So far only in projects with up to eight tracks, and only while Logic is stopped. '
+      + 'Only while Logic is stopped. In projects with more than eight tracks it works for the selected track and some around it. '
       + "If the person moves the same fader, it stays where they put it. The volume isn't written to the track's automation.",
     effect: 'edits',
     args: {
