@@ -43,8 +43,8 @@ const RECORD = 80;
 /** An arrangement is a list of this kind. So is what lies inside a folder, and each MIDI region. */
 const REGIONS = 0x17;
 const [AUDIO, OTHER] = [0x24, 0x20];
-/** Bar 1 in an arrangement, in ticks. In the list of tempos it is another one. */
-const BAR_1 = 34_560;
+/** Where an arrangement begins, in ticks, and where bar 1 is in the lists of tempos and time signatures. */
+const [BEGIN, BAR_1] = [34_560, 38_400];
 
 export function pitchTracksIn(data: Buffer): PitchTrack[] {
   const pieces = piecesIn(data);
@@ -60,10 +60,11 @@ export function pitchTracksIn(data: Buffer): PitchTrack[] {
       const [channel, other] = channels.filter(({ number }) => number === body.readUInt32LE(8));
       return { place, name: other ? undefined : textAt(channel?.body, 158), regions: [] as PitchRegion[] };
     });
+  const bar1 = bar1In(pieces, arrangement!.number);
   let region: PitchRegion | undefined;
   for (const row of rowsOf(arrangement!.body)) {
     if (isRegion(row)) {
-      region = row[0] === AUDIO ? regionIn(row, recordings) : undefined;
+      region = row[0] === AUDIO ? regionIn(row, recordings, bar1) : undefined;
       if (!region) continue;
       const track = tracks.find(({ place }) => place + 1 === row.readUIntLE(20, 3));
       if (!track) throw new Unreadable('one of its regions lies on a track that it doesn\'t have');
@@ -101,13 +102,29 @@ function rowsOf(body: Buffer): Buffer[] {
   return all;
 }
 
-function regionIn(row: Buffer, recordings: Piece[]): PitchRegion {
+/**
+ * Bar 1 in the arrangement, in ticks. Mostly that is where it begins, but a song
+ * can begin before bar 1. The song says where it ends, counted from bar 1, and
+ * the arrangement how long it is. [Measured in songs saved by 10.3.3, 10.7.4 and 13.0.1.]
+ */
+function bar1In(pieces: Piece[], arrangement: number): number {
+  const song = pieces.find(({ tag }) => tag === 'Song')?.body;
+  const head = pieces.find(({ tag, kind, number }) => tag === 'MSeq' && kind === REGIONS && number === arrangement)?.body;
+  // Its name stands in front of the length, filled up to an even number of bytes.
+  const name = head && head.length >= 18 ? head.readUInt16LE(16) : 0, at = 78 + name + name % 2;
+  if (!song || song.length < 388 || !head || head.length < at + 4) throw new Unreadable('it doesn\'t say where bar 1 is');
+  const bar1 = BEGIN + BAR_1 + head.readUInt32LE(at) - song.readUInt32LE(384);
+  if (bar1 < BEGIN) throw new Unreadable('it says that bar 1 is before its beginning');
+  return bar1;
+}
+
+function regionIn(row: Buffer, recordings: Piece[], bar1: number): PitchRegion {
   const [one, other] = recordings.filter(({ number, part }) => number === row.readUInt32LE(44) && part === row.readUInt32LE(40));
   if (!one) throw new Unreadable('the recording of one of its regions is missing');
   if (other) throw new Unreadable('two pieces of its recordings have the same number, so nobody can tell which one a region plays');
   if (one.body.length < 74) throw new Unreadable('one of its recordings is shorter than we know it');
   const name = textAt(one.body, 74);
-  return { ...(name !== undefined && { name }), at: row.readUIntLE(4, 3) - BAR_1, length: Number(one.body.readBigUInt64LE(22)), notes: [] };
+  return { ...(name !== undefined && { name }), at: row.readUIntLE(4, 3) - bar1, length: Number(one.body.readBigUInt64LE(22)), notes: [] };
 }
 
 /** Undefined for a mark without a pitch: Flex Time has those. */
