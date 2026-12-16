@@ -30,6 +30,18 @@ test('eight bars go onto a new track, and the answer says what and where', async
   assert.deepEqual(first, [[45, 10], [45, 960], [45, 1440], [43, 2400], [40, 3360]]);
 });
 
+test('a pad swells, and afterwards its instrument is back at rest, outside the take', async () => {
+  const { logic, write } = await setUp();
+  const sent: string[] = [];
+  const { send } = logic.wires.keys;
+  logic.wires.keys.send = (message) => { sent.push(`${logic.state} ${message}`); send(message); };
+  const answer = await write('1-4 | {Am7} | {Fmaj7} | {C} | {G} |\n1-4 expression | 30 ~ 110 ~ |\n4 bend | 0 _ ~ -1 |');
+  assert.match(String(answer), /^Played 14 notes, C2 to G3, with expression and bend, into bars 1-4 of the new track 2 .* Not every instrument answers to expression or mod\.$/);
+  assert.deepEqual(sent.slice(-2), ['stopped 176,11,127', 'stopped 224,0,64']);
+  assert.ok(logic.tracks[1]!.controls.length > 500);
+  assert.notDeepEqual(logic.tracks[1]!.controls.at(-1)!.bytes, [224, 0, 64]); // the last chord's tail isn't bent back
+});
+
 test('nothing is touched if another track would record too, or Logic isn\'t at rest', async () => {
   const cases: [RegExp, SimOptions, (logic: SimLogic) => void][] = [
     [/^Error: Armed: 2 "Vocals"\. The notes would be recorded there too; disarm first\. Nothing was done\./, {}, (logic) => logic.arm(logic.tracks[1]!, true)],
@@ -223,6 +235,17 @@ test('if every note was played but our take may go on, that is an error and come
   surface.send = (message) => { if (logic.state !== 'recording' || message[1] !== 0x5d) send(message); }; // the STOP that ends the take gets lost
   assert.match(String(await write('1 | C3 D3 E3 F3 |')), /^Error: Logic is recording, and was left alone: it didn't show that it stopped\. Played 4 notes, C3 to F3, into bar 1 of the new track 2 "Inst 2"/);
   assert.deepEqual([notes(), logic.state], [[0, 4, 0], 'recording']);
+});
+
+test('and a bend that may still be there is told, not sent back into the take', async () => {
+  const { logic, write } = await setUp();
+  const { surface, keys } = logic.wires;
+  const sent: string[] = [];
+  const [press, play] = [surface.send, keys.send];
+  surface.send = (message) => { if (logic.state !== 'recording' || message[1] !== 0x5d) press(message); };
+  keys.send = (message) => { sent.push(String(message)); play(message); };
+  assert.match(String(await write('1 | C3 |\n1 bend | 0 _ ~ 2 |\n1 pedal | down |')), /^Error: Logic is recording, and was left alone: it didn't show that it stopped\. The instrument's bend may still be where the part left off\. Played 1 note/);
+  assert.deepEqual(sent.filter((message) => !message.startsWith('128')).slice(-2), ['224,127,127', '176,64,0']);
 });
 
 test('a tempo change is told, and another division than sixteenths is refused with nothing played', async () => {
