@@ -21,6 +21,8 @@ const ACTIONS = {
 interface Args { action: keyof typeof ACTIONS; endTake?: boolean }
 
 export function transportTool(desk: Desk, list: TrackList, session: () => Session): Tool {
+  /** How often stop was asked for. It doesn't wait for a record that is still reading the list, so record has to look. */
+  let stops = 0;
   return {
     name: 'logic_transport',
     description: 'Play, stop or record, and switch the cycle or the metronome click on and off. Plays from where the playhead stands; "to start" puts it at bar 1. '
@@ -37,17 +39,26 @@ export function transportTool(desk: Desk, list: TrackList, session: () => Sessio
     required: ['action'],
     duringTake: ({ action }: Args) => action === 'stop', // doesn't wait for other edits; the desk refuses to end a take
     async run({ action, endTake = false }: Args, cancelled) {
+      if (action === 'stop') stops++;
+      const earlier = stops;
       const onto = action === 'record' ? await onlyTrack(desk, list, session) : undefined;
       if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
+      if (stops !== earlier) throw new Error('Stopped before it began. Nothing was done.');
+      const { position: from } = desk.transport;
 
       const [done, press]: [string, Press] = ACTIONS[action];
       const { before, after, confirmed } = await press(desk, endTake);
       if (!confirmed) {
         // As an error, so that nobody reads it as done.
-        throw new Error(`Unknown: "${action}" was pressed once, and Logic hasn't shown that it happened. It still may. Look with logic_session before you try again.`);
+        throw new Error(`Unknown: "${action}" was pressed once, and Logic hasn't shown that it happened. It still may. Look with logic_session before you try again.`
+          + (onto ? ' If a take is running then, only stop with endTake: true ends it.' : ''));
       }
-      if (onto) return `Recording on ${onto}. It goes on until someone stops it, or you do with endTake: true.`;
-      const { position } = desk.transport;
+      const { position, cycle } = desk.transport;
+      if (onto) {
+        const place = cycle === false && from !== undefined ? ` from ${from}` : '';
+        const round = cycle === false ? '' : ` Cycle ${cycle ? 'is' : 'may be'} on: then the take can go round, and needn't begin at the playhead.`;
+        return `Recording on ${onto}${place}.${round} It goes on until someone stops it, or you do with endTake: true.`;
+      }
       const where = action === 'stop' && position !== undefined ? ` at ${position}` : '';
       if (before === after) return `${done} already${where}. Nothing was pressed.`;
       return `${done}${where}.${before === 'recording' ? ' The take has ended.' : ''}`;

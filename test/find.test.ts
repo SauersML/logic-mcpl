@@ -1,10 +1,13 @@
+import { McplConnection } from '@animalabs/mcpl-core';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
+import { serve } from '../src/app.js';
 import { Finder, readCommands } from '../src/commands.js';
 import type { Command } from '../src/commands.js';
 import { TOOLS } from '../src/elsewhere.js';
-import { readTexts } from '../src/mac/texts.js';
+import { chosen, readTexts } from '../src/mac/texts.js';
 import { findTool } from '../src/tools/find.js';
 import { PHRASES } from './phrases.js';
 
@@ -107,6 +110,31 @@ test('our own tools come first when they are meant, and only then', () => {
   for (const said of ['copy this to another track', 'add a marker here']) assert.doesNotMatch(answer(said), /logic_/, said);
 });
 
+test('it says when the menus show other names', () => {
+  const answer = (language?: string) => findTool(() => ({ commands: some, language }), () => [], () => true).run({ for: 'loop this region' }, new AbortController().signal) as string;
+  assert.doesNotMatch(answer('en'), /English/);
+  assert.match(answer('de'), /English names\. By this Mac's settings Logic runs in German/);
+  assert.match(answer(), /English names\. If Logic runs in another language/);
+
+  const has = ['de.lproj', 'en.lproj', 'zh_CN.lproj', 'Library.bundle'];
+  assert.equal(chosen('(\n    "en-US"\n)\n', has), 'en');
+  assert.equal(chosen('(\n    "da-DK",\n    "de-DE",\n    en\n)\n', has), 'de', 'Logic has no Danish');
+  assert.equal(chosen('(\n    "zh-Hans-CN"\n)\n', has), 'zh');
+  assert.equal(chosen('(\n    da\n)\n', has), 'en');
+});
+
 test('without a Logic it says so', () => {
   assert.throws(() => readTexts('/no/such.app'), /^Error: There is no \/no\/such\.app on this computer/);
+});
+
+test('how something is done can be asked even without a way into Logic', async () => {
+  const [up, down] = [new PassThrough(), new PassThrough()];
+  const texts = () => ({ commands: [{ name: 'Sing', keys: ['Global'], menus: [] }] });
+  const served = serve(McplConnection.fromStreams(up, down), { problem: 'There are no ports.' }, { texts });
+  const host = McplConnection.fromStreams(down, up);
+  await host.sendRequest('initialize', { protocolVersion: '2024-11-05', clientInfo: { name: 'test', version: '0' }, capabilities: {} });
+  const { content } = await host.sendRequest('tools/call', { name: 'logic_find', arguments: { for: 'sing' } }) as { content: { text: string }[] };
+  assert.match(content[0]!.text, /^1\. Sing - key command \(Global\)$/m);
+  up.end();
+  await served;
 });

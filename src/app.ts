@@ -12,10 +12,13 @@ import { NewsStand } from './news.js';
 import { Server } from './server.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
+import { addTrackTool } from './tools/add-track.js';
+import type { Saw } from './tools/add-track.js';
 import { findTool } from './tools/find.js';
 import { listenTool } from './tools/listen.js';
 import { sessionTool } from './tools/session.js';
 import { transportTool } from './tools/transport.js';
+import { writePartTool } from './tools/write-part.js';
 import { TrackList } from './tracklist.js';
 import type { Wires } from './wires.js';
 
@@ -66,7 +69,12 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const problem = await server.between(() => list.read(), () => list.old('An edit is under way'));
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
-  server.add(sessionTool(session, refresh), transportTool(desk, list, session), listenTool(news, () => server.mayPush), findTool(texts, sounds, (tool) => server.has(tool)));
+  const saw: Saw = (front, tracks, ours) => list.saw(front, tracks, ours);
+  server.add(
+    sessionTool(session, refresh), listenTool(news, () => server.mayPush),
+    transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw),
+    findTool(texts, sounds, (tool) => server.has(tool)),
+  );
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   try {
     surface.hello();

@@ -53,13 +53,13 @@ test('a signal ends the program as if the client had left', async () => {
 
 test('a signal that comes twice in a moment is one signal; a second later it ends us at once', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] });
-  const listeners = () => process.listenerCount('SIGUSR2');
+  const listeners = () => process.listenerCount('SIGCONT');
   const before = listeners();
   let left = 0;
-  onSignal(() => left++, ['SIGUSR2']); // the test runner listens to the usual ones itself
-  process.emit('SIGUSR2');
+  onSignal(() => left++, ['SIGCONT']); // the test runner listens to the usual ones itself, and Node to SIGUSR2
+  process.emit('SIGCONT');
   mock.timers.tick(999);
-  process.emit('SIGUSR2');
+  process.emit('SIGCONT');
   assert.equal(left, 1);
   assert.equal(listeners(), before + 1); // without a listener, it ends the program
   mock.timers.tick(1);

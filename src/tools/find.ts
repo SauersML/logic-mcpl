@@ -6,21 +6,20 @@ import type { Tool } from '../server.js';
 import { findSounds } from '../sounds.js';
 import type { Hit, Sound } from '../sounds.js';
 
-const NOT_SEEN = "Nothing was pressed. The names come from Logic's own files; whether one can be chosen at this moment, only Logic's menus show. "
-  + 'If Logic runs in another language, it shows them translated.';
+const NOT_SEEN = "Nothing was pressed. The names come from Logic's own files; whether one can be chosen at this moment, only Logic's menus show.";
 const NO_MENU = 'Where only a key command is named, we know no menu that has it. The person can look up or set its key in Logic Pro > Key Commands > Edit Assignments.';
 
 /** Each of the two is read once, at the first search in it. `has` tells which of our own tools this server offers. */
 export function findTool(read: () => Texts, readSounds: () => Sound[], has: (tool: string) => boolean): Tool {
   let sounds: Sound[] | undefined;
   /** `aside`: what is no command. If it fits about as well, it comes first, so that nobody goes around our own tools. */
-  let ready: { finder: Finder<Findable>; aside: Set<Findable>; source: string } | undefined;
+  let ready: { finder: Finder<Findable>; aside: Set<Findable>; source: string; translated: string[] } | undefined;
   const open = () => {
-    const { version, commands } = read();
+    const { version, language, commands } = read();
     const ours = Object.entries(TOOLS).filter(([name]) => has(name)).map(([name, also]) => ({ name, also, help: 'A tool of this server: call it directly.' }));
     const source = `the ${commands.length} commands of Logic Pro${version ? ` ${version}` : ''}`;
     const aside = [...ours, ...ELSEWHERE];
-    return { finder: new Finder<Findable>([...aside, ...commands]), aside: new Set(aside), source };
+    return { finder: new Finder<Findable>([...aside, ...commands]), aside: new Set(aside), source, translated: translated(language) };
   };
   return {
     name: 'logic_find',
@@ -37,7 +36,7 @@ export function findTool(read: () => Texts, readSounds: () => Sound[], has: (too
     required: ['for'],
     run({ for: wish, among, count = 5 }: { for: string; among?: 'commands' | 'sounds'; count?: number }) {
       if (among === 'sounds') return soundsFor(sounds ??= readSounds(), wish, count);
-      const { finder, aside, source } = ready ??= open();
+      const { finder, aside, source, translated } = ready ??= open();
       const groups = new Map<string, Findable[]>();
       // A hint in the wrong direction is worse than none, above all to a tool that records.
       const hits = finder.find(wish, count * 3).filter(({ thing, score, whole }) => whole || score > 0.5 || !aside.has(thing));
@@ -54,7 +53,7 @@ export function findTool(read: () => Texts, readSounds: () => Sound[], has: (too
       const keysOnly = found.some((same) => same.some(({ keys }) => keys?.length) && !same.some(({ menus }) => menus?.length));
       return [
         `From ${source}:`, ...found.map((same, i) => `${i + 1}. ${same.map(line).join('\n   or: ')}${explained(same)}`),
-        NOT_SEEN, ...keysOnly ? [NO_MENU] : [],
+        NOT_SEEN, ...translated, ...keysOnly ? [NO_MENU] : [],
       ].join('\n');
     },
   };

@@ -1,42 +1,6 @@
 import assert from 'node:assert/strict';
-import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
-import { McplConnection } from '@animalabs/mcpl-core';
-import type { PushEventParams } from '@animalabs/mcpl-core';
-import { serve } from '../src/app.js';
-import { SimLogic } from '../src/sim/logic.js';
-import type { SimOptions } from '../src/sim/logic.js';
-
-/** An agent and a person at the same simulated Logic. The agent has only what a client has. */
-async function together(client: 'mcp' | 'mcpl', options: SimOptions = { tracks: ['Drums', 'Bass'], tempo: 120 }) {
-  const logic = new SimLogic(options);
-  const up = new PassThrough();
-  const down = new PassThrough();
-  const served = serve(McplConnection.fromStreams(up, down), logic.wires);
-  const host = McplConnection.fromStreams(down, up);
-  const events: PushEventParams[] = [];
-  host.on('request', (request) => {
-    events.push(request.params as PushEventParams);
-    host.sendResponse(request.id, { accepted: true });
-  });
-  await host.sendRequest('initialize', {
-    protocolVersion: '2024-11-05',
-    clientInfo: { name: 'test', version: '0' },
-    capabilities: client === 'mcpl' ? { experimental: { mcpl: { version: '0.5', pushEvents: true } } } : {},
-  });
-  if (client === 'mcpl') await host.sendRequest('featureSets/update', { effectiveCapabilities: ['tools', 'pushEvents'] });
-  await logic.clock.pass(1000);
-  return {
-    logic,
-    hangUp: async () => { up.end(); await served; },
-    /** What was pushed since the last time this was asked. */
-    heard: () => events.splice(0).map(({ tags, payload }) => [tags, payload.content.map((block) => 'text' in block && block.text).join()]),
-    ask: async (name: string, args: object = {}): Promise<string> => {
-      const { content } = await logic.clock.finish(host.sendRequest('tools/call', { name, arguments: args })) as { content: { text: string }[] };
-      return content[0]!.text;
-    },
-  };
-}
+import { together } from './together.js';
 
 test('the agent plays, the person presses stop, and the agent hears it', async () => {
   const { logic, ask, heard } = await together('mcpl');
@@ -160,8 +124,7 @@ test('a take is announced, left alone, and told when it ends', async () => {
   await logic.clock.pass(1000);
   assert.deepEqual(heard(), [[['logic:transport'], 'Recording started.']]);
   for (const action of ['play', 'stop', 'click on']) {
-    const way = action === 'stop' ? ' To end it, stop with endTake: true.' : '';
-    assert.equal(await ask('logic_transport', { action }), `A take is running.${way} Nothing was done.`);
+    assert.match(await ask('logic_transport', { action }), /^A take is running\..*Nothing was done\.$/);
   }
   assert.equal(logic.state, 'recording');
   assert.match(await ask('logic_session'), /● RECORDING/);
@@ -196,22 +159,22 @@ for (const first of ['display', 'lights'] as const) {
   });
 }
 
-test('when the client leaves, nothing is held and the wires are closed', async () => {
+test('when the client leaves, the wires are closed, and not one more message goes to the song', async () => {
   const { logic, hangUp } = await together('mcpl');
   const { surface } = logic.wires;
   const last: string[] = [];
   const { send } = surface;
   surface.send = (message) => { last.push(Buffer.from(message).toString('hex')); send(message); };
   await hangUp();
-  assert.ok(last.includes('904700') && last.includes('906800'), 'OPTION and the first fader are let go');
+  assert.deepEqual(last, []);
   assert.throws(() => send(Uint8Array.of(0x90, 0x5e, 0x7f)), /after the wires were closed/);
 });
 
-test('the wires are closed even if letting go fails', async () => {
+test('the wires are closed even if letting go fails', async (t) => {
+  const { MackieSurface } = await import('../src/mackie.js');
   const { logic, hangUp } = await together('mcpl');
-  const { surface } = logic.wires;
-  const { send } = surface;
-  surface.send = () => { throw new Error('The port is gone'); };
+  const { send } = logic.wires.surface;
+  t.mock.method(MackieSurface.prototype, 'letGo', () => { throw new Error('The port is gone'); }); // it sends only if a finger is on a fader
   await assert.rejects(hangUp(), /The port is gone/);
   assert.throws(() => send(Uint8Array.of(0x90, 0x5e, 0x7f)), /after the wires were closed/);
 });
@@ -246,19 +209,6 @@ test('a press Logic never answers is unknown, not done', async () => {
   assert.match(await ask('logic_transport', { action: 'play' }), /^Unknown: "play" was pressed once.*logic_session/);
   assert.match(await ask('logic_transport', { action: 'stop' }), /last press of play.*Nothing was done/);
   assert.equal(logic.state, 'stopped');
-});
-
-test('how something is done can be asked even without a way into Logic', async () => {
-  const up = new PassThrough();
-  const down = new PassThrough();
-  const texts = () => ({ commands: [{ name: 'Sing', keys: ['Global'], menus: [] }] });
-  const served = serve(McplConnection.fromStreams(up, down), { problem: 'There are no ports.' }, { texts });
-  const host = McplConnection.fromStreams(down, up);
-  await host.sendRequest('initialize', { protocolVersion: '2024-11-05', clientInfo: { name: 'test', version: '0' }, capabilities: {} });
-  const { content } = await host.sendRequest('tools/call', { name: 'logic_find', arguments: { for: 'sing' } }) as { content: { text: string }[] };
-  assert.match(content[0]!.text, /^1\. Sing - key command \(Global\)$/m);
-  up.end();
-  await served;
 });
 
 test('a track armed out of the desk\'s view while we get ready is never recorded onto', async () => {
