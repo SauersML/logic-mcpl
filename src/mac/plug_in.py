@@ -105,7 +105,7 @@ def turn(windows, seen, track, knob, to):
         error = move(windows, knob["name"], now, parts, to)
         if error in NOT_PRESSED:
             raise Refused(f"macOS would not touch {knob['name']!r} (error {error})")
-        return settled(windows, table, knob, to)
+        return settled(windows, table, knob, to, now)
 
 
 def move(windows, name, now, parts, to):
@@ -133,16 +133,18 @@ def move(windows, name, now, parts, to):
     return 0
 
 
-def settled(windows, table, knob, to):
-    """Both sliders have to say the same before it counts, so this waits up to a second for the words."""
+def settled(windows, table, knob, to, before):
+    """Both sliders have to say the same before it counts, so this waits up to a second for the words. A slider that has gone somewhere
+    else and says so twice in a row has been rounded. One that still says what it said `before` gets a little longer."""
     now = None
-    for _ in range(20):
+    for nap in range(20):
         windows.sleep(0.05)
+        last = now
         try:
             now, _ = at_its_row(windows.mac, table, knob)
         except Unread:
             now = None
-        if now and reached(now, to):
+        if now and (reached(now, to) or (now["kind"] == "Slider" and now == last and (now != before or nap >= 7))):
             break
     return {"knob": {"name": knob["name"], "row": knob["row"], **now}} if now else {}
 
