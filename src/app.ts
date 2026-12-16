@@ -42,6 +42,7 @@ import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { patinaTools } from './tools/patina.js';
 import { canReadKnobs, canTurnKnobs, knobsInWindows } from './plug-in.js';
 import { pluginTool } from './tools/plugin.js';
+import { renamer } from './tools/rename.js';
 import { saveTool } from './tools/save.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
@@ -196,7 +197,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
-    (number) => session().tracks.find((track) => track.number === number)?.moves));
+    (number) => session().tracks.find((track) => track.number === number)?.moves,
+    wires.ui?.rename && renamer({ ui: { ...wires.ui, rename: wires.ui.rename }, clock }, placed)));
   if (canReadKnobs(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
   try {

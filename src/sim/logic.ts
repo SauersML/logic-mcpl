@@ -180,7 +180,7 @@ export class SimLogic {
   plugInFront = false;
   /** What Undo in the Edit menu would take back. */
   private step?: { name: string; back(): void };
-  /** Menu items that do nothing although they were pressed, by their path. */
+  /** Menu items that do nothing although they were pressed, by their path. With "rename", a new name doesn't come either. */
   readonly deaf = new Set<string>();
   /** The names of the selected regions. */
   readonly chosen = new Set<string>();
@@ -265,6 +265,17 @@ export class SimLogic {
             name: one.name, start: place(one.bar), end: place(one.bar + one.bars), track: this.tracks.indexOf(one.on) + 1, selected: this.picked.some((picked) => picked === one) || this.chosen.has(one.name),
           }))
             .filter(({ track }) => number === undefined || track === number);
+        },
+        rename: async (seen, { number, name }, to) => {
+          this.mustBeInFront(seen);
+          const track = this.selected, { name: old, unnamed } = track;
+          if (this.tracks.indexOf(track) + 1 !== number || old !== name) throw new Error(`Track ${number} "${name}" isn't the selected one. Nothing was changed.`);
+          this.clock.after(200, () => {
+            if (this.deaf.has('rename')) return;
+            Object.assign(track, { name: to, unnamed: false }); // that a sound leaves such a name alone is a [guess]
+            this.did('Rename Track', () => Object.assign(track, { name: old, unnamed }));
+          });
+          return 'pressed';
         },
         peaks: async (seen) => this.levels(seen),
         panes: async (seen) => {
