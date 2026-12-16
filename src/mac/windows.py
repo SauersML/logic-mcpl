@@ -73,6 +73,7 @@ class Mac:
             (ax, "AXUIElementPerformAction", c_int32, c_void_p, c_void_p),
             (ax, "AXUIElementSetAttributeValue", c_int32, c_void_p, c_void_p, c_void_p),
             (ax, "AXUIElementSetMessagingTimeout", c_int32, c_void_p, c_float),
+            (ax, "AXValueGetValue", c_bool, c_void_p, c_uint32, c_void_p),
             (ax, "CGSessionCopyCurrentDictionary", c_void_p), (ax, "CGPreflightScreenCaptureAccess", c_bool),
             (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32),
             (ax, "CGEventSourceSecondsSinceLastEventType", c_double, c_int32, c_uint32),
@@ -133,6 +134,16 @@ class Mac:
             raise Unread(f"Logic did not say what {attribute} is (error {error})", error)
         return self.value(self.own(out.value))
 
+    def height(self, element):
+        """Where it begins and ends on the screen, from the top and in points, or None."""
+        found = []
+        for attribute, kind in (("AXPosition", 1), ("AXSize", 2)):
+            pair, value = (c_double * 2)(), self.get(element, attribute)
+            if not value or not self.ax.AXValueGetValue(value, kind, byref(pair)):
+                return None
+            found.append(pair[1])
+        return found[0], found[0] + found[1]
+
     def same(self, one, other):
         """Whether two references mean the same element. Each answer brings new ones."""
         return self.cf.CFEqual(one, other)
@@ -176,8 +187,9 @@ class Mac:
         return bool(locked and self.value(locked))
 
     def quiet_for(self):
-        """Seconds since anybody touched the keyboard, the mouse or the trackpad. What we press ourselves doesn't count."""
-        return self.ax.CGEventSourceSecondsSinceLastEventType(1, 0xFFFFFFFF)  # 1: the devices themselves; and any kind of event
+        """Seconds since anybody touched the keyboard, the mouse or the trackpad. What we press ourselves doesn't count [measured]."""
+        # 1: the devices themselves. 0: everything in this session, so that screen sharing counts too [guess]. Any kind of event.
+        return min(self.ax.CGEventSourceSecondsSinceLastEventType(source, 0xFFFFFFFF) for source in (0, 1))
 
     def logics(self):
         """The process numbers of every running Logic Pro."""
@@ -226,15 +238,18 @@ def has_keyboard(mac, app):
     """What has the keyboard in Logic, and its role. (None, None) if nothing has it and nobody can be typing. Or Unread."""
     try:
         focused = mac.get(app, "AXFocusedUIElement")
-        role = mac.get(focused, "AXRole") if focused else None
-        if role is not None:
-            return focused, role
         # Behind another program, Logic often says that nothing has the keyboard [measured]. Then nobody types in it.
         if not focused and mac.get(app, "AXFrontmost") is False:
             return None, None
     except Unread as unread:
         if unread.error != FAILED:
             raise
+        focused = None
+    if focused:  # something has it. If it doesn't say what it is, it may be a text field, however quiet the Mac is
+        role = mac.get(focused, "AXRole")
+        if role is None:
+            raise Unread("It can't be seen whether someone is typing in Logic")
+        return focused, role
     if mac.quiet_for() >= QUIET:
         return None, None
     raise Unread(UNSEEN)
@@ -315,7 +330,26 @@ class Windows:
                 now = [get(header, "AXDescription") for header in headers]
                 if said != now or chosen != selection() or len(get(rail, "AXChildren") or []) != len(inside):
                     raise Unread("the tracks changed while they were read")
+                if headers and self.may_go_on(rail, headers):
+                    return {"tracks": found, "all": True, "shut": shut, "more": True}
             return {"tracks": found, "all": len(found) == len(headers), "shut": shut}
+
+    def may_go_on(self, rail, headers):
+        """Whether there may be tracks below the last header. Nobody has seen yet if Logic lists those that are scrolled away.
+        Not if the list ends in sight, and not if one that is listed is out of sight: then Logic does list them."""
+        try:
+            view = rail
+            for _ in range(5):
+                view = self.mac.get(view, "AXParent")
+                if not view or self.mac.get(view, "AXRole") == "AXScrollArea":
+                    break
+            places = [self.mac.height(part) for part in (view, headers[0], headers[-1])] if view else [None]
+        except Unread:
+            return True
+        if None in places:
+            return True
+        (top, bottom), (_, first_ends), (last_begins, last_ends) = places
+        return not (last_ends < bottom or first_ends <= top or last_begins >= bottom)
 
     def photo(self, seen):
         """The number of the window in front, for a picture of that one and of nothing else."""
