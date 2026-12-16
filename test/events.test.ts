@@ -81,6 +81,22 @@ test('what we did ourselves is not told, and clears what waited there', () => {
   assert.deepEqual(told(), []);
 });
 
+test('what we started and somebody stopped at once is told, and a flicker is not', () => {
+  for (const [began, text] of [
+    ['playing', 'Playback stopped at once. You had started it. Someone stopped it, or the song ended.'],
+    ['recording', 'Recording stopped at once. You had started it.'],
+  ] as const) {
+    for (const [weBegan, weStopped, expected] of [[true, false, [text]], [true, true, []], [false, false, []]] as const) {
+      const { transport, pass, told } = studio();
+      transport(began, undefined, weBegan);
+      pass(0.2);
+      transport('stopped', '9 1 1 1', weStopped);
+      pass(20);
+      assert.deepEqual(told(), expected);
+    }
+  }
+});
+
 test('a take is not disturbed, and what waited comes just before its end', () => {
   const { news, track, transport, pass, told } = studio();
   track(3, { armed: true });
