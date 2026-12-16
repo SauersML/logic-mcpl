@@ -49,11 +49,20 @@ test('what nobody here knows is not lost in silence', async () => {
   assert.deepEqual(read.tracks[0].leftOut.slice(2), ['"sends" (song.json, track "pad": nobody here knows it yet)', '"shape" (song.json, track "pad", lane 1: nobody here knows it yet)']);
 });
 
+test('a knob without a unit, the reach of the wheel and the list of all knobs are nothing to complain about', async () => {
+  const read = JSON.parse(await withChange((song) => {
+    Object.assign(song.tracks[0], { wheel: 2, knobs: { 'Filter Cutoff': '640 Hz', Waveform: 'Sine' } });
+    song.tracks[0].lanes[0].unit = '';
+  })) as Json;
+  assert.deepEqual(read.tracks[0].leftOut, ['reverb_send 0.3', 'stereo 1.5']);
+  assert.deepEqual(read.tracks[0].lanes, [{ knob: 'Filter Cutoff', id: 'cutoff', points: [[0, 640], [13440, 900], [26880, 480]] }]);
+});
+
 test('a line with too many points is left out, and the rest of the song is not', async () => {
   const steps = (length: number) => ({ knob: 'Drive', id: 'drive', points: Array.from({ length }, (_, i) => [i, i]) });
-  const [pad] = (JSON.parse(await withChange((song) => { song.tracks[0].lanes.push(steps(49), steps(48)); })) as Json).tracks;
-  assert.deepEqual(pad.lanes.map(({ knob, points }: Json) => [knob, points.length]), [['Filter Cutoff', 3], ['Drive', 48]]);
-  assert.deepEqual(pad.leftOut, ['reverb_send 0.3', 'stereo 1.5', 'how "Drive" moves (49 corners, and a line here has at most 48)']);
+  const [pad] = (JSON.parse(await withChange((song) => { song.tracks[0].lanes.push(steps(51), steps(50)); })) as Json).tracks;
+  assert.deepEqual(pad.lanes.map(({ knob, points }: Json) => [knob, points.length]), [['Filter Cutoff', 3], ['Drive', 50]]);
+  assert.deepEqual(pad.leftOut, ['reverb_send 0.3', 'stereo 1.5', 'how "Drive" moves (51 corners, and a line here has at most 50)']);
 });
 
 test('where a knob stands before its first point is part of its line', async () => {
