@@ -24,7 +24,7 @@ The report of `bounce` has the name of the folder that the save window offers. L
 """
 import argparse, ctypes, signal, sys, time
 from contextlib import contextmanager
-from ctypes import byref, c_bool, c_char_p, c_int32, c_long, c_uint32, c_void_p
+from ctypes import byref, c_bool, c_char_p, c_long, c_uint32, c_void_p
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -169,25 +169,6 @@ class Clipboard:
                     say("YES" if self.read() == before else "NO", "your clipboard is back as it was")
 
 
-def choose(trial, path, last_look=lambda: None):
-    """Choose one menu item, once. Logic may answer late when a window opens, so what happened is looked at, not asked."""
-    name = " > ".join(path)
-    item = next((item for title, item in check.menu_items(trial.mac, trial.app, path[:-1]) or [] if title == path[-1]), None)
-    if item is None or not trial.mac.get(item, "AXEnabled"):
-        trial.stop(f"the menu item {name} is {'not there' if item is None else 'greyed out'}")
-    press = trial.mac.ax.AXUIElementPerformAction
-    press.restype, press.argtypes = c_int32, [c_void_p, c_void_p]
-    action = trial.mac.text("AXPress")
-    trial.stop_unless_ours()  # finding the item takes a while, so this comes after it
-    last_look()
-    error = press(item, action)
-    say("YES" if error == 0 else "?", f"{name} takes an Accessibility press", f"error {error}" if error else "")
-    if error not in (0, -25204):  # -25204 is "no answer in time": it may have happened
-        trial.stop(f"{name} could not be chosen")
-    time.sleep(1)
-    trial.mac.wait_until_steady(trial.pid)
-
-
 def tree(mac, element, depth=0, left=None, hidden=HIDDEN):
     """(depth, element, role) for everything inside, at most 6000. What is in `hidden` is named but not entered."""
     left = left if left is not None else [6000]
@@ -300,7 +281,7 @@ def new_track(trial):
     """Makes an instrument track. Goes on only if exactly one track is selected, that one is armed, and it wasn't there before."""
     trial.first_bank()
     before = labels(trial)
-    choose(trial, NEW_TRACK)
+    trial.choose(NEW_TRACK)
     if dialogs(trial):
         trial.stop("Logic asks something about the new track. It is left for you to answer")
     time.sleep(3)
@@ -356,7 +337,7 @@ def paste(trial, strip):
     ready(trial, strip)  # and once more right before the paste
     try:
         with clipboard.lent([{"public.file-url": file.as_uri().encode()}]):
-            choose(trial, PASTE, lambda: ready(trial, strip))
+            trial.choose(PASTE, lambda: ready(trial, strip))
             time.sleep(2)
     except LeftAlone as why:
         say("?", "a MIDI file can be pasted onto a track: not tried, your clipboard was left alone", why)
@@ -427,7 +408,7 @@ def part():
 
 def bounce():
     with check.own_song(False, "It opens the bounce window and leaves it to you.", TRACKS) as trial:
-        choose(trial, BOUNCE)
+        trial.choose(BOUNCE)
         if not dialogs(trial):
             return say("NO", "the bounce window can be read")
         say("YES", "the bounce window can be read")
