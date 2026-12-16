@@ -32,9 +32,10 @@ test('it reads the whole song, with the paths that the other tools need', async 
   assert.deepEqual(pad, {
     name: 'pad', volumeDb: -4.2, pan: -8, leftOut: ['reverb_send 0.3', 'stereo 1.5'], notes: 12,
     plugIn: { type: 'aumu', subtype: 'Ptst', maker: 'Saur', makerName: 'Sauers', name: 'Patina Test' }, sound: join(FOLDER, 'sounds/Pad and Sub pad.aupreset'),
-    lanes: [{ knob: 'Cutoff', id: 'cutoff', unit: 'Hz', points: [[0, 640], [13440, 900], [26880, 480]] }],
+    lanes: [{ knob: 'Filter Cutoff', id: 'cutoff', unit: 'Hz', points: [[0, 640], [13440, 900], [26880, 480]] }],
   });
   assert.ok(isPlayed(sub!) && sub.notes === 8);
+  assert.deepEqual(sub.lanes, [{ on: 'strip', knob: 'volume', id: 'vol', unit: 'dB', points: [[13440, -6], [20160, -12.5]] }]);
   assert.deepEqual(rain, { name: 'rain (audio)', volumeDb: -12, pan: 20, leftOut: [], audio: join(FOLDER, 'audio/rain.wav'), why: 'no plug-in plays rain' });
 });
 
@@ -51,8 +52,8 @@ test('what nobody here knows is not lost in silence', async () => {
 test('a line with too many points is left out, and the rest of the song is not', async () => {
   const steps = (length: number) => ({ knob: 'Drive', id: 'drive', points: Array.from({ length }, (_, i) => [i, i]) });
   const [pad] = (JSON.parse(await withChange((song) => { song.tracks[0].lanes.push(steps(49), steps(48)); })) as Json).tracks;
-  assert.deepEqual(pad.lanes.map(({ knob, points }: Json) => [knob, points.length]), [['Cutoff', 3], ['Drive', 48]]);
-  assert.deepEqual(pad.leftOut, ['reverb_send 0.3', 'stereo 1.5', 'how "Drive" moves (49 points, and a line here has at most 48)']);
+  assert.deepEqual(pad.lanes.map(({ knob, points }: Json) => [knob, points.length]), [['Filter Cutoff', 3], ['Drive', 48]]);
+  assert.deepEqual(pad.leftOut, ['reverb_send 0.3', 'stereo 1.5', 'how "Drive" moves (49 corners, and a line here has at most 48)']);
 });
 
 test('where a knob stands before its first point is part of its line', async () => {
@@ -84,6 +85,8 @@ test('whatever is missing or not as agreed is said at once, with its place', asy
     ['song.json, track "pad", lane 1: points should be [tick, value] each time', (song) => { song.tracks[0].lanes[0].points[1] = [5]; }],
     ['song.json, track "pad", lane 1: points should be at least one', (song) => { song.tracks[0].lanes[0].points = []; }],
     ['song.json, track "pad", lane 1: start should be a number', (song) => { song.tracks[0].lanes[0].start = '640'; }],
+    ['song.json, track "sub", lane 1: on should be "strip", or left out', (song) => { song.tracks[1].lanes[0].on = 'bus'; }],
+    ['song.json, track "sub", lane 1: knob should be "volume" or "pan" on the strip', (song) => { song.tracks[1].lanes[0].knob = 'mute'; }],
     ['song.json: room should be an object', (song) => { song.room = 'large'; }],
     ['song.json, track "rain (audio)": why is missing', (song) => { delete song.tracks[2].why; }],
     ['song.json has no tracks', (song) => { song.tracks = []; }],
