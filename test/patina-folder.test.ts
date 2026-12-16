@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { isPlayed, readPatina } from '../src/patina.js';
+import { isPlayed, readPatina } from '../src/patina-folder.js';
 
 /** Four bars of 7/4, made by hand: a pad whose cutoff moves, a sub, and rain as sound. */
 const FOLDER = fileURLToPath(new URL('./pad-and-sub', import.meta.url));
