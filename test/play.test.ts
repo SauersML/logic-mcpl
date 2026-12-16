@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parsePart } from '../src/notes.js';
-import { playPart } from '../src/play.js';
+import { playPart, type OnTime } from '../src/play.js';
 import { SimLogic, type SimOptions } from '../src/sim/logic.js';
 import { simDeck } from './sim-deck.js';
 
@@ -59,6 +59,21 @@ test('it lets go of everything when something happens', async () => {
 
   const dialog = await record(chord, {}, (logic) => logic.clock.after(3000, () => logic.openDialog('The disk is full')));
   assert.match(String(dialog.result), /time display has stopped moving/);
+});
+
+test('a display that makes no sense is given up on', async () => {
+  const logic = new SimLogic({ tracks: ['Ours'] });
+  let calls = 0;
+  const nonsense: OnTime = (listener) => {
+    const again = () => {
+      listener({ bar: 1, beat: 1 + (calls++ % 3), sixteenth: 1, tick: 1 }, logic.clock.now());
+      logic.clock.after(50, again);
+    };
+    again();
+    return () => {};
+  };
+  const played = playPart(parsePart('1 | C3 |'), logic.wires, nonsense, new AbortController().signal);
+  assert.match(String(await logic.clock.finish(played.catch((error: Error) => error))), /can't be followed|jumped/);
 });
 
 test('without a count-in, a part in bar 1 is refused before its first note', async () => {

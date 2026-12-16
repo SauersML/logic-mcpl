@@ -13,23 +13,17 @@ export function simDeck(logic: SimLogic): Deck & { presses: number[] } {
   const digits = Array<number>(10).fill(0);
   const listeners = new Set<Parameters<OnTime>[0]>();
   const presses: number[] = [];
-  let whole = true;
   const text = () => digits.map((digit) => String.fromCharCode(digit)).reverse().join('');
 
   surface.onMessage(([status = 0, a = 0, b = 0]) => {
     if (status === 0x90) lights.set(a, b > 0);
     if (status !== 0xb0 || a < 0x40 || a > 0x49) return;
     digits[a - 0x40] = b & 0x3f;
-    if (!whole) return;
-    whole = false; // the digits come one by one
-    const at = logic.clock.now();
-    logic.clock.after(1, () => {
-      whole = true;
-      const shown = text();
-      const [bar, beat, sixteenth, tick] = [shown.slice(0, 3), shown.slice(3, 5), shown.slice(5, 7), shown.slice(7)].map(Number) as [number, number, number, number];
-      if (Number.isNaN(bar + beat + sixteenth + tick)) return; // a dialog's kind, not a time
-      for (const listener of listeners) listener({ bar, beat, sixteenth, tick }, at);
-    });
+    // After every single digit: also places that never were.
+    const shown = text();
+    const [bar, beat, sixteenth, tick] = [shown.slice(0, 3), shown.slice(3, 5), shown.slice(5, 7), shown.slice(7)].map(Number) as [number, number, number, number];
+    if (Number.isNaN(bar + beat + sixteenth + tick)) return; // a dialog's kind, not a time
+    for (const listener of listeners) listener({ bar, beat, sixteenth, tick }, logic.clock.now());
   });
 
   const state = (): Transport['state'] => (lights.get(0x5f) ? 'recording' : lights.get(0x5e) ? 'playing' : lights.get(0x5d) ? 'stopped' : undefined);
