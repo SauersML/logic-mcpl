@@ -11,7 +11,7 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { notNow, sameProject } from './tools/add-track.js';
 import { songName } from './tracklist.js';
-import { quoted } from './view.js';
+import { duration, quoted } from './view.js';
 import type { Clock, Control, Front, UiWire } from './wires.js';
 
 const LOGIC = {
@@ -111,7 +111,13 @@ export async function saveSong({ ui, clock, disk }: Stage, seen: Front, cancelle
   const before = path && !neverSaved(seen) ? await disk.times(path) : undefined;
   if (!path || !before) throw new Error(`${name} has never been saved under a name of its own, so the person has to do that first, with File > Save As… in Logic. Nothing was done.`);
   stopIf(cancelled);
-  await ui.menu(LOGIC.save, seen); // it rejects if nothing was pressed; the disk tells the rest
+  const age = () => (before.written ? `from ${duration(Math.max(0, disk.now() - before.written))} ago` : 'still empty');
+  await ui.menu(LOGIC.save, seen).catch((error) => { // nothing was pressed
+    if (!String(error).includes(`${LOGIC.save.join(' > ')} is greyed out`)) throw error;
+    // Seen in 13.0.1, with notes that weren't saved, while a window of macOS kept Logic from coming to the front.
+    throw new Error(`Save is greyed out in Logic, so ${name} was not saved. What is on the disk is ${age()}. This doesn't mean that everything is saved: `
+      + "Logic has greyed it out with unsaved notes too, probably because it wasn't in front. Ask the person to click into Logic's window, or to look what is in the way, and then try again. Nothing was done.");
+  });
   let last = 0;
   let asked: string | null | undefined;
   const done = await until(clock, SAVES_MS, cancelled, async () => {
@@ -123,7 +129,7 @@ export async function saveSong({ ui, clock, disk }: Stage, seen: Front, cancelle
   });
   if (done) return { path, before: before.written, written: last };
   if (asked) throw new Error(`Unknown: ${name} should be saved, and now Logic shows a window: ${quoted(asked, 300)} We pressed nothing in it. The person has to look.`);
-  throw new Error(`Unknown: Save was pressed once for ${name}, but its file is ${last > before.written ? 'still changing' : 'as old as before. Perhaps there was nothing to save'}. Ask the person to look before you go on.`);
+  throw new Error(`Unknown: Save was pressed once for ${name}, but its file is ${last > before.written ? 'still changing' : `${age()}, as before. Either there was nothing to save, or Logic didn't do it`}. Ask the person to look before you go on.`);
 }
 
 /**

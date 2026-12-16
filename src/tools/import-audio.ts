@@ -114,7 +114,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
   /** A new track, and the file on it. Throws `Left` if something may have been done, and says what. */
   const bringIn = async (file: string, title: string, args: Args, home: Front, cancelled: AbortSignal): Promise<Placed> => {
     const { bar = 1 } = args;
-    const added = await addTrack({ ui, clock }, cancelled, saw, 'audio');
+    const added = await addTrack({ ui, clock }, cancelled, saw, undefined, 'audio');
     if ('unknown' in added) throw new Left(`a new audio track was asked for once, but ${added.unknown}`);
     const { number } = added.track;
     const empty = `Track ${number} is new and empty`;

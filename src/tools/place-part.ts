@@ -5,6 +5,7 @@ import type { Part, Track } from '../logic.js';
 import { writeMidi } from '../midifile.js';
 import type { Mixer } from '../mixer.js';
 import type { LookAt } from '../picture.js';
+import { MAY_GO_ON } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
@@ -98,6 +99,14 @@ export function notNowFor(front: Front): string | undefined {
   return notNow(front) ?? (front.plugIn ? "A plug-in's window is in front of the song, and then Logic's Edit menu has nothing for notes. Close it, or click on the song's window" : undefined);
 }
 
+const BELOW = `${MAY_GO_ON}. The notes first come in on a new track at the very end, and we couldn't see it there. Someone has to scroll the tracks down to their end first`;
+
+/** The same before anything is begun, with a look at the list of tracks. */
+export async function notYet(ui: Pick<UiWire, 'front' | 'tracks'>): Promise<string | undefined> {
+  const front = await ui.front();
+  return notNowFor(front) ?? ((await ui.tracks(front)).more ? BELOW : undefined);
+}
+
 /**
  * Puts a MIDI file onto a track that is there, as a region of its own, without
  * playing it. Throws if it isn't plainly done, and says what is left of it in
@@ -158,6 +167,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   // Nothing is pressed before all of this is clear.
   const first = await look().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
   saw(first.front, first.list, false);
+  if (first.list.more) throw new Error(`${BELOW}. Nothing was done.`);
   const target = findTrack({ transport: {}, tracks: first.tracks, allTracksSeen: true }, { number, name });
   const home = first.front;
   const there = first.regions.filter((region) => region.track === number && overlaps(region, from, until));
@@ -285,7 +295,7 @@ const barsOf = ({ from, bars }: { from: number; bars: number }) => (bars === 1 ?
 function arrival(before: Song, now: Song): { now: Song; track?: Track } | string {
   if (now.tracks.length === before.tracks.length) {
     if (!sameNames(before.tracks, now.tracks)) return 'the track list has changed in another way';
-    return newcomers(before.regions, now.regions).length ? { now } : 'no new region can be seen';
+    return newcomers(before.regions, now.regions).length ? { now } : now.list.more ? `${MAY_GO_ON} now, and the notes are probably on one of them` : 'no new region can be seen';
   }
   const at = now.tracks.findIndex((_, i) => sameNames(before.tracks, now.tracks.filter((_, k) => k !== i), false));
   const track = now.tracks[at];

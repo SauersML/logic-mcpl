@@ -100,6 +100,8 @@ export interface Frame {
   tempos: { at: number; bpm: number }[];
   time: string;
   markers: { at: number; name: string }[];
+  /** Where the last note of the file it came from ends. */
+  rings?: number;
 }
 
 /** Throws, saying why, if Logic can't have it so. */
@@ -115,7 +117,7 @@ export function frameOf({ tempo, changes, time, markers }: Beginning): Frame {
 }
 
 /** What a MIDI file says about tempo, time signature and markers. What it doesn't say is as the standard has it: 120 bpm, 4/4. Throws, saying why, if a new song can't begin so. */
-export function frameIn({ tempos, times, markers }: MidiSong): Frame {
+export function frameIn({ tracks, tempos, times, markers }: MidiSong): Frame {
   const time = times[0]?.time ?? '4/4';
   if (times.some((one) => one.time !== time) || (times[0]?.at ?? 0) > 0) throw new Error('Its time signature changes on the way, and a new song can only have one so far');
   meter(time);
@@ -126,16 +128,18 @@ export function frameIn({ tempos, times, markers }: MidiSong): Frame {
     if (steps.at(-1)?.bpm !== bpm) steps.push({ at, bpm });
   }
   const names = markers.map(({ at, name }) => ({ at, name: name.replace(/\p{Cc}+/gu, ' ').trim().slice(0, 100) })).filter(({ name }) => name);
-  return { tempos: steps, time, markers: names.sort((a, b) => a.at - b.at) };
+  const rings = tracks.reduce((last, { notes }) => notes.reduce((end, { start, length }) => Math.max(end, start + length), last), 0);
+  return { tempos: steps, time, markers: names.sort((a, b) => a.at - b.at), ...(rings > 0 && { rings }) };
 }
 
 /**
  * A MIDI file that Logic makes a new song of when it opens it. A file like
- * this one brought its tempo, time signature and markers into Logic 13.0.1
- * [measured]; that more than one tempo comes along is a [guess]. The one note in it can't be heard: without any, Logic may make
- * no song at all [guess]. Logic makes a track for it, "GM Device 1" [measured].
+ * this one brought its 228 tempos, time signature and markers into Logic
+ * 13.0.1 [measured]. The one note in it can't be heard: without any, Logic may
+ * make no song at all [guess]. Logic makes a track for it, "GM Device 1", and
+ * selects none [measured].
  */
-export function writeSong({ tempos, time, markers }: Frame): Uint8Array {
+export function writeSong({ tempos, time, markers, rings = 0 }: Frame): Uint8Array {
   const { beats, bar } = meter(time);
   const unit = beats * 4 * QUARTER / bar;
   const [first, ...later] = tempos.map(({ at, bpm }) => ({ at, bytes: [0xff, 0x51, 3, ...big(Math.round(60_000_000 / bpm), 3)] }));
@@ -146,7 +150,7 @@ export function writeSong({ tempos, time, markers }: Frame): Uint8Array {
     ...[...later, ...markers.map(({ at, name }) => ({ at, bytes: text(0x06, name) }))].sort((a, b) => a.at - b.at),
   ];
   const quiet = [{ at: 0, bytes: text(0x03, 'Notes') }, { at: 0, bytes: [0x90, 0, 1] }, { at: QUARTER / 4, bytes: [0x80, 0, 0] }];
-  const end = (Math.floor(song.at(-1)!.at / bar) + 1) * bar;
+  const end = Math.max(Math.floor(song.at(-1)!.at / bar) + 1, Math.ceil(rings / bar)) * bar;
   return file(1, [track(song, end), track(quiet, end)]);
 }
 

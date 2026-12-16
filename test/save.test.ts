@@ -74,10 +74,23 @@ test('nothing is saved while Logic is busy or somebody is, or if the song has no
   await hangUp();
 });
 
+test('a grey Save is never taken for a saved song', async () => {
+  const { ask, hangUp, logic, songs, written } = await studio();
+  const before = written(NIGHT_BUS);
+  songs.edited = true;
+  logic.grey.add('File > Save');
+  await logic.clock.pass(12 * 60_000);
+  assert.match(await ask('logic_save', { name: 'Night Bus' }), /^Save is greyed out in Logic, so "Night Bus" was not saved\. What is on the disk is from 12 min \d+ s ago\. This doesn't mean that everything is saved: .* Nothing was done\.$/);
+  assert.deepEqual([written(NIGHT_BUS), songs.pressed], [before, []]);
+  logic.grey.clear();
+  assert.match(await ask('logic_save', { name: 'Night Bus' }), /^Saved "Night Bus"/);
+  await hangUp();
+});
+
 test('a save that the disk doesn\'t show is an unknown one', async () => {
   const { ask, hangUp, songs } = await studio();
   songs.savesMs = Infinity;
-  assert.match(await ask('logic_save', { name: 'Night Bus' }), /^Unknown: Save was pressed once for "Night Bus", but its file is as old as before\./);
+  assert.match(await ask('logic_save', { name: 'Night Bus' }), /^Unknown: Save was pressed once for "Night Bus", but its file is from \d+ s ago, as before\. Either there was nothing to save, or Logic didn't do it\./);
   songs.savesMs = 800;
   songs.shows = 'The disk is full.';
   assert.match(await ask('logic_save', { name: 'Night Bus' }), /^Unknown: "Night Bus" should be saved, and now Logic shows a window: "The disk is full\."/);

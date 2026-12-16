@@ -20,6 +20,7 @@ import { OurSongs } from './songs.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
 import { addTrackTool } from './tools/add-track.js';
+import { automateTool, canDraw } from './tools/automate.js';
 import type { Saw } from './tools/add-track.js';
 import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
@@ -34,6 +35,7 @@ import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { saveTool } from './tools/save.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
+import { canShow, showTool } from './tools/show.js';
 import { transportTool } from './tools/transport.js';
 import { canPlace, keepIn } from './tools/place-part.js';
 import type { Keep } from './tools/place-part.js';
@@ -109,12 +111,18 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     gone = why;
     news.tell({ text: why, tags: ['logic:trouble'], level: 'quiet' });
   });
-  const look = () => server.between(async () => {
+  const lookOnce = async () => {
     const levels = mixer.levels();
     const problem = await list.read();
     // As ours, so that it is no news: automation moves faders too, and so does our own scale when it learns.
     for (const track of list.latest ? await levels(list.latest) : []) state.heard('surface', { track }, { ours: true });
     return problem;
+  };
+  const look = () => server.between(async () => {
+    const problem = await lookOnce();
+    // Worth two seconds only if there is a track that we know nothing of.
+    const blank = state.session.tracks.some(({ volumeDb, pan }) => volumeDb === undefined && pan === undefined);
+    return blank && await mixer.unclear() ? lookOnce() : problem;
   }, () => list.old('An edit is under way'));
   const refresh = async () => {
     if (gone) return [gone, news.collect(flush)];
@@ -128,8 +136,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
-    transportTool(desk, list, session), addTrackTool(wires, saw),
-    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(join(homedir(), 'Music/Logic/logic-mcpl parts')), read: parts.read ?? ((path) => readFile(path)), lookAt, saw }) : writePartTool(wires, desk, session, saw, timed),
+    transportTool(desk, list, session), addTrackTool(wires, saw, mixer),
+    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(join(homedir(), 'Music/Logic/logic-mcpl parts')), read: parts.read ?? ((path) => readFile(path)), lookAt, saw }) : writePartTool(wires, desk, session, saw, timed, mixer),
     findTool(texts, server, sounds),
   );
   if (wires.ui?.regions) server.add(lookTool(wires.ui, session, lookAt, look));
@@ -138,15 +146,17 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk }));
   }
+  if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock }, saw, lookAt));
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
     const ours = new OurSongs();
     server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf }, session, ours), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
       folder: songs.folder ?? join(homedir(), 'Music/Logic'), shelf: songs.shelf, ours, saw,
-      told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }),
+      told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }), select: (which) => mixer.select(which),
     }));
   }
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen));
+  if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock, time: () => session().timeSignature }));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true })));

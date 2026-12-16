@@ -38,9 +38,10 @@ export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
   {
     name: 'a curve',
     also: wishes('automation, volume automation, volume curve, swell, swell up and down, fade in, louder in verse only, pitch bend, slide note, vibrato, change over time', 'draw'),
-    help: has('logic_write_part')
+    help: (has('logic_write_part')
       ? 'In a part you write, logic_write_part does it: swells, bends, the mod wheel and the pedal. On what is there already, it is drawn by hand, once "Show/Hide Automation" has made the curves visible: ask the person.'
-      : `Not a command: whatever changes over time is drawn on the track, once "Show/Hide Automation" has made the curves visible. ${BY_HAND}`,
+      : `Not a command: whatever changes over time is drawn on the track, once "Show/Hide Automation" has made the curves visible. ${BY_HAND}`)
+      + (has('logic_automate') ? " A track's volume or pan over the song: logic_automate draws it." : ''),
   },
   {
     name: 'undo',
@@ -72,6 +73,7 @@ export const NOTES: [names: RegExp, note: string][] = [
 export const TOOLS: Record<string, string[]> = {
   logic_session: ['which tracks', 'list tracks', 'tracks and regions', 'track names', 'what\'s in song', 'what is in the song', 'session at a glance', 'what happened'],
   logic_look: ['see regions', 'where are regions', 'map of song', 'song structure', 'what is on track', 'look at track'],
+  logic_show: ['show piano roll', 'open piano roll', 'see notes', 'show mixer', 'open mixer', 'show smart controls', 'show automation', 'hide automation', 'see automation lines'],
   logic_transport: ['play', 'stop', 'play song', 'start playing', 'stop playing', 'pause', 'record', 'record take', 'record another try', 'start recording', 'stop recording', 'go to start', 'go to beginning', 'cycle on', 'cycle off', 'click on', 'click off', 'metronome on', 'metronome off', 'clicking sound off'],
   logic_check: ['is logic connected', 'is logic set up', 'connection to logic', 'nothing works', 'why does nothing work', 'permission missing', 'control surface missing'],
   logic_listen: ['events', 'leave alone', 'be quiet', 'notify'],
@@ -81,6 +83,7 @@ export const TOOLS: Record<string, string[]> = {
   logic_import_audio: ['import stems', 'add stems', 'stems', 'import audio', 'import wav', 'add audio file', 'bring in audio', 'drag in audio', 'load samples into song'],
   logic_play_through: ['play song through', 'play whole song', 'how loud is each track', 'how loud is bar', 'hear bars', 'peak of each track', 'track levels', 'what clips', 'is anything clipping', 'which track is silent', 'does every track sound'],
   logic_new_song: ['new song', 'make song', 'make new song', 'start new song', 'new project', 'make new project', 'empty song', 'empty project', 'new song at another tempo'],
+  logic_automate: ['automate volume', 'automate pan', 'volume automation', 'pan automation', 'volume over time', 'pan over time', 'fade in', 'fade out', 'auto pan', 'draw automation'],
   logic_save: ['save', 'save song', 'save project', 'save my work', 'keep changes'],
   logic_bounce: ['bounce', 'bounce song', 'bounce project', 'export song', 'mix down', 'mixdown', 'song as wav', 'song as audio file', 'loudness', 'how loud is song', 'how loud is mix', 'measure mix', 'peak of mix', 'listen to mix'],
 };

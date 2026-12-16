@@ -15,7 +15,8 @@ export function saveTool(stage: Stage, session: () => Session, ours: OurSongs): 
     effect: 'edits',
     args: { name: { type: 'string', minLength: 1, description: 'The name of the open song, as a check. Only for one that was not made from here' } },
     run: async ({ name }: { name?: string }, cancelled) => {
-      if (session().transport.state !== 'stopped') throw new Error('Logic is playing; stop it first. Nothing was done.');
+      const { state } = session().transport;
+      if (state !== 'stopped') throw new Error(`${state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is playing; stop it first'}. Nothing was done.`);
       const seen = await stage.ui.front().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
       const open = songIn(seen);
       if (open && !neverSaved(seen)) {

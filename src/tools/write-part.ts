@@ -3,15 +3,16 @@ import { backToRest } from '../curves.js';
 import type { Desk } from '../desk.js';
 import type { Part, Session, Track, Transport } from '../logic.js';
 import { takeTrack } from '../midi-in.js';
+import type { Mixer } from '../mixer.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
 import { playPart, type Played } from '../play.js';
 import type { Tool } from '../server.js';
-import { outOfSight } from '../tracklist.js';
+import { MAY_GO_ON, outOfSight } from '../tracklist.js';
 import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
-import { notNowFor, placeScore, scoreOf } from './place-part.js';
+import { notYet, placeScore, scoreOf } from './place-part.js';
 import type { Placing, Score } from './place-part.js';
 
 /** A part that ends after this bar is only recorded if the agent has said that it can wait. */
@@ -26,7 +27,7 @@ export type Timed = (bpm: number | undefined) => void;
  * Records a part, played live, onto a new track of its own. It never touches
  * a track that was there before: if another one would record too, nothing starts.
  */
-export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal, saw?: Saw, timed?: Timed): Promise<string> {
+export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>): Promise<string> {
   if (part.notes.length === 0) throw new Error('The part has no notes. Nothing was done.');
   const { ui } = wires;
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. Nothing was done.");
@@ -39,7 +40,7 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const listening = othersListening(before.tracks) ?? withoutHeader(before);
   if (listening) throw new Error(`${listening}. Nothing was done.`);
 
-  const added = await addTrack(wires, cancelled, saw);
+  const added = await addTrack(wires, cancelled, saw, mixer);
   if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No note was played. Look at the track list before you try again, or there may be two.`);
   const { track } = added;
   const called = `track ${track.number}${track.name === undefined ? '' : ` ${quoted(track.name, 60)}`}`;
@@ -146,7 +147,8 @@ function othersListening(tracks: Track[]): string | undefined {
 
 function withoutHeader(list: Parameters<typeof outOfSight>[0]): string | undefined {
   const numbers = outOfSight(list);
-  return numbers && `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
+  if (numbers) return `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
+  return list.more ? `${MAY_GO_ON}, and if one of them is armed, the notes would be recorded there too. Someone has to scroll the tracks down to their end first` : undefined;
 }
 
 function bars({ from, bars: count }: Part): string {
@@ -191,9 +193,9 @@ export function placePartTool(placing: Placing): Tool {
       if (track !== undefined) return placeScore(score, title ?? name!, { number: track, name: name!, onTop }, placing, cancelled);
       const { state } = placing.desk.transport;
       if (state !== 'stopped') throw new Error(`${state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first'}. Nothing was done.`);
-      const why = notNowFor(await placing.ui.front());
+      const why = await notYet(placing.ui);
       if (why) throw new Error(`${why}. Nothing was done.`);
-      const added = await addTrack(placing, cancelled, placing.saw);
+      const added = await addTrack(placing, cancelled, placing.saw, placing.mixer);
       if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No notes were written. Look at the track list before you try again, or there may be two.`);
       const { number, name: called } = added.track;
       if (called === undefined) throw new Error(`Track ${number} is new and empty, but Logic doesn't say what it is called. No notes were written.`);
@@ -205,7 +207,7 @@ export function placePartTool(placing: Placing): Tool {
 }
 
 /** The way back where no window can be used: plays them live. */
-export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw, timed?: Timed): Tool {
+export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>): Tool {
   return {
     name: 'logic_write_part',
     description: 'Write notes into the song. Each part gets a new software instrument track of its own, below the selected one; you need no logic_add_track first. '
@@ -224,7 +226,7 @@ export function writePartTool(wires: Wires, desk: Desk, session: () => Session, 
       const part = parsePart(text);
       const last = part.from + part.bars - 1;
       if (last > SOON && !canWait) throw new Error(`This would record from bar 1 to the end of bar ${last}${duration(last, part.time, session().tempo)}. If that is fine, call again with canWait: true. Nothing was done.`);
-      return writePart(part, wires, desk, cancelled, saw, timed);
+      return writePart(part, wires, desk, cancelled, saw, timed, mixer);
     },
   };
 }

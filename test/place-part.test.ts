@@ -50,6 +50,26 @@ test('with a plug-in\'s window in front nothing is begun, because the Edit menu 
   await hangUp();
 });
 
+test('while there may be tracks below the window nothing is begun, and if the new one lands there, the answer says so', async () => {
+  const { write, ask, hangUp, logic, names } = await studio();
+  const ui = logic.wires.ui!;
+  const tracks = ui.tracks.bind(ui);
+  let shows = 2;
+  ui.tracks = async (seen) => {
+    const list = await tracks(seen);
+    return list.tracks.length > shows ? { ...list, tracks: list.tracks.slice(0, shows), more: true } : list;
+  };
+  for (const answer of [await write(), await ask('logic_write_part', { part: PART })]) {
+    assert.match(answer, /^There may be tracks below the last one that Logic's window shows\. .* Someone has to scroll the tracks down to their end first\. Nothing was done\.$/);
+  }
+  assert.deepEqual([names(), logic.imports.contents.size], [['Strings', 'Piano', 'Bass'], 0]);
+  shows = 3; // enough for the song, but not for the track that comes with the notes
+  const regions = ui.regions!.bind(ui);
+  ui.regions = async (seen, number) => (await regions(seen, number)).filter(({ track }) => track! <= shows);
+  assert.match(await write(), /^There may be tracks below the last one that Logic's window shows now, and the notes are probably on one of them\. It isn't clear whether anything has changed in the song\.$/);
+  await hangUp();
+});
+
 test('a long part takes no longer than a short one', async () => {
   const { write, hangUp, logic } = await studio();
   const part = Array.from({ length: 46 }, (_, i) => `${i + 5} | C3 E3 G3 C4 |`).join('\n');
