@@ -41,6 +41,9 @@ const letters = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 const is = (said: string) => ({ name, label }: Instrument) => letters(name) === letters(said) || label !== undefined && letters(label) === letters(said);
 
+/** One of Logic's own. Of any other, such as an Audio Unit, we know neither what its slot says nor all that is in its menu. */
+export const isLogics = (instrument: Instrument): boolean => INSTRUMENTS.includes(instrument);
+
 /** Logic's own instrument of this name. For any other, such as an Audio Unit, only what was asked for: the slot's menu knows whether it is there. */
 export function instrumentCalled(asked: string): Instrument {
   const path = parts(asked), name = path.at(-1) ?? '';
@@ -99,28 +102,35 @@ export interface Chosen {
 
 /**
  * What is meant by "Sculpture > 08 Plucked Instruments > Nylon Fingered Guitar", as logic_find writes it; by a part of it, if
- * there is only one such setting; by "Sculpture"; or by "Patina", which only the slot's menu knows. Or a sentence about why not.
+ * there is only one such setting; by "Sculpture"; or by "Patina", which only the slot's menu knows. An Audio Unit's preset is
+ * "AU Instruments > Sauers > Patina > Pad", or "Patina > Pad" if it is on the disk. Or a sentence about why not.
  */
 export function soundCalled(asked: string, settings: (instrument: Instrument) => Setting[]): Chosen | string {
   const said = parts(asked.replace(/^\s*\d+\. /, '')), name = said.at(-1); // copied with its number, "2. Sculpture > …"
   if (name === undefined) return 'No sound was named.';
-  if (letters(said[0]!) === 'auinstruments') return { instrument: instrumentCalled(said.join(' > ')) };
+  if (letters(said[0]!) === 'auinstruments') return within(instrumentCalled(said.slice(0, 3).join(' > ')), said.slice(3), settings); // then its maker, then its name [measured]
   const from = said.length > 1 && INSTRUMENTS.some(({ menu }) => letters(menu!) === letters(said[0]!)) && INSTRUMENTS.some(is(said[1]!)) ? 1 : 0;
   const instrument = INSTRUMENTS.find((one) => is(said[from]!)(one) && (!from || letters(one.menu!) === letters(said[0]!)));
-  if (instrument) {
-    const path = said.slice(from + 1), all = path.length ? settings(instrument) : [];
-    if (!path.length) return { instrument };
-    if (!all.length) return { instrument, path }; // not on the disk where we look, so the menu has to know
-    const found = settingCalled(path.join(' > '), all, instrument.name);
-    if (typeof found !== 'string') return { instrument, path: [...found.place, found.name] };
-    // Sampler's own menu has more than its settings: the instruments with their recordings, which are kept elsewhere.
-    return instrument.samples && !all.some((one) => bare(one.name) === bare(path.at(-1)!)) ? { instrument, path } : found;
-  }
+  if (instrument) return within(instrument, said.slice(from + 1), settings);
   const all = INSTRUMENTS.flatMap((one) => settings(one).map((setting) => ({ instrument: one, setting })));
   const found = all.filter(({ setting }) => bare(setting.name) === bare(name) && inside(said.slice(0, -1))(setting));
   const shown = (some: typeof all) => some.filter(({ setting }) => !setting.own).slice(0, 8).map(({ instrument, setting }) => [instrument.name, ...setting.place, setting.name].join(' > ')).join('; ');
   if (found.length === 1) return { instrument: found[0]!.instrument, path: [...found[0]!.setting.place, found[0]!.setting.name] };
   if (found.length) return `Several sounds are called "${said.join(' > ')}": ${shown(found)}. Say which, with what stands before it.`;
   const near = shown(all.filter(({ setting }) => like(name)(setting))), nearest = near ? `Nearest: ${near}.` : 'logic_find with among: "sounds" tells which there are.';
-  return said.length > 1 ? `No sound of an instrument here is called "${said.join(' > ')}". ${nearest}` : { instrument: { name }, nearest };
+  if (said.length === 1) return { instrument: { name }, nearest };
+  const unit = { name: said[0]! };
+  return settings(unit).length ? within(unit, said.slice(1), settings)
+    : `No sound of an instrument here is called "${said.join(' > ')}". ${nearest} A preset of an Audio Unit is "AU Instruments > its maker > its name > the preset".`;
+}
+
+/** The instrument, with the one setting that this path means. */
+function within(instrument: Instrument, path: string[], settings: (instrument: Instrument) => Setting[]): Chosen | string {
+  if (!path.length) return { instrument };
+  const all = settings(instrument);
+  if (!all.length) return { instrument, path }; // not on the disk where we look, so the menu has to know
+  const found = settingCalled(path.join(' > '), all, instrument.name);
+  if (typeof found !== 'string') return { instrument, path: [...found.place, found.name] };
+  // Some menus have more than the settings on the disk: Sampler's has the instruments with their recordings, an Audio Unit's what it brings itself.
+  return (instrument.samples || !isLogics(instrument)) && !all.some((one) => bare(one.name) === bare(path.at(-1)!)) ? { instrument, path } : found;
 }
