@@ -497,14 +497,14 @@ class Files(unittest.TestCase):
 
     def test_nothing_is_selected_if_it_is_not_that_file(self):
         growl = "/Users/x/Stems/3 Growl.wav"
-        self.refused("no file '3 Growl.wav'", growl)
-        self.refused("doesn't show the folder 'Bounces'", "/Users/x/Bounces/1 Drums.wav")
-        for path in ("Stems/1 Drums.wav", "/1 Drums.wav", "/Users/x/Stems/", ""):
+        self.refused("no '3 Growl.wav'", growl)
+        self.refused("doesn't show the folder 'Bounces', nor one above it", "/Users/x/Bounces/1 Drums.wav")
+        for path in ("Stems/1 Drums.wav", "/1 Drums.wav", "/Users/x/Stems/", "", "/Users//Stems/1 Drums.wav", "/Users/x/Stems/../1 Drums.wav"):
             self.refused("not the whole path", path)
         self.list["AXChildren"].append(self.row("3 Growl.wav", AXDisclosureLevel=1))  # in a folder that is open further down
-        self.refused("no file '3 Growl.wav'", growl)
+        self.refused("no '3 Growl.wav'", growl)
         self.list["AXChildren"].append(self.row("1 Drums.wav"))
-        self.refused("more than one file '1 Drums.wav'")
+        self.refused("more than one '1 Drums.wav'")
         self.list["AXIdentifier"] = "IconView"
         self.refused("doesn't show its files as a list")
         self.window["AXIdentifier"] = "save-panel"
@@ -535,6 +535,58 @@ class Files(unittest.TestCase):
         self.button["AXEnabled"] = True
         self.later = lambda: setattr(self, "gone", True)
         self.refused("client has left", pressed=one)
+
+    def stand_in(self, *way):
+        """The window stands in a folder above. "Open" goes one folder down, as seen in Logic."""
+        inside, way = self.list["AXChildren"], list(way)
+        def show():
+            self.where["AXValue"] = way.pop(0)
+            self.list["AXChildren"] = [self.row("private.txt"), self.row(way[0])] if way else inside
+        def go_in():
+            if way:
+                show()
+        show()
+        self.button["does"] = go_in
+
+    DEEP = "/Users/x/Logic/Mine/Stems/1 Drums.wav"
+
+    def test_from_a_folder_above_it_goes_down_first(self):
+        self.stand_in("Logic", "Mine", "Stems")
+        self.assertEqual(dialog.pick(self.windows, dialog.controls(self.windows), self.DEEP), "pressed")
+        self.assertEqual(self.mac.pressed, ["1 selected", "Open"] * 3)
+        self.assertEqual([row.get("AXSelected") for row in self.list["AXChildren"]], [False, False, True, False])
+
+    def test_on_the_way_down_it_stops_at_the_first_thing_that_is_wrong(self):
+        one = ["1 selected", "Open"]
+        self.stand_in("Logic", "Mine", "Stems")
+        self.list["AXChildren"].pop()
+        self.refused("no 'Mine'", self.DEEP)
+        files = self.list["AXChildren"] = [{"AXRole": "AXColumn"}, self.row("1 Drums.wav")]
+        self.stand_in("Mine", "Stems")
+        files.pop()
+        self.refused("no '1 Drums.wav'", self.DEEP, pressed=one)
+        self.stand_in("Mine", "Stems")
+        self.button["does"] = lambda: None  # it doesn't go in
+        self.refused("doesn't show the folder 'Stems'", self.DEEP, pressed=one)
+        self.stand_in("Mine", "Stems")
+        self.button["does"] = lambda: self.where.update(AXValue="Desktop")
+        self.refused("doesn't show the folder 'Stems'", self.DEEP, pressed=one)
+
+    def test_a_folder_that_shows_its_files_late_is_waited_for(self):
+        files, looks = self.list["AXChildren"], []
+        self.stand_in("Mine", "Stems")
+        def slowly():
+            self.where["AXValue"], self.list["AXChildren"] = "Stems", []
+            self.later = lambda: looks.append(1) or len(looks) == 4 and self.list.update(AXChildren=files)
+        self.button["does"] = lambda: self.where["AXValue"] == "Mine" and slowly()
+        self.assertEqual(dialog.pick(self.windows, dialog.controls(self.windows), self.DEEP), "pressed")
+        self.assertEqual(self.mac.pressed, ["1 selected", "Open"] * 2)
+
+    def test_if_the_window_goes_away_with_a_folder_nobody_knows_what_happened(self):
+        self.stand_in("Mine", "Stems")
+        self.button["does"] = lambda: self.mac.logic.update(AXWindows=[song()], AXFocusedUIElement={"AXRole": "AXLayoutArea"})
+        self.assertEqual(dialog.pick(self.windows, dialog.controls(self.windows), self.DEEP), "unknown")
+        self.assertEqual(self.mac.pressed, ["1 selected", "Open"])
 
     def test_no_answer_after_the_press_is_unknown(self):
         self.later = lambda: setattr(self.mac, "error", -25204)

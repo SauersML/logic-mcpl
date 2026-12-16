@@ -216,7 +216,8 @@ def answer(windows, order, greeters):
             return {"result": dialog.pick(windows, order["seen"], order["path"])}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
-        return {"error": f"{why}. Nothing was {'changed' if order['do'] == 'change' else 'pressed'}." if order["do"] in PRESSES else str(why)}
+        nothing = {"change": "Nothing was changed", "pick": "The file was not opened"}.get(order["do"], "Nothing was pressed")
+        return {"error": f"{why}. {nothing}." if order["do"] in PRESSES else str(why)}
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()
         return {"result": "unknown"} if order["do"] in PRESSES else {"error": "the helper program made a mistake"}
