@@ -157,6 +157,33 @@ test('it is still ours when the track has got another name from its sound', asyn
   await hangUp();
 });
 
+test('in a new song the empty first track goes, and what we have put on the others is still ours', async () => {
+  const { logic, ask, hangUp } = await start({});
+  logic.songs.show(undefined, null, '');
+  await logic.clock.pass(1000);
+  assert.match(await ask('logic_new_song', { name: 'Dawn', tempo: 88 }), /Logic has put "GM Device 1" into it/);
+  assert.match(await ask('logic_add_track'), /^Track 2 /);
+  const { name } = logic.tracks[1]!;
+  assert.match(await ask('logic_effect', { track: 2, name, effect: 'AutoFilter' }), /its only effect/);
+  assert.match(await ask('logic_remove_part', { track: 1, name: 'GM Device 1' }), /^Took back track 1 "GM Device 1"/);
+  assert.match(await ask('logic_sound', { track: 1, name, sound: 'Sculpture' }), /has "Sculpture" now, in place of "E-Piano"/, 'the sound that came with it may go, too');
+  assert.match(await ask('logic_effect', { ...GONE, track: 1, name }), /^Taken out of track 1 ".*": "AutoFilter", its only effect/);
+  await hangUp();
+});
+
+test('on a track of the person\'s it stays ours, whatever we add or take out above it', async () => {
+  const { logic, ask, hangUp } = await start();
+  await ask('logic_effect', { ...WALTZ, effect: 'AutoFilter' });
+  logic.select(logic.tracks[0]!);
+  assert.match(await ask('logic_add_track'), /^Track 2 /);
+  const { name } = logic.tracks[1]!;
+  assert.match(await ask('logic_effect', { ...GONE, track: 3 }), /^Taken out of track 3 "Waltz": "AutoFilter"/);
+  await ask('logic_effect', { ...WALTZ, track: 3, effect: 'AutoFilter' });
+  assert.match(await ask('logic_remove_part', { track: 2, name }), /^Took back track 2 /);
+  assert.match(await ask('logic_effect', GONE), /^Taken out of track 2 "Waltz": "AutoFilter"/);
+  await hangUp();
+});
+
 test('if anything speaks against taking it out, it stays, and what nobody has seen is unknown', async () => {
   const { logic, ask, hangUp } = await start();
   await ask('logic_effect', { ...WALTZ, effect: 'AutoFilter' });
