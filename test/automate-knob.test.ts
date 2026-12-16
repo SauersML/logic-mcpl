@@ -399,6 +399,7 @@ test('a straight line goes evenly in the lane, not in numbers', () => {
   const between = (what: 'volume' | 'pan') => onTheStrip(what, undefined as never, undefined as never).between;
   assert.deepEqual([between('pan')(-30, 31, 0.5), between('volume')(-12, -12, 0.3), between('volume')(-Infinity, -Infinity, 0.5)], [1, -12, -Infinity]);
   const half = between('volume')(-20, 0, 0.5);
-  assert.ok(half > -9 && half < -5, `${half} dB: higher than halfway in dB`);
+  assert.ok(half > -9.5 && half < -8.5, `${half} dB: higher than halfway in dB`);
+  assert.equal(between('volume')(-9, 0, 0.5), -5.2, 'halfway between the faders 8178 and 12443, where the scale is measured');
   assert.equal(between('volume')(0, -Infinity, 0.999), -Infinity);
 });

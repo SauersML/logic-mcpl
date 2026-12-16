@@ -117,10 +117,10 @@ test('a fader answers when it is let go, and the display says the level', async 
   await logic.clock.pass(100);
   assert.ok(!all.some((line) => line.startsWith('e1')));
   assert.equal(upper().slice(7, 14), 'Volume ');
-  assert.equal(lower().slice(7, 14), '-7.3dB ');
+  assert.equal(lower().slice(7, 14), '-9.0dB ');
   send(0x90, 0x69, 0);
   await logic.clock.pass(3000);
-  assert.equal(logic.tracks[1]?.volumeDb, -7.3);
+  assert.equal(logic.tracks[1]?.volumeDb, -9);
   assert.ok(Math.abs((faders[1] ?? 0) - 0x2000) < 100);
   assert.equal(upper().slice(7, 14), 'Bass   ');
 });
