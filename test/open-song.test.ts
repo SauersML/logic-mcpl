@@ -116,6 +116,43 @@ test('nothing is closed for a song that isn\'t there, or while somebody or Logic
   await hangUp();
 });
 
+const LACKS = (name: string) => `The plug-in named “${name}” isn’t available on your system. Choose another plug-in, or quit Logic Pro and install the plug-in.`;
+
+test('a song that needs plug-ins which aren\'t there opens all the same, and the answer names them', async () => {
+  const { open, ask, hangUp, logic, songs, inFront } = await studio();
+  songs.put('/Music/Logic/Waltz.logicx', { song: OLD });
+  songs.missing = [LACKS('Rusty Gate'), LACKS('Tin Roof'), LACKS('Rusty Gate')].join(' ');
+  assert.match(await open('Waltz'), /^"Waltz" is open[^]*\nLogic says that these plug-ins aren't on this Mac: "Rusty Gate", "Tin Roof"\. The song may sound different without them\.\n/);
+  assert.deepEqual([inFront(), songs.pressed], ['/Music/Logic/Waltz.logicx/', ['Continue']]);
+
+  songs.missing = `${LACKS('Rusty Gate')} “Keys” sends to a MIDI port named “Old Box” that isn’t there.`;
+  assert.match(await open('Night Bus'), /\nAs it opened, Logic said: ".*Rusty Gate.*Old Box.*"\n/);
+
+  // Saving from behind closes and opens it, and the list comes again.
+  songs.edited = true;
+  logic.behind = true;
+  songs.pressed.length = 0;
+  assert.match(await ask('logic_save', { name: 'Night Bus' }), /^Saved "Night Bus" [^]* closed with "Save" and opened again\./);
+  assert.deepEqual([inFront(), songs.pressed], [`${NIGHT_BUS}/`, ['Save', 'Continue']]);
+  await hangUp();
+});
+
+test('"Continue" is pressed only in that list, and only once', async () => {
+  const { open, hangUp, songs } = await studio();
+  songs.put('/Music/Logic/Waltz.logicx', { song: OLD });
+  songs.missing = 'This song was made by a newer Logic.';
+  assert.match(await open('Waltz'), /^Unknown: .* should open, and now Logic shows a window: "This song was made by a newer Logic\." We pressed nothing in it, and nothing else works/);
+  assert.deepEqual(songs.pressed, []);
+  await hangUp();
+
+  const stuck = await studio();
+  stuck.songs.put('/Music/Logic/Waltz.logicx', { song: OLD });
+  Object.assign(stuck.songs, { missing: LACKS('Tin Roof'), stubborn: 'Continue' });
+  assert.match(await stuck.open('Waltz'), /^Unknown: .* "Continue", its only button, was to be pressed once, and it is still there\. Nothing else works until it is gone\./);
+  assert.deepEqual(stuck.songs.pressed, ['Continue']);
+  await stuck.hangUp();
+});
+
 test('if the other song doesn\'t come, it says that the first one is closed', async () => {
   const { open, hangUp, songs, inFront } = await studio();
   songs.put('/Music/Logic/Waltz.logicx', { song: OLD });

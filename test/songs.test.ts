@@ -154,13 +154,13 @@ test('a song that may still be open is not called closed', async () => {
 
 test('a song or a MIDI file opens, and its file proves which one it is', async () => {
   const song = await studio(false);
-  assert.equal((await song.open(NIGHT_BUS)).project, `${NIGHT_BUS}/`);
+  assert.equal((await song.open(NIGHT_BUS)).now.project, `${NIGHT_BUS}/`);
 
   const { songs, open } = await studio(false);
   // One note, and nothing else.
   songs.put('/tmp/New.mid', { midi: Buffer.from('4d546864000000060000000103c04d54726b0000000d00903c5a8f00803c0000ff2f00', 'hex') });
   songs.busy = 'Opening…'; // a window that shows how far Logic is; its Cancel would break it off
-  assert.equal((await open('/tmp/New.mid')).title, 'Untitled.logicx - Tracks');
+  assert.equal((await open('/tmp/New.mid')).now.title, 'Untitled.logicx - Tracks');
   assert.deepEqual(songs.pressed, []);
 });
 

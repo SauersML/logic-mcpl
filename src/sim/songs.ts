@@ -47,11 +47,14 @@ export class SimSongs implements DialogUi, Shelf {
   /** Logic shows this instead of doing what it should: a question, or with `busy` a window that shows how far it is. */
   shows?: string;
   busy?: string;
+  /** What Logic says on the way that a song needs and this Mac doesn't have. */
+  missing?: string;
+  private goOn?: () => void;
   /** The pictures of its window that Logic puts into a song. None here unless a test has some. */
   picture?: Shelf['picture'];
   /** Every button that was pressed. */
   readonly pressed: string[] = [];
-  open?: 'question' | 'busy' | 'save';
+  open?: 'question' | 'busy' | 'save' | 'missing';
   private name = '';
 
   /** `inFront` is Logic's own, to be changed here. `changed`: another song is open now, or none; `fresh`: Logic has just made it. */
@@ -145,12 +148,17 @@ export class SimSongs implements DialogUi, Shelf {
     if (this.shows) return this.to('question', this.shows);
     if (this.busy) this.to('busy', this.busy);
     if (this.opensMs === Infinity) return;
-    this.clock.after(this.opensMs, () => {
+    const come = () => {
       this.to(undefined, null);
       const { song, midi } = this.files.get(path)!;
       if (midi) this.put(NEW, { song: readSong(midi) });
       this.show(song ?? this.files.get(NEW)!.song, midi ? NEW : path, undefined, midi !== undefined, this.kept.get(path));
       this.edited = midi !== undefined;
+    };
+    this.clock.after(this.opensMs, () => {
+      if (!this.missing) return come();
+      this.goOn = come;
+      this.to('missing', this.missing);
     });
   }
 
@@ -160,6 +168,7 @@ export class SimSongs implements DialogUi, Shelf {
     const button = (name: string, id?: string): Control => ({ kind: 'Button', name, ...(id && { id }), enabled: true });
     if (this.open === undefined) return undefined;
     if (this.open === 'busy') return [{ kind: 'StaticText', value: this.front.dialog! }, button('Cancel')];
+    if (this.open === 'missing') return [{ kind: 'Button', enabled: true }, button('Continue')]; // its messages stand in rows [measured], and those are no controls
     if (this.open === 'question') return [{ kind: 'StaticText', value: this.front.dialog! }, button('Don’t Save'), button('Cancel'), button('Save')];
     return [
       { kind: 'StaticText', value: 'Save As:' }, { kind: 'TextField', id: 'saveAsNameTextField', value: this.name, enabled: true },
@@ -185,6 +194,7 @@ export class SimSongs implements DialogUi, Shelf {
     const { open } = this;
     this.clock.after(300, () => {
       this.to(undefined, null);
+      if (open === 'missing') return void this.clock.after(1000, this.goOn!);
       if (name !== 'Save') return;
       if (open === 'question') {
         // What "Save" does in any other question, and with a song that has no name yet, nobody has seen.

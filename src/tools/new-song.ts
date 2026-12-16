@@ -179,7 +179,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     let now: Front;
     try {
       path = await shelf.lay(name, file);
-      now = await openFile(stage, path, seen, cancelled);
+      ({ now } = await openFile(stage, path, seen, cancelled));
     } catch (error) {
       const { message } = error as Error;
       if (!closed) throw error;

@@ -21,6 +21,10 @@ const LOGIC = {
   cancel: 'Cancel',
   /** The answer that saves the song and closes it. Behind another program, too [measured]. */
   keep: 'Save',
+  /** The only button that has a name in Logic's list of what a song needs and this Mac doesn't have, and how that list speaks of plug-ins and MIDI ports [measured]. */
+  goOn: 'Continue',
+  lacks: /isn.t available on your system|sends to a MIDI port named/i,
+  plugIn: /The plug-in named [“"](.+?)[”"] isn.t available/gi,
   /** How the question about an unsaved song begins [measured, and in Logic's own files]. */
   unsaved: /^Do you want to save /,
   /**
@@ -221,7 +225,7 @@ export async function saveByClosing(stage: Stage, seen: Front, cancelled: AbortS
   return { path, before: before.written, written: last, asked: pressed };
 }
 
-/** Opens a song that we have just closed. `so`: what is true whatever comes of it. */
+/** Opens a song that we have just closed. `so`: what is true whatever comes of it. What Logic misses in it is no news: it was open a moment ago. */
 async function openAgain(stage: Stage, path: string, seen: Front, so: string): Promise<void> {
   await openFile(stage, path, seen).catch(({ message }: Error) => {
     throw new Error(/^Unknown: /.test(message) ? `${message} Before that: ${so}.` : `Only in part: ${so}, but it isn't open again: ${reasonOf(message)}. logic_open_song opens it.`);
@@ -298,12 +302,23 @@ export async function makeWay(stage: Stage, seen: Front, ours: OurSongs, cancell
   });
 }
 
+/** Where "Continue" is, if Logic only lists what the song needs and this Mac doesn't have. Then nobody has a choice, and the song comes once it is pressed. */
+const goesOn = (front: Front, asks: Control[]) => (LOGIC.lacks.test(front.dialog!) && asks.filter(isButton).length === 1 ? theButton(asks, LOGIC.goOn) : undefined);
+
+/** What such lists said, for an answer. */
+const missingIn = (lists: string[]) => lists.map((text) => {
+  const names = new Set([...text.matchAll(LOGIC.plugIn)].map(([, name]) => quoted(name!, 60)));
+  if (!names.size || /MIDI port/i.test(text)) return `As it opened, Logic said: ${quoted(text, 600)}`;
+  return `Logic says that ${names.size === 1 ? "this plug-in isn't" : "these plug-ins aren't"} on this Mac: ${[...names].join(', ')}. The song may sound different without ${names.size === 1 ? 'it' : 'them'}.`;
+}).join('\n');
+
 /**
  * Opens a song, or lets Logic make a new one of a MIDI file. Only while none
  * is open: then Logic asks nothing [measured]. Returns what is in front once it is that song for
  * certain: by its file, or, for a MIDI file, because its own is younger.
+ * `missing` is what Logic said that it misses in the song, or empty.
  */
-export async function openFile({ ui, clock, disk }: Stage, path: string, seen: Front, cancelled?: AbortSignal): Promise<Front> {
+export async function openFile({ ui, clock, disk }: Stage, path: string, seen: Front, cancelled?: AbortSignal): Promise<{ now: Front; missing: string }> {
   if (!ui.open) throw new Error("Files can't be opened in Logic from here yet. Nothing was done.");
   if (songIn(seen) !== null) throw new Error(`A file is opened only while no song is open, and ${seen.title ? `${quoted(seen.title, 100)} is in front` : "that can't be seen"}. Nothing was done.`);
   const file = await disk.times(path);
@@ -313,13 +328,25 @@ export async function openFile({ ui, clock, disk }: Stage, path: string, seen: F
   const isIt = async (project: string) => (/\.logicx$/i.test(plain(path)) ? plain(project) === plain(path) : ((await disk.times(project))?.born ?? 0) >= file.born);
   let last: Front = {};
   let asks: Control[] | undefined;
-  const now = await until(clock, OPENS_MS, cancelled, async () => {
-    last = await ui.front();
-    asks = await question(ui, last);
-    return asks || (songIn(last) && last.project && await isIt(plain(last.project))) ? last : undefined;
-  });
-  if (now && !asks) return now;
-  if (last.dialog) throw new Error(`Unknown: ${quoted(path, 300)} should open, and now Logic shows a window: ${quoted(last.dialog, 300)} We pressed nothing in it, and nothing else works until it is gone. The person has to look.`);
+  const lists: string[] = [];
+  let now: Front | undefined;
+  for (let before = -1; before < lists.length;) { // after each list the song has its whole time again
+    before = lists.length;
+    now = await until(clock, OPENS_MS, cancelled, async () => {
+      last = await ui.front();
+      asks = await question(ui, last);
+      const which = asks && goesOn(last, asks);
+      if (which === undefined) return asks || (songIn(last) && last.project && await isIt(plain(last.project))) ? last : undefined;
+      if (lists.includes(last.dialog!)) return undefined; // it had its press, and may take a moment to go
+      lists.push(last.dialog!);
+      await ui.dialog!.press(asks!, which).catch(() => {});
+      return last;
+    });
+  }
+  if (now && !asks) return { now, missing: missingIn(lists) };
+  if (last.dialog) {
+    throw new Error(`Unknown: ${quoted(path, 300)} should open, and now Logic shows a window: ${quoted(last.dialog, 300)} ${lists.includes(last.dialog) ? `"${LOGIC.goOn}", its only button, was to be pressed once, and it is still there. Nothing` : 'We pressed nothing in it, and nothing'} else works until it is gone. The person has to look.`);
+  }
   const other = songIn(last);
   if (other) throw new Error(`Unknown: ${quoted(other, 100)} is open now, and that isn't what we opened. We left it alone. Ask the person.`);
   throw new Error(`Unknown: Logic was asked once to open ${quoted(path, 300)}, and nothing has come. It still may. Look with logic_session before you try again.`);

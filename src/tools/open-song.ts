@@ -41,7 +41,7 @@ export function openSongTool({ ui, clock }: { ui: UiWire; clock: Clock }, sessio
   return {
     name: 'logic_open_song',
     description: 'Open a song that is there already: one of your own that you go on with, or one that the person has asked for. '
-      + 'The open song is closed first, and only if it has nothing unsaved, or else nothing happens. Logic must be stopped.',
+      + 'The open song is closed first, and only if it has nothing unsaved, or else nothing happens. Logic must be stopped. If the song needs plug-ins that this Mac doesn\'t have, the answer names them.',
     effect: 'edits',
     busy: 'A song is being opened',
     checksItself: true,
@@ -68,7 +68,7 @@ export function openSongTool({ ui, clock }: { ui: UiWire; clock: Clock }, sessio
         closed = ` ${quoted(old, 100)} ${same ? 'was closed first' : 'is closed'}. It had nothing unsaved.`;
       }
       forget();
-      await openFile(stage, path, seen, cancelled).catch(({ message }: Error) => {
+      const { missing } = await openFile(stage, path, seen, cancelled).catch(({ message }: Error): never => {
         if (!closed) throw new Error(message);
         throw new Error(/^Unknown: /.test(message) ? `${message}${closed}` : `Only in part:${closed} But ${called} isn't open: ${reasonOf(message)}.`);
       });
@@ -82,6 +82,7 @@ export function openSongTool({ ui, clock }: { ui: UiWire; clock: Clock }, sessio
       return [
         `${called} is open${file.written ? `, as it was saved ${duration(Math.max(0, shelf.now() - file.written))} ago` : ''}${frame && `: ${frame}`}.${closed}`,
         list ? `Logic shows ${list.tracks.length === 1 ? 'one track' : `${list.tracks.length} tracks`} in it${list.more ? ', and there may be more below' : ''}.` : "Its tracks couldn't be read yet; logic_session shows them.",
+        ...(missing ? [missing] : []),
         ...(line === false ? ['No line in it is known here as one of yours. So logic_automate draws nothing where something moves already, also if you have drawn that before this server started.'] : []),
         ...(track === false ? ['None of its tracks is known here as one of yours, so logic_remove_part takes none of them away.'] : []),
       ].join('\n');
