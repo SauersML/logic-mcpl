@@ -10,6 +10,7 @@ import type { PatinaSong } from '../patina-folder.js';
 import type { Tool } from '../server.js';
 import { Unsaved, closeSong, neverSaved, openFile, songIn, until } from '../songs.js';
 import type { OurSongs, SongDisk } from '../songs.js';
+import type { TimeLine } from '../timeline.js';
 import { quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, UiWire } from '../wires.js';
 import { notNow } from './add-track.js';
@@ -51,6 +52,8 @@ export interface Shelf extends SongDisk {
   midi(path: string): Promise<Uint8Array>;
   /** Reads the song at this path, and looks for these markers. Undefined until all of it is there. */
   read(path: string, markers: string[]): Promise<Saved | undefined>;
+  /** The tempos, time signatures and markers of the song at this path, as it was last saved. Rejects, saying why, if they can't be read at all. */
+  timeLine?(path: string): Promise<TimeLine>;
   /** The song in a folder that Patina has written. Rejects, saying why, if it isn't whole. */
   patina?(folder: string): Promise<PatinaSong>;
 }

@@ -7,6 +7,8 @@ import { together } from './together.js';
 const region = (track: number, name: string, start: number, end: number): Region => ({ name, track, start: start === 1 ? '1 bar' : `${start} bars`, end: `${end} bars` });
 const WALTZ = [region(1, 'steel', 1, 46), region(2, 'nylon', 5, 13), region(2, 'nylon', 13, 46), region(3, 'cello', 17, 46)];
 
+const THREE = "tempo changes, time signatures and markers. They stand in the song's file, and";
+
 /** An agent and a simulated Logic with these regions. */
 async function studio(regions: () => Region[]) {
   return together('mcpl', { tracks: ['steel', 'nylon', 'cello'], tempo: 78 }, undefined, (logic) => { logic.wires.ui!.regions = async (_, number) => regions().filter(({ track }) => number === undefined || track === number); });
@@ -21,7 +23,29 @@ test('the whole song is a map', async () => {
     '3 "cello"  ................[============================',
     '',
     'One sign is a bar. A region begins at "[". What is scrolled out of Logic\'s window may be missing.',
+    '',
+    `Not known: ${THREE} this song has never been saved under a name of its own.`,
   ].join('\n'));
+  await hangUp();
+});
+
+test('a new song shows where it slows down, and says that this is from its file', async () => {
+  const { ask, hangUp, logic } = await together('mcpl', { tracks: ['Keys'] });
+  const last = async () => (await ask('logic_look')).split('\n\n').at(-1)!.replace(/saved \d+ s ago/, 'saved N s ago');
+  await ask('logic_new_song', { name: 'Quiet Waltz', tempo: 88, time: '3/4', tempoChanges: [{ bar: 15, tempo: 86 }, { bar: 17, tempo: 62 }], markers: [{ bar: 1, name: 'A' }, { bar: 17, name: 'Last chord' }] });
+  assert.equal(await last(), [
+    'Tempo: 88 bpm, bar 15 86, bar 17 62.',
+    'Time signature: 3/4.',
+    'Markers: bar 1 "A", bar 17 "Last chord".',
+    "These three are from the song's file, saved N s ago. What was changed since then isn't in them.",
+  ].join('\n'));
+  assert.doesNotMatch(await ask('logic_look', { track: 1 }), /Tempo|Markers/);
+  const { songs } = logic, { timeLine, times } = songs;
+  songs.timeLine = async () => { throw new Error("it has several alternatives, and its file doesn't tell which one is open."); };
+  assert.equal(await last(), `Not known: ${THREE} it has several alternatives, and its file doesn't tell which one is open.`);
+  Object.assign(songs, { timeLine, times: async () => ({ born: 0, written: 0 }) });
+  assert.equal(await last(), `Not known: ${THREE} nobody can tell when that was saved.`);
+  songs.times = times;
   await hangUp();
 });
 
@@ -42,7 +66,7 @@ test('regions that cannot be seen are never called none', async () => {
   assert.match(await ask('logic_look', { track: 1 }), /not looked at: sound, effects, regions \(someone began to type\), notes, lines$/);
   logic.wires.ui!.regions = async () => [];
   assert.match(await ask('logic_look', { track: 1 }), /regions: none\n/);
-  assert.match(await ask('logic_look'), /\n\nNo regions in sight\. What is scrolled out of Logic's window may be missing\.$/);
+  assert.match(await ask('logic_look'), /\n\nNo regions in sight\. What is scrolled out of Logic's window may be missing\.\n\nNot known: tempo changes/);
   await hangUp();
 });
 

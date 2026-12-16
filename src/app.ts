@@ -157,7 +157,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     transportTool(desk, list, session), addTrackTool(wires, saw, mixer), writePartTool(wires, desk, session, saw, timed, mixer),
     findTool(texts, server, sounds),
   );
-  if (wires.ui?.regions) server.add(lookTool(wires.ui, session, lookAt, look));
+  if (wires.ui?.regions) server.add(lookTool(wires.ui, session, lookAt, look, songs.shelf));
   const left = new AbortController();
   if (wires.ui?.dialog) {
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
