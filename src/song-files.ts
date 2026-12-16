@@ -52,6 +52,10 @@ export interface Line { of: string; knob: number; points: number; print: string 
 
 export interface SavedSong { savedBy: string; tracks: SavedTrack[]; others: SavedTrack[]; unknown: string[] }
 export interface Difference { track?: number | null; called?: string; what: string; was: unknown; now: unknown }
+/** What to change on one track of a copy. `called` is its name, as a check. null is silence. */
+export interface Change { set: 'fader' | 'pan' | 'mute' | 'name'; track: number; called: string; to: number | boolean | string | null }
+/** `also`: other tracks that play the same channel. `automated`: a line moves it when the song plays. */
+export interface Changed extends Change { was: Change['to']; now: Change['to']; also?: number[]; automated?: true }
 export interface Copied { copy: string; savedBy: string; tracks: number; canChange: boolean }
 
 /** All reject with a reason in words. */
@@ -59,6 +63,8 @@ export interface SongFiles {
   read(song: string): Promise<SavedSong>;
   /** Beside the song. The song itself is only read, and nothing that is there is written over. */
   copy(song: string, name?: string): Promise<Copied>;
+  /** All of these or none, and only in a copy that copy() has made and nobody has saved since. */
+  change(song: string, changes: Change[]): Promise<{ changed: Changed[] }>;
   compare(song: string, other: string): Promise<{ differs: Difference[]; unknown: string[] }>;
 }
 

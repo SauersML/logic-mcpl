@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Copied, SavedSong, SongFiles } from '../song-files.js';
+import type { Changed, Copied, SavedSong, SongFiles } from '../song-files.js';
 import { BARE } from './wires.js';
 
 /** Guess. Reading takes a tenth of a second, and a copy on another disk as long as that disk needs. */
@@ -11,7 +11,14 @@ const LONGEST_MS = 120_000;
 
 /** `keep`: where the list of our own copies is, and how each was before a change. */
 export function songFiles(keep = join(homedir(), 'Library/Application Support/logic-mcpl/song copies')): SongFiles {
+  /** One change after the other: each begins with the file as the last one left it. */
+  let last: Promise<unknown> = Promise.resolve();
   return {
+    change: (song, changes) => {
+      const done = last.then(() => ask<{ changed: Changed[] }>({ do: 'change', song, keep, changes }));
+      last = done.catch(() => {});
+      return done;
+    },
     read: (song) => ask<SavedSong>({ do: 'read', song }),
     copy: (song, name) => ask<Copied>({ do: 'copy', song, keep, ...(name !== undefined && { name }) }),
     compare: (song, other) => ask({ do: 'compare', song, with: other }),
@@ -30,13 +37,15 @@ function ask<T>(job: { do: string; song: string } & Record<string, unknown>): Pr
     });
     program.once('close', (code, signal) => {
       clearTimeout(late);
-      let answer: T & { refused?: string };
+      let answer: T & { refused?: string; unknown?: unknown };
       try {
         answer = JSON.parse(Buffer.concat(said).toString('utf8')) as typeof answer;
       } catch {
-        return reject(new Error(`The program that reads songs ended without an answer (${signal ?? `code ${code}`})${job.do === 'copy' ? '. Whether there is a copy now is unknown' : ''}`));
+        const ended = `the program that reads songs ended without an answer (${signal ?? `code ${code}`})`;
+        return reject(new Error(job.do === 'copy' ? `Unknown: ${ended}. There may be a copy now` : job.do === 'change' ? `Unknown: ${ended}. The copy may be changed; logic_read_song shows it` : ended));
       }
       if (answer.refused !== undefined) reject(new Error(answer.refused));
+      else if (typeof answer.unknown === 'string') reject(new Error(`Unknown: ${answer.unknown}`)); // for a song that was read it is a list
       else resolve(answer);
     });
     program.stdin.on('error', () => {}); // it has ended, and `close` says so

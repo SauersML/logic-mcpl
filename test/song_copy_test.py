@@ -94,6 +94,11 @@ class Changing(OnDisk):
         self.assertEqual((t[1]["name"], t[1]["muted"], t[1]["faderDb"], t[2]["pan"], t[3]["faderDb"]), ("Tiefer Baß", False, 5.98, -64, None))
         self.assertEqual([r["notes"] for r in t[1]["regions"]], [[[0, 36, 110, 1920]]])
 
+    def test_a_line_that_moves_the_fader_is_told(self):
+        song = self.copied()
+        said = self.change(song, {"set": "fader", "track": 1, "to": 0}, {"set": "fader", "track": 2, "to": 0}, {"set": "mute", "track": 2, "to": False})["changed"]
+        self.assertEqual([one.get("automated") for one in said], [None, True, None])
+
     def test_a_name_of_any_length_moves_nothing(self):
         song = self.copied()
         for name in ("B", "Ba", "A much longer name than before"):

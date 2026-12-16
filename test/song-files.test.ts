@@ -13,6 +13,8 @@ import { serve } from '../src/app.js';
 import { shelf } from '../src/mac/shelf.js';
 import { songFiles } from '../src/mac/song-files.js';
 import { exactly } from '../src/timeline.js';
+import { NEW_NAME, alsoInCopy, trackChanges } from '../src/tools/in-copy.js';
+import type { Front } from '../src/wires.js';
 
 const BUILDER = fileURLToPath(new URL('./paper_song.py', import.meta.url));
 
@@ -25,12 +27,13 @@ async function desk(t: TestContext) {
     assert.equal(status, 0, stderr);
   };
   const [up, down] = [new PassThrough(), new PassThrough()];
-  const served = serve(McplConnection.fromStreams(up, down), { problem: 'There are no ports.' }, { songs: { folder, shelf, files: songFiles(keep) } });
+  const files = songFiles(keep);
+  const served = serve(McplConnection.fromStreams(up, down), { problem: 'There are no ports.' }, { songs: { folder, shelf, files } });
   const host = McplConnection.fromStreams(down, up);
   const { instructions } = await host.sendRequest('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '0' } }) as { instructions: string };
   const ask = async (name: string, args: object) => ((await host.sendRequest('tools/call', { name, arguments: args })) as { content: { text: string }[] }).content[0]!.text;
   t.after(async () => { host.close(); await served; });
-  return { ask, lay, folder, keep, instructions };
+  return { ask, lay, folder, keep, files, instructions };
 }
 
 test('a saved song is read without Logic: all of it, one track, and its notes', async (t) => {
@@ -68,6 +71,38 @@ test('a copy is made beside the song, and what differs is told', async (t) => {
 
   lay({ title: 'New', version: 2514 });
   assert.match(await ask('logic_copy', { song: 'New' }), /It can't be changed without Logic, because Logic 13 has saved it, and nobody has seen that work yet\.$/);
+});
+
+test('logic_set_track changes a closed copy, and only what was asked for', async (t) => {
+  const { ask, lay, folder, files } = await desk(t);
+  lay({ title: 'Night Bus' });
+  await ask('logic_copy', { song: 'Night Bus', name: 'Try' });
+  let front: { project?: string } | Error = { project: join(folder, 'Night Bus.logicx') };
+  const inLogic: unknown[] = [];
+  const base = { name: 'logic_set_track', description: 'Set it.', effect: 'edits' as const, args: { track: { type: 'integer' as const } }, run: (args: unknown) => { inLogic.push(args); return 'in Logic'; } };
+  const tool = alsoInCopy(base, { folder, files, ui: { front: async () => { if (front instanceof Error) throw front; return front as Front; } } }, trackChanges, NEW_NAME);
+  const set = async (args: object) => tool.run(args, new AbortController().signal);
+
+  assert.equal(await set({ track: 1, name: 'Keys', volumeDb: -4 }), 'in Logic');
+  assert.deepEqual([inLogic, tool.duringTake!({}), tool.duringTake!({ song: 'Try' })], [[{ track: 1, name: 'Keys', volumeDb: -4 }], false, true]);
+
+  assert.equal(await set({ song: 'Try', track: 1, name: 'Keys', volumeDb: -4, pan: 0, mute: true, newName: 'Piano' }),
+    'In "Try": track 1 "Keys": volume -4.0 dB (was -0.9 dB), pan C (was L10), muted (was not muted), called "Piano" (was "Keys"). Nothing else in its file is different.');
+  assert.match(await set({ song: 'Try', track: 2, name: 'Bass', volumeDb: 0, mute: true }), /volume 0\.0 dB \(was -4\.4 dB\), muted already\. Its volume is automated: when the song plays, that counts, /);
+  assert.match(await ask('logic_compare', { song: 'Night Bus', with: 'Try' }), /^5 things differ /);
+
+  const before = await ask('logic_read_song', { song: 'Try' });
+  await assert.rejects(set({ song: 'Try', track: 1, name: 'Keys', pan: 3 }), /^Error: Track 1 is called 'Piano', not 'Keys'\. Nothing was changed\.$/);
+  await assert.rejects(set({ song: 'Night Bus', track: 1, name: 'Keys', pan: 3 }), /isn't a copy that was made here.* Nothing was changed\.$/);
+  await assert.rejects(set({ song: 'Try', track: 1, name: 'Piano', solo: true }), /can be selected or soloed/);
+  await assert.rejects(set({ song: 'Try', track: 1, name: 'Piano' }), /Give at least one of/);
+  front = { project: `${join(folder, 'Try.logicx')}/` };
+  await assert.rejects(set({ song: 'Try', track: 1, name: 'Piano', pan: 3 }), /"Try" is open in Logic, .* Nothing was changed\.$/);
+  front = new Error("Someone is typing in Logic");
+  await assert.rejects(set({ song: 'Try', track: 1, name: 'Piano', pan: 3 }), /Whether "Try" is open in Logic can't be seen: Someone is typing in Logic\. Nothing/);
+  assert.equal((await ask('logic_read_song', { song: 'Try' })).replace(/ \d+ s ago/, ''), before.replace(/ \d+ s ago/, ''));
+  front = new Error("Logic Pro isn't running");
+  assert.match(await set({ song: 'Try', track: 1, name: 'Piano', pan: 3 }) as string, /pan R3 \(was C\)/);
 });
 
 test('bars are counted through every change of the time signature', async (t) => {

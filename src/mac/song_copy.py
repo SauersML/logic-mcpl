@@ -22,6 +22,10 @@ from windows import Refused, Unread
 LIST = "copies.jsonl"
 
 
+class Unsure(Exception):
+    """Something was written, and it isn't known what is there now."""
+
+
 # Songs on the disk
 
 def inside(song):
@@ -108,6 +112,7 @@ def change(song, keep, changes, writes=song_file.WRITES):
     if wrong:
         raise Refused(f"The change didn't come out as it should: {wrong}")
     fits(folder, len(file.tracks()))
+    beside(done, song_reader.Reading(new))
     if new == old:
         return {"song": str(song), "changed": done, "bytes": 0}
     before = Path(keep) / "before" / f"{fingerprint(old)}.ProjectData"
@@ -120,10 +125,24 @@ def change(song, keep, changes, writes=song_file.WRITES):
     if fingerprint(goal.read_bytes()) != fingerprint(old):
         raise Refused(f"{song.name} was saved by somebody just now. It stays as it is. {str(fresh)!r} is left over")
     os.replace(fresh, goal)
-    if goal.read_bytes() != new:
-        raise Refused(f"The disk doesn't give back what was written. How the song was before is in {str(before)!r}")
+    try:
+        right = goal.read_bytes() == new
+    except OSError:
+        right = False
+    if not right:
+        raise Unsure(f"the disk doesn't give back what was written. How the song was before is in {str(before)!r}")
     same = len(old) == len(new)
     return {"song": str(song), "changed": done, "before": str(before), **({"bytes": sum(a != b for a, b in zip(old, new))} if same else {})}
+
+
+def beside(done, reading):
+    """What whoever asked for these changes should know: other tracks with the same channel, and lines that move what was set."""
+    tracks = reading.song()["tracks"]
+    for one in done:
+        mine = tracks[one["track"] - 1]
+        also = [t["track"] for t in tracks if t["channel"] == mine["channel"] and t is not mine]
+        moves = {(line["of"], line["knob"]) for line in mine.get("lines", [])}
+        one.update({"also": also} if also else {}, **({"automated": True} if one["set"] == "fader" and ("volume", 7) in moves or one["set"] == "pan" and ("strip", 10) in moves else {}))  # that 10 is pan, as in MIDI, is a [guess]
 
 
 def put(path, data):
@@ -180,6 +199,8 @@ if __name__ == "__main__":
         answer = run(json.loads(sys.stdin.readline()))
     except (Refused, Unread) as error:
         answer = {"refused": str(error)}
+    except Unsure as error:
+        answer = {"unknown": str(error)}
     except OSError as error:
         answer = {"refused": f"{error.filename or 'A file'}: {error.strerror}"}
     print(json.dumps(answer, ensure_ascii=False))

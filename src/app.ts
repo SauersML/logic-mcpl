@@ -42,6 +42,7 @@ import { canAddEffects, effectTool } from './tools/effect.js';
 import { findTool } from './tools/find.js';
 import { canImportAudio, importAudioTool } from './tools/import-audio.js';
 import type { Listen } from './tools/import-audio.js';
+import { NEW_NAME, alsoInCopy, trackChanges } from './tools/in-copy.js';
 import { listenTool } from './tools/listen.js';
 import { canSetLocators, locatorsTool } from './tools/locators.js';
 import { lookTool } from './tools/look.js';
@@ -248,9 +249,10 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
     state.heard('surface', { transport: seen }, { ours });
   });
   if (stopStray) stopStrays({ desk, clock, person: ui?.person, busy: () => server.isBusy, tell: (text) => news.tell({ text, tags: ['logic:transport'], level: 'quiet' }) });
-  server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
+  const setTrack = setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
     (number) => session().tracks.find((track) => track.number === number) ?? {},
-    rename));
+    rename);
+  server.add(songs.files ? alsoInCopy(setTrack, { folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, ui: wires.ui }, trackChanges, NEW_NAME) : setTrack);
   if (canRemove(wires.ui)) server.add(removePartTool(wires.ui, clock, desk, mixer, tracks, saw));
   if (hasStrip(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw, rename));
