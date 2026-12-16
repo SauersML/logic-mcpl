@@ -112,7 +112,7 @@ function theOne(tracks: Track[], { number, name }: { number: number; name: strin
   if (track.name !== name) throw new Error(`Track ${number} is called ${quoted(track.name ?? '?', 60)}, not ${quoted(name, 60)}. Nothing was done.`);
   if (selected.length !== 1 || selected[0] !== track) {
     throw new Error(`A sound goes to the selected track, and ${selected.length ? `track ${selected.map((one) => one.number).join(', ')} is selected` : 'none is'}, not only track ${number}. `
-      + `Nothing was done. ${server.has('logic_select') ? 'logic_select can select it' : 'No tool here can select a track yet: ask the person to click on it'}.`);
+      + `Nothing was done. ${server.has('logic_set_track') ? 'logic_set_track selects it, with select: true' : 'No tool here can select a track: ask the person to click on it'}.`);
   }
   return track;
 }

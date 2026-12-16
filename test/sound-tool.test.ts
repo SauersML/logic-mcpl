@@ -113,8 +113,8 @@ test('it never says "has" when it might not be so', async () => {
 
 test('how to select a track is said by what this server offers', async () => {
   const said = async (tools: string[]) => (await studio(undefined, undefined, { selected: 1, tools })).says();
-  assert.match(await said([]), /No tool here can select a track yet: ask the person to click on it\.$/);
-  assert.match(await said(['logic_select']), /logic_select can select it\.$/);
+  assert.match(await said([]), /No tool here can select a track: ask the person to click on it\.$/);
+  assert.match(await said(['logic_set_track']), /logic_set_track selects it, with select: true\.$/);
 });
 
 const PORCH = ['Deluxe Classic', 'Nylon Plucked Bass', 'Realistic Vibraphones', 'Plucked Nylon Guitar', 'Smooth and Gentle', 'Delicate Bells', 'Deluxe Classic', 'Inst 8'];

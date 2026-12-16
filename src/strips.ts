@@ -82,6 +82,18 @@ export function allInView({ tracks, shut = [] }: { tracks: Track[]; shut?: numbe
   return last <= STRIPS && !shut.includes(last) && tracks.some((track) => track.selected);
 }
 
+/**
+ * The one strip that could be this track and no other in the list, or -1. This is no proof: a track that the list doesn't
+ * have can look the same. So it is only for what does no harm and can be checked afterwards.
+ */
+export function likelyStrip(strips: SeenStrip[], tracks: Track[], number: number): number {
+  const found = strips.flatMap((strip, i) => {
+    const could = tracks.filter((track) => couldBe(strip, track));
+    return could.length === 1 && could[0]!.number === number ? [i] : [];
+  });
+  return found.length === 1 ? found[0]! : -1;
+}
+
 function findPins(strips: SeenStrip[], tracks: Track[], whole: boolean): Pin[] {
   // Nothing comes before track 1. If the desk stands at another bank, the count disagrees.
   const pins: Pin[] = [{ strip: -1, number: 0 }];
