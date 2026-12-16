@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import type { Clock, MidiWire, Wires } from '../wires.js';
+import type { Clock, Front, MidiWire, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -16,7 +16,10 @@ const BARE = ['-E', '-s', '-S', '-B'];
 /** setTimeout takes no more. */
 const LONGEST_MS = 2 ** 31 - 1;
 
-type FromHelper = { ready: true } | { failed: string } | { from: 'surface' | 'keys'; bytes: string; at: number };
+type FromHelper = { ready: true; windows: boolean } | { failed: string } | { from: 'surface' | 'keys'; bytes: string; at: number }
+  | { id: number; result: unknown } | { id: number; error: string };
+/** What the caller of front() or menu() waits for. `lost`: the helper went before it answered. */
+interface Asked { answer(result: unknown): void; refuse(why: string): void; lost(why: string): void }
 
 /**
  * The real wires, or a sentence about why there are none. `LOGIC_MCPL_HELPER`
@@ -43,6 +46,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
   let failed: string | undefined;
   let gone: string | undefined;
   let closing = false;
+  const asked = new Map<number, Asked>();
+  let asks = 0;
 
   const ended = new Promise<void>((resolve) => {
     program.once('error', (error: NodeJS.ErrnoException) => {
@@ -56,7 +61,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
   });
   program.stdin.on('error', () => {}); // it has ended, and `ended` says so
 
-  await new Promise<void>((resolve, reject) => {
+  const canLook = await new Promise<boolean>((resolve, reject) => {
     const late = setTimeout(() => {
       failed = `The helper program didn't get ready within ${START_MS / 1000} s.`;
       program.kill('SIGKILL');
@@ -73,31 +78,63 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
         return console.error(`logic-mcpl: the helper program said something strange: ${line.slice(0, 200)}`);
       }
       if ('from' in told) return heard[told.from].take(Buffer.from(told.bytes, 'hex'), told.at);
+      if ('id' in told) {
+        const waiting = asked.get(told.id);
+        asked.delete(told.id);
+        if ('error' in told) waiting?.refuse(told.error);
+        else waiting?.answer(told.result);
+        return;
+      }
       if ('failed' in told) failed = told.failed;
       else {
         clearTimeout(late);
-        resolve();
+        resolve(told.windows);
       }
     });
   });
 
   void ended.then(() => {
+    for (const waiting of asked.values()) waiting.lost(failed ?? '');
+    asked.clear();
     if (closing) return;
     gone = `Logic can't be reached any more. ${failed} Nothing can be seen or pressed until logic-mcpl is started again.`;
     for (const listener of listeners) listener(gone);
   });
 
+  const check = () => {
+    if (gone) throw new Error(gone);
+    if (closing) throw new Error('The wires to Logic are closed.');
+  };
+  const tell = (what: object) => program.stdin.write(`${JSON.stringify(what)}\n`);
   const port = (name: 'surface' | 'keys'): MidiWire => ({
     send(message, at) {
-      if (gone) throw new Error(gone);
-      if (closing) throw new Error('The wires to Logic are closed.');
-      program.stdin.write(`${JSON.stringify({ to: name, bytes: Buffer.from(message).toString('hex'), at })}\n`);
+      check();
+      tell({ to: name, bytes: Buffer.from(message).toString('hex'), at });
     },
     onMessage: (listener) => heard[name].listen(listener),
   });
+  /** There is no time limit here: the helper has its own, and a press that we gave up on could still happen. */
+  const ask = async <T>(order: object, ifLost?: T): Promise<T> => {
+    check();
+    return new Promise<T>((resolve, reject) => {
+      const refuse = (why: string) => reject(new Error(why));
+      asked.set(++asks, {
+        answer: (result) => resolve(result as T),
+        refuse,
+        lost: (why) => (ifLost === undefined ? refuse(why) : resolve(ifLost)),
+      });
+      tell({ id: asks, ...order });
+    });
+  };
+  const ui: UiWire = {
+    front: () => ask<Front>({ do: 'front' }),
+    menu: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'menu', path, seen }, 'unknown'),
+    tracks: async () => { throw new Error("reading the track headers of the real Logic isn't built yet"); },
+  };
   return {
     surface: port('surface'),
     keys: port('keys'),
+    ...(canLook && { ui }),
     clock,
     onGone: (listener) => void listeners.push(listener),
     async close() {
