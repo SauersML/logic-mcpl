@@ -20,7 +20,7 @@ One JSON object on each line.
           {"id": 13, "do": "views", "seen": {what front answered}}
           {"id": 19, "do": "drag", "seen": {what front answered}}
           {"id": 12, "do": "roll", "seen": {what front answered}}
-          {"id": 16, "do": "events", "seen": {what front answered}}
+          {"id": 16, "do": "events", "seen": {what front answered}, "piece": {"from": 0, "most": 100}}; without a piece, all rows
           {"id": 17, "do": "tab", "name": "Event", "seen": {what front answered}}
           {"id": 18, "do": "choose", "region": {one that regions answered}, "seen": {what front answered}}
           {"id": 11, "do": "pane", "name": "Mixer", "shown": true, "seen": {what front answered}}
@@ -230,8 +230,10 @@ def answer(windows, order, greeters):
             return {"result": windows.front()}
         if order["do"] == "tracks":
             return {"result": windows.tracks(order["seen"], order.get("behind", False))}
-        if order["do"] in ("tempo", "peaks", "photo", "panes", "views", "drag", "roll", "events"):
+        if order["do"] in ("tempo", "peaks", "photo", "panes", "views", "drag", "roll"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
+        if order["do"] == "events":
+            return {"result": windows.events(order["seen"], order.get("piece"))}
         if order["do"] == "regions":
             return {"result": windows.regions(order["seen"], order.get("track"))}
         if order["do"] == "controls":

@@ -47,6 +47,18 @@ test('a part that was brought in is four steps for Undo, and the last one goes f
   await hangUp();
 });
 
+test('one Undo Paste brings back what a part on top has cut away', async () => {
+  const { logic, write, has, lies, hangUp } = await studio();
+  const ui = logic.wires.ui!, { menu } = ui;
+  ui.menu = (path, seen) => { if (path.at(-1) === 'Paste') logic.drag = 'No Overlap'; return menu(path, seen); }; // beforehand it would be refused
+  assert.match(await write('3 | C3 E3 G3 . |', { onTop: true }), /^Logic has changed what was there before: "Melody", bars 1-4\. .* Edit > Undo in Logic takes them back\./);
+  assert.deepEqual(lies(), ['Melody 1-2 on Piano', 'Piano 3-3 on Piano']);
+  assert.equal(await undo(logic), 'Undo Paste');
+  assert.deepEqual([lies(), has()], [['Melody 1-4 on Piano'], 'Strings 0, Piano 4']);
+  assert.deepEqual(logic.tracks[1]!.notes, MELODY);
+  await hangUp();
+});
+
 test('what somebody did before is still there to undo after our part is gone', async () => {
   const { logic, write, hangUp } = await studio();
   const ui = logic.wires.ui!;

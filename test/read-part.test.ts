@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { canList, lyingOn, notesOn } from '../src/event-list.js';
 import type { SimOptions } from '../src/sim/logic.js';
 import { together } from './together.js';
 
@@ -237,6 +238,83 @@ test('a list that is open stays open, and what lies beyond the region is named',
     "- 1 event lies beyond the borders of the region, where Logic doesn't play it. Not in the text."].join('\n'));
   assert.equal(logic.panes['List Editors'], true);
   await hangUp();
+});
+
+/** 250 notes in one region. Each piece that is asked for is written down, and `then` happens after it was given. */
+async function long(then: (song: Awaited<ReturnType<typeof setUp>>, from: number) => void = () => {}) {
+  const notes = Array.from({ length: 250 }, (_, i) => ({ at: i * 240, length: 240, pitch: 40 + (i % 50), velocity: 90 }));
+  const song = await setUp({ tracks: [{ name: 'Lead', notes, regions: [{ name: 'Lead', bar: 1, bars: 22 }] }] });
+  const { events } = song.logic.wires.ui!, asked: number[] = [];
+  song.logic.wires.ui!.events = async (seen, piece) => {
+    const list = await events!(seen, piece);
+    if (piece?.most === 0) assert.equal(list?.rows.length, 0);
+    else {
+      asked.push(piece!.from);
+      assert.ok(piece!.most <= 101);
+      then(song, piece!.from);
+    }
+    return list;
+  };
+  return { ...song, notes: song.logic.tracks[0]!.notes, asked };
+}
+
+test('a long list is read in pieces, and comes out whole', async () => {
+  const { logic, notes, asked, hangUp } = await long();
+  const { ui } = logic.wires;
+  assert.ok(canList(ui));
+  logic.show();
+  await logic.clock.pass(1000);
+  const front = await ui.front();
+  const { track } = await logic.clock.finish(notesOn({ ui, clock: logic.clock }, front, await lyingOn(ui, front, 1, '3/4'), '3/4', () => undefined, new AbortController().signal), 60_000);
+  assert.deepEqual(track.notes, notes.map(({ at: start, ...rest }) => ({ start, ...rest })));
+  assert.deepEqual(asked, [0, 99, 199]);
+  await hangUp();
+});
+
+test('between two pieces the client can cancel, and nothing more is asked', async () => {
+  const no = new AbortController();
+  const { logic, asked, hangUp } = await long((_, from) => { if (from === 99) no.abort(); });
+  const { ui } = logic.wires;
+  assert.ok(canList(ui));
+  logic.show();
+  await logic.clock.pass(1000);
+  const front = await ui.front();
+  const lies = await lyingOn(ui, front, 1, '3/4');
+  await assert.rejects(logic.clock.finish(notesOn({ ui, clock: logic.clock }, front, lies, '3/4', () => undefined, no.signal), 60_000), /^Error: The client has cancelled\./);
+  assert.deepEqual(asked, [0, 99]);
+  await hangUp();
+});
+
+test('whoever comes between two pieces is seen, and two lists are never put together as one', async () => {
+  type Song = Awaited<ReturnType<typeof setUp>>;
+  const cases: [what: string, happens: (song: Song) => void, says: RegExp, asked: number[], after?: number][] = [
+    ['somebody types', ({ logic }) => { logic.front.typing = true; }, /^Track 1 "Lead": Someone is typing in Logic\./, [0, 99]],
+    ['somebody plays', ({ logic }) => logic.play(), /^Track 1 "Lead": Logic is playing; stop it with logic_transport first/, [0, 99], 0], // that is heard while the second one is read
+    ['the region is moved', ({ logic }) => { logic.tracks[0]!.regions![0]!.bars = 23; }, /"Lead" as it should: while it was read, the region was moved, or isn't the one that is selected any more\. Nothing in the song was changed\.$/, [0, 99, 0]],
+    ['nothing is selected any more', ({ logic }) => logic.regions.pick([]), /"Lead" as it should: it shows ""\. Nothing in the song was changed\.$/, [0, 99, 0, 0, 0]],
+    ['a note is taken out', ({ logic }) => { logic.tracks[0]!.notes.pop(); }, /: 249 notes\./, [0, 99, 199, 0, 99, 199]],
+    ['a note is moved', ({ logic }) => { logic.tracks[0]!.notes[199]!.at += 10; }, /: 250 notes\./, [0, 99, 199, 0, 99, 199]],
+  ];
+  for (const [what, happens, says, expected, after = 99] of cases) {
+    let once = true;
+    const { read, asked, hangUp } = await long((song, from) => {
+      if (from === after && once) happens(song);
+      once &&= from !== after;
+    });
+    assert.match(await read(1, 'Lead'), says, what);
+    assert.deepEqual(asked, expected, what);
+    await hangUp();
+  }
+});
+
+test('a piece that fails once is asked for again, and one that always fails ends it soon', async () => {
+  for (const [fails, says, expected] of [[1, /: 250 notes\./, [0, 99, 99, 199]], [Infinity, /as it should: No answer in time \(-25204\)\. Nothing in the song was changed\.$/, [0, 99, 99, 0, 99, 99]]] as const) {
+    let left: number = fails;
+    const { read, asked, hangUp } = await long((_, from) => { if (from === 99 && left-- > 0) throw new Error('No answer in time (-25204)'); });
+    assert.match(await read(1, 'Lead'), says);
+    assert.deepEqual(asked, expected);
+    await hangUp();
+  }
 });
 
 test('a muted note is in the text, and the answer says that Logic does not play it', async () => {
