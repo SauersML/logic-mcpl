@@ -45,7 +45,7 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
           throw new Error(`${done}${whyOf(error).replace(/\.?$/, '.')} ${done ? `Not set: ${left}.` : 'Nothing was done.'}`);
         }
       }
-      const back = (moves(asked.track) ?? []).filter((what) => (what === 'volume' ? asked.volumeDb : asked.pan) !== undefined);
+      const back = (moves(asked.track) ?? []).filter((what) => (what === 'volume' && asked.volumeDb !== undefined) || (what === 'pan' && asked.pan !== undefined));
       return `${which}: ${said.join(', ')}.${back.length ? ` But ${goesBack(back.join(' and '))}` : ''}`;
     },
   };

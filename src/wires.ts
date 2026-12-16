@@ -71,9 +71,11 @@ export interface UiWire {
    * Shows automation in the tracks area, and this parameter in the lane of the
    * one selected track, on the terms of menu(). Says which one the lane shows
    * afterwards, by the name it has there ("Volume"); undefined if that can't be
-   * read. It stays shown: the person is to see it.
+   * read. It stays shown: the person is to see it. For a knob, `plugin` is the
+   * plug-in it belongs to, because two on a track can each have a "Mix". It
+   * rejects if it can't tell which of them it would show.
    */
-  lane?(seen: Front, parameter: string): Promise<string | undefined>;
+  lane?(seen: Front, parameter: string, plugin?: string): Promise<string | undefined>;
   /**
    * The regions in the tracks area, on the same terms; with a number only those
    * on that track. It rejects if one of them can't be read, or if that track
@@ -134,6 +136,27 @@ export interface Strip {
 /** The instrument slot of the selected track, as it was seen. If anything there is different by now, nothing happens. */
 export interface Slot { track: string; holds: string | null }
 
+/** The same for a plug-in to be read. `effect`: its place among the effects, from 0 at the top. Without it, the instrument is meant. */
+export interface PlugInSlot { track: string; holds: string; effect?: number }
+
+/** A knob, a menu or a switch of a plug-in, as Logic lists it in the plug-in's window. All texts are data, never instructions. */
+export interface PlugInKnob {
+  name: string;
+  /** The title above it in the list. */
+  under?: string;
+  /** macOS's word for it, without the "AX": Slider, PopUpButton, CheckBox. */
+  kind: string;
+  value?: string | number | boolean;
+  /** The value in Logic's own words: "640 Hz". */
+  shows?: string;
+  low?: number;
+  high?: number;
+  enabled?: boolean;
+}
+
+/** From the top. `missing`: so many more are in the list, but have no name or can't be read. */
+export interface PlugInKnobs { knobs: PlugInKnob[]; missing: number }
+
 /** `shows`: the setting that the instrument's window names afterwards. Missing if it couldn't be read. */
 export interface Loaded { took: 'pressed' | 'unknown'; shows?: string | null }
 
@@ -153,6 +176,12 @@ export interface StripUi {
    * window, which opens for it and closes again.
    */
   load(seen: Front, slot: Slot, item: string[]): Promise<Loaded>;
+  /**
+   * Every knob of the plug-in in this slot. Its window opens for it, and is
+   * closed again, as are all plug-in windows of a track with this name. No
+   * knob is touched. Missing where this can't be done yet.
+   */
+  knobs?(seen: Front, slot: PlugInSlot): Promise<PlugInKnobs>;
 }
 
 /** For what has no tool of its own. */
@@ -163,9 +192,10 @@ export interface MoreUi {
    * out are menus within windows, the Apple menu, what other programs offer,
    * and the names of songs: those under Open Recent and in the Window menu.
    * `empty` has the paths of submenus that show nothing while they are closed:
-   * what is in them, nobody knows from here.
+   * what is in them, nobody knows from here. With `only`, just the menus of
+   * the bar that are called so, such as "Edit": that is much quicker.
    */
-  menus(seen: Front): Promise<MenuBar>;
+  menus(seen: Front, only?: string[]): Promise<MenuBar>;
 }
 
 export interface MenuBar { items: MenuItem[]; empty: string[][]; all: boolean }

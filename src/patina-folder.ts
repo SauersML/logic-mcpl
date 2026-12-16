@@ -51,8 +51,8 @@ export interface Printed {
   why: string;
 }
 
-/** An Audio Unit, by its three codes of four letters and by the name in Logic's menu. */
-export interface PlugIn { type: string; subtype: string; maker: string; name: string }
+/** An Audio Unit, by its three codes of four letters, and by where it is in Logic's menu: under its maker's name, with its own. */
+export interface PlugIn { type: string; subtype: string; maker: string; makerName: string; name: string }
 
 /** A knob that moves. */
 export interface Lane {
@@ -107,7 +107,7 @@ async function trackOf(one: unknown, where: string, folder: string, parts: Map<s
 
   const part = parts.get(name);
   if (!part) throw new Error(`${track.where}: song.mid has no notes for it`);
-  const plugIn = new Fields(track.values.plugIn, `${track.where}, plugIn`, ['type', 'subtype', 'maker', 'name']);
+  const plugIn = new Fields(track.values.plugIn, `${track.where}, plugIn`, ['type', 'subtype', 'maker', 'makerName', 'name']);
   const code = (key: string) => {
     const four = plugIn.text(key);
     return /^[ -~]{4}$/.test(four) ? four : plugIn.wrong(key, 'four letters');
@@ -121,7 +121,7 @@ async function trackOf(one: unknown, where: string, folder: string, parts: Map<s
       ...lines.filter((line) => !short.includes(line)).map(({ knob, points }) => `how ${quoted(knob, 40)} moves (${points.length} points, and a line here has at most ${MOST_POINTS})`),
     ],
     notes: part.notes.length,
-    plugIn: { type: code('type'), subtype: code('subtype'), maker: code('maker'), name: plugIn.text('name') },
+    plugIn: { type: code('type'), subtype: code('subtype'), maker: code('maker'), makerName: plugIn.text('makerName'), name: plugIn.text('name') },
     sound: await track.file('sound', folder),
     lanes: short,
   };

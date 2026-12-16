@@ -108,7 +108,7 @@ class CardboardMac:
     """Elements are dicts. Whatever is an exception in them is raised when it is read."""
     def __init__(self):
         self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow, self.sees = [], 0, [1], [77], False, [], [77], True
-        self.quiet = 0.0
+        self.quiet, self.questions = 0.0, 0
         self.logic = {
             "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [
                 *control_bar(), rail(header(1, "Drums"), header(2, "Bass", armed=1)), area(("Drums", [region("1 Drums")]), ("Bass", []))]}],
@@ -126,6 +126,10 @@ class CardboardMac:
         if isinstance(value, Exception):
             raise value
         return value() if callable(value) else value
+
+    def many(self, element, attributes):
+        self.questions += 1
+        return {name: value() if callable(value := element.get(name)) else value for name in attributes}
 
     def height(self, element):
         return element.get("height")

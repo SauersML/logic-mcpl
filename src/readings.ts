@@ -1,0 +1,42 @@
+/** Values as a plug-in writes them, "1.2 kHz" or "45 %", as numbers and back. */
+
+/** A value as Logic writes it, in the unit's own basic size: "1.2 kHz" is 1200 in "hz". */
+export interface Reading {
+  value: number;
+  unit: string;
+  /** Half of the last digit that is shown: nothing closer can be told from the words. */
+  within: number;
+}
+
+const SIZES: Record<string, [unit: string, times: number]> = { khz: ['hz', 1000], ms: ['s', 0.001], sec: ['s', 1], msec: ['s', 0.001] };
+
+/** Undefined if it isn't a number with perhaps a unit behind it: "Square", "1/8", "2:1 Soft". */
+export function read(shows: string): Reading | undefined {
+  const text = shows.trim().replace(/[−–]/g, '-');
+  if (/^-\s*(oo|∞|inf)\b|^-∞/i.test(text)) return { value: -Infinity, unit: 'db', within: 0 };
+  const [, number, rest] = /^([+-]?\s*\d+(?:[.,]\d+)?)\s*(%|[a-zµ°]*(?:\s?\/\s?[a-z]+)?)$/i.exec(text) ?? [];
+  if (number === undefined || rest === undefined) return undefined;
+  const digits = number.replace(/\s/g, '').replace(',', '.');
+  const [unit, times] = SIZES[rest.toLowerCase()] ?? [rest.toLowerCase(), 1];
+  const decimals = digits.split('.')[1]?.length ?? 0;
+  return { value: Number(digits) * times, unit, within: 0.5 * 10 ** -decimals * times };
+}
+
+/** Whether these words are what was wished for, as far as words can tell. A wish without a unit fits any. */
+export function fits(shows: string, wish: string): boolean {
+  if (plain(shows) === plain(wish)) return true;
+  const [now, then] = [read(shows), read(wish)];
+  if (!now || !then || (then.unit && now.unit && then.unit !== now.unit)) return false;
+  // Without a unit the wish is in the size that Logic writes.
+  const size = then.unit ? 1 : (SIZES[/[a-z%]+$/i.exec(shows.trim())?.[0].toLowerCase() ?? '']?.[1] ?? 1);
+  return now.value === then.value * size || Math.abs(now.value - then.value * size) <= now.within * 1.001;
+}
+
+const plain = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** How a value is written with the unit these words have: "1.2 kHz" makes "0.9 kHz" of 900. */
+export function likeThese(shows: string): { size: number; say(value: number): string } {
+  const label = /\s*[a-z%µ°][a-z%µ°/ ]*$/i.exec(shows.trim())?.[0] ?? '';
+  const size = SIZES[label.trim().toLowerCase()]?.[1] ?? 1;
+  return { size, say: (value) => `${value === -Infinity ? '-∞' : Number((value / size).toFixed(4))}${label}` };
+}

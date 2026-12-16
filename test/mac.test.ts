@@ -12,7 +12,22 @@ import { SimLogic } from '../src/sim/logic.js';
 const here = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 /** The real helper, but its ports are of cardboard and say back whatever is sent. */
 const cardboard = () => macWires([here('./cardboard.py')]);
+process.env.LOGIC_MCPL_UNTRIED = 'do'; // logic_do's wire is read below
 const hex = (message: Uint8Array) => Buffer.from(message).toString('hex');
+
+test('what nobody has tried in the real Logic is there only for whoever tries it', async () => {
+  const there = async (untried: string) => {
+    const before = process.env.LOGIC_MCPL_UNTRIED;
+    process.env.LOGIC_MCPL_UNTRIED = untried;
+    const { ui, close } = await cardboard();
+    process.env.LOGIC_MCPL_UNTRIED = before;
+    close();
+    return [ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.dialog?.file && 'import'].filter(Boolean).join();
+  };
+  assert.equal(await there(''), '');
+  assert.equal(await there('sound,import'), 'sound,import');
+  assert.equal(await there('do'), 'do');
+});
 
 test('the helper works out times, packets and pieces of SysEx', () => {
   const { status, stderr } = spawnSync('python3', [here('./helper_test.py')], { encoding: 'utf8' });
@@ -26,6 +41,11 @@ test('the helper reads a channel strip and chooses in its menus', () => {
 
 test('sounds for Patina Test are put into one folder, and can all be taken back', () => {
   const { status, stderr } = spawnSync('python3', [here('./presets_test.py')], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+});
+
+test('the helper reads the knobs of a plug-in', () => {
+  const { status, stderr } = spawnSync('python3', [here('./plug_in_test.py')], { encoding: 'utf8' });
   assert.equal(status, 0, stderr);
 });
 
