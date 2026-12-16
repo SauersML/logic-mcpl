@@ -142,7 +142,7 @@ test('while there may be tracks below the window nothing is begun, and if the ne
   await hangUp();
 });
 
-const ZOOMED = 'Vertical Auto Zoom is on now, so that Logic keeps all tracks in sight. The button of that name above the tracks turns it off.';
+const ZOOMED = 'Vertical Auto Zoom was turned on, so that Logic keeps all tracks in sight. The button of that name above the tracks turns it off.';
 
 /** So many tracks in a window as low as a real one was: eight have room, and of a ninth a little is in sight. Notes every press on the button. */
 async function low(count: number, change: (logic: SimLogic) => void = () => {}) {
@@ -236,7 +236,7 @@ test('where that button is not there, or a stack is closed, or an editor is open
 test('if the tracks do not fit even then, nothing is written, and the answer says what is on now', async () => {
   const { write, hangUp, logic, names, start, pressed } = await low(9, ({ sight }) => { sight.least = sight.row; });
   const said = await write();
-  assert.match(said, /^There may be tracks below the last one .* Someone has to scroll the tracks down to their end first\. Nothing was written\. Vertical Auto Zoom is on now, /);
+  assert.match(said, /^There may be tracks below the last one .* Someone has to scroll the tracks down to their end first\. Nothing was written\. Vertical Auto Zoom was turned on, /);
   assert.ok(said.endsWith(ZOOMED) && !said.includes('Nothing was done'), said);
   assert.deepEqual([names(), logic.imports.contents.size, pressed], [start, 0, [true]]);
   await hangUp();

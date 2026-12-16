@@ -185,7 +185,7 @@ test('an older sound of ours that had to make room is named, also if it stops af
 test('where the window is too low for all tracks, Logic is made to keep them in sight, and the answer says so', async () => {
   for (const rows of [1, 2, 3]) {
     const { logic, open, song, hangUp } = await visit(undefined, ({ sight }) => { Object.assign(sight, { height: rows * sight.row + 1, least: 10 }); });
-    assert.match(await open(), /^Made "Pad and Sub"[^]*\nAll 3 tracks[^\n]*\nVertical Auto Zoom is on now, [^\n]*\n\nTrack 2 /, `${rows}`);
+    assert.match(await open(), /^Made "Pad and Sub"[^]*\nAll 3 tracks[^\n]*\nVertical Auto Zoom was turned on, [^\n]*\n\nTrack 2 /, `${rows}`);
     assert.deepEqual([await song(), logic.sight.fills], [WHOLE, true], `${rows}`);
     assert.doesNotMatch(await open(), /Vertical Auto Zoom/, 'it is on already');
     await hangUp();
@@ -219,7 +219,7 @@ test('with many tracks they are kept in sight before one could come out of it, a
       if (shut) ui.tracks = async (seen) => ({ ...await tracks(seen), shut: [7] });
     });
     const said = await open({ goOn: true });
-    assert.match(said, shut ? /^Only in part: .* It stopped at "pad": Logic doesn't show all of its tracks, .* goes on from there\.$/ : /\nAll 3 tracks[^\n]*\nVertical Auto Zoom is on now, /);
+    assert.match(said, shut ? /^Only in part: .* It stopped at "pad": Logic doesn't show all of its tracks, .* goes on from there\.$/ : /\nAll 3 tracks[^\n]*\nVertical Auto Zoom was turned on, /);
     assert.equal(logic.sight.fills, !shut);
     await hangUp();
   }
@@ -353,12 +353,12 @@ test('to compare, all tracks may have to come into sight first, and that is said
   const { logic, open, hangUp } = await visit();
   await open();
   Object.assign(logic.sight, { height: 2 * logic.sight.row + 1, least: 10 });
-  assert.match(await open({ compare: true }), /^[^\n]*3 of 3 tracks as meant\.[^]*\nVertical Auto Zoom is on now, [^\n]*$/);
+  assert.match(await open({ compare: true }), /^[^\n]*3 of 3 tracks as meant\.[^]*\nVertical Auto Zoom was turned on, [^\n]*$/);
   assert.doesNotMatch(await open({ compare: true }), /Vertical Auto Zoom/, 'it is on already');
   logic.sight.fills = false;
   logic.tracks[0]!.name = 'pad';
   logic.show();
-  assert.match(await open({ compare: true }), /"pad": Logic has it 2 times, .* Nothing else was done\. Vertical Auto Zoom is on now, [^\n]*$/);
+  assert.match(await open({ compare: true }), /"pad": Logic has it 2 times, .* Nothing else was done\. Vertical Auto Zoom was turned on, [^\n]*$/);
   await hangUp();
 });
 

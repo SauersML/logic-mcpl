@@ -136,7 +136,7 @@ function low(count: number) {
   wires.ui.pane = (seen, which, shown) => { if (which === 'Vertical Auto Zoom') zooms.push(shown); return pane!(seen, which, shown); };
   return { ...all, zooms };
 }
-const ZOOMED = ' Vertical Auto Zoom is on now, so that Logic keeps all tracks in sight. The button of that name above the tracks turns it off.';
+const ZOOMED = ' Vertical Auto Zoom was turned on, so that Logic keeps all tracks in sight. The button of that name above the tracks turns it off.';
 
 test('the ninth track is seen to come, because Logic is made to keep all tracks in sight, and the answer says so once', async () => {
   const { logic, add, names, presses, zooms } = low(7);
