@@ -24,6 +24,7 @@ const WISHES: { what: string; by?: string }[] = [
 export const CHECKED = [
   'logic_session', 'logic_listen', 'logic_transport', 'logic_check', 'logic_find', 'logic_add_track', 'logic_write_part', 'logic_set_track',
   'logic_bounce', 'logic_sound', 'logic_new_song', 'logic_look', 'logic_play_through', 'logic_save', 'logic_automate', 'logic_show', 'logic_import_audio', 'logic_do',
+  'patina_sounds', 'patina_render', 'patina_listen', // for Patina's own songs, so nothing about Logic changes
 ];
 
 /** `has` tells which tools this server offers. */
