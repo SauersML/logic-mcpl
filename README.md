@@ -2,7 +2,7 @@
 
 An assistant engineer for Logic Pro. You tell your AI agent "make me a hard track", and it makes a song, writes the parts, picks the sounds, sets the levels and bounces. It also helps in the song you have open. It speaks in bars, beats, note names and dB, says what really changed, and never asks for coffee.
 
-**It's early.** All of that works in the pretended Logic that comes with it, but only [part of it](#where-it-stands) in the real one. Work on a copy of your project.
+**It's early.** All of that works in the pretended Logic that comes with it, and [most of it](#where-it-stands) has worked in the real one. Work on a copy of your project.
 
 ## Start here, without Logic
 
@@ -18,13 +18,7 @@ Then give your MCP client this command:
 node /full/path/to/logic-mcpl/dist/src/index.js --pretend
 ```
 
-That is a Logic made of cardboard, with an empty song in it. Nothing real is touched, time goes about ten times as fast, and a bounce is a small file of plain tones. Now ask for your hard track. The first three calls will be something like these:
-
-1. `logic_new_song`: a name, a tempo, and the sections as markers.
-2. `logic_write_part`: notes as text, on a new track or on one that is there.
-3. `logic_sound`: a sound for that track. `logic_find` knows which there are.
-
-Then more of 2 and 3, `logic_set_track` for the levels, `logic_play_through` to see how loud it all is, and `logic_bounce` for the file. In a song that is there already, begin with `logic_session`, which only looks. `logic_open_song` opens one that you want to go on with.
+That is a Logic made of cardboard, with an empty song in it. Nothing real is touched, time goes about ten times as fast, and a bounce is a small file of plain tones. Now ask for your hard track. **[A first song, call by call](docs/first-song.md)** goes the whole way: a new song, four tracks with notes and sounds, levels, a line that moves, playing it, and the file. In a song that is there already, begin with `logic_session`, which only looks. `logic_open_song` opens one that you want to go on with.
 
 The names of sounds come from Logic's own files: on a computer without Logic, your agent can choose an instrument, but none of its settings.
 
@@ -32,7 +26,9 @@ The names of sounds come from Logic's own files: on a computer without Logic, yo
 
 You need a Mac with Logic Pro 13.0.1 (no other version has been tried), set to English, the same Node, and `python3`, which comes with Apple's command line tools. Use the same command without `--pretend`: it opens its MIDI ports in Logic at once. Then ask for `logic_check`, which says what is still closed and how you open it.
 
-**Let your client wait 15 minutes for an answer.** In the real Logic, `logic_write_part` takes about 20 seconds. `logic_open_patina_song`, `logic_automate`, `logic_bounce` and `logic_play_through` can take minutes. Many clients give up sooner, `@animalabs/mcpl-core` after 30 seconds if you say nothing. The server may still be at work then: look with `logic_look` before you ask again.
+**Hands off Logic while a tool is at work,** a few seconds for most, about 20 for a part. If you play the song in between, a part waits until you have stopped it. If you click somewhere, the tool may stop, and then it says how far it got.
+
+**Let your client wait 15 minutes for an answer.** `logic_open_patina_song`, `logic_automate`, `logic_bounce` and `logic_play_through` can take minutes. Many clients give up sooner, `@animalabs/mcpl-core` after 30 seconds if you say nothing. The server may still be at work then: look with `logic_look` before you ask again.
 
 ## What it looks like
 
