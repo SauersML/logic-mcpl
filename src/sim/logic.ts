@@ -153,11 +153,10 @@ export class SimLogic {
       this.place = 0;
       this.show();
     });
-    this.exports = new SimExport(this.clock, () => this.tracks.filter(({ notes, controls }) => notes.length + controls.length), () => {
+    this.exports = new SimExport(this.clock, () => ({ tracks: this.tracks.filter(({ notes, controls }) => notes.length + controls.length), time: `${this.bar / QUARTER}/4` }), () => {
       this.front.dialog = this.exports.open ? 'Save MIDI File as:' : null;
       this.front.typing = this.exports.open; // the cursor stands in the name [guess]
     });
-    if (options.beatsPerBar) this.exports.time = `${options.beatsPerBar}/4`;
     const window = () => (this.songs.open ? this.songs : this.exports.open ? this.exports : this.bounce);
     this.wires = {
       surface: {

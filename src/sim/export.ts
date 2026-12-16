@@ -4,6 +4,7 @@
  * order and the names of the tracks in the file, and that audio tracks and
  * empty ones aren't in it.
  */
+import type { Exports } from '../midi-out.js';
 import type { Clock, Control, DialogUi } from '../wires.js';
 
 export interface Written { name: string; notes: { at: number; length: number; pitch: number; velocity: number }[]; controls: { at: number; bytes: number[] }[] }
@@ -18,12 +19,17 @@ export class SimExport implements DialogUi {
   writesMs = 400;
   /** Named here, a control doesn't take a change, and a button does nothing. */
   stubborn?: string;
-  /** "3/4", in the file. Undefined if Logic says nothing about it. */
-  time?: string = '4/4';
   private name = '';
 
+  /** Where a server finds them. */
+  readonly disk: Exports = {
+    folders: ['/Music/Logic', '/Music/Bounces'],
+    read: async (path) => this.files.get(path),
+    clear: async (path) => void this.files.delete(path),
+  };
+
   /** `changed`: the window has opened or closed. */
-  constructor(private readonly clock: Clock, private readonly song: () => Written[], private readonly changed: () => void) {}
+  constructor(private readonly clock: Clock, private readonly song: () => { tracks: Written[]; time: string }, private readonly changed: () => void) {}
 
   start(): void {
     this.to(true);
@@ -55,7 +61,8 @@ export class SimExport implements DialogUi {
     this.clock.after(300, () => {
       this.to(false);
       if (name !== 'Save' || this.writesMs === Infinity) return;
-      const [path, file] = [`/Music/${this.where}/${this.name}.mid`, midi(this.song(), this.time)];
+      const { tracks, time } = this.song();
+      const [path, file] = [`/Music/${this.where}/${this.name}.mid`, midi(tracks, time)];
       this.files.set(path, file.subarray(0, file.length / 2)); // half of it is there at first
       this.clock.after(this.writesMs, () => { if (this.files.has(path)) this.files.set(path, file); });
     });
@@ -74,9 +81,9 @@ export class SimExport implements DialogUi {
 }
 
 /** A file with a track for each, after one with only the time signature. */
-export function midi(tracks: Written[], time?: string): Uint8Array {
-  const [beats = 4, unit = 4] = (time ?? '').split('/').filter(Boolean).map(Number);
-  const about = time ? [{ at: 0, bytes: [0xff, 0x58, 4, beats, Math.log2(unit), 24, 8] }] : [];
+export function midi(tracks: Written[], time: string): Uint8Array {
+  const [beats = 4, unit = 4] = time.split('/').map(Number);
+  const about = [{ at: 0, bytes: [0xff, 0x58, 4, beats, Math.log2(unit), 24, 8] }];
   const chunks = [about, ...tracks.map(({ name, notes, controls }) => {
     const title = [...new TextEncoder().encode(name)];
     const events = [

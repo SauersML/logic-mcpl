@@ -24,9 +24,7 @@ export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { t
   const logic = new SimLogic(options);
   const up = new PassThrough();
   const down = new PassThrough();
-  const { files } = logic.exports;
-  const exports = { folders: ['/Music/Logic', '/Music/Bounces'], read: async (path: string) => files.get(path), clear: async (path: string) => void files.delete(path) };
-  const served = serve(McplConnection.fromStreams(up, down), logic.wires, { bounces, exports });
+  const served = serve(McplConnection.fromStreams(up, down), logic.wires, { bounces, songs: { folder: '/Music/Logic', shelf: logic.songs }, exports: logic.exports.disk });
   const host = McplConnection.fromStreams(down, up);
   const events: PushEventParams[] = [];
   host.on('request', (request) => {

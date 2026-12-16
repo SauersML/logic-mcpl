@@ -1,0 +1,196 @@
+import { basename, join } from 'node:path';
+import { target } from '../bounce.js';
+import type { Session } from '../logic.js';
+import { temposOf, writeSong } from '../midifile.js';
+import type { Beginning, TempoChange } from '../midifile.js';
+import type { Tool } from '../server.js';
+import { closeSong, openFile, songIn, until } from '../songs.js';
+import type { SongDisk } from '../songs.js';
+import { quoted } from '../view.js';
+import type { Clock, Control, DialogUi, Front, UiWire } from '../wires.js';
+import { notNow } from './add-track.js';
+import type { Saw } from './add-track.js';
+import { YourTurn, change, confirm, one, opened, reasonOf, said } from './bounce.js';
+
+/** Guess. How long Logic may take to write a new song, or to close a window of ours. */
+const WRITES_MS = 10_000;
+
+/** What we press. A script of ours has pressed all of it in Logic 13.0.1, except Cancel. */
+const LOGIC = {
+  saveAs: ['File', 'Save As…'],
+  cancel: { kind: 'Button', name: 'Cancel' },
+  nameField: { id: 'saveAsNameTextField' },
+  /** It shows only the last name of the folder, and it can be another one than last time [measured]. */
+  where: { id: 'where popup' },
+  save: { id: 'OKButton', name: 'Save' },
+};
+
+/** What a saved song says about itself. */
+export interface Saved {
+  /** The one it begins with. */
+  tempo?: number;
+  /** Every tempo in it, from its tick on. Missing if they can't be read. */
+  tempos?: { at: number; bpm: number }[];
+  time?: string;
+  /** Those of our markers that aren't in it. */
+  missing: string[];
+}
+
+/** Where songs lie, and where a file waits for Logic. So tests need no disk. */
+export interface Shelf extends SongDisk {
+  /** The names in a folder. Rejects if it can't be read. */
+  list(folder: string): Promise<string[]>;
+  /** Writes a MIDI file by this name into a new folder of its own, and says where. */
+  lay(name: string, file: Uint8Array): Promise<string>;
+  clear(path: string): Promise<void>;
+  /** Reads the song at this path, and looks for these markers. Undefined until all of it is there. */
+  read(path: string, markers: string[]): Promise<Saved | undefined>;
+}
+
+export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogUi; clock: Clock }, session: () => Session, { folder, shelf, saw, told }: {
+  /** Where the songs go. */
+  folder: string;
+  shelf: Shelf;
+  saw: Saw;
+  /** Hears what the saved song says about itself. */
+  told(saved: Saved): void;
+}): Tool {
+  const stage = { ui, clock, disk: shelf };
+
+  /** Rejects if a song of this name can't be, or is there already. */
+  const free = (name: string) => target(folder, name, { list: (where) => shelf.list(where) });
+
+  /** Closes a window that our own press has opened, by its Cancel and by nothing else. Returns whether it is gone. */
+  const cancel = async (): Promise<boolean> => {
+    const seen = await dialog.controls().catch(() => undefined);
+    const which = seen && one(seen, LOGIC.cancel);
+    if (!seen || which === undefined) return false;
+    await dialog.press(seen, which).catch(() => {});
+    return await until(clock, WRITES_MS, undefined, async () => ((await ui.front()).dialog === null ? true : undefined)) === true;
+  };
+
+  /** From File > Save As… to its last press. */
+  const save = async (name: string, seen: Front, cancelled: AbortSignal): Promise<void> => {
+    const on = { dialog, clock, cancelled };
+    await ui.menu(LOGIC.saveAs, seen).catch((error) => { throw new YourTurn(reasonOf(error)); });
+    let list = await opened(on, (controls) => one(controls, LOGIC.nameField) !== undefined, 'the window for the name');
+    const home = basename(folder);
+    const shows = (like: Partial<Control>) => list[one(list, like) ?? -1]?.value;
+    const where = one(list, LOGIC.where);
+    if (where !== undefined && shows(LOGIC.where) !== home) list = await change(on, list, where, home);
+    list = await change(on, list, one(list, LOGIC.nameField)!, name);
+    if (shows(LOGIC.nameField) !== name && shows(LOGIC.nameField) !== `${name}.logicx`) throw new YourTurn(`the name should be ${said(name)}, but it shows ${said(shows(LOGIC.nameField))}`);
+    if (shows(LOGIC.where) !== home) throw new YourTurn(`it would go to ${said(shows(LOGIC.where))}, and not to ${quoted(folder, 300)}`);
+    // All this took a while, and Logic would ask whether to replace a song.
+    await free(name).catch(() => { throw new YourTurn(`by now there is something called ${said(name)}`); });
+    await confirm(on, list, one(list, LOGIC.save), 'the last button, "Save",');
+  };
+
+  const run = async ({ name, tempo = 120, tempoChanges: changes = [], time = '4/4', markers = [] }: { name: string; tempoChanges?: TempoChange[] } & Partial<Beginning>, cancelled: AbortSignal): Promise<string> => {
+    const untouched = (error: unknown): never => { throw new Error(`${reasonOf(error)}. Nothing was done.`); };
+    let file: Uint8Array;
+    try {
+      if (/\.(logicx?|midi?)$/i.test(name)) throw new Error('Leave the ending of the name away, Logic adds it');
+      file = writeSong({ tempo, changes, time, markers });
+    } catch (error) {
+      return untouched(error);
+    }
+    await free(name);
+
+    let seen = await ui.front().catch(untouched);
+    const why = notNow(seen);
+    if (why) throw new Error(`${why}. Nothing was done.`);
+    const old = songIn(seen);
+    if (old === undefined) throw new Error(`It can't be seen whether a song is open in Logic${seen.title ? `, because the window ${quoted(seen.title, 100)} is in front. The person can close that window` : ''}. Nothing was done.`);
+    /** What is different by now, whatever comes next. */
+    let closed = '';
+    if (old !== null) {
+      const { state } = session().transport;
+      if (state !== 'stopped') throw new Error(`${state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first'}. Nothing was done.`);
+      seen = await closeSong(stage, seen, cancelled).catch((error: Error) => { throw new Error(`${error.message}${/Nothing was done\.$/.test(error.message) ? '' : ' No new song was made.'}`); });
+      closed = ` ${quoted(old, 100)} is closed. It had nothing unsaved.`;
+    }
+
+    let path: string;
+    let now: Front;
+    try {
+      path = await shelf.lay(name, file);
+      now = await openFile(stage, path, seen, cancelled);
+    } catch (error) {
+      const { message } = error as Error;
+      if (!closed) throw error;
+      throw new Error(/^Unknown: /.test(message) ? `${message}${closed}` : `Only in part:${closed} But no new song was made: ${reasonOf(error)}.`);
+    }
+
+    const given = `${tempo} bpm in ${time}`;
+    try {
+      await save(name, now, cancelled);
+    } catch (error) {
+      if (!(error instanceof YourTurn)) throw error;
+      const gone = await ui.front().then((front) => front.dialog === null, () => false) || await cancel();
+      throw new Error(`Only in part: the new song is open in Logic, at ${given}, but it isn't saved: ${error.message}. ${gone ? '' : 'A window may still be open there, and then nothing else works until someone closes it. '}`
+        + `The person can save it with File > Save As…, as ${quoted(name, 100)} in ${quoted(folder, 300)}. Don't make it again.${closed}`);
+    }
+    const song = join(folder, `${name}.logicx`);
+    const saved = await until(clock, WRITES_MS, cancelled, () => shelf.read(song, markers.map((marker) => marker.name)));
+    if (!saved) throw new Error(`Unknown: the new song is open in Logic, and Save was pressed once, but there is no complete song at ${quoted(song, 300)} yet. It may still come. Look there, and don't make it again.${closed}`);
+    await shelf.clear(path).catch(() => {});
+
+    // Logic never tells us a song's tempo. Its file does.
+    const wanted = temposOf({ tempo, changes, time });
+    const arrived = wanted.filter(({ at, bpm }) => saved.tempos?.some((one) => Math.abs(one.at - at) <= 1 && Math.abs(one.bpm - bpm) < 0.01)).length;
+    const wrong = [
+      saved.tempo !== undefined && Math.abs(saved.tempo - tempo) < 0.01 ? '' : `its tempo is ${saved.tempo ?? 'not to be read'}, and not ${tempo}`,
+      changes.length === 0 || arrived === wanted.length ? '' : saved.tempos ? `only ${arrived} of its ${wanted.length} tempos are there` : "its tempo changes can't be read, so nobody knows whether they are there",
+      saved.time === time ? '' : `its time signature is ${saved.time ?? 'not to be read'}, and not ${time}`,
+      saved.missing.length ? `it has no marker ${saved.missing.map((marker) => quoted(marker, 100)).join(', ')} that we could find` : '',
+    ].filter(Boolean);
+    const tracks = await ui.front().then(async (front) => {
+      const list = await ui.tracks(front);
+      saw(front, list, true);
+      return list.all ? list.tracks.map((track) => (track.name === undefined ? `track ${track.number}` : quoted(track.name, 60))) : undefined;
+    }).catch(() => undefined);
+    told(changes.length ? { ...saved, tempo: undefined } : saved); // no single tempo is right for the song then
+    if (wrong.length) throw new Error(`Only in part: the new song is open and saved as ${quoted(song, 300)}, but ${wrong.join('; ')}. The person can correct that in Logic. Don't make it again.${closed}`);
+
+    const all = wanted.map(({ bpm }) => bpm);
+    const breathes = changes.length === 0 ? '' : changes.length === 1 ? `, going to ${changes[0]!.tempo} bpm in bar ${changes[0]!.bar}` : `, with ${changes.length} tempo changes between ${Math.min(...all)} and ${Math.max(...all)} bpm`;
+    const marks = markers.length === 0 ? 'no markers' : markers.length === 1 ? 'one marker' : `${markers.length} markers`;
+    return [
+      `Made ${quoted(name, 100)}: an empty song at ${given}${breathes}, ${breathes ? 'and' : 'with'} ${marks}. It is open in Logic and saved as ${quoted(song, 300)}, and that file says the same.`,
+      tracks?.length ? `Logic has put ${tracks.join(', ')} into it, with one note that nobody can hear. The person can delete that track once there are others.` : "What tracks Logic has put into it couldn't be read; logic_session shows them.",
+      ...(closed ? [closed.trim()] : []),
+    ].join('\n');
+  };
+
+  return {
+    name: 'logic_new_song',
+    description: 'Make a new, empty song in Logic with your tempo, time signature and markers, saved under a name of its own. The tempo may change on the way, at once or little by little, like a player who breathes. '
+      + 'It never adds to the open song and never changes it. That one is closed first, and only if it has nothing unsaved, or else nothing happens. Logic must be stopped.',
+    effect: 'edits',
+    busy: 'A new song is being made',
+    checksItself: true,
+    args: {
+      name: { type: 'string', description: `The name of the song and of its file in ${folder}. Never one that is there already` },
+      tempo: { type: 'number', minimum: 5, maximum: 990, description: 'In bpm, in bar 1. 120 if left out' },
+      tempoChanges: {
+        type: 'array',
+        description: 'Other tempos later on, like { bar: 9, tempo: 84 } from bar 9 on, or { bar: 9, tempo: 84, glide: true } to get there little by little, from the change before',
+        items: {
+          type: 'object',
+          properties: { bar: { type: 'integer', minimum: 2 }, tempo: { type: 'number', minimum: 5, maximum: 990 }, glide: { type: 'boolean' } },
+          required: ['bar', 'tempo'],
+          additionalProperties: false,
+        },
+      },
+      time: { type: 'string', description: 'The time signature, like 6/8. 4/4 if left out' },
+      markers: {
+        type: 'array',
+        description: 'The sections of the song, like { bar: 17, name: "Drop" }',
+        items: { type: 'object', properties: { bar: { type: 'integer', minimum: 1 }, name: { type: 'string' } }, required: ['bar', 'name'], additionalProperties: false },
+      },
+    },
+    required: ['name'],
+    run,
+  };
+}

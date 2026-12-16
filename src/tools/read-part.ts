@@ -15,7 +15,7 @@ const JITTER = 12;
 /** More bars than this are too much to read at once. */
 const MANY = 64;
 
-interface Args { number: number; name: string; bars?: string; round?: number; drums?: boolean }
+interface Args { track: number; name: string; bars?: string; round?: number; drums?: boolean }
 
 export const canRead = (ui: UiWire | undefined): ui is UiWire & { dialog: DialogUi } => ui?.dialog !== undefined;
 
@@ -27,7 +27,7 @@ export function readPartTool(ui: UiWire & { dialog: DialogUi }, clock: Clock, se
     effect: 'edits', // it works Logic's windows, so it waits for its turn
     busy: 'Logic is writing out its notes',
     args: {
-      number: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
+      track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
       bars: { type: 'string', pattern: '^[0-9]+( *- *[0-9]+)?$', description: `"9-16", or "9" for one. All bars with notes if left out, up to ${MANY}` },
       round: {
@@ -36,8 +36,8 @@ export function readPartTool(ui: UiWire & { dialog: DialogUi }, clock: Clock, se
       },
       drums: { type: 'boolean', description: 'A line for each drum or pitch. If left out, that is so for a track with a kick and a snare or a hat' },
     },
-    required: ['number', 'name'],
-    run: async ({ number, name, bars, round = JITTER, drums }: Args, cancelled) => {
+    required: ['track', 'name'],
+    run: async ({ track: number, name, bars, round = JITTER, drums }: Args, cancelled) => {
       const nothing = (error: unknown): never => { throw new Error(`${(error as Error).message.replace(/\.?( Nothing was \w+)?\.?$/, '')}. Nothing in the song was changed.`); };
       const { transport: { state }, timeSignature } = session();
       if (state !== 'stopped') nothing(new Error(state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first'));

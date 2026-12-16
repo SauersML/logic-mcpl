@@ -7,7 +7,7 @@ const PART = 'time 3/4\nvel 58\n1 | (A2 C3 E3) |\n2 | F2 (A2 C3):64 (A2 C3) |\n1
 
 async function setUp(options: SimOptions = {}) {
   const song = await together('mcpl', { tracks: ['Drums', { name: 'Voice', kind: 'audio' }], tempo: 78, beatsPerBar: 3, ...options });
-  return { ...song, read: (number: number, name: string, more: object = {}) => song.ask('logic_read_part', { number, name, ...more }) };
+  return { ...song, read: (number: number, name: string, more: object = {}) => song.ask('logic_read_part', { track: number, name, ...more }) };
 }
 
 test('a part that was played in is read back as it was written, can be written again, and leaves nothing behind', async () => {
