@@ -6,7 +6,7 @@ import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { Near } from '../nearby.js';
 import { meter } from '../notes.js';
-import { automationAside, hides, IN_SIGHT, makeRoom } from '../panes.js';
+import { automationAside, hides, makeRoom } from '../panes.js';
 import { isPlayed, soundTitles } from '../patina-folder.js';
 import type { Lane, PatinaSong, PatinaTrack } from '../patina-folder.js';
 import type { Known, LookAt } from '../picture.js';
@@ -88,8 +88,8 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
   /** Our own older sounds that had to make room in this call. */
   let replaced: string[] = [];
 
-  /** This call has made Logic keep all tracks in sight. */
-  let zoomed = false;
+  /** What to say about the button that keeps all tracks in sight, once this call has pressed it. It does that only once. */
+  let zoomed = '';
 
   /** logic_automate shows automation, and the person is to see its lines at the end. Before each look at the regions it has to go. */
   const aside = automationAside({ ui, clock }, () => (session().transport.state === 'stopped' ? undefined : "Logic isn't stopped"));
@@ -110,8 +110,9 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     await calm(home, cancelled);
     await aside.hide();
     let front = await calm(home, cancelled), list = await ui.tracks(front);
-    if (await makeRoom({ ui, clock }, front, list, STEP, cancelled)) {
-      zoomed = true;
+    const pressed = zoomed ? undefined : await makeRoom({ ui, clock }, front, list, STEP, cancelled);
+    if (pressed) {
+      zoomed = pressed;
       front = await calm(home, cancelled);
       list = await ui.tracks(front);
     }
@@ -140,7 +141,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     }
     if (wrong.length) throw new Error(`${called} can only be compared once all of its tracks are there. ${wrong.join('; ')}. Call this without compare, and it goes on from there`);
     const said = await by.compare(await calm(home, cancelled), seats, song, () => notAtRest(session().transport), cancelled, canWait);
-    return [said, ...(without.length ? [`Not in it, because nothing here can bring in a sound file: ${without.join(', ')}.`] : []), ...(zoomed ? [IN_SIGHT] : [])].join('\n');
+    return [said, ...(without.length ? [`Not in it, because nothing here can bring in a sound file: ${without.join(', ')}.`] : []), ...(zoomed ? [zoomed] : [])].join('\n');
   };
 
   const lay = async (track: PatinaTrack, song: PatinaSong, home: string, cancelled: AbortSignal): Promise<Laid> => {
@@ -297,11 +298,11 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     run: ({ path, goOn, canWait, compare }: { path: string; goOn?: boolean; canWait?: boolean; compare?: boolean }, cancelled) => aside.during(async () => {
       const refuse = (why: string): never => { throw new Error(`${why}. Nothing was done.`); };
       replaced = [];
-      zoomed = false;
+      zoomed = '';
       const song = await read(path).catch((error) => refuse(`${quoted(path, 300)} can't be laid out: ${reasonOf(error)}`));
       const home = join(folder, `${song.name}.logicx`), called = quoted(song.name, 100);
       const front = await ui.front().catch((error) => refuse(reasonOf(error)));
-      if (compare) return comparer ? held(comparer, song, front, home, cancelled, canWait).catch((error) => (zoomed ? Promise.reject(new Error(`${reasonOf(error)}. Nothing else was done. ${IN_SIGHT}`)) : refuse(reasonOf(error)))) : refuse("Logic's Event List can't be read here, so nothing can be compared");
+      if (compare) return comparer ? held(comparer, song, front, home, cancelled, canWait).catch((error) => (zoomed ? Promise.reject(new Error(`${reasonOf(error)}. Nothing else was done. ${zoomed}`)) : refuse(reasonOf(error)))) : refuse("Logic's Event List can't be read here, so nothing can be compared");
       const wanted = song.tracks.filter((track) => isPlayed(track) || audio), files = song.tracks.filter((track) => !wanted.includes(track));
       let made: string | undefined;
       if (isSong(front, home)) {
@@ -340,7 +341,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
           // With goOn, an earlier server may have finished some that this one hasn't looked at.
           const none = goOn ? 'None of its tracks was finished in this call; some may have been before' : 'None of its tracks is finished';
           throw new Error(`Only in part: ${called} is open in Logic. ${ready.length ? `Finished and saved: ${names(ready)}` : none}. It stopped at ${quoted(track.name, 60)}: ${why}. `
-            + `${later.length ? `${goOn ? 'Not looked at in this call' : 'Not begun'}: ${names(later)}. ` : ''}${/^Unknown|still may|may still/.test(why) ? 'That may still come, so look first. Then' : 'Once nothing is in the way,'} call this again with the same path, and it goes on from there.${[...replaced, ...(zoomed ? [IN_SIGHT] : [])].map((one) => ` ${one}`).join('')}`);
+            + `${later.length ? `${goOn ? 'Not looked at in this call' : 'Not begun'}: ${names(later)}. ` : ''}${/^Unknown|still may|may still/.test(why) ? 'That may still come, so look first. Then' : 'Once nothing is in the way,'} call this again with the same path, and it goes on from there.${[...replaced, ...(zoomed ? [zoomed] : [])].map((one) => ` ${one}`).join('')}`);
         }
       }
       const { tracks, holding } = await survey(home, cancelled).catch(() => ({ tracks: [] as Seat[], holding: () => [] as number[] }));
@@ -352,7 +353,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
         made ?? `${called} was open already, with ${done.filter(({ fresh }) => !fresh).length} of these tracks in it.`,
         `${files.length ? `${wanted.length} of the ${song.tracks.length}` : `All ${wanted.length}`} tracks of Patina's song are in it now, and it is saved${but}. Nobody has listened to it.`,
         ...files.flatMap((track) => (isPlayed(track) ? [] : [`${quoted(track.name, 60)} isn't in it: it comes as a sound file, and nothing here can bring one in yet. The person can drag it to the beginning of bar 1, below the last track: ${quoted(track.audio, 300)}`])),
-        ...replaced, ...(zoomed ? [IN_SIGHT] : []),
+        ...replaced, ...(zoomed ? [zoomed] : []),
         ...empty.map(({ number, name }) => `Track ${number} ${quoted(name, 60)} is empty and not from Patina, perhaps left from a try that failed. The person can delete it.`), '',
         ...done.map(({ said }) => said), ...(song.leftOut.length ? ['', `Left out of the whole song: ${song.leftOut.map((one) => quoted(one, 120)).join(', ')}.`] : []),
       ].join('\n');

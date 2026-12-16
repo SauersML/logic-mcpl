@@ -8,7 +8,7 @@ import { takeTrack } from '../midi-in.js';
 import type { Mixer } from '../mixer.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
 import type { OurTracks } from '../ours.js';
-import { automationAside, IN_SIGHT, makeRoom } from '../panes.js';
+import { automationAside, makeRoom } from '../panes.js';
 import { playPart, type Played } from '../play.js';
 import { Written } from '../rubs.js';
 import type { Tool } from '../server.js';
@@ -194,14 +194,14 @@ export function placePartTool(means: Placing): Tool {
   };
   const running = () => notAtRest(placing.desk.transport);
   const aside = automationAside(placing, running);
-  /** Room in sight for so many more tracks, and whether something was pressed for it. If anything is in the way, nothing is, and the checks after this say what. */
-  const room = async (added: number, cancelled: AbortSignal): Promise<boolean> => {
+  /** Room in sight for so many more tracks, and what to say if something was pressed for it. If anything is in the way, nothing is, and the checks after this say what. */
+  const room = async (added: number, cancelled: AbortSignal): Promise<string | undefined> => {
     try {
       const front = await ui.front();
-      if (notNowFor(front) ?? running() ?? await inTheWay(ui, front)) return false;
+      if (notNowFor(front) ?? running() ?? await inTheWay(ui, front)) return undefined;
       return await makeRoom(placing, front, await ui.tracks(front), added, cancelled);
     } catch {
-      return false;
+      return undefined;
     }
   };
   /** Logic calls a new track after its sound, like every other with that sound. While it is still empty, it gets the part's name. Without that the notes go in all the same, and `says` tells of it. */
@@ -278,9 +278,10 @@ export function placePartTool(means: Placing): Tool {
       return aside.during(async () => {
         await aside.hide().catch((error) => { throw new Error(`${reasonOf(error)}. No notes were written.`); });
         // The track that Logic makes for the notes comes at the very end, and out of sight it isn't even listed.
-        if (!await room(track === undefined ? 2 : 1, cancelled)) return write();
-        const said = await write().catch((error: Error) => { throw new Error(`${error.message.replace('Nothing was done.', 'Nothing was written.')} ${IN_SIGHT}`); });
-        return `${said}\n\n${IN_SIGHT}`;
+        const pressed = await room(track === undefined ? 2 : 1, cancelled);
+        if (!pressed) return write();
+        const said = await write().catch((error: Error) => { throw new Error(`${error.message.replace('Nothing was done.', 'Nothing was written.')} ${pressed}`); });
+        return `${said}\n\n${pressed}`;
       });
     },
   };

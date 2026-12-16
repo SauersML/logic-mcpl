@@ -2,7 +2,7 @@ import type { Track } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import type { Did } from '../ours.js';
-import { IN_SIGHT, makeRoom } from '../panes.js';
+import { makeRoom } from '../panes.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, UiWire, Wires } from '../wires.js';
@@ -160,8 +160,9 @@ export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixe
     run: async (_args, cancelled) => {
       let also = '';
       const added = await addTrack(wires, cancelled, saw, mixer, 'instrument', async (front, list) => {
-        if (!ui || !await makeRoom({ ui, clock }, front, list, 1, cancelled)) return false;
-        also = ` ${IN_SIGHT}`;
+        const pressed = ui && await makeRoom({ ui, clock }, front, list, 1, cancelled);
+        if (!pressed) return false;
+        also = ` ${pressed}`;
         return true;
       }).catch((error: Error) => {
         throw also ? new Error(`${error.message.replace('Nothing was done.', 'No track was added.')}${also}`) : error;

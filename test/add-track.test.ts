@@ -181,6 +181,26 @@ test('if no track comes of it, the answer says what is on now, and for a call th
   for (const { names, presses, zooms } of [typing, cancelled]) assert.deepEqual([names().length, presses(), zooms], [9, 0, []]);
 });
 
+const UNSEEN = " Vertical Auto Zoom was pressed once, and it can't be seen whether it is on now. The button of that name above the tracks turns it on and off.";
+
+test('a press that can\'t be seen is told, whether it did something or not', async () => {
+  const blind = low(8), { views } = blind.wires.ui; // from the press on nobody can tell what the button says
+  blind.wires.ui.views = async (seen) => (blind.zooms.length ? {} : views!(seen));
+  const said = String(await blind.add());
+  assert.match(said, /^Track 9 "Inst 9" is new and empty, and selected\./);
+  assert.ok(said.endsWith(`moved down by one.${UNSEEN}`), said);
+
+  const dead = low(8);
+  dead.wires.ui.pane = async () => {
+    dead.zooms.push(true);
+    return 'unknown';
+  };
+  const why = await dead.unknown();
+  assert.match(why, /^Unknown: the menu item was pressed once, but no new track is in the list yet\./);
+  assert.ok(why.endsWith(`or there may be two.${UNSEEN}`), why);
+  for (const { names, presses, zooms } of [blind, dead]) assert.deepEqual([names().length, presses(), zooms], [9, 1, [true]]);
+});
+
 test('if another song comes to the front while Logic brings all tracks in sight, it gets no track', async () => {
   const { logic, wires, add, names, presses, zooms } = low(9), { pane } = wires.ui;
   wires.ui.pane = async (...how) => {

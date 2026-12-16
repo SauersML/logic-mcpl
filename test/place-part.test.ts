@@ -169,6 +169,38 @@ test('the eighth part goes in, because Logic is made to keep all tracks in sight
   await hangUp();
 });
 
+test('a press that can\'t be seen is told at the end, and the notes are written all the same', async () => {
+  const dead: boolean[] = [];
+  const { write, hangUp, logic, names, pressed } = await low(8, (one) => {
+    one.sight.height = Infinity; // there is room, only nobody knows
+    const ui = one.wires.ui!, { pane } = ui;
+    ui.pane = async (seen, which, shown) => {
+      if (which !== 'Vertical Auto Zoom') return pane!(seen, which, shown);
+      dead.push(shown);
+      return 'unknown';
+    };
+  });
+  const said = await write();
+  assert.match(said, /^6 notes, with pedal, are on track 2 "Piano", bars 5-6/);
+  assert.ok(said.endsWith("\n\nVertical Auto Zoom was pressed once, and it can't be seen whether it is on now. The button of that name above the tracks turns it on and off."), said);
+  assert.deepEqual([names().length, dead, pressed, logic.sight.fills], [8, [true], [], false]);
+  await hangUp();
+});
+
+test('for a call that is taken back while the tracks are read, nothing is pressed', async () => {
+  const { giveUp, hangUp, logic, names, scores, pressed } = await low(9), ui = logic.wires.ui!, { tracks } = ui;
+  let begun!: () => void;
+  const reading = new Promise<void>((resolve) => { begun = resolve; });
+  ui.tracks = async (seen) => {
+    begun();
+    await new Promise<void>((resolve) => logic.clock.after(1000, resolve));
+    return tracks(seen);
+  };
+  await giveUp('logic_write_part', { part: PART, track: 2, name: 'Piano' }, reading);
+  assert.deepEqual([names().length, scores(), pressed], [9, ['Melody: bars 1-4 on Piano, no notes'], []]);
+  await hangUp();
+});
+
 test('tracks that are out of sight already come into it first, below and above', async () => {
   const below = await low(9), above = await low(3, ({ sight }) => { Object.assign(sight, { height: 2 * sight.row + 1, from: sight.row }); });
   for (const { write, hangUp, names, start, pressed } of [below, above]) {

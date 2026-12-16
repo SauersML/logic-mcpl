@@ -76,6 +76,22 @@ test('a file that is in the song already is found on a track that was out of sig
   await hangUp();
 });
 
+test('if nobody can see whether the button is on, it is pressed once for all the files, and the answer says that', async () => {
+  const { add, hangUp, logic, audio } = await low(8), ui = logic.wires.ui!, { pane } = ui;
+  let presses = 0;
+  logic.sight.height = Infinity; // there is room, only nobody knows
+  ui.pane = async (seen, which, shown) => {
+    if (which !== 'Vertical Auto Zoom') return pane!(seen, which, shown);
+    presses++;
+    return 'unknown';
+  };
+  const said = await add({ files: paths(['1 Drums', '2 Sub', '3 Growl']) });
+  assert.match(said, /^Added all 3 files: "1 Drums" on track 9, "2 Sub" on track 10, "3 Growl" on track 11, from bar 1\./);
+  assert.ok(said.endsWith("\nVertical Auto Zoom was pressed once, and it can't be seen whether it is on now. The button of that name above the tracks turns it on and off."), said);
+  assert.deepEqual([audio().length, presses], [3, 1]);
+  await hangUp();
+});
+
 test('if another song comes to the front while Logic brings all tracks in sight, no file goes into it', async () => {
   const { add, hangUp, logic, names, audio, zooms } = await low(9), ui = logic.wires.ui!, pane = ui.pane!;
   ui.pane = async (...how) => {

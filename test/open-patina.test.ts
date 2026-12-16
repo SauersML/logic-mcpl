@@ -225,6 +225,24 @@ test('with many tracks they are kept in sight before one could come out of it, a
   }
 });
 
+test('if nobody can see whether that button is on, it is pressed once in the whole call, and the answer says that', async () => {
+  const more = Array.from({ length: 6 }, (_, i) => ({ name: `Theirs ${i + 1}` }));
+  let presses = 0;
+  const { open, hangUp } = await visit({ tempo: 156, beatsPerBar: 7, tracks: [{ name: 'GM Device 1', kind: 'external' }, ...more] }, ({ songs, front, wires }) => {
+    songs.put(HOME, { song: { tempo: 156, beats: 7, unit: 4, markers: [], tracks: 1 } });
+    Object.assign(front, { project: `${HOME}/`, title: 'Pad and Sub.logicx - Tracks' });
+    const ui = wires.ui!, { pane } = ui;
+    ui.pane = async (seen, which, shown) => {
+      if (which !== 'Vertical Auto Zoom') return pane!(seen, which, shown);
+      presses++;
+      return 'unknown';
+    };
+  });
+  assert.match(await open({ goOn: true }), /\nAll 3 tracks[^\n]*\nVertical Auto Zoom was pressed once, and it can't be seen whether it is on now\. The button of that name above the tracks turns it on and off\.\n/);
+  assert.equal(presses, 1);
+  await hangUp();
+});
+
 test('where nobody can tell which button keeps the tracks in sight, it stops at the first that is cut off, and goes on once the window is higher', async () => {
   for (const [rows, stops] of [[1, 'pad'], [2, 'sub'], [3, 'rain (audio)']] as const) {
     const { logic, open, song, hangUp } = await visit(undefined, ({ sight }) => { Object.assign(sight, { height: rows * sight.row + 1, fills: undefined }); });

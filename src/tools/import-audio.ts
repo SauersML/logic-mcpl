@@ -2,7 +2,7 @@ import { basename, extname, isAbsolute } from 'node:path';
 import type { Desk } from '../desk.js';
 import { notAtRest } from '../logic.js';
 import { meter } from '../notes.js';
-import { automationAside, IN_SIGHT, makeRoom } from '../panes.js';
+import { automationAside, makeRoom } from '../panes.js';
 import { question } from '../songs.js';
 import { measureAll } from '../sound.js';
 import type { Tool } from '../server.js';
@@ -211,12 +211,14 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
       return `${done.length ? `${done.length} of ${titles.length} files ${done.length === 1 ? 'is' : 'are'} in: ${placed(done, args.bar)}` : 'No other file is in'}. Still to come: ${rest}.`;
     };
     let home: Front | undefined;
-    let zoomed = false;
-    const also = () => (zoomed ? ` ${IN_SIGHT}` : '');
+    /** What to say about the button that keeps all tracks in sight, once it was pressed. */
+    let zoomed = '';
+    const also = () => (zoomed ? ` ${zoomed}` : '');
     /** For all that are still to come, so it is pressed before the first of them. Then regions can be seen that were out of sight, and one may be of these files. */
     const roomFor = (rest: string[], song: Front): Room => async (front, list) => {
-      if (!await makeRoom({ ui, clock }, front, list, rest.length, cancelled)) return false;
-      zoomed = true;
+      if (zoomed) return false;
+      zoomed = await makeRoom({ ui, clock }, front, list, rest.length, cancelled) ?? '';
+      if (!zoomed) return false;
       if (!sameProject(await ui.front(), song)) throw new Error('Another project is in front now');
       await mayGoOn(args, rest);
       return true;
@@ -248,7 +250,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
       ...long,
       text,
       ...(titles.length > 1 && peakDb !== undefined && peakDb <= 0 ? ['If they are the stems of a finished mix, leave all their faders at 0 dB.'] : []),
-      ...(zoomed ? [IN_SIGHT] : []),
+      ...(zoomed ? [zoomed] : []),
     ].join('\n');
   };
 
