@@ -127,11 +127,11 @@ class Looking(unittest.TestCase):
         self.assertEqual(self.windows.menu(["File", "New"], HOME), "pressed")
         self.mac.error = -25204
         self.assertEqual(self.windows.menu(["File", "New"], HOME), "unknown")
-        self.mac.error = -25200  # just "failure": who knows
-        self.assertEqual(self.windows.menu(["File", "New"], HOME), "unknown")
-        self.assertEqual(self.mac.pressed, ["New"] * 3)
+        for self.mac.error in (-25200, -25202, -25205):  # who knows
+            self.assertEqual(self.windows.menu(["File", "New"], HOME), "unknown")
+        self.assertEqual(self.mac.pressed, ["New"] * 5)
         self.mac.pressed.clear()
-        self.mac.error = -25206
+        self.mac.error = -25211
         with self.assertRaisesRegex(Refused, "would not press"):
             self.windows.menu(["File", "New"], HOME)
 

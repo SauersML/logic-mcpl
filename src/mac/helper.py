@@ -21,6 +21,7 @@ from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint
 sys.dont_write_bytecode = True  # this program writes no files, not even beside itself
 from windows import Mac, Refused, Unread, Windows
 
+# Logic asks on both who we are. Only the surface may answer: from the keys, it could make Logic add a second one.
 # Logic knows a port again by its number. Those of the surface are also in tools/check_logic.py, with which it is set up.
 PORTS = {
     "surface": ("logic-mcpl", (0x4C4D4350, 0x4C4D4351)),
