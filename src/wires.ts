@@ -57,10 +57,11 @@ export interface UiWire {
    * as front(), never on a timer; it rejects as menu() does if something else
    * is in front. `all` means that it was read to the last header; it is false
    * when, say, someone started typing. What could not be read is left out.
-   * A track in a closed stack has no header [guess]: if the numbers have gaps,
-   * there are tracks that nobody can see here, whatever `all` says.
+   * A track in a closed stack has no header: if the numbers have gaps, there
+   * are tracks that nobody can see here, whatever `all` says. `shut` has the
+   * numbers of the closed stacks: at the end of the list there is no gap.
    */
-  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean }>;
+  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
 }
 
 /** Time, so that tests can step it by hand and never really wait. */
