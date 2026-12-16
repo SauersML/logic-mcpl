@@ -102,6 +102,9 @@ export class SimLogic {
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
 
+  /** Menu items that are greyed out, such as "File > Save". */
+  readonly grey = new Set<string>();
+
   /** Whether the Mixer is open. */
   mixer = true;
 
@@ -622,6 +625,7 @@ export class SimLogic {
     if (this.front.title === '') throw new Error('No song is open, so the menu item is greyed out. Nothing was pressed.');
     const does = items[path.join(' > ')];
     if (!does) throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
+    if (this.grey.has(path.join(' > '))) throw new Error(`The menu item ${path.join(' > ')} is greyed out. Nothing was pressed.`); // as our helper says it
     this.clock.after(200, does); // Logic takes its time after a press [guess]
     return 'pressed';
   }
