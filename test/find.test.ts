@@ -11,6 +11,7 @@ import { elsewhere, TOOLS } from '../src/elsewhere.js';
 import { chosen, readTexts } from '../src/mac/texts.js';
 import { findTool } from '../src/tools/find.js';
 import { NOT_YET, PHRASES } from './phrases.js';
+import { together } from './together.js';
 
 /** A server with these tools, and no edit under way. For one with an edit, see server.test.ts. */
 const offers = (has: (name: string) => boolean = () => true) => ({ has, isEditing: false });
@@ -116,6 +117,19 @@ test('our own tools come first when they are meant, and only then', () => {
   for (const said of ['play', 'pause the song', 'stop', 'record', 'start recording']) assert.match(answer(said), /\n1\. logic_transport\n/, said);
   for (const said of ['is Logic connected', 'why does nothing work']) assert.match(answer(said), /\n1\. logic_check\n/, said);
   for (const said of ['copy this to another track', 'add a marker here']) assert.doesNotMatch(answer(said), /logic_/, said);
+});
+
+test('every tool that the server offers is known here, and stands in an area', async () => {
+  const { offered, hangUp } = await together('mcp');
+  const names = (await offered()).filter((name) => name !== 'logic_find');
+  await hangUp();
+  assert.ok(names.length > 6);
+  assert.deepEqual(names.filter((name) => !TOOLS[name]), [], 'say in elsewhere.ts what people call this');
+  const nowhere = names.filter((name) => !Object.values(BESIDE).flat().includes(name));
+  assert.deepEqual(nowhere, ['logic_session', 'logic_listen'], 'say in areas.ts where this belongs');
+  const tool = findTool(() => ({ commands: some }), offers());
+  for (const said of ['bounce the song', 'mix down', 'how loud is my mix']) assert.match(tool.run({ for: said }, new AbortController().signal) as string, /\n1\. logic_bounce\n/, said);
+  for (const said of ['export stems', 'bounce this region in place']) assert.doesNotMatch(tool.run({ for: said }, new AbortController().signal) as string, /\n1\. logic_bounce\n/, said);
 });
 
 test('two that say the opposite with the same words stay apart', () => {

@@ -82,6 +82,7 @@ export const BESIDE: Record<string, string[]> = {
   'sends, buses and outputs': ['a send'],
   'Library, loops and browsers': ['a sound'],
   'copy, paste, delete and undo': ['undo'],
+  'bounce, export and share': ['logic_bounce'],
   'audio and MIDI devices, latency, stuck notes': ['logic_check'],
 };
 
