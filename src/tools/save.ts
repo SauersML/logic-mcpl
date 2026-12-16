@@ -1,3 +1,4 @@
+import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { Answer, Tool } from '../server.js';
 import { neverSaved, saveSong, songIn, until } from '../songs.js';
@@ -35,8 +36,8 @@ export function saveTool(stage: Stage, session: () => Session, ours: OurSongs): 
       ...(disk.picture && { picture: { type: 'boolean' as const, description: "Also a picture of Logic's window, which Logic puts into the song when it saves. It needs no permission of macOS. It costs far more than the words" } }),
     },
     run: async ({ name, picture }: { name?: string; picture?: boolean }, cancelled) => {
-      const { state } = session().transport;
-      if (state !== 'stopped') throw new Error(`${state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is playing; stop it first'}. Nothing was done.`);
+      const running = notAtRest(session().transport);
+      if (running) throw new Error(`${running}. Nothing was done.`);
       const seen = await stage.ui.front().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
       const open = songIn(seen);
       if (open && !neverSaved(seen)) {

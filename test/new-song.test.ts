@@ -28,7 +28,7 @@ async function studio(open: string | undefined) {
 test('from no song at all to a saved one: tempo, time signature and markers are read back from the disk', async () => {
   const { ask, hangUp, logic, songs, song } = await studio(undefined);
   // Logic's surface is dark, and any other edit is refused then.
-  assert.match(await ask('logic_add_track'), /^Logic hasn't said whether it is recording\. Nothing was done\.$/);
+  assert.match(await ask('logic_add_track'), /^Logic hasn't said whether it is recording; logic_session may tell why\. Nothing was done\.$/);
 
   assert.equal(await ask('logic_new_song', HARD), [
     `Made "Goes Hard": an empty song at 140 bpm in 4/4, with 3 markers. It is open in Logic and saved as "${PATH}", and that file says the same.`,
@@ -105,12 +105,12 @@ test('nothing is touched if the wish can\'t be granted, or Logic is busy', async
   logic.front.project = null;
   await refused({}, /^It can't be seen whether a song is open in Logic, because the window "Control Surface Setup" is in front\. .*Nothing was done\.$/);
   Object.assign(logic.front, { project: '/Music/Logic/Night Bus.logicx/', title: 'Night Bus.logicx - Tracks', dialog: 'Hello' });
-  assert.match(await ask('logic_new_song', { name: 'New' }), /^A dialog is open in Logic: "Hello"\. Nothing was done\.$/);
+  assert.match(await ask('logic_new_song', { name: 'New' }), /^A dialog is open in Logic, and only the person can answer it: "Hello"\. Nothing was done\.$/);
   logic.front.dialog = null;
   await ask('logic_transport', { action: 'play' });
-  await refused({}, /^Logic is running; stop it first\. Nothing was done\.$/);
+  await refused({}, /^Logic is playing; stop it with logic_transport first\. Nothing was done\.$/);
   logic.stop(); logic.record(); await logic.clock.pass(1000);
-  await refused({}, /^Logic is running; stop it first\. Nothing was done\.$/);
+  await refused({}, /^A take is running: somebody is recording, so wait until that has ended\. Nothing was done\.$/);
   assert.equal(logic.state, 'recording');
   await hangUp();
 });

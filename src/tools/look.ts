@@ -12,7 +12,7 @@ import type { Shelf } from './new-song.js';
 
 /** `refresh` reads the list of tracks first, and says what is wrong with it. `disk` is where songs are saved. */
 export function lookTool({ ui, clock, server }: { ui: UiWire; clock: Clock; server: Pick<Server, 'between'> }, session: () => Session, lookAt: LookAt, refresh: () => Promise<string | undefined>, disk?: Pick<Shelf, 'times' | 'now' | 'timeLine'>): Tool {
-  const aside = automationAside({ ui, clock }, () => (session().transport.state === 'stopped' ? undefined : 'Logic is running'));
+  const aside = automationAside({ ui, clock }, () => (session().transport.state === 'stopped' ? undefined : "Logic isn't stopped"));
   let last: Promise<unknown> = Promise.resolve();
   /** Automation steps aside for a look, for one at a time, and never while a tool is at work: then we take what can be seen. */
   const uncovered = (see: () => Promise<string>): Promise<string> => {

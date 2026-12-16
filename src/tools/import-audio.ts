@@ -1,5 +1,6 @@
 import { basename, extname, isAbsolute } from 'node:path';
 import type { Desk } from '../desk.js';
+import { notAtRest } from '../logic.js';
 import { automationAside } from '../panes.js';
 import { measureAll } from '../sound.js';
 import type { Tool } from '../server.js';
@@ -86,20 +87,20 @@ interface Placed { title: string; number: number; end: string }
 export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw = () => {}, listen: Listen = measureAll): Tool {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
   const { opened, choose, letGo } = fileWindow(ui, clock, (...what) => ui.dialog.file(...what));
-  const aside = automationAside({ ui, clock }, () => (desk.transport.state === 'stopped' ? undefined : 'Logic is running'));
+  const aside = automationAside({ ui, clock }, () => (desk.transport.state === 'stopped' ? undefined : "Logic isn't stopped"));
 
   /** Throws, with nothing pressed, if anything speaks against bringing in one more file now. */
   const mayGoOn = async ({ tempo }: Args, titles: string[]): Promise<Front> => {
-    const { state } = desk.transport;
-    if (state !== 'stopped') throw new Error(state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first');
+    const running = notAtRest(desk.transport);
+    if (running) throw new Error(running);
     const seen = await ui.front();
     const why = notNow(seen);
     if (why) throw new Error(why);
     const now = await ui.tempo(seen);
-    if (now !== tempo) throw new Error(`The song is at ${now} bpm, and the files are at ${tempo}`);
+    if (now !== tempo) throw new Error(`The song is at ${now} bpm, and the files are at ${tempo}. No tool here changes the tempo of a song that is there: ask the person which one is right`);
     const regions = await ui.regions(seen);
     const taken = titles.find((title) => regions.some(({ name }) => plain(name) === plain(title)));
-    if (taken !== undefined) throw new Error(`The song has a region ${quoted(taken, 60)} already, so perhaps that file is in it`);
+    if (taken !== undefined) throw new Error(`The song has a region ${quoted(taken, 60)} already, so perhaps that file is in it. If so, leave it out`);
     return seen;
   };
 
@@ -107,7 +108,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
   const toBar = async (bar: number): Promise<void> => {
     if (bar === 1) {
       const { confirmed } = await desk.toStart();
-      if (!confirmed) throw new Error("The files go to the playhead, and it isn't clear that it is at bar 1: stop was pressed once for that, and Logic hasn't shown it");
+      if (!confirmed) throw new Error("The files go to the playhead, and it isn't clear that it is at bar 1: stop was pressed once for that, and Logic hasn't shown it. Look with logic_session before you try again");
     } else if (!new RegExp(`^\\s*${bar}\\s+1\\s+1\\s+1\\s*$`).test(desk.transport.position ?? '')) {
       throw new Error(`The files go to the playhead, and that is at ${desk.transport.position ?? "a place we can't read"}, not at the beginning of bar ${bar}. The person can put it there`);
     }

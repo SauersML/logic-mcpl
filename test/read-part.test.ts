@@ -202,7 +202,7 @@ test('a part that is not there as a whole is not read at all', async () => {
     ['a list that never follows', ({ logic }) => { logic.regions.lagsMs = Infinity; logic.regions.pick([]); }, /as it should: it shows ""/],
     ['a pane that stays shut', ({ logic }) => { logic.pane = () => {}; }, /asked once to open its List Editors, and it can't be seen that it did/],
     ['somebody types', ({ logic }) => { logic.front.typing = true; }, /Someone is typing in Logic\. Nothing in the song was changed/],
-    ['a run', ({ logic }) => logic.play(), /Logic is running; stop it first/],
+    ['a run', ({ logic }) => logic.play(), /Logic is playing; stop it with logic_transport first/],
     ['another metre', ({ logic }) => { logic.changeTempo(78); (logic as unknown as { bar: number }).bar = 3840; }, /Logic counts 4 beats or more in a bar, and as far as I know the song is in 3\/4/],
   ];
   for (const [what, change, says] of cases) {

@@ -1,4 +1,5 @@
 import type { Desk } from '../desk.js';
+import { notAtRest } from '../logic.js';
 import type { Track } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
@@ -9,7 +10,7 @@ import type { Tool } from '../server.js';
 import { MAY_GO_ON } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, Region, UiWire } from '../wires.js';
-import { notNow, sameProject } from './add-track.js';
+import { LIST_CUT, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
 
 /**
@@ -37,16 +38,16 @@ export function canRemove(ui: UiWire | undefined): ui is Ready {
 interface Seen { front: Front; tracks: Track[]; mine: Mine; selected: boolean }
 
 export function removePartTool(ui: Ready, clock: Clock, desk: Desk, mixer: Pick<Mixer, 'select'>, ours: OurTracks, saw: Saw): Tool {
-  const aside = automationAside({ ui, clock }, () => (desk.transport.state === 'stopped' ? undefined : 'Logic is running'));
+  const aside = automationAside({ ui, clock }, () => (desk.transport.state === 'stopped' ? undefined : "Logic isn't stopped"));
   /** Everything that has to be so before a track may go. Throws with what isn't. */
   const look = async (which: { number: number; name: string }): Promise<Seen> => {
-    const { state } = desk.transport;
-    if (state !== 'stopped') throw new Error(state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first');
+    const running = notAtRest(desk.transport);
+    if (running) throw new Error(running);
     const front = await ui.front();
     const why = notNow(front);
     if (why) throw new Error(why);
     const list = await ui.tracks(front);
-    if (!list.all) throw new Error("The track list couldn't be read to its end");
+    if (!list.all) throw new Error(LIST_CUT);
     saw(front, list, false);
     const track = findTrack({ transport: {}, tracks: list.tracks, allTracksSeen: true }, which);
     const mine = ours.find(track);

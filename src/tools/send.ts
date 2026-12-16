@@ -59,7 +59,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
       throw new Error(`Track ${track} ${quoted(name, 60)} sends to ${there.join(' and ')} already. If that is the room, ask with to: ${quoted(sends[0]!.bus, 20)}. If it shall be in a second one, too, with another: true`);
     }
     const free = offered.find(({ bus, to }) => to === undefined && !sends.some((send) => send.bus === bus));
-    if (!free) throw new Error('Every bus in the menu leads somewhere already');
+    if (!free) throw new Error('Every bus in the menu leads somewhere already. To use one of them, name it in `to`, like "Bus 1"');
     const room = { bus: free.bus };
     rooms.set(key, room);
     return { room, made: true };
@@ -70,7 +70,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
     const strip = await ui.sends.follow(now, slot), whose = `${slot.bus} (${quoted(strip.name, 60)})`;
     const seen = await ui.front(), why = notNow(seen), at = strip.effects.findIndex((one) => saysSo(one, instrument));
     if (why) throw new Error(why);
-    if (at < 0 && strip.effects.length) throw new Error(`${whose} has ${strip.effects.map((one) => quoted(one, 40)).join(', ')} already, so somebody else uses it`);
+    if (at < 0 && strip.effects.length) throw new Error(`${whose} has ${strip.effects.map((one) => quoted(one, 40)).join(', ')} already, so somebody else uses it. With another: true, a bus that is free gets the room`);
     const put: InSlot = at < 0 ? await addEffect({ ui, clock }, { whose, seen, before: strip, cancelled, again: AGAIN }, instrument)
       : { now: seen, strip, at, label: strip.effects[at]!, said: `${whose} has ${quoted(instrument.name, 60)}.` };
     const how = path ? await loadSetting(ui, put, path, cancelled, AGAIN) : 'It is as Logic starts it.';
@@ -111,7 +111,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
       if (another && !meant) no('For a new room, `to` has to be an effect');
       const twice = tracks.find(({ track }, i) => tracks.findIndex((one) => one.track === track) < i);
       if (twice) no(`Track ${twice.track} is in the list twice`);
-      if (session().transport.state !== 'stopped') no('A new send could interrupt what is playing. Stop first');
+      if (session().transport.state !== 'stopped') no('A new send could interrupt what is playing. Stop it with logic_transport first');
       await allThere(tracks).catch((error: unknown) => no(whyOf(error)));
 
       let room: Room | undefined = number === undefined ? undefined : { bus: `Bus ${Number(number)}`, ready: true };

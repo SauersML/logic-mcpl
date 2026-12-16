@@ -67,7 +67,7 @@ test('if anything speaks against it, nothing is sent and no room is made', async
   await no({}, /typing in Logic\. Nothing was sent\.$/);
   logic.front.typing = false;
   await ask('logic_transport', { action: 'play' });
-  await no({}, /Stop first\. Nothing was sent\.$/);
+  await no({}, /Stop it with logic_transport first\. Nothing was sent\.$/);
   assert.deepEqual([sends(logic), logic.sends.auxes, logic.sends.chosen, logic.slots.chosen], [['', '', '', ''], [], [], []]);
   await hangUp();
 });

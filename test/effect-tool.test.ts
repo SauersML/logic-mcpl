@@ -101,7 +101,7 @@ test('if anything speaks against it, nothing is added', async () => {
   assert.match(await ask('logic_effect', { ...WALTZ, effect: 'EnVerb' }), /typing in Logic.*Nothing was added\.$/);
   logic.front.typing = false;
   await ask('logic_transport', { action: 'play' });
-  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'EnVerb' }), /could interrupt what is playing\. Stop first\. Nothing was added\.$/);
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'EnVerb' }), /could interrupt what is playing\. Stop it with logic_transport first\. Nothing was added\.$/);
   assert.deepEqual([logic.tracks.map(({ effects }) => effects), logic.slots.chosen], [[[], []], []]);
   await hangUp();
 });
@@ -109,13 +109,13 @@ test('if anything speaks against it, nothing is added', async () => {
 test('what nobody has seen is unknown, and half of it is told as half', async () => {
   const { logic, ask, hangUp } = await start();
   logic.slots.stubborn = 'insert';
-  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'EnVerb' }), /^Unknown: "EnVerb" was chosen once for Track 2 "Waltz", but the strip of "Waltz" shows no effects\. It may still come\. Look before you try again, or it is there twice\.$/);
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'EnVerb' }), /^Unknown: "EnVerb" was chosen once for Track 2 "Waltz", but the strip of "Waltz" shows no effects\. It may still come\. The same call again looks first\.$/);
   logic.slots.stubborn = 'load';
-  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'ChromaVerb > Small Ambience' }), /^Only in part: Track 2 "Waltz" has "ChromaVerb" now, its only effect\. Unknown: the setting "Small Ambience" was chosen once, but the effect's window says "Default Preset"\. Look before you try again\.$/);
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'ChromaVerb > Small Ambience' }), /^Only in part: Track 2 "Waltz" has "ChromaVerb" now, its only effect\. Unknown: the setting "Small Ambience" was chosen once, but the effect's window says "Default Preset"\. The person can see it at the top of the effect's window, and choose it there\.$/);
   logic.slots.stubborn = undefined;
   assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Space Designer > Church' }), /^Only in part: .*"Space Designer" now, number 2 of its 2 effects\. It is as Logic starts it: the setting was not loaded\. The settings menu offers no 'Church'\.$/);
   logic.slots.asksAfterSetting = 'Additional content is available. Download?';
-  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Tape Delay > 1/8 Note Dotted' }), /Its setting is "1\/8 Note Dotted"\. But now a dialog is open in Logic: "Additional content is available\. Download\?"\. Leave that to the person\.$/);
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Tape Delay > 1/8 Note Dotted' }), /Its setting is "1\/8 Note Dotted"\. But now a dialog is open in Logic, and only the person can answer it: "Additional content is available\. Download\?"\. Leave that to the person\.$/);
   await hangUp();
 });
 
@@ -196,11 +196,11 @@ test('if anything speaks against taking it out, it stays, and what nobody has se
   assert.match(await ask('logic_effect', GONE), /typing in Logic.*Nothing was taken out\.$/);
   logic.front.typing = false;
   await ask('logic_transport', { action: 'play' });
-  assert.match(await ask('logic_effect', GONE), /^That could interrupt what is playing\. Stop first\. Nothing was taken out\.$/);
+  assert.match(await ask('logic_effect', GONE), /^That could interrupt what is playing\. Stop it with logic_transport first\. Nothing was taken out\.$/);
   await ask('logic_transport', { action: 'stop' });
   assert.ok(!logic.slots.chosen.includes('No Plug-in'));
   logic.slots.stubborn = 'insert';
-  assert.match(await ask('logic_effect', GONE), /^Unknown: No Plug-in was chosen once for "AutoFilter" on Track 2 "Waltz", but the strip of "Waltz" shows "AutoFilter"\. It may still go\. Look before you try again\.$/);
+  assert.match(await ask('logic_effect', GONE), /^Unknown: No Plug-in was chosen once for "AutoFilter" on Track 2 "Waltz", but the strip of "Waltz" shows "AutoFilter"\. It may still go\. The same call again looks first\.$/);
   await hangUp();
 });
 

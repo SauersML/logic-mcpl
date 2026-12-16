@@ -71,7 +71,7 @@ test('a dialog that its own press has opened is shown, and one button can be pre
 test("a dialog that isn't ours, or has changed, is the person's", async () => {
   const { logic, ask } = setUp();
   logic.openDialog('Save the changes?', ['Save', 'Cancel']);
-  assert.match(await ask({ command: 'Show Tempo Track' }), /^ERROR A dialog is open in Logic: "Save the changes\?"\. Nothing was pressed\.$/);
+  assert.match(await ask({ command: 'Show Tempo Track' }), /^ERROR A dialog is open in Logic, and only the person can answer it: "Save the changes\?"\. Nothing was pressed\.$/);
   assert.match(await ask({ press: 'Save' }), /^ERROR There is no dialog that was opened from here\. .*the person's to answer\. Nothing was pressed\.$/);
   logic.closeDialog();
   await ask({ command: 'Create Track Stack…' });
@@ -180,7 +180,7 @@ test('nothing is said to have happened when nothing is seen', async () => {
   logic.vague = false;
   assert.match(await ask({ command: 'Undo' }), /so nobody could agree to it\. For the last step it has "Edit > Undo Transpose"\. Nothing was pressed\.$/);
   song.transport.state = 'playing';
-  assert.equal(await ask({ command: 'Show Tempo Track' }), 'ERROR Logic is playing; stop it first. Nothing was pressed.');
+  assert.equal(await ask({ command: 'Show Tempo Track' }), 'ERROR Logic is playing; stop it with logic_transport first. Nothing was pressed.');
   assert.match(await ask({}), /^ERROR Give either a command/);
   assert.match(await ask({ command: 'x', press: 'y' }), /^ERROR Give either a command/);
 });

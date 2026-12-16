@@ -73,7 +73,7 @@ test('in 3/4 the beats are where the song has them', async () => {
   const { line, drawn, hangUp } = await studio(undefined, { tracks: ['Drums', 'Bass'], beatsPerBar: 3 });
   assert.match(await line({ curve: 'time 3/4\n5 | -12 ~ 0 |' }), /: 5\.1 -12\.0 dB, 5\.2 -12\.0 dB ~ 5\.3 0\.0 dB, 6\.1 as before \(0\.0 dB\)\./);
   assert.equal(drawn(2)[1]![0], 4 * 3 * 960);
-  assert.match(await line({ curve: '9 | -12 ~ 0 _ |' }), /Perhaps the song is in another time than 4 beats a bar\. Nothing was drawn\./);
+  assert.match(await line({ curve: '9 | -12 ~ 0 _ |' }), /Perhaps the song is in another time than 4 beats a bar\. If so, .* time 3\/4\. Nothing was drawn\./);
   await hangUp();
 });
 
@@ -105,7 +105,7 @@ test('nothing is touched if the call is wrong', async () => {
   assert.equal(logic.selected, logic.tracks[0]);
   logic.play();
   await logic.clock.pass(500);
-  assert.equal(await line(), 'Logic is running; stop it first. Nothing was done.');
+  assert.equal(await line(), 'Logic is playing; stop it with logic_transport first. Nothing was done.');
   assert.deepEqual(drawn(2), []);
   await hangUp();
 });

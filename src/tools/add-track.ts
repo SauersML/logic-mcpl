@@ -30,14 +30,14 @@ export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ou
  * speaks only of the tracks Logic shows.
  */
 export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}, mixer?: Pick<Mixer, 'select'>, kind: keyof typeof NEW_TRACK = 'instrument'): Promise<Added> {
-  if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. Nothing was done.");
+  if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. logic_check says how the person can allow it. Nothing was done.");
   let did = 'Nothing was done';
   const look = async () => {
     const seen = await ui.front();
     const why = notNow(seen);
     if (why) throw new Error(`${why}. ${did}.`);
     const before = await ui.tracks(seen);
-    if (!before.all) throw new Error(`The track list couldn't be read to its end. ${did}.`);
+    if (!before.all) throw new Error(`${LIST_CUT}. ${did}.`);
     return { seen, before };
   };
   let { seen, before } = await look();
@@ -51,13 +51,13 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
     const { confirmed } = await mixer.select({ number: last.number, name: last.name, cancelled }).catch((error: unknown) => {
       throw new Error(`None of the tracks that Logic shows is selected, so we tried to select ${called}: ${whyOf(error).replace(/\.$/, '')}. Nothing was done.`);
     });
-    if (!confirmed) throw new Error(`None of the tracks that Logic shows is selected. The desk's button for ${called} was pressed once, and Logic doesn't show it as selected. No track was added.`);
+    if (!confirmed) throw new Error(`None of the tracks that Logic shows is selected. The desk's button for ${called} was pressed once, and Logic doesn't show it as selected. Look with logic_session before you try again. No track was added.`);
     first = last;
     did = `Only ${called} was selected, because none that Logic shows was`;
     ({ seen, before } = await look());
   }
   if (before.tracks.length > 0 && before.tracks.filter((track) => track.selected).length !== 1) {
-    throw new Error(`A new track goes below the selected one, and not exactly one is selected. ${did}.`);
+    throw new Error(`A new track goes below the selected one, and not exactly one is selected; logic_set_track with select: true makes it one. ${did}.`);
   }
   if (cancelled.aborted) throw new Error(`Cancelled. ${did}.`);
 
@@ -115,8 +115,16 @@ export function notNow({ typing, dialog }: Front): string | undefined {
   if (typing) return 'Someone is typing in Logic';
   if (typing === undefined) return "It can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for 10 seconds";
   if (dialog === undefined) return "It can't be seen whether a dialog is open in Logic";
-  return dialog === null ? undefined : `A dialog is open in Logic: ${quoted(dialog, 200)}`;
+  return dialog === null ? undefined : `A dialog is open in Logic, and only the person can answer it: ${quoted(dialog, 200)}`;
 }
+
+export const LIST_CUT = "The track list couldn't be read to its end; try again in a moment";
+
+/** A track was to be selected, and `now` is instead, as far as we know. */
+export const notSelected = (now: Track | undefined): string => `The track couldn't be selected${now ? `: track ${now.number} is` : ''}. logic_session shows the tracks as they are now`;
+
+/** The inspector shows the selected track, and we have just selected `wanted`. */
+export const otherShown = (shown: string, wanted: string): string => `The inspector shows ${quoted(shown, 60)}, not ${quoted(wanted, 60)}. Perhaps someone has selected another track, so try again`;
 
 /** Whether this is the same project. All songs that were never saved have `null`, so there the title has to tell. Not knowing is a no. */
 export function sameProject(one: Front, other: Front): boolean {
@@ -137,7 +145,7 @@ export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixe
     effect: 'edits',
     run: async (_args, cancelled) => {
       const added = await addTrack(wires, cancelled, saw, mixer);
-      if ('unknown' in added) throw new Error(`Unknown: the menu item was pressed once, but ${added.unknown}. Look at the track list before you try again, or there may be two.`);
+      if ('unknown' in added) throw new Error(`Unknown: the menu item was pressed once, but ${added.unknown}. Look with logic_session before you try again, or there may be two.`);
       const { track: { number, name, selected }, first } = added;
       return `Track ${number}${name === undefined ? '' : ` ${quoted(name, 60)}`} is new and empty${selected ? ', and selected' : ''}. `
         + (first ? `None of the tracks that Logic shows was selected, so track ${first.number} ${quoted(first.name ?? '?', 60)} was selected first, and the new one is below it. ` : '')

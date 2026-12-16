@@ -109,7 +109,7 @@ export class Desk {
    */
   stop({ endTake = false } = {}): Promise<Change<Transport['state']>> {
     return this.change('stop', () => this.state, 'stopped', () => {
-      if (this.state === 'recording' && !endTake) throw refused('A take is running. To end it, stop with endTake: true');
+      if (this.state === 'recording' && !endTake) throw refused('A take is running. If it is yours, or the person wants it ended, stop with endTake: true');
       this.ready(true);
     });
   }

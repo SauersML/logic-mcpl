@@ -1,6 +1,7 @@
 import { basename, dirname, join } from 'node:path';
 import { described, disk as realDisk, finished, target } from '../bounce.js';
 import type { Bounced, Disk, Target } from '../bounce.js';
+import { notAtRest, unsaid } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { NewsStand } from '../news.js';
 import type { Tool } from '../server.js';
@@ -194,11 +195,12 @@ function pause(clock: Clock, ms: number): Promise<void> {
   return new Promise((resolve) => clock.after(ms, resolve));
 }
 
-function notReady({ transport: { state, cycle, click } }: Session, soloed: boolean | undefined): string | undefined {
-  if (state !== 'stopped') return state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
-  if (cycle !== false) return cycle ? 'Cycle is on, and then only that part is bounced; turn it off first' : "Logic hasn't said whether cycle is on";
-  if (click !== false) return click ? 'The click is on, and it could be in the file; turn it off first' : "Logic hasn't said whether the click is on";
-  if (soloed !== false) return soloed ? 'A track is soloed, and then only that is in the file; end the solo first' : "Logic hasn't said whether a track is soloed";
+function notReady({ transport }: Session, soloed: boolean | undefined): string | undefined {
+  const { cycle, click } = transport, running = notAtRest(transport);
+  if (running) return running;
+  if (cycle !== false) return cycle ? 'Cycle is on, and then only that part is bounced; turn it off with logic_transport first' : unsaid('cycle is on');
+  if (click !== false) return click ? 'The click is on, and it could be in the file; turn it off with logic_transport first' : unsaid('the click is on');
+  if (soloed !== false) return soloed ? 'A track is soloed, and then only that is in the file; end the solo with logic_set_track first' : unsaid('a track is soloed');
   return undefined;
 }
 

@@ -1,5 +1,6 @@
 import { basename, join } from 'node:path';
 import { target } from '../bounce.js';
+import { notAtRest } from '../logic.js';
 import type { Change, Session, Track } from '../logic.js';
 import type { Which } from '../mixer.js';
 import { frameIn, frameOf, writeSong } from '../midifile.js';
@@ -171,8 +172,8 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     /** What is different by now, whatever comes next. */
     let closed = '';
     if (old !== null) {
-      const { state } = session().transport;
-      if (state !== 'stopped') throw new Error(`${state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first'}. Nothing was done.`);
+      const running = notAtRest(session().transport);
+      if (running) throw new Error(`${running}. Nothing was done.`);
       const before = seen;
       seen = await closeSong(stage, seen, cancelled).catch((error: Error) => {
         if (error instanceof Unsaved && !neverSaved(before)) {

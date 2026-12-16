@@ -1,5 +1,6 @@
 import { ANY_KNOB, LINE_NOTATION, marksOf, parseLine, placeOf, placeText, stretchText, type Mark, type Moving, type Written } from '../automation.js';
 import type { Desk } from '../desk.js';
+import { notAtRest } from '../logic.js';
 import type { Mixer } from '../mixer.js';
 import { near, onTheStrip, theKnob, type Knobs, type Mover, type Seen } from '../movers.js';
 import type { Known, LookAt } from '../picture.js';
@@ -101,8 +102,8 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
   let tidying = false;
   /** What is in front, if Logic may be touched at all. */
   const front = async (home?: Front): Promise<Front> => {
-    const { state } = desk.transport;
-    if (state !== 'stopped') throw new Error(state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first');
+    const running = notAtRest(desk.transport);
+    if (running) throw new Error(running);
     if (cancelled.aborted && !tidying) throw new Error('Cancelled');
     const seen = await ui.front();
     const why = notNow(seen) ?? (home && !sameProject(seen, home) ? 'Another project is in front now' : undefined);
@@ -136,7 +137,7 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
     };
     const goTo = async (at: number): Promise<void> => {
       if (!await reach(at)) {
-        throw new Error(`The playhead was sent to ${placeText(at, line)}, and Logic shows it at ${desk.transport.position ?? "a place we can't read"}. Perhaps the song is in another time than ${line.bar / line.beat} beats a bar`);
+        throw new Error(`The playhead was sent to ${placeText(at, line)}, and Logic shows it at ${desk.transport.position ?? "a place we can't read"}. Perhaps the song is in another time than ${line.bar / line.beat} beats a bar. If so, begin the curve with a line like: time 3/4`);
       }
     };
 
@@ -159,7 +160,7 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
       return said.filter(Boolean).join(' ');
     };
     const { confirmed } = await mixer.select(which);
-    if (!confirmed) throw new Error(`${title} was selected once, and Logic doesn't show that it is`);
+    if (!confirmed) throw new Error(`${title} was selected once, and Logic doesn't show that it is. Look with logic_session before you try again`);
     if (!mover) {
       mover = await theKnob(knobs!, which.name, called, plugin, slot);
       line = parseLine(mover.scale, curve, song);
@@ -177,7 +178,7 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
         if (seen) return seen;
       }
       throw new Error(strip
-        ? `The desk doesn't show the ${what} of ${title}. Perhaps the track isn't among the eight that it shows: select it in Logic, and ask again`
+        ? `The desk doesn't show the ${what} of ${title}. Perhaps the track isn't among the eight that it shows: select it with logic_set_track, and ask again`
         : `The ${what} shows no number with the playhead at ${placeText(at, line)}`);
     };
     let span = 0; // from the line's lowest value to its highest, once we know them

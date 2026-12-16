@@ -74,7 +74,7 @@ test('it can begin at any bar, and then tells only what was in those', async () 
   assert.match(await play(4, 4), /^Played bar 4 and stopped\./);
   assert.match(await play(3, 4), /^lastBar 3 comes before firstBar 4\. Nothing was played\.$/);
   logic.wires.ui!.playhead = async () => 'unknown';
-  assert.match(await play(5, 3), /^Logic didn't show that it went to bar 3\. Nothing was played\.$/);
+  assert.match(await play(5, 3), /^Logic didn't show that it went to bar 3\. Perhaps the song ends before that\. Nothing was played\.$/);
   assert.equal(logic.state, 'stopped');
   await hangUp();
 });
@@ -99,7 +99,7 @@ test('somebody who touches the window or plays on meanwhile keeps it as it is', 
   const cases: [what: string, during: (logic: SimLogic) => void, why: RegExp, panes: string[]][] = [
     ['closed by them', (logic) => logic.pane('Mixer', false), /^Played bars 1-3 and stopped\. .* The levels can't be read: the Mixer isn't open any more\. Of the output alone: "Stereo Out" got to \+1\.2 dB and clipped\. The Mixer was opened for this, and somebody has closed it since\.$/, []],
     ['another part opened', (logic) => logic.pane('Smart Controls', true), /somebody has closed it since\.$/, ['Smart Controls']],
-    ['played on elsewhere', (logic) => logic.locate(40 * 3840), /^Only in part: .* The Mixer was opened for this, and is still open: Logic is running\.$/, ['Mixer']],
+    ['played on elsewhere', (logic) => logic.locate(40 * 3840), /^Only in part: .* The Mixer was opened for this, and is still open: Logic isn't stopped\.$/, ['Mixer']],
     ['stopped by them', (logic) => logic.stop(), /^Only in part: it was stopped in bar 2[^]*\n\nThe Mixer was opened for this, and the window is as it was before\.$/, []],
   ];
   for (const [what, during, why, panes] of cases) {
@@ -173,10 +173,10 @@ test('who moves it or records is right, and it is left alone', async () => {
 test('nothing is played if it can\'t work', async () => {
   const cases: [what: string, before: (logic: SimLogic) => void, why: RegExp, state?: string][] = [
     ['the Mixer is closed, and nothing here can open it', (logic) => { logic.panes.Mixer = false; delete logic.wires.ui!.panes; }, /^The levels can't be read: Logic's window shows no Mixer\. The person can open it with View > Show Mixer\. Nothing was played\.$/],
-    ['cycle', (logic) => logic.setCycle(true), /^Cycle is on, and then it goes round and never gets there; turn it off first\. Nothing was played\.$/],
-    ['playing', (logic) => logic.play(), /^Logic is running; stop it first\. Nothing was played\.$/, 'playing'],
+    ['cycle', (logic) => logic.setCycle(true), /^Cycle is on, and then it goes round and never gets there; turn it off with logic_transport first\. Nothing was played\.$/],
+    ['playing', (logic) => logic.play(), /^Logic is playing; stop it with logic_transport first\. Nothing was played\.$/, 'playing'],
     ['typing', (logic) => { logic.front.typing = true; }, /^Someone is typing in Logic\. Nothing was played\.$/],
-    ['a dialog', (logic) => { logic.front.dialog = 'Save?'; }, /^A dialog is open in Logic: "Save\?"\. Nothing was played\.$/],
+    ['a dialog', (logic) => { logic.front.dialog = 'Save?'; }, /^A dialog is open in Logic, and only the person can answer it: "Save\?"\. Nothing was played\.$/],
   ];
   for (const [what, before, why, state = 'stopped'] of cases) {
     const { logic, play, hangUp } = await setUp();

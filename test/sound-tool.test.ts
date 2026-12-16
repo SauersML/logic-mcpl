@@ -138,7 +138,7 @@ test("a setting of somebody else's isn't replaced without a word, even if the in
   assert.match(await ask('logic_sound', { ...cello, replaces: 'Sculpture' }), /Its setting is "Solo Cello"/);
   assert.match(await ask('logic_sound', { ...cello, sound: 'Nylon Fingered Guitar' }), /Its setting is "Nylon Fingered Guitar"/, 'that one is ours');
   logic.slots.asksAfterSetting = 'Some sounds are missing. Download?';
-  assert.match(await ask('logic_sound', cello), /^Only in part: Track 1 "Harp" has "Sculpture" already\. Its setting is "Solo Cello" \(09 Bowed Instruments\)\. But now a dialog is open in Logic: "Some sounds are missing\. Download\?"\. Leave that to the person\.$/);
+  assert.match(await ask('logic_sound', cello), /^Only in part: Track 1 "Harp" has "Sculpture" already\. Its setting is "Solo Cello" \(09 Bowed Instruments\)\. But now a dialog is open in Logic, and only the person can answer it: "Some sounds are missing\. Download\?"\. Leave that to the person\.$/);
   await hangUp();
 });
 
@@ -192,7 +192,7 @@ test('it says so if nobody can tell what came of it', async () => {
   assert.match(await ask('logic_sound', { ...DAWN, replaces: 'E-Piano' }), /has "Sculpture" now, in place of "E-Piano"\. Unknown: the setting "Nylon Fingered Guitar" was chosen once, but the instrument's window says "Default Preset"/);
   logic.slots.stubborn = undefined;
   logic.slots.asks = 'Additional content is available. Download?';
-  assert.match(await ask('logic_sound', { track: 2, name: 'Nylon', sound: 'Alchemy' }), /^Unknown: "Alchemy" was chosen once .*, but a dialog is open in Logic: "Additional content is available\. Download\?"\. Leave that to the person/);
+  assert.match(await ask('logic_sound', { track: 2, name: 'Nylon', sound: 'Alchemy' }), /^Unknown: "Alchemy" was chosen once .*, but a dialog is open in Logic, and only the person can answer it: "Additional content is available\. Download\?"\. Leave that to the person/);
   await hangUp();
 });
 
