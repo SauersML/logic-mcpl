@@ -190,10 +190,17 @@ export interface StripUi {
   insert(seen: Front, slot: Slot, item: string[]): Promise<'pressed' | 'unknown'>;
   /**
    * The same with one of the instrument's own settings, ["08 Plucked
-   * Instruments", "Nylon Fingered Guitar"]. That takes the instrument's
-   * window, which opens for it and closes again.
+   * Instruments", "Nylon Fingered Guitar"], or of one of the effects, by its
+   * place from 0 at the top. That takes the plug-in's window, which opens for
+   * it and closes again.
    */
-  load(seen: Front, slot: Slot, item: string[]): Promise<Loaded>;
+  load(seen: Front, slot: Slot & { effect?: number }, item: string[]): Promise<Loaded>;
+  /**
+   * The same as insert(), in the free effect slot: one more effect, and those
+   * that are there stay. If they aren't the ones in `effects` any more, it
+   * rejects. Missing where this can't be done yet.
+   */
+  add?(seen: Front, slot: { track: string; effects: string[] }, item: string[]): Promise<'pressed' | 'unknown'>;
   /**
    * Every knob of the plug-in in this slot. Its window opens for it, and is
    * closed again, as are all plug-in windows of a track with this name. No

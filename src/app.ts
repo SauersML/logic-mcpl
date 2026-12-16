@@ -30,6 +30,7 @@ import type { Saw } from './tools/add-track.js';
 import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { doTool } from './tools/do.js';
+import { canAddEffects, effectTool } from './tools/effect.js';
 import { findTool } from './tools/find.js';
 import { canImportAudio, importAudioTool } from './tools/import-audio.js';
 import type { Listen } from './tools/import-audio.js';
@@ -201,6 +202,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     wires.ui?.rename && renamer({ ui: { ...wires.ui, rename: wires.ui.rename }, clock }, placed)));
   if (canReadKnobs(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
+  if (canAddEffects(wires.ui)) server.add(effectTool({ ui: wires.ui, clock }, settings, mixer, session, lookAt));
   try {
     surface.hello();
     await server.serve(conn);

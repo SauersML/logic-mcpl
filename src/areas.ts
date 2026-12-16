@@ -80,7 +80,7 @@ export const BESIDE: Record<string, string[]> = {
   'fades': ['logic_automate', 'a curve'],
   'automation': ['logic_automate', 'logic_show', 'a curve'],
   'pitch and transpose': ['a curve'],
-  'plug-ins, effects and channel strips': ['logic_sound', 'logic_plugin', 'an effect'],
+  'plug-ins, effects and channel strips': ['logic_effect', 'logic_sound', 'logic_plugin', 'an effect'],
   'sends, buses and outputs': ['a send'],
   'Library, loops and browsers': ['logic_sound', 'a sound'],
   'copy, paste, delete and undo': ['undo'],
