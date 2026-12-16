@@ -861,7 +861,11 @@ class Song(unittest.TestCase):
 
     def test_silence_is_only_said_of_a_meter_that_says_it(self):
         self.mixer()
-        self.fails(self.windows.peaks, "no Mixer")
+        self.assertEqual(self.windows.peaks(HOME), [])
+        nameless = strip("Bass")
+        nameless["AXChildren"].pop(0)
+        self.mixer(nameless)
+        self.fails(self.windows.peaks, "as expected")
         for odd in ({"AXTitle": None}, {"AXTitle": "peak level meter, laut"}, {"AXValue": None}, {"AXValue": "signal clipping vielleicht"}):
             other = strip("Bass")
             other["AXChildren"][-1].update(odd)
@@ -870,12 +874,45 @@ class Song(unittest.TestCase):
 
     def test_the_meters_are_left_alone_when_someone_types(self):
         first, *rest = [strip(str(n)) for n in range(30)]
-        first["AXDescription"] = lambda: self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField"}) or "0"
+        first["AXRole"] = lambda: self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField"}) or "AXLayoutItem"
         self.mixer(first, *rest)
         self.fails(self.windows.peaks, "while the meters were read")
 
+    def switches(self, **shown):
+        """The control bar with these switches. In the bar that nobody sees they say nothing true."""
+        boxes = lambda values: [{"AXRole": "AXCheckBox", "AXDescription": name.replace("_", " "), "AXValue": value} for name, value in values.items()]
+        seen, unseen = control_bar()
+        seen["AXChildren"][0]["AXChildren"] += boxes({"Library": 1.0, **shown})
+        unseen["AXChildren"] += boxes({name: 0.0 for name in shown})
+        self.window(unseen, seen)
+        return seen["AXChildren"][0]["AXChildren"][-len(shown):]
+
+    def test_which_parts_of_the_window_are_open(self):
+        self.switches(Mixer=0.0, Editors=1.0)
+        self.assertEqual(self.windows.panes(HOME), {"Mixer": False, "Editors": True})
+        for odd in (None, "on", 2.0):
+            self.switches(Mixer=odd)
+            self.fails(self.windows.panes, "doesn't say whether Mixer is open")
+        self.window(*control_bar())
+        self.assertEqual(self.windows.panes(HOME), {})
+
+    def test_a_part_is_opened_or_closed_once_and_only_if_it_has_to_be(self):
+        self.switches(Mixer=0.0, Editors=1.0)
+        self.assertEqual(self.windows.pane(HOME, "Mixer", True), "pressed")
+        self.assertEqual(self.windows.pane(HOME, "Editors", True), "pressed")
+        self.assertEqual(self.mac.pressed, ["Mixer"])
+        self.assertEqual(self.windows.pane(HOME, "Editors", False), "pressed")
+        self.mac.error = -25204
+        self.assertEqual(self.windows.pane(HOME, "Mixer", True), "unknown")
+        self.assertEqual(self.mac.pressed, ["Mixer", "Editors", "Mixer"])
+        self.mac.pressed.clear()
+        with self.assertRaisesRegex(Refused, "no switch for Smart Controls"):
+            self.windows.pane(HOME, "Smart Controls", True)
+        self.gone = True
+        self.fails(lambda seen: self.windows.pane(seen, "Mixer", True), "client has left")
+
     def test_nothing_is_read_from_another_song_or_behind_a_dialog(self):
-        for look in (self.windows.tempo, self.windows.regions, self.windows.peaks):
+        for look in (self.windows.tempo, self.windows.regions, self.windows.peaks, self.windows.panes):
             with self.assertRaisesRegex(Refused, "seen before"):
                 look({**HOME, "title": "Mine - Tracks"})
         self.assertNotIn("AXHelp", self.mac.asked)
