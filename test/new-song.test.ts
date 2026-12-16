@@ -200,18 +200,16 @@ test('notes that ring on after everything else are told, and the song is as long
   assert.match(file, /819600ff2f00.*819410ff2f00$/);
 });
 
-test('without a selected track Logic adds none, so the first one is selected, or the answer says why not', async () => {
+test('in a new song the first track is selected, or the answer says why not, and the next tool does it', async () => {
   const { ask, hangUp, logic } = await studio(undefined);
   const { tracks } = logic.wires.ui!;
   // Somebody begins to type right after the song is saved.
   logic.wires.ui!.tracks = async (seen) => { const list = await tracks(seen); logic.front.typing = true; return list; };
-  assert.match(await ask('logic_new_song', HARD), /that nobody can hear\. No track is selected: Someone is typing in Logic\. Until one is, Logic can't add tracks\. Select one with logic_set_track, or the person clicks it\. The person can delete/);
+  assert.match(await ask('logic_new_song', HARD), /that nobody can hear\. No track is selected: Someone is typing in Logic\. logic_add_track and logic_write_part will select one themselves\. The person can delete/);
   Object.assign(logic.wires.ui!, { tracks });
   logic.front.typing = false;
   await logic.clock.pass(5000);
-  assert.match(await ask('logic_add_track'), /^A new track goes below the selected one, and not exactly one is selected\. Nothing was done\.$/);
-  assert.match(await ask('logic_set_track', { track: 1, name: 'GM Device 1', select: true }), /^Track 1 "GM Device 1": selected\.$/);
-  assert.match(await ask('logic_add_track'), /^Track 2 /);
+  assert.match(await ask('logic_add_track'), /^Track 2 .* so track 1 "GM Device 1" was selected first/);
   await hangUp();
 });
 

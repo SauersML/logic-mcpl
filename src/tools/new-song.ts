@@ -114,7 +114,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     let trouble = '';
     if (!list.tracks.some((track) => track.selected)) {
       const why = await select({ ...first, cancelled }).then(({ confirmed }) => (confirmed ? '' : 'select was pressed once, and the list doesn\'t show it'), reasonOf);
-      if (why) trouble = `No track is selected: ${why}. Until one is, Logic can't add tracks. Select one with logic_set_track, or the person clicks it.`;
+      if (why) trouble = `No track is selected: ${why}. logic_add_track and logic_write_part will select one themselves.`;
       else await look().catch(() => undefined);
     }
     return { tracks: list.all ? list.tracks.map((track) => (track.name === undefined ? `track ${track.number}` : quoted(track.name, 60))) : undefined, seat: `Track ${number} is selected, so new tracks go below it.`, trouble };

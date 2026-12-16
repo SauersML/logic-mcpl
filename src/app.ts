@@ -125,7 +125,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
-    transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw, timed),
+    transportTool(desk, list, session), addTrackTool(wires, saw, mixer), writePartTool(wires, desk, session, saw, timed, mixer),
     findTool(texts, server, sounds),
   );
   if (wires.ui?.regions) server.add(lookTool(wires.ui, session, lookAt, look));
