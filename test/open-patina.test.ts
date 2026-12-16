@@ -384,7 +384,8 @@ test("a knob's line that was not begun costs only the line, and the answer has a
   assert.match(await ask('logic_automate', offered(said)), /^The knob "Filter Cutoff" \("Patina Test"\) of track 2 "Pad and Sub pad" moves now/);
   assert.deepEqual(await song(), WHOLE);
   const again = await open();
-  assert.match(again, /  not looked at: notes, lines\n  was there already, and what was on it was left as it is\n  "Filter Cutoff" moved already\. That line was left as it is, and nobody has compared it with Patina's\n/);
+  assert.match(again, /  not looked at: notes, lines\n  was there already, and what was on it was left as it is\n  "Filter Cutoff" moved already, and that line was left as it is\. It is as in Patina at all 3 corners\n/);
+  assert.match(again, /All 3 tracks of Patina's song are in it now, and it is saved\. /);
   assert.deepEqual(await song(), WHOLE);
   await hangUp();
 });
@@ -422,6 +423,18 @@ test('half a line stops the song, also if automation can not be shown again afte
   await hangUp();
 });
 
+test('half a line that nobody here remembers is left alone, and it says from where on it is another than in Patina', async () => {
+  const { logic, open, hangUp } = await visit();
+  await open();
+  const points = logic.automation.line(logic.tracks[1]!, 'Patina Test > Filter Cutoff');
+  points.pop(); // as if the server before had been stopped after two of three
+  const half = structuredClone(points), said = await open();
+  assert.match(said, /All 3 tracks of Patina's song are in it now, and it is saved, but 1 isn't as in Patina: track 2 "Pad and Sub pad"\. Below it says what is different\./);
+  assert.match(said, /  "Filter Cutoff" moved already, and that line was left as it is\. It is as in Patina at 2 of the 3 corners\. The first that isn't is at 5\.1: 900 Hz, not 480 Hz\. The person can take its points out, [^\n]* To draw Patina's whole after that: logic_automate \{"track":2,[^\n]*\}\nTrack 3/);
+  assert.deepEqual(logic.automation.line(logic.tracks[1]!, 'Patina Test > Filter Cutoff'), half);
+  await hangUp();
+});
+
 test('a knob that the plug-in does not have, or that nothing can turn, costs only its line', async () => {
   const [pad, ...others] = patina.tracks;
   assert.ok(isPlayed(pad!));
@@ -444,7 +457,7 @@ test('a line for the fader that stopped halfway is left to the person, and said'
   logic.automation.line(logic.tracks[2]!, 'Volume').push({ at: 20160, value: -9 });
   const said = await open();
   assert.match(said, /^"Pad and Sub" was open already, with 1 of these tracks in it\.\nAll 3 tracks/);
-  assert.match(said, /Track 3 "Pad and Sub sub"(?:(?!Track 4).)*  its volume is not all as in Patina, because an earlier try stopped there\. .* To draw it whole after that: logic_automate \{"track":3,.*\}\n/s);
+  assert.match(said, /Track 3 "Pad and Sub sub"(?:(?!Track 4).)*  its volume is not all as in Patina, because an earlier try stopped there\. It is as in Patina at \d of the \d corners\. .* To draw Patina's whole after that: logic_automate \{"track":3,.*\}\n/s);
   assert.deepEqual((await song())[2]!.volume, [[13439, -6], [13440, -6], [20160, -9]]);
   await hangUp();
 });
@@ -464,7 +477,7 @@ test('a line that was cut off halfway is told to the next one who asks, before a
   await giveUp('logic_open_patina_song', { path }, drawn);
   assert.match(await open(), /^Only in part: .* It stopped at "pad": From the try that was cut off, and Undo only fits if nobody has changed the song since: Cancelled\. 2 of 3 points were asked for, .* Edit > Undo in Logic takes them back one by one\. To draw the whole line again after that: logic_automate \{.*\}\. Not begun: "sub"/s);
   assert.deepEqual((await song()).map(({ name }) => name), ['GM Device 1', 'Pad and Sub pad']);
-  assert.match(await open(), /All 3 tracks[^]*Track 2 "Pad and Sub pad"(?:(?!Track 3)[^])*  "Filter Cutoff" is not all as in Patina, because an earlier try stopped there\. .* To draw it whole after that: logic_automate \{"track":2,.*\}\n/);
+  assert.match(await open(), /All 3 tracks[^]*Track 2 "Pad and Sub pad"(?:(?!Track 3)[^])*  "Filter Cutoff" is not all as in Patina, because an earlier try stopped there\. .* To draw Patina's whole after that: logic_automate \{"track":2,.*\}\n/);
   await hangUp();
 });
 
