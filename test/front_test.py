@@ -161,6 +161,20 @@ class Background(unittest.TestCase):
         self.assertEqual(self.ask("menu", path=path), {"result": "pressed"})
         self.assertEqual((self.mac.pressed, self.ask("back"), self.front.watching()), (["Project or Section…"], {"result": None}, False))
 
+    def test_whether_a_person_is_at_work_in_logic(self):
+        person = lambda: self.ask("person")["result"]
+        self.assertIs(person(), False)  # they are elsewhere
+        self.front.before("New")
+        self.mac.other["comes"] = lambda: None
+        self.comes()
+        self.front.look()
+        self.assertIs(person(), False)  # it came by itself, and they were typing elsewhere
+        self.time += 60
+        self.assertIs(person(), True)
+        self.mac.quiet = 6
+        self.assertIs(person(), False)  # it is in front, but nobody is there
+        self.assertEqual(self.mac.pressed, ["the other to the front"])
+
     def test_a_mistake_of_the_guard_costs_nobody_their_answer(self):
         self.mac.on_top = lambda: 1 / 0
         with mock.patch("traceback.print_exc") as printed:

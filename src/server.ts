@@ -87,6 +87,11 @@ export class Server {
     log?(line: string): void;
   }) {}
 
+  /** Whether Logic does something for minutes that was asked for here. */
+  get isBusy(): boolean {
+    return this.busy !== undefined;
+  }
+
   add(...tools: Tool[]): this {
     for (const tool of tools) {
       if (this.tools.has(tool.name)) throw new Error(`There are two tools named ${tool.name}`);
@@ -327,6 +332,6 @@ function refuseIf(why: string | null | undefined): void {
   if (why) throw new Error(`${why}. Nothing was done.`);
 }
 
-function messageOf(error: unknown): string {
+export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

@@ -30,6 +30,7 @@ import { OurSongs } from './songs.js';
 import type { Patina } from './patina.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
+import { stopStrays } from './stray.js';
 import { addTrackTool, notNow } from './tools/add-track.js';
 import { automateTool, canDraw } from './tools/automate.js';
 import type { Saw } from './tools/add-track.js';
@@ -84,7 +85,7 @@ const OURS = join(homedir(), 'Music/Logic/logic-mcpl parts');
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, parts = {}, listen, texts = readTexts, sounds = () => [...withPacks(readSounds()), ...settingsAsSounds()], settings = readSettings, patina, before = '' }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, parts = {}, listen, stopStray = false, texts = readTexts, sounds = () => [...withPacks(readSounds()), ...settingsAsSounds()], settings = readSettings, patina, before = '' }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
@@ -96,6 +97,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   songs?: { folder?: string; shelf?: Shelf };
   /** How audio files are measured. */
   listen?: Listen;
+  /** Whether playback that nobody here has started is stopped. */
+  stopStray?: boolean;
   /** Where the names of Logic's commands come from. */
   texts?(): Texts;
   /** Which sounds there are. */
@@ -233,6 +236,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     if (seen.state === 'recording') tracks.recording();
     state.heard('surface', { transport: seen }, { ours });
   });
+  if (stopStray) stopStrays({ desk, clock, person: ui?.person, busy: () => server.isBusy, tell: (text) => news.tell({ text, tags: ['logic:transport'], level: 'quiet' }) });
   server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
     (number) => session().tracks.find((track) => track.number === number) ?? {},
     rename));

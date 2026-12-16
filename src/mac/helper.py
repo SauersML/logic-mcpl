@@ -234,6 +234,8 @@ def answer(windows, order, greeters, front=None):
     do = order["do"]
     if do == "back":
         return {"result": beside(front.back) if front else None}
+    if do == "person":
+        return {"result": bool(beside(front.person)) if front else False}
     if not front or do in NOT_LOGIC:
         return done(windows, order, greeters)
     name = (" > ".join(order["path"]) if do == "menu" else order.get("name") or do) if do in PRESSES else None
@@ -401,6 +403,9 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
         tell(ready=True, windows=bool(mac.allowed()))
         for line in iter(sys.stdin.buffer.readline, b""):
             order = json.loads(line)
+            if order.get("do") == "person":  # at once, whatever the other thread is waiting for: Logic may be playing out loud
+                tell(id=order["id"], **answer(None, order, greeters, front))
+                continue
             if "do" in order:
                 orders.put(order)
                 continue

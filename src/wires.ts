@@ -64,6 +64,12 @@ export interface UiWire {
    */
   back?(): Promise<string | undefined>;
   /**
+   * Whether a person is at work in Logic right now: it is in front, not just
+   * by itself, and somebody has touched a key or the mouse in the last
+   * seconds. Logic isn't asked, and nothing that Logic is slow with delays it.
+   */
+  person?(): Promise<boolean>;
+  /**
    * The track headers in Logic's window, read once from the top: number, full
    * name, and which are selected, armed, muted and soloed. With the same care
    * as front(), never on a timer; it rejects as menu() does if something else

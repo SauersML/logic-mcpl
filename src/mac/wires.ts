@@ -137,6 +137,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     front: () => ask<Front>({ do: 'front' }),
     menu: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'menu', path, seen }, 'unknown'),
     back: async () => (await ask<string | null>({ do: 'back' })) ?? undefined,
+    person: () => ask<boolean>({ do: 'person' }),
     tracks: (seen) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen }),
     // Tried by hand in the real Logic, there also for one of two tracks with the same name [measured].
     track: (seen, track) => ask<'pressed' | 'unknown'>({ do: 'track', seen, track }, 'unknown'),

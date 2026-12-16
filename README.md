@@ -28,6 +28,8 @@ You need a Mac with Logic Pro 13.0.1 (no other version has been tried), set to E
 
 **Hands off Logic while a tool is at work,** a few seconds for most, about 20 for a part. If you play the song in between, a part waits until you have stopped it. If you click somewhere, the tool may stop, and then it says how far it got.
 
+**If the Logic is your agent's alone,** start the server with `LOGIC_MCPL_STOP_STRAY=1`. Then playback that nobody asked for here is stopped once, unless Logic is in front and somebody is at the keyboard or mouse. It's off otherwise, because it may be you who plays.
+
 **Let your client wait 15 minutes for an answer.** `logic_open_patina_song`, `logic_automate`, `logic_bounce` and `logic_play_through` can take minutes. Many clients give up sooner, `@animalabs/mcpl-core` after 30 seconds if you say nothing. The server may still be at work then: look with `logic_look` before you ask again.
 
 ## What it looks like

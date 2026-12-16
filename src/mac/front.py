@@ -16,6 +16,7 @@ WATCH = 20  # so long after an order we still look: a song that opens takes a wh
 CLOSE, BLAME = 3, 2.5  # so long after a press we look closely, and so long it is to blame if Logic comes
 OFTEN, SELDOM = 0.03, 0.3  # how often we look, closely and else
 TRIES, AGAIN = 2, 0.5  # so often the front goes back, with a pause for macOS. After that somebody may want Logic there
+HANDS = 5  # whoever has touched nothing for so long isn't at work in Logic
 LONG = 0.5  # nobody should have Logic in front of them for longer
 LEFT = "Logic is in front now. Someone clicked or pressed a key just as it came up, so it was left there."
 STAYS = "Logic came to the front by itself and is still there: the program that was there before doesn't come back."
@@ -120,6 +121,12 @@ class Front:
         if self.up is not None:
             self.seen.append((self.now() - self.up, keys - self.keys))
         self.up, self.keys, self.why = None, keys, None
+
+    def person(self):
+        """Whether somebody is at work in Logic: it is in front, not just by itself, and a key or the mouse was touched a moment ago."""
+        with self.lock, self.mac.asking():
+            first = self.mac.front_program()
+            return first is not None and self.mac.is_logic(first) and not self.watching() and self.mac.quiet_for() < HANDS
 
     def watch(self):
         """For a thread of its own. It sleeps while nobody asks for anything."""

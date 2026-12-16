@@ -188,6 +188,8 @@ export class SimLogic {
   behind = false;
   /** Logic has come to the front by itself, and the other program doesn't come back. */
   stays = false;
+  /** Logic is in front, and a person has their hand on the mouse. */
+  person = false;
 
   /** Which parts of the window are open. Only one of them at a time [guess]. */
   readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'List Editors': false, 'Smart Controls': false };
@@ -295,6 +297,7 @@ export class SimLogic {
       ui: {
         front: async () => this.look(), menu: (path, seen) => this.menu(path, seen),
         back: async () => (this.stays ? "Logic came to the front by itself and is still there: the program that was there before doesn't come back." : undefined),
+        person: async () => this.person,
         tracks: async (seen) => {
           if (this.front.dialog) throw new Error('A dialog is open in Logic');
           return this.list(seen);
