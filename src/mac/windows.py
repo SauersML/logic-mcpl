@@ -170,8 +170,9 @@ class Mac:
         return bool(locked and self.value(locked))
 
     def quiet_for(self):
-        """Seconds since anybody touched the keyboard, the mouse or the trackpad. What we press ourselves doesn't count."""
-        return self.ax.CGEventSourceSecondsSinceLastEventType(1, 0xFFFFFFFF)  # 1: the devices themselves; and any kind of event
+        """Seconds since anybody touched the keyboard, the mouse or the trackpad. What we press ourselves doesn't count [measured]."""
+        # 1: the devices themselves. 0: everything in this session, so that screen sharing counts too [guess]. Any kind of event.
+        return min(self.ax.CGEventSourceSecondsSinceLastEventType(source, 0xFFFFFFFF) for source in (0, 1))
 
     def logics(self):
         """The process numbers of every running Logic Pro."""
@@ -220,15 +221,18 @@ def has_keyboard(mac, app):
     """What has the keyboard in Logic, and its role. (None, None) if nothing has it and nobody can be typing. Or Unread."""
     try:
         focused = mac.get(app, "AXFocusedUIElement")
-        role = mac.get(focused, "AXRole") if focused else None
-        if role is not None:
-            return focused, role
         # Behind another program, Logic often says that nothing has the keyboard [measured]. Then nobody types in it.
         if not focused and mac.get(app, "AXFrontmost") is False:
             return None, None
     except Unread as unread:
         if unread.error != FAILED:
             raise
+        focused = None
+    if focused:  # something has it. If it doesn't say what it is, it may be a text field, however quiet the Mac is
+        role = mac.get(focused, "AXRole")
+        if role is None:
+            raise Unread("It can't be seen whether someone is typing in Logic")
+        return focused, role
     if mac.quiet_for() >= QUIET:
         return None, None
     raise Unread(UNSEEN)
