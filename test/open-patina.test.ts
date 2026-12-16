@@ -247,8 +247,27 @@ test('a line for the fader that stopped halfway is left to the person, and said'
   logic.automation.line(logic.tracks[2]!, 'Volume').push({ at: 20160, value: -9 });
   const said = await open();
   assert.match(said, /^"Pad and Sub" was open already, with 1 of these tracks in it\.\nAll 3 tracks/);
-  assert.match(said, /Track 3 "Pad and Sub sub"(?:(?!Track 4).)*  its volume moved already\. That line was left as it is, and nobody has compared it with Patina's\n/s);
+  assert.match(said, /Track 3 "Pad and Sub sub"(?:(?!Track 4).)*  its volume is not all as in Patina, because an earlier try stopped there\. .* To draw it whole after that: logic_automate \{"track":3,.*\}\n/s);
   assert.deepEqual((await song())[2]!.volume, [[13439, -6], [13440, -6], [20160, -9]]);
+  await hangUp();
+});
+
+test('a line that was cut off halfway is told to the next one who asks, before anything else is done', async () => {
+  let second!: () => void;
+  const drawn = new Promise<void>((resolve) => { second = resolve; });
+  const { open, giveUp, song, hangUp } = await visit(undefined, ({ wires }) => {
+    const ui = wires.ui!, { menu } = ui;
+    let points = 0;
+    ui.menu = async (path, seen) => {
+      const pressed = await menu(path, seen);
+      if (path.at(-1) === POINT && ++points === 2) second();
+      return pressed;
+    };
+  });
+  await giveUp('logic_open_patina_song', { path }, drawn);
+  assert.match(await open(), /^Only in part: .* It stopped at "pad": From the try that was cut off, and Undo only fits if nobody has changed the song since: Cancelled\. 2 of 3 points were asked for, .* Edit > Undo in Logic takes them back one by one\. To draw the whole line again after that: logic_automate \{.*\}\. Not begun: "sub"/s);
+  assert.deepEqual((await song()).map(({ name }) => name), ['GM Device 1', 'Pad and Sub pad']);
+  assert.match(await open(), /All 3 tracks[^]*Track 2 "Pad and Sub pad"(?:(?!Track 3)[^])*  "Filter Cutoff" is not all as in Patina, because an earlier try stopped there\. .* To draw it whole after that: logic_automate \{"track":2,.*\}\n/);
   await hangUp();
 });
 

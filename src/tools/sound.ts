@@ -1,4 +1,4 @@
-import { GIVEN, instrumentCalled, isLogics, letters, pathOf, saysSo, soundCalled } from '../instruments.js';
+import { GIVEN, instrumentCalled, isLogics, isThere, letters, pathOf, saysSo, soundCalled } from '../instruments.js';
 import type { Instrument, Setting } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
@@ -93,7 +93,7 @@ export function soundTool(
 
   return {
     name: 'logic_sound',
-    description: 'Choose the sound of a software instrument track. logic_find with among: "sounds" tells which there are: copy its line as it stands. '
+    description: 'Choose the sound of a software instrument track. logic_find with among: "sounds" tells which there are: copy its line as it stands. "Sculpture > ?" lists the settings of one instrument, or the folders they are in, and changes nothing. '
       + 'A sound is an instrument of Logic with one of its own settings. It selects the track. The notes and the effects stay as they are. '
       + 'A setting gives its name to a track that still has its name from Logic. An instrument alone renames nothing, so a track can go on being called after a sound that it no longer has. '
       + 'An Audio Unit works too: its name in Logic\'s menu, or "AU Instruments > maker > name > preset". Only while Logic is stopped. '
@@ -109,6 +109,7 @@ export function soundTool(
     run: async (asked: Asked, cancelled) => {
       const meant = soundCalled(asked.sound, settings);
       if (typeof meant === 'string') throw new Error(`${meant} Nothing was done.`);
+      if (isThere(meant)) return `${meant.there} Nothing was done.`;
       const { instrument: wanted, path, nearest } = meant;
       if (session().transport.state !== 'stopped') throw new Error('A new instrument could interrupt what is playing. Stop first. Nothing was done.');
       const which = { number: asked.track, name: asked.name, cancelled };

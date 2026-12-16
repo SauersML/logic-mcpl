@@ -158,7 +158,7 @@ function readBack(text: string): Part | undefined {
 }
 
 /** Kick and snare or hat, and nothing that isn't a drum. */
-function drums(notes: Note[]): boolean {
+export function drums(notes: Note[]): boolean {
   const pitches = new Set(notes.map(({ pitch }) => pitch));
   const known = new Set(Object.values(DRUMS));
   return pitches.has(DRUMS.kick!) && (pitches.has(DRUMS.snare!) || pitches.has(DRUMS.hat!)) && [...pitches].every((pitch) => known.has(pitch));

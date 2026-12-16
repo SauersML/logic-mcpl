@@ -9,6 +9,7 @@ import { NOTATION, parsePart, pitchName } from '../notes.js';
 import type { OurTracks } from '../ours.js';
 import { automationAside } from '../panes.js';
 import { playPart, type Played } from '../play.js';
+import { Written } from '../rubs.js';
 import type { Tool } from '../server.js';
 import { MAY_GO_ON, outOfSight } from '../tracklist.js';
 import { quoted } from '../view.js';
@@ -172,7 +173,8 @@ function bars({ from, bars: count }: Part): string {
 interface Wish { part: string; from?: string; track?: number; name?: string; bar?: number; onTop?: boolean }
 
 /** Writes parts into the song without playing them: onto a track that is there, or onto a new one. */
-export function placePartTool(placing: Placing): Tool {
+export function placePartTool(means: Placing): Tool {
+  const placing = { written: new Written(), ...means };
   const read = async ({ part, from, bar }: Wish): Promise<Score> => {
     if (from === undefined) {
       return { ...scoreOf(parsePart(part)), ...(bar !== undefined && { from: bar }) };

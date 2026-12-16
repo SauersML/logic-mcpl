@@ -20,6 +20,8 @@ That is a pretended Logic with an empty song. Time goes about ten times as fast 
 
 **For your own Logic** you need a Mac with Logic Pro, set to English, the same Node, and `python3`, which comes with Apple's command line tools. We know Logic 13.0.1; no other version has been tried. Without `--pretend` the program opens its MIDI ports in Logic as soon as it starts.
 
+**Let your client wait 15 minutes for an answer.** These tools can take minutes in the real Logic, because they work through the song point by point or in the time it takes to play: `logic_open_patina_song`, `logic_automate`, `logic_bounce` and `logic_play_through`. Many clients give up much sooner; `@animalabs/mcpl-core` does after 30 seconds unless you give it another limit. The server may still be at work then, and nobody hears how it ended. So look at the song with `logic_look` before you ask again. A Patina song that needs more than one call goes on where it stopped.
+
 ## What it looks like
 
 Your agent writes notes as text, a line for each sound or run of bars:
@@ -36,6 +38,8 @@ swing 58 1/8
 Chords go by name, `1-8 | {Dm7} _ _ . {Dm7}' . . . |`, and swells, bends and vibrato are lines too. Every answer says what Logic shows now:
 
 > Track 2 "Deluxe Classic": volume -8.0 dB (was about 0.0), pan L15 (was C).
+
+To see what there is before it chooses, your agent asks in the same place, and that changes nothing: `reverb` lists the reverbs, `ChromaVerb > ?` the folders that its settings are in, and `Tape Delay > ?` its settings by name, because they are in no folder. For the sound of a track it's the same: `Sculpture > ?`.
 
 ## Where it stands
 

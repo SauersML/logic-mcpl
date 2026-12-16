@@ -3,6 +3,7 @@
  * track that is there. Every note, controller and bend stays as it is, to the
  * tick. Whatever is about the song or about a sound stays behind.
  */
+import type { Note } from './logic.js';
 import { eventsOf, fileOf } from './midifile.js';
 import { readMidi } from './midiread.js';
 import type { Message, MidiTrack } from './midiread.js';
@@ -17,6 +18,9 @@ export interface Taken {
   from: number;
   bars: number;
   notes: number;
+  /** Those notes, in ticks from its first bar, and how long a bar is. */
+  sounds: Note[];
+  bar: number;
   /** What moves beside the notes, in words. */
   moves: string[];
   /** What an agent should know about it, in whole sentences. */
@@ -63,7 +67,7 @@ export function takeTrack(bytes: Uint8Array, wanted: string, { fromBar1 = false 
   return {
     file: (name) => fileOf({ name, events: eventsOf(notes, kept, end), end }),
     track: { notes: track.notes, messages: kept.map((message) => ({ ...message, at: Math.min(message.at, end - 1) + start })) },
-    from: first + 1, bars, notes: notes.length,
+    from: first + 1, bars, notes: notes.length, sounds: notes, bar,
     moves: [...new Set(kept.filter((one) => wheel === undefined || !isSetting(one)).map(whatOf))],
     remarks: [
       ...(times.length ? [] : ['The file names no time signature, so its bars were counted as 4/4.']),

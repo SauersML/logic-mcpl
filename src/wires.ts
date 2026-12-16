@@ -213,8 +213,8 @@ export interface PlugInKnob {
   enabled?: boolean;
 }
 
-/** From the top. `missing`: so many more are in the list, but have no name or can't be read. */
-export interface PlugInKnobs { knobs: PlugInKnob[]; missing: number; /** Only with `keep`: the view that shut() has to bring back. */ drawn?: boolean }
+/** From the top. `missing`: so many more are in the list, but have no name or can't be read. `why`: nobody could look, for this reason, so an empty list says nothing about Logic. Only the pretended one has that. */
+export interface PlugInKnobs { knobs: PlugInKnob[]; missing: number; why?: string; /** Only with `keep`: the view that shut() has to bring back. */ drawn?: boolean }
 
 /** `only`: this one knob is read, and quickly if its row is known. `keep`: the window stays open for turn(), until shut(). */
 export interface PlugInLook { only?: Pick<PlugInKnob, 'name' | 'row'>; keep?: boolean }

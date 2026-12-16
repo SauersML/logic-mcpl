@@ -28,7 +28,10 @@ test('an effect, by name or by its place', async () => {
   assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Comp' }), /^There are several of that name: say which with `slot`/);
   assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Comp', slot: 2 }), /^Slot 2 has "Chroma", not "Comp"\./);
   assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Echo' }), /^It has no "Echo"\. Track 1 "Lead"\. Instrument/);
-  assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Chroma' }), /^Logic lists no knob that can be read for "Chroma" in slot 2/);
+  assert.equal(await ask('logic_plugin', { ...LEAD, plugin: 'Chroma' }), 'Which knobs "Chroma" in slot 2 on track 1 "Lead" has, nobody can say here. '
+    + `This pretended Logic knows only the knobs of ${Object.keys(logic.slots.knobsOf).join(', ')}. That says nothing about the real Logic. Nothing was read.`);
+  logic.slots.knobsOf.Chroma = { missing: 3, knobs: [] };
+  assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Chroma' }), /^Logic lists no knob that can be read for "Chroma" in slot 2 on track 1 "Lead"\. 3 more are in Logic's list/);
 });
 
 const SYNTH = { ...LEAD, plugin: 'instrument' };
@@ -87,7 +90,8 @@ test('find and set, as logic_automate needs them', async () => {
   assert.deepEqual(await knobs.set(volume, '40 dB'), { done: false, shows: '-6.5 dB' }, 'out of reach');
   assert.equal((await knobs.find('Lead', 'Oscillator 1 Shape (knob 2)')).shows, '0.400');
   await assert.rejects(knobs.find('Lead', 'Oscillator 1 Shape'), /several knobs called "Oscillator 1 Shape": "Oscillator 1 Shape \(knob 1\)"/);
-  await assert.rejects(knobs.find('Lead', 'Wobble'), /No knob is called "Wobble" on this track\. logic_plugin lists them/);
+  await assert.rejects(knobs.find('Lead', 'Wobble'), /Whether a knob is called "Wobble" on this track, nobody can say here\. This pretended Logic knows only the knobs of RetroSyn, .*real Logic$/, 'for Chroma is there, too');
+  await assert.rejects(knobs.find('Lead', 'Wobble', 'RetroSyn'), /No knob is called "Wobble" in "RetroSyn"\. logic_plugin lists them/);
   await assert.rejects(knobs.find('Lead', 'Filter Cutoff'), /No knob is called "Filter Cutoff" on this track\. There is "Cutoff", "Filter Type", "Filter State"$/);
   await assert.rejects(knobs.find('Bass', 'Cutoff'), /inspector shows "Lead", not "Bass"/);
   assert.equal(logic.slots.window, undefined);
