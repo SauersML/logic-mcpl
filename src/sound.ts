@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 
 /** What a bounce is like, for someone who can't hear it. */
@@ -22,8 +23,12 @@ interface Wave {
   channels: number;
   sampleRate: number;
   frames: number;
+  /** How its samples are stored, such as "24 bit". */
+  stored: string;
   /** Its samples, channel after channel; silence after its end. */
   read(from: number, frames: number): Promise<Float64Array>;
+  /** The same as they stand in the file, and nothing after its end. */
+  bytes(from: number, frames: number): Promise<Buffer>;
   close(): Promise<void>;
 }
 
@@ -69,6 +74,34 @@ export async function measureAll(paths: string[], columns = 40): Promise<{ each:
   }
 }
 
+/** What tells two sounds apart, whatever else is in their files. */
+export interface Print {
+  /** Length, channels, sample rate and how it is stored, for people. Files of one kind can stand in for each other. */
+  kind: string;
+  /** Equal only if every sample is. */
+  sound: string;
+}
+
+/**
+ * Reads the sound of a WAVE file and nothing else in it: Logic writes its own
+ * pictures of the sound into the copies that it keeps [measured]. If `kinds`
+ * are given, any other file is left unread, and undefined comes back.
+ */
+export async function fingerprint(path: string): Promise<Print>;
+export async function fingerprint(path: string, kinds: Set<string>): Promise<Print | undefined>;
+export async function fingerprint(path: string, kinds?: Set<string>): Promise<Print | undefined> {
+  const wave = await openWave(path);
+  try {
+    const kind = `${wave.frames} samples, ${wave.channels === 1 ? 'mono' : wave.channels === 2 ? 'stereo' : `${wave.channels} channels`}, ${wave.sampleRate / 1000} kHz, ${wave.stored}`;
+    if (kinds && !kinds.has(kind)) return undefined;
+    const hash = createHash('sha256');
+    for (let from = 0; from < wave.frames; from += PIECE) hash.update(await wave.bytes(from, PIECE));
+    return { kind, sound: hash.digest('hex') };
+  } finally {
+    await wave.close();
+  }
+}
+
 async function openWave(path: string): Promise<Wave> {
   const file = await open(path, 'r');
   try {
@@ -107,11 +140,12 @@ async function openWave(path: string): Promise<Wave> {
     const sample = reader(kind, bits);
     const frame = channels * bits / 8;
     const frames = Math.floor(length / frame);
+    const raw = (from: number, count: number) => read(at + from * frame, Math.max(0, Math.min(count, frames - from)) * frame);
     return {
-      channels, sampleRate: format.readUInt32LE(4), frames,
+      channels, sampleRate: format.readUInt32LE(4), frames, stored: `${bits} bit${kind === 3 ? ' float' : ''}`, bytes: raw,
       read: async (from, count) => {
         const samples = new Float64Array(count * channels);
-        const bytes = await read(at + from * frame, Math.max(0, Math.min(count, frames - from)) * frame);
+        const bytes = await raw(from, count);
         for (let i = 0; i < bytes.length; i += bits / 8) samples[i / (bits / 8)] = sample(bytes, i);
         return samples;
       },
