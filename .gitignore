@@ -2,5 +2,7 @@ node_modules/
 dist/
 *.tsbuildinfo
 *.log
+# Node's own reports hold every environment variable.
+report.*.json
 .DS_Store
 __pycache__/
