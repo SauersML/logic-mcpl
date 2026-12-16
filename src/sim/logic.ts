@@ -14,7 +14,7 @@
 import { GIVEN } from '../instruments.js';
 import type { Track } from '../logic.js';
 import type { Control, DialogUi, Front, MenuBar, MenuItem, Pane, Peak, Wires } from '../wires.js';
-import { SimAutomation, type Lane } from './automation.js';
+import { laneOf, SimAutomation, type SimKnob } from './automation.js';
 import { SimBounce } from './bounce.js';
 import { SimImport } from './import.js';
 import { HandClock } from './clock.js';
@@ -50,6 +50,8 @@ export interface Strip {
   /** Its name is still the one that Logic gave it. A setting then brings another [measured]. */
   unnamed?: boolean;
   effects: string[];
+  /** Of its instrument and its effects. Only those that a test needs. */
+  knobs?: SimKnob[];
   /** Controllers and bends that were recorded, in the order they came. That they are kept as notes are is a [guess]. */
   controls: { at: number; bytes: number[] }[];
   /** How loud it gets in which bar, with its fader at 0, besides its notes. The output has its own. */
@@ -245,11 +247,12 @@ export class SimLogic {
           else if (this.panes[which] !== shown) this.clock.after(200, () => this.pane(which, shown));
           return 'pressed';
         },
-        lane: async (seen, parameter) => {
+        lane: async (seen, parameter, plugin) => {
           this.mustBeInFront(seen);
           this.automation.shown = true;
-          if (parameter === 'Volume' || parameter === 'Pan') this.automation.lanes.set(this.selected, parameter satisfies Lane);
-          return this.automation.lanes.get(this.selected) ?? 'Volume';
+          const lane = plugin === undefined ? parameter : laneOf({ plugin, name: parameter });
+          if (['Volume', 'Pan', ...(this.selected.knobs ?? []).map(laneOf)].includes(lane)) this.automation.lanes.set(this.selected, lane);
+          return (this.automation.lanes.get(this.selected) ?? 'Volume').split(' > ').at(-1); // that it doesn't name the plug-in is a [guess]
         },
         playhead: async (seen, bar, beat = 1, sixteenth = 1, tick = 1) => {
           this.mustBeInFront(seen);

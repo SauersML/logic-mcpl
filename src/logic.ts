@@ -32,7 +32,7 @@ export interface Track {
   /** How long ago fader and pan were seen, in ms. Missing if that is from right now. */
   levelAge?: number;
   /** What follows a line that we have drawn. A person's own lines aren't in it. */
-  moves?: ('volume' | 'pan')[];
+  moves?: string[];
 }
 
 export interface Transport {
