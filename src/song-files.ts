@@ -63,6 +63,8 @@ export interface Changed extends Change { was: Change['to']; now: Change['to']; 
 /** Draws the volume anew between two places, both included. null is as far as the song goes. All points outside stay; without new ones the old ones are only taken out. */
 export interface LineChange { set: 'line'; track: number; called: string; to: { of: 'volume'; from: number | null; to: number | null; points: PointAt[] } }
 export interface LineChanged extends LineChange { was: PointAt[]; now: PointAt[]; also?: number[] }
+/** Moves the region that begins at `from`, gives it another length, or lays it on another `track`, whose name is `called`. Places are ticks from bar 1. What isn't given stays. */
+export interface RegionChange { set: 'region'; track: number; called: string; to: { from: number; at?: number; ticks?: number; track?: number; called?: string } }
 export interface Copied { copy: string; savedBy: string; tracks: number; canChange: boolean }
 
 /** All reject with a reason in words. */
@@ -74,6 +76,8 @@ export interface SongFiles {
   change(song: string, changes: Change[]): Promise<{ changed: Changed[] }>;
   /** As change(), and only if the song is still as read() has seen it. */
   draw(song: string, changes: LineChange[], file: string): Promise<{ changed: LineChanged[] }>;
+  /** The same for a region. */
+  lay(song: string, change: RegionChange, file: string): Promise<void>;
   compare(song: string, other: string): Promise<{ differs: Difference[]; unknown: string[] }>;
 }
 

@@ -6,7 +6,8 @@ comes in, one goes out.
                                                                     on this Mac, and what is wrong with it. Any song
     {"do": "compare", "song": PATH, "with": PATH}                   says what differs
     {"do": "change", "song": PATH, "keep": FOLDER, "changes": [{"set": "fader", "track": 3, "called": "Bass", "to": -4}]}
-          With "file", from the answer of "read": only if the song is still as it was then.
+          With "file", from the answer of "read": only if the song is still as it was then. What a change can say stands with
+          its function in song_file.py.
 
 Only a copy that was made here is ever written to, and only as long as nobody else has saved it. A list in the folder `keep`
 says which ones are ours: each with its number on the disk and the fingerprint of the file as we left it. The song that was
@@ -164,6 +165,8 @@ def beside(done, reading):
     """What whoever asked for these changes should know: other tracks with the same channel, and lines that move what was set."""
     tracks = reading.song()["tracks"]
     for one in done:
+        if one["set"] == "region":  # it lies on one track only
+            continue
         mine = tracks[one["track"] - 1]
         also = [t["track"] for t in tracks if t["channel"] == mine["channel"] and t is not mine]
         moves = {(line["of"], line["knob"]) for line in mine.get("lines", [])}

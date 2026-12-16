@@ -194,6 +194,96 @@ class Changing(OnDisk):
         self.assertFalse((self.keep / "before").exists())
 
 
+class Regions(OnDisk):
+    def region(self, song, on, begins, **to):
+        return self.change(song, {"set": "region", "track": on, "to": {"from": begins, **to}}, writes=(OLDER, LOGIC_13))["changed"][0]
+
+    def lie(self, song):
+        """Where the regions of each track are, and how long."""
+        return [[(r["at"], r.get("ticks")) for r in t["regions"]] for t in song_copy.load(str(song)).song()["tracks"]]
+
+    def head(self, song, which):
+        reading = song_copy.load(str(song))
+        body = reading.names[23, which]
+        return lambda at: int.from_bytes(body[song_reader.behind(body, 16) + at:][:4], "little")
+
+    def test_it_begins_somewhere_else_and_has_the_same_in_it(self):
+        for version in (OLDER, LOGIC_13):
+            for starts in (0, 960):
+                with self.subTest(version=version, starts=starts):
+                    self.setUp()
+                    song = self.copied(version=version, starts=starts)
+                    self.assertEqual(self.lie(song), [[(0, BAR), (2 * BAR, BAR)], [(BAR, BAR)], [(3 * BAR, None)], []])
+                    said = self.region(song, 1, 0, at=6 * BAR + 240)
+                    self.assertEqual((said["was"], said["now"]), ({"track": 1, "at": 0, "ticks": BAR}, {"track": 1, "at": 6 * BAR + 240, "ticks": BAR}))
+                    self.assertNotIn("also", said)
+                    self.assertEqual(self.lie(song), [[(2 * BAR, BAR), (6 * BAR + 240, BAR)], [(BAR, BAR)], [(3 * BAR, None)], []])
+                    keys = song_copy.load(str(song)).song()["tracks"][0]["regions"]
+                    self.assertEqual([r["notes"] for r in keys], [[[0, 67, 80, 960]], [[0, 60, 100, 480], [960, 64, 90, 480]]])
+                    self.assertEqual(self.head(song, 0x200)(224), 6 * BAR + 240 if version == LOGIC_13 else 0)
+                    self.region(song, 1, 6 * BAR + 240, at=0)
+                    self.assertEqual(self.data(song).read_bytes(), self.data(self.song).read_bytes())
+                    self.assertEqual(self.region(song, 3, 3 * BAR, at=0)["now"], {"track": 3, "at": 0})
+
+    def test_a_shorter_one_keeps_its_notes_and_a_longer_one_has_them_again(self):
+        song = self.copied()
+        self.assertEqual(self.region(song, 1, 0, ticks=480)["now"]["ticks"], 480)
+        one = song_copy.load(str(song)).song()["tracks"][0]["regions"][0]
+        self.assertEqual((one["ticks"], one["notes"]), (480, [[0, 60, 100, 480], [960, 64, 90, 480]]))
+        self.region(song, 1, 0, ticks=BAR)
+        self.assertEqual(self.data(song).read_bytes(), paper())
+        self.region(song, 1, 0, at=BAR, ticks=2 * BAR)
+        self.assertEqual(self.lie(song)[0], [(BAR, 2 * BAR), (2 * BAR, BAR)])
+
+    def test_onto_another_track(self):
+        for version in (OLDER, LOGIC_13):
+            with self.subTest(version=version):
+                self.setUp()
+                song = self.copied(version=version)
+                self.assertEqual(self.region(song, 1, 2 * BAR, track=2, called="Bass", at=4 * BAR)["now"], {"track": 2, "at": 4 * BAR, "ticks": BAR})
+                self.assertEqual(self.lie(song)[:2], [[(0, BAR)], [(BAR, BAR), (4 * BAR, BAR)]])
+                self.assertEqual((self.head(song, 0x204)(204), song_copy.load(str(song)).astray()), (8, None))
+                self.region(song, 2, 4 * BAR, track=1, at=2 * BAR)
+                self.assertEqual(self.data(song).read_bytes(), paper(version))
+
+    def test_two_regions_at_once(self):
+        song = self.copied()
+        self.change(song, {"set": "region", "track": 1, "to": {"from": 0, "at": 8 * BAR}}, {"set": "region", "track": 2, "to": {"from": BAR, "at": 7 * BAR}}, {"set": "fader", "track": 2, "to": 0})
+        self.assertEqual(self.lie(song)[:2], [[(2 * BAR, BAR), (8 * BAR, BAR)], [(7 * BAR, BAR)]])
+        before = everything(self.songs)
+        with self.assertRaises(Unread):
+            self.change(song, {"set": "region", "track": 1, "to": {"from": 8 * BAR, "at": 0}}, {"set": "region", "track": 1, "to": {"from": 0, "at": BAR}})
+        self.assertEqual(everything(self.songs), before)
+
+    def test_what_cant_be_done_changes_nothing(self):
+        song = self.copied(starts=960, band=[BAND[0], BAND[1]._replace(regions=((2, ()), (2, ()))), *BAND[2:]])
+        before = everything(self.songs)
+        for word, on, begins, to in (
+            ("No region begins there", 1, BAR, {"at": 0}), ("2 regions begin there", 2, BAR, {"at": 0}), ("begins there already on track 1", 1, 0, {"at": 2 * BAR}), ("begins there already on track 2", 1, 0, {"at": BAR, "track": 2}), ("before the song does", 1, 0, {"at": -961}), ("before the song does", 1, 0, {"at": 0.5}),
+            ("behind the end of the song", 1, 0, {"at": 31 * BAR - 959}), ("behind the end of the song", 1, 0, {"ticks": 32 * BAR - 959}), ("behind the end of the song", 3, 3 * BAR, {"at": 32 * BAR - 960}),
+            ("behind its beginning", 1, 0, {"ticks": 0}), ("length of a recording", 3, 3 * BAR, {"ticks": BAR}), ("recording can't go", 3, 3 * BAR, {"track": 1}),
+            ("no instrument", 1, 0, {"track": 3}), ("no track 9", 1, 0, {"track": 9}), ("not 'Voice'", 1, 0, {"track": 2, "called": "Voice"})):
+            self.refused(word, self.region, song, on, begins, **to)
+        self.assertEqual(everything(self.songs), before)
+        self.region(song, 1, 0, at=-960)
+        self.region(song, 1, -960, at=31 * BAR - 960)  # the song is 32 bars long, and 960 ticks of them come before bar 1
+        self.region(song, 1, 2 * BAR, ticks=30 * BAR - 960)
+
+    def test_one_that_seems_to_be_looped_keeps_its_length(self):
+        file = song_file.SongFile(paper())
+        rows = [bytearray(r) for r in file.events(4)]
+        rows[0][13] |= 2
+        struct.pack_into("<I", rows[0], 28, 4 * BAR)
+        file.write(4, rows)
+        looped = file.data()
+        with self.assertRaises(Refused) as caught:
+            file.change({"set": "region", "track": 1, "to": {"from": 0, "ticks": 480}})
+        self.assertIn("seems to be looped", str(caught.exception))
+        self.assertEqual(file.data(), looped)
+        done = file.change({"set": "region", "track": 1, "to": {"from": 0, "at": BAR}})
+        self.assertIsNone(song_reader.why_not(looped, file.data(), [done]))
+
+
 class TheCheck(unittest.TestCase):
     """The second reader finds what the first one does wrong."""
     def why(self, spoil, *changes):
@@ -232,6 +322,22 @@ class TheCheck(unittest.TestCase):
         self.assertIn("nobody wanted to change", self.why(elsewhere, line))
         def flag(file): file.part("EvSq", 8).body[15] ^= 1  # the first channel has no line
         self.assertIn("nobody wanted to change", self.why(flag, line))
+
+    def test_a_region_that_isnt_as_it_should_be(self):
+        change = {"set": "region", "track": 1, "to": {"from": 0, "at": 5 * BAR, "ticks": 480, "track": 2}}
+        self.assertIsNone(self.why(lambda f: None, change))
+        file = song_file.SongFile(paper())
+        for kind, number in (("EvSq", 4), ("MSeq", 0x200)):
+            for at in range(len(file.part(kind, number).body)):
+                def spoil(file): file.part(kind, number).body[at] ^= 1
+                try:
+                    self.assertIsNotNone(self.why(spoil, change), (kind, at))
+                except Unread:
+                    pass  # there is no list any more
+        def twice(file): file.write(4, [*file.events(4), file.events(4)[0]])
+        self.assertIn("nobody wanted to change", self.why(twice, change))
+        def order(file): file.part("EvSq", 4).body[:160] = file.part("EvSq", 4).body[80:160] + file.part("EvSq", 4).body[:80]
+        self.assertIn("nobody wanted to change", self.why(order, change))
 
     def test_the_wrong_track(self):
         file = song_file.SongFile(paper())

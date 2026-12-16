@@ -71,6 +71,7 @@ export const CHECKED = [
   'logic_read_song',
   'logic_copy',
   'logic_compare',
+  'logic_region',
   // For Patina's own songs, so nothing about Logic changes.
   'patina_sounds',
   'patina_render',

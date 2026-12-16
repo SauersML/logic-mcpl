@@ -100,7 +100,7 @@ function copyTool({ folder, files, shelf }: Around): Tool {
   return {
     name: 'logic_copy',
     description: 'Make a copy of a saved song, beside it, to try things in. The song itself stays as it is, and so does all else that is there. '
-      + 'The copy has what was saved: what was changed since then isn\'t in it. It isn\'t opened; logic_open_song does that. Before that, logic_set_track can change it with song, without Logic.',
+      + 'The copy has what was saved: what was changed since then isn\'t in it. It isn\'t opened; logic_open_song does that. Before that, logic_set_track, logic_automate and logic_region can change it with song, without Logic.',
     effect: 'reads', // nothing in Logic, so it need not wait for it
     args: {
       song: SONG(folder),

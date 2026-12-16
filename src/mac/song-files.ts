@@ -21,6 +21,7 @@ export function songFiles(keep = join(homedir(), 'Library/Application Support/lo
   return {
     change: (song, changes) => change<Changed>(song, changes),
     draw: (song, changes, file) => change<LineChanged>(song, changes, file),
+    lay: async (song, one, file) => { await change(song, [one], file); },
     read: (song) => ask<SavedSong>({ do: 'read', song }),
     copy: (song, name) => ask<Copied>({ do: 'copy', song, keep, ...(name !== undefined && { name }) }),
     compare: (song, other) => ask({ do: 'compare', song, with: other }),

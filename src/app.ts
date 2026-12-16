@@ -61,6 +61,7 @@ import { pluginTool } from './tools/plugin.js';
 import { canRead, readPartTool } from './tools/read-part.js';
 import { songTools } from './tools/read-song.js';
 import { renamer } from './tools/rename.js';
+import { regionInCopy, regionTool } from './tools/region.js';
 import { canRemove, removeTrackTool } from './tools/remove-track.js';
 import { saveTool } from './tools/save.js';
 import { canSelect, selectTool } from './tools/select.js';
@@ -248,6 +249,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const timeLine = songs.shelf?.timeLine?.bind(songs.shelf);
   if (inCopies && timeLine) server.add(inCopy(inTheSong ?? automateElsewhere(), inCopies, lineInCopy({ files: inCopies.files, timeLine }), { about: LINE_IN_COPY }));
   else if (inTheSong) server.add(inTheSong);
+  if (inCopies && timeLine) server.add(inCopy(regionTool(), inCopies, regionInCopy({ files: inCopies.files, timeLine })));
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts, undone: () => lines.maybeGone() }));
   if (check) server.add(checkTool(async () => gone ?? check(), look, closedYet(wires.ui), hasStrip(wires.ui) && !pluginWindows, () => server.atWork, wires.ui && (() => wires.ui!.front())));
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));

@@ -12,10 +12,12 @@ import { McplConnection } from '@animalabs/mcpl-core';
 import { serve } from '../src/app.js';
 import { shelf } from '../src/mac/shelf.js';
 import { songFiles } from '../src/mac/song-files.js';
-import { exactly } from '../src/timeline.js';
+import type { SongFiles } from '../src/song-files.js';
+import { exactly, tickOf } from '../src/timeline.js';
 import { automateElsewhere } from '../src/tools/automate.js';
 import { NEW_NAME, alsoInCopy, inCopy, trackChanges } from '../src/tools/in-copy.js';
 import { along, lineInCopy } from '../src/tools/line-in-copy.js';
+import { regionInCopy, regionTool } from '../src/tools/region.js';
 import type { Front } from '../src/wires.js';
 
 const BUILDER = fileURLToPath(new URL('./paper_song.py', import.meta.url));
@@ -158,6 +160,48 @@ test('logic_automate draws in a closed copy, and says what was there', async (t)
   await assert.rejects(draw({ song: 'Waltz', name: 'Bass', curve: '1 0' }), /time signature changes, from 4\/4 to 3\/4/);
 });
 
+test('logic_region moves a region in a closed copy, changes its length, and lays it on another track', async (t) => {
+  const { ask, lay, folder, files } = await desk(t);
+  lay({ title: 'Night Bus' });
+  await ask('logic_copy', { song: 'Night Bus', name: 'Try' });
+  const tool = inCopy(regionTool(), { folder, files }, regionInCopy({ files, timeLine: (path) => shelf.timeLine!(path) }));
+  const set = async (args: object) => tool.run({ song: 'Try', ...args }, new AbortController().signal);
+
+  assert.equal(await set({ name: 'Keys', region: '1', to: '5 3' }),
+    'In "Try": the region "part 1" lies on track 1 "Keys" from 5 3 to 6 3 now. Before, it lay on track 1 "Keys" from 1 to 2. Nothing else in its file is different.');
+  assert.match(await ask('logic_read_song', { song: 'Try', track: 1 }), /\nRegions:\n- 3 to 4: "part 2", 1 note\n- 5 3 to 6 3: "part 1", 2 notes\n/);
+  assert.match(await set({ name: 'Keys', region: '5.3', to: '1', end: '1 2' }) as string, /from 1 to 1 2 now\. Before, .* from 5 3 to 6 3\. 1 note lies behind its end now and isn't played\. It is still in it, for when it gets longer again\. Nothing/);
+  assert.match(await set({ name: 'Keys', region: '1', end: '3 2' }) as string, /from 1 to 3 2 now\. .* 1 note that lay behind its end is played now, too\. It overlaps with "part 2" \(3 to 4\)\. Nothing/);
+  assert.match(await set({ name: 'Keys', region: '1', to: '4', end: '5', toName: 'Bass' }) as string, /lies on track 2 "Bass" from 4 to 5 now\. Before, it lay on track 1 "Keys" from 1 to 3 2\. Nothing/);
+  assert.match(await set({ name: 'Bass', region: '4', to: '1' }) as string, / The automation of track 2 stays where it was\. Nothing/);
+  assert.match(await set({ name: 'Voice', region: '4', to: '2' }) as string, /the region "a take" lies on track 3 "Voice" from 2 on now\. Before, it lay on track 3 "Voice" from 4 on\. Nothing/);
+  assert.match(await ask('logic_compare', { song: 'Night Bus', with: 'Try' }), /^4 things differ /); // one gone, one new on Bass, and the take twice
+
+  const before = await files.read(join(folder, 'Try.logicx'));
+  for (const [args, why] of [
+    [{ name: 'Keys', region: '1', to: '2' }, /No region begins at 1 on track 1 "Keys"\. There is 3 "part 2"\./], [{ name: 'Main', region: '1', to: '2' }, /There is no region on track 4 "Main"/],
+    [{ name: 'Keys', region: '3' }, /Give at least one of to, end and toName/], [{ name: 'Keys', region: '3', toTrack: 2 }, /toTrack needs toName/], [{ name: 'Keys', region: '3', to: '3', end: '4' }, /lies there already, on track 1 "Keys" from 3 to 4/],
+    [{ name: 'Keys', region: '3', to: '5', end: '4' }, /It can't end at 4 if it begins at 5/], [{ name: 'Keys', region: '3', to: 'bar 5' }, /"bar 5" is no place\. Write it like/], [{ name: 'Keys', region: '3', to: '5 5' }, /There is no place "5 5": bar 5 is in 4\/4/],
+    [{ name: 'Keys', region: '3', to: '40' }, /behind the end of the song/], [{ name: 'Keys', region: '3', to: '0' }, /before the song does/], [{ name: 'Keys', region: '3', to: '1', toName: 'Bass' }, /Another region begins there already on track 2/],
+    [{ name: 'Keys', region: '3', toName: 'Voice' }, /Track 3 has no instrument/], [{ name: 'Voice', region: '2', end: '3' }, /length of a recording can't be changed yet/], [{ name: 'Voice', region: '2', toName: 'Keys' }, /recording can't go to another track yet/],
+    [{ song: 'Night Bus', name: 'Keys', region: '1', to: '2' }, /isn't a copy that was made here/],
+  ] as const) await assert.rejects(set(args), (error: Error) => why.test(error.message) && error.message.endsWith(' Nothing was changed.'), JSON.stringify(args));
+  assert.deepEqual(await files.read(join(folder, 'Try.logicx')), before);
+  await assert.rejects(async () => tool.run({ name: 'Keys', region: '3', to: '1' }, new AbortController().signal), /Make a copy with logic_copy/);
+});
+
+test('a recording with Flex markers is moved only where the tempo stays the same', async () => {
+  const laid: object[] = [], voice = { track: 1, name: 'Voice', regions: [{ kind: 'audio', at: 0, name: 'take', marks: 3 }, { kind: 'audio', at: 9600, name: 'other' }] };
+  const files = { read: async () => ({ file: 'as it was', tracks: [voice] }), lay: async (...args: object[]) => { laid.push(args); } } as unknown as SongFiles;
+  const move = (region: string, ...bpms: number[]) => regionInCopy({ files, timeLine: async () => ({ times: [{ at: 0, time: '4/4' }], tempos: bpms.map((bpm, i) => ({ at: i * 3840, bpm })) }) })({ name: 'Voice', region, to: '2' }, 'Try', async () => {});
+  await assert.rejects(move('1', 120, 121), /The recording "take" has Flex markers, and the song's tempo changes\. .* Nothing was changed\.$/);
+  await assert.rejects(move('1'), /tempo can't be read\./);
+  assert.deepEqual(laid, []);
+  assert.equal(await move('1', 120, 120), 'the region "take" lies on track 1 "Voice" from 2 on now. Before, it lay on track 1 "Voice" from 1 on. Whether it lies over another recording there can\'t be told yet.');
+  await move('3 3', 120, 121);
+  assert.deepEqual(laid, [0, 9600].map((from) => ['Try', { set: 'region', track: 1, called: 'Voice', to: { from, at: 3840 } }, 'as it was']));
+});
+
 test('between two points a line is straight in the fader\'s own values', () => {
   const at = along([[100, 0], [200, 50], [200, 80], [300, 90]], 70);
   assert.deepEqual([0, 100, 150, 200, 250, 300, 999].map(at), [0, 0, 25, 80, 85, 90, 90]);
@@ -168,6 +212,10 @@ test('bars are counted through every change of the time signature', async (t) =>
   // Two bars of 4/4, two of 3/4, and then 4/4 again.
   const place = exactly([{ at: 0, time: '4/4' }, { at: 7680, time: '3/4' }, { at: 13440, time: '4/4' }]);
   assert.deepEqual([0, 3840, 7680, 10560, 13440, 13440 + 960 * 2 + 240 + 7, -1, -961].map(place), ['1', '2', '3', '4', '5', '5 3 2 8', '0 4 4 240', '0 3 4 240']);
+  const times = [{ at: 0, time: '4/4' }, { at: 7680, time: '3/4' }, { at: 13440, time: '6/8' }];
+  for (const at of [0, 960, 3839, 7680, 10560, 13439, 13440, 13440 + 480 * 5 + 240 + 7, 99_999, -1, -961]) assert.equal(tickOf(times, exactly(times)(at)), at);
+  assert.equal(tickOf(times, ' 3.2.1.3 '), 7680 + 960 + 2);
+  for (const wrong of ['', ' ', '3 4', '3 0', '5 1 3', '1 1 5', '1 1 1 241', '1 2 3 4 5', '1,2', 'end']) assert.throws(() => tickOf(times, wrong), / no place\b/, wrong);
   const { ask, lay } = await desk(t);
   lay({ title: 'Waltz', times: [[0, 4, 4], [3840, 3, 4]] });
   const said = await ask('logic_read_song', { song: 'Waltz', track: 1, bars: '1-4' });

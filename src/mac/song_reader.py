@@ -271,7 +271,8 @@ def compare(old, new):
 class Kind(namedtuple("Kind", "stays says brings", defaults=(lambda old, change: (),))):
     """What the check has to know about a kind of change. `old` is the Reading of the old file, and `change` says what was asked for, with `was` and `now`.
 
-    stays(old, change)   {place among the pieces: function}, for the pieces it may touch. The function gets the body and returns what of it has to stay as it was.
+    stays(old, change)   {place among the pieces: function}, for the pieces it may touch. The function gets the body and returns what of it has to stay as it was,
+                         or makes of the old one what the new one has to be.
     says(song, change)   makes the old song() say what the new one has to say.
     brings(old, change)  the pieces it may add, each as (kind, group, number). There may have been none like them before."""
 
@@ -333,7 +334,47 @@ def new_line(song, change):
         track["lines"] = [one for one in track["lines"] if one["of"] != "volume"] + ([{"of": "volume", "knob": 7, "points": points}] if points else [])
 
 
+def where_it_lies(old, change):
+    """The arrangement and the head of the region's own list become, byte by byte, what they have to be now."""
+    to, row = change["to"], change["track"]
+    was = next((r for r in old.rows(4) if r[0] in (0x20, 0x24) and number(r, 20, 3) == row and number(r, 4) - old.begins == to["from"]), None)
+    if was is None:
+        raise Unread("A region can be changed only once at a time")
+    row, at, its = to.get("track", row), to.get("at", to["from"]), number(was, 32)
+    channel = old.tracks[row - 1].to_bytes(4, "little")
+    now = was[:4] + (old.begins + at).to_bytes(4, "little") + was[8:16] + channel + row.to_bytes(3, "little") + was[23:]
+
+    def arrangement(body):
+        rows = old.grouped(body)
+        if was not in rows:
+            return body
+        end = body[sum(map(len, rows)):]
+        rows[rows.index(was)] = now
+        return b"".join(sorted(rows, key=lambda r: number(r, 4))) + end
+
+    def head(body):
+        if body != old.names[23, its]:
+            return body
+        fields = {224: at.to_bytes(4, "little", signed=True)} if old.version == 2514 else {}
+        if was[0] == 0x20:
+            fields.update({60: to.get("ticks", old.length(its)).to_bytes(4, "little"), 204: channel, 212: (-row).to_bytes(2, "little", signed=True)})
+        new, end = bytearray(body), behind(body, 16)
+        for place, value in fields.items():
+            new[end + place:end + place + len(value)] = value
+        return bytes(new)
+
+    return {old.place("EvSq", 4): arrangement, **({old.place("MSeq", its): head} if (23, its) in old.names else {})}
+
+
+def new_place(song, change):
+    to, mine = change["to"], song["tracks"][change["track"] - 1]["regions"]
+    one = next(r for r in mine if r["at"] == to["from"])
+    mine.remove(one)
+    song["tracks"][to.get("track", change["track"]) - 1]["regions"].append({**one, "at": to.get("at", to["from"]), **({"ticks": to["ticks"]} if "ticks" in to else {})})
+
+
 KINDS = {
+    "region": Kind(where_it_lies, new_place),
     "line": Kind(beside_the_line, new_line),
     "fader": in_strip("faderDb", 85, 116, 117, 118, 119),
     "pan": in_strip("pan", 89),

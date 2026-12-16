@@ -49,10 +49,10 @@ def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),), lets=None):
         head = put(24, (0, "H", VERSION[version][kind]), (2, "B", group), (6, "I", number), (10, "I", second), (14, "I", third))
         body = bytes(body) + bytes(range(1, more + 1)) * new
         pieces.append(kind.encode()[::-1] + bytes(head) + struct.pack("<Q", len(body)) + body)
-    def a_list(number, title, events, length=0, channel=0, row=0, group=23, rows=(), reads=None):
+    def a_list(number, title, events, length=0, channel=0, row=0, at=0, group=23, rows=(), reads=None):
         serial, reads = next(serials), len(rows) if reads is None else reads
         first = 0x10400 if new else 0x10000 + 814 + 60 * reads
-        add("MSeq", put(16, (0, "I", first), (8, "I", serial)) + name(title) + put(278, (10, "I", 60 * reads), (60, "I", length), (172, "I", number if events else 0), (204, "I", channel), (212, "h", -row)), group, number, more=1)
+        add("MSeq", put(16, (0, "I", first), (8, "I", serial)) + name(title) + put(278, (10, "I", 60 * reads), (60, "I", length), (172, "I", number if events else 0), (204, "I", channel), (212, "h", -row), (224, "i", at * new)), group, number, more=1)
         add("Trak", b"", group, number)
         for i, row in enumerate(rows):
             add("Trak", row, group, number, third=i, more=2)
@@ -74,13 +74,13 @@ def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),), lets=None):
         lists.append((moves, "*Automation", [struct.pack("<BxxxIIHxB", 0x50, BAR_1 + starts + at, round(value * 2 ** 24), 7, 0) for at, value in one.points], 0, channel, i + 1))
         for n, region in enumerate(one.regions):
             place = START + (region[0] - 1) * BAR + starts
-            row = [(4, "I", place), (16, "I", channel), (20, "H", i + 1), (23, "B", 0x89), (39, "B", 0x88), (55, "B", 0x8A), (71, "B", 0x88)]
+            row = [(4, "I", place), (16, "I", channel), (20, "H", i + 1), (23, "B", 0x89), (28, "I", LAST), (39, "B", 0x88), (55, "B", 0x8A), (71, "B", 0x88)]
             if len(region) == 3:
                 add("AuRg", put(74, (6, "I", region[1]), (22, "I", region[2])) + name("a take") + put(100), 11, 4, n, more=7)
-                arrangement.append(put(80, (0, "B", 0x24), (40, "I", n), (44, "I", 4), *row))
+                arrangement.append(put(80, (0, "B", 0x24), (32, "I", 0xFFFFFFFF), (40, "I", n), (44, "I", 4), *row))
             else:
                 its = 0x200 + 0x40 * i + 4 * n
-                lists.append((its, f"part {n + 1}", [event(*one) for one in region[1]], BAR, channel, i + 1))
+                lists.append((its, f"part {n + 1}", [event(*one) for one in region[1]], BAR, channel, i + 1, (region[0] - 1) * BAR))
                 arrangement.append(put(80, (0, "B", 0x20), (8, "I", its), (32, "I", its), *row))
     rows = [put(56, (8, "I", 4 * (i + 1))) for i in range(len(band))]
     a_list(0, "", [bytes(put(48, (0, "I", 0x30), (4, "I", BAR_1 + at), (11, "B", unit.bit_length() - 1), (12, "B", beats))) for at, beats, unit in times], group=1)
