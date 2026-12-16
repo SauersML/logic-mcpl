@@ -298,15 +298,15 @@ export function parsePart(text: string): Part {
         if (beats % cells.length && cells.length % beats) {
           throw new Error(`has ${cells.length} cells, which don't fit ${beats} beats. Count again, or put uneven groups in [ ]`);
         }
-        /** `on` and `off` are where `start` and the end of the row come with swing. What isn't on its grid is spread evenly between them. */
-        const fill = (row: Cell[], start: number, length: number, on: number, off: number): void => {
-          const swings = swing && onGrid(length, row.length, swing) ? swing : undefined;
+        /** `on` and `off` are where `start` and the end of the row come with swing. What isn't on its grid is spread evenly between them, and so is all that is inside it: `grid` is missing there. */
+        const fill = (row: Cell[], start: number, length: number, on: number, off: number, grid: Swing | undefined): void => {
+          const swings = grid && onGrid(length, row.length, grid) ? grid : undefined;
           const comes = (k: number, tick: number) => (k > 0 && k < row.length && swings ? swung(tick, ticks, swings) : on + (off - on) * k / row.length);
           for (const [k, cell] of row.entries()) {
             const a = start + length * k / row.length;
             const b = start + length * (k + 1) / row.length;
             const [begins, ends] = [comes(k, a), comes(k + 1, b)];
-            if (typeof cell !== 'string') fill(cell, a, b - a, begins, ends);
+            if (typeof cell !== 'string') fill(cell, a, b - a, begins, ends, swings);
             else if (shape) shapes.set(shape, [...shapes.get(shape) ?? [], { text: cell, start: Math.round(begins), end: Math.round(ends), line: i, at }]);
             else if (cell === '.') held.set(voice, undefined);
             else if (cell === '_') {
@@ -324,7 +324,7 @@ export function parsePart(text: string): Part {
             }
           }
         };
-        fill(cells, bar * ticks, ticks, bar * ticks, (bar + 1) * ticks);
+        fill(cells, bar * ticks, ticks, bar * ticks, (bar + 1) * ticks, swing);
       }
     } catch (e) {
       wrong.push(`${at}: ${(e as Error).message}`);
