@@ -25,7 +25,10 @@ def knobs(windows, seen, slot, only=None):
         with its_window(windows, strip, slot) as window:
             view = as_list(windows, strip.pid, seen, window)
             try:
-                return read(windows.mac, the_list(windows.mac, window), only)
+                table = the_list(windows.mac, window)
+                if not table:
+                    raise Unread("The plug-in's list of knobs went away before it was read")
+                return read(windows.mac, table, only)
             finally:
                 if view:
                     put_back(windows, strip.pid, seen, view)

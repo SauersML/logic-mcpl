@@ -2,6 +2,7 @@
 
 The rows are shaped as others have measured them in Logic 12.3. Nobody of us has seen this list in 13.0.1 yet."""
 import sys, unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 from cardboard import song
@@ -152,6 +153,16 @@ class Knobs(unittest.TestCase):
         self.rows[:] = [row("Cutoff:", slider(0.5, "640 Hz")), row("Name:", {"AXRole": "AXTextField", "AXValue": "Lead"})]
         found = self.read()
         self.assertEqual(([knob["name"] for knob in found["knobs"]], found["missing"]), (["Cutoff"], 1))
+
+    def test_a_list_that_goes_away_before_it_is_read(self):
+        looks = []
+
+        def once(mac, window, the_list=plug_in.the_list):
+            looks.append(the_list(mac, window))
+            return looks[-1] if len(looks) < 3 else None  # there after the menu, gone right after
+        with mock.patch.object(plug_in, "the_list", once), self.assertRaisesRegex(Unread, "went away"):
+            self.read()
+        self.assertEqual(self.mac.pressed, ["open", "100%", "Controls", "100%", "Editor", "close"])
 
     def test_a_list_that_never_comes(self):
         self.view["AXChildren"], self.show = [], lambda as_list: None
