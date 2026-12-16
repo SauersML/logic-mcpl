@@ -6,6 +6,7 @@ menu as a click. Names there can be short: "E-Piano" for Vintage Electric Piano.
 is open, without opening what is inside it [measured].
 """
 import re
+from dialog import choose
 from windows import NOT_PRESSED, Refused, Unread
 
 # How Logic's help begins for each part. It comes from Apple's own list of these texts, so it is English only.
@@ -28,7 +29,7 @@ def insert(windows, seen, slot, item):
     may have happened. Raises Refused or Unread if nothing did."""
     with windows.mac.asking():
         strip = as_seen(windows, seen, slot)
-        return from_menu(windows, strip.menu_button, item)
+        return choose(windows, strip.menu_button, "The instrument slot's menu", item, lambda menu: the_one(windows.mac, menu, item))
 
 
 def load(windows, seen, slot, item):
@@ -59,7 +60,7 @@ def load(windows, seen, slot, item):
         try:
             button = settings_button(mac, found[0])
             windows.must_be_in_front(pid, seen)  # nobody has begun to type meanwhile, and Logic asks nothing
-            took = from_menu(windows, button, item)
+            took = choose(windows, button, "The settings menu", item, lambda menu: the_one(mac, menu, item))
             try:
                 windows.sleep(1)
                 windows.wait_until_steady(pid)
@@ -186,47 +187,6 @@ def settings_button(mac, window):
     return fits[0]
 
 
-def from_menu(windows, button, wanted):
-    """Opens the button's menu and chooses one item. If it isn't there, the menu is closed again. From the first press on,
-    only a closed menu proves that nothing was changed; whatever else goes wrong is "unknown"."""
-    mac = windows.mac
-    error = mac.press(button)
-    if error in NOT_PRESSED:
-        raise Refused(f"macOS would not open the slot's menu (error {error})")
-    # Another error says nothing: this very button answers -25204, and its menu is open [measured].
-    menu, items = None, []
-    try:
-        for _ in range(8):
-            windows.sleep(0.5)
-            menu = menu or menu_at(mac, button)
-            items = list(everything(mac, menu)) if menu else []
-            if items:
-                break
-        item, why = the_one(mac, items, wanted)
-    except Unread:  # with a menu open, Logic can be slow to answer
-        items, item, why = [], None, ""
-    if item and not windows.leaving():
-        return "unknown" if mac.press(item) else "pressed"
-    if not menu or mac.perform(menu, "AXCancel"):
-        return "unknown"
-    windows.sleep(0.3)
-    if menu_at(mac, button) or not items:
-        return "unknown"
-    raise Refused(why or "The client has left")
-
-
-def menu_at(mac, button):
-    """The open menu. It hangs on the button or on something around it."""
-    element = button
-    for _ in range(9):
-        for one in mac.get(element, "AXChildren") or []:
-            if mac.get(one, "AXRole") == "AXMenu":
-                return one
-        element = mac.get(element, "AXParent")
-        if not element:
-            return None
-
-
 def everything(mac, menu, trail=()):
     """Each item with its path and what is inside it."""
     for item in mac.get(menu, "AXChildren") or []:
@@ -239,23 +199,23 @@ def everything(mac, menu, trail=()):
             yield from everything(mac, one, (*trail, title))
 
 
-def the_one(mac, items, wanted):
-    """The item to press, or None and why not."""
+def the_one(mac, menu, wanted):
+    """The item to press, or None and why not. `wanted` is the end of its path."""
     name = " > ".join(wanted)
-    found = [one for one in items if len(one[0]) >= len(wanted) and all(map(fits, one[0][-len(wanted):], wanted))]
+    found = [one for one in everything(mac, menu) if len(one[0]) >= len(wanted) and all(map(fits, one[0][-len(wanted):], wanted))]
     if len(found) > 1:  # what the slot holds now stands once more at the top
         found = [one for one in found if len(one[0]) > 1] or found
     if len(found) != 1:
-        return None, f"The menu has {'more than one' if found else 'no'} {name!r}" + (": " + "; ".join(" > ".join(trail) for trail, *_ in found[:8]) if found else "")
+        return None, f"offers {'more than one' if found else 'no'} {name!r}" + (": " + "; ".join(" > ".join(trail) for trail, *_ in found[:8]) if found else "")
     trail, item, inside = found[0]
     if inside:  # an instrument has its formats in there, "Stereo" and perhaps others
         formats = [(mac.get(one, "AXTitle"), one) for menu in inside for one in mac.get(menu, "AXChildren") or [] if mac.get(one, "AXTitle")]
         plain = [one for title, one in formats if title == "Stereo"] or [one for _, one in formats if len(formats) == 1]
         if len(plain) != 1:
-            return None, f"{' > '.join(trail)} is no single thing. In it are: " + ", ".join(title for title, _ in formats[:12])
+            return None, f"has {' > '.join(trail)}, but that is no single thing. In it are: " + ", ".join(title for title, _ in formats[:12])
         item = plain[0]
     if mac.get(item, "AXEnabled") is False:
-        return None, f"{' > '.join(trail)} is greyed out"
+        return None, f"has {' > '.join(trail)} greyed out"
     return item, ""
 
 

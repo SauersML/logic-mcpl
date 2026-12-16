@@ -34,7 +34,7 @@ export class SimSlots implements StripUi {
   }
 
   async insert(seen: Front, slot: Slot, item: string[]): Promise<'pressed'> {
-    const track = this.same(seen, slot), path = only(Object.keys(MENU), item);
+    const track = this.same(seen, slot), path = only("The instrument slot's menu", Object.keys(MENU), item);
     this.chosen.push(path);
     if (this.stubborn !== 'insert') {
       this.clock.after(800, () => {
@@ -46,7 +46,7 @@ export class SimSlots implements StripUi {
   }
 
   async load(seen: Front, slot: Slot, item: string[]): Promise<Loaded> {
-    const track = this.same(seen, slot), path = only(SETTINGS[track.instrument ?? ''] ?? [], item);
+    const track = this.same(seen, slot), path = only('The settings menu', SETTINGS[track.instrument ?? ''] ?? [], item);
     this.chosen.push(path);
     if (this.stubborn !== 'load') track.setting = path.split(' > ').at(-1);
     return { took: 'pressed', shows: track.setting ?? 'Default Preset' };
@@ -60,8 +60,8 @@ export class SimSlots implements StripUi {
   }
 }
 
-function only(paths: string[], item: string[]): string {
+function only(menu: string, paths: string[], item: string[]): string {
   const end = item.join(' > '), found = paths.filter((path) => path === end || path.endsWith(` > ${end}`));
-  if (found.length !== 1) throw new Error(`The menu has ${found.length ? 'more than one' : 'no'} '${end}'. Nothing was chosen.`);
+  if (found.length !== 1) throw new Error(`${menu} offers ${found.length ? 'more than one' : 'no'} '${end}'. Nothing was chosen.`);
   return found[0]!;
 }

@@ -1,4 +1,4 @@
-import { GIVEN, instrumentCalled, pathOf, parts, saysSo, settingCalled } from '../instruments.js';
+import { GIVEN, instrumentCalled, pathOf, saysSo, soundCalled } from '../instruments.js';
 import type { Instrument, Setting } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
@@ -27,7 +27,7 @@ export class Placed {
 
 const key = ({ project, title }: Front, number: number, name = '') => [project ?? title, number, name].join('\n');
 
-type Asked = { number: number; name: string; instrument: string; setting?: string; replaces?: string };
+type Asked = { number: number; name: string; sound: string; replaces?: string };
 
 /** `settings`: which ones an instrument has. */
 export function soundTool(
@@ -59,21 +59,22 @@ export function soundTool(
 
   return {
     name: 'logic_sound',
-    description: 'Choose what a software instrument track plays with: an instrument of Logic, and one of its own settings, such as "Sculpture" with "Nylon Fingered Guitar". '
-      + 'logic_find with among: "sounds" tells which there are. It selects the track. The notes and the effects stay as they are. '
-      + 'Audio Units work too, by the name in the slot\'s menu, but their own presets don\'t. Only while Logic is stopped. '
+    description: 'Choose the sound of a software instrument track. logic_find with among: "sounds" tells which there are: copy its line as it stands. '
+      + 'A sound is an instrument of Logic with one of its own settings. It selects the track. The notes and the effects stay as they are. '
+      + 'An Audio Unit works too, by its name in Logic\'s menu, but without its presets. Only while Logic is stopped. '
       + 'The answer says what the slot says afterwards. Nobody has listened: whether it fits, the person hears.',
     effect: 'edits',
     args: {
       number: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
-      instrument: { type: 'string', minLength: 1, description: '"Sculpture". If it is there already, only the setting is loaded' },
-      setting: { type: 'string', minLength: 1, description: '"Nylon Fingered Guitar", or with its folder: "08 Plucked Instruments > Nylon Fingered Guitar"' },
+      sound: { type: 'string', minLength: 1, maxLength: 200, description: '"Sculpture > 08 Plucked Instruments > Nylon Fingered Guitar". "Nylon Fingered Guitar" is enough if there is only one. "Sculpture" alone chooses just the instrument' },
       replaces: { type: 'string', minLength: 1, description: 'What the slot says now. Needed only if something is in there that you did not put there' },
     },
-    required: ['number', 'name', 'instrument'],
+    required: ['number', 'name', 'sound'],
     run: async (asked: Asked, cancelled) => {
-      const wanted = instrumentCalled(asked.instrument), path = settingPath(asked, wanted, settings);
+      const meant = soundCalled(asked.sound, settings);
+      if (typeof meant === 'string') throw new Error(`${meant} Nothing was done.`);
+      const { instrument: wanted, path, nearest } = meant;
       if (session().transport.state !== 'stopped') throw new Error('A new instrument could interrupt what is playing. Stop first. Nothing was done.');
       const which = { number: asked.number, name: asked.name, cancelled };
       const { after, confirmed } = await mixer.select(which).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} Nothing was done.`); });
@@ -95,7 +96,7 @@ export function soundTool(
         if (held !== null && !placed.isOurs(seen, asked, held) && !saysSo(held, instrumentCalled(asked.replaces ?? ''))) {
           throw new Error(`${track} has ${quoted(held, 40)} in its instrument slot, and it didn't get that from you. Nothing was changed. If it may go, ask again with replaces: ${quoted(held, 40)}.`);
         }
-        await ui.strip.insert(seen, { track: before.name, holds: held }, pathOf(wanted)).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} ${track} is as it was.`); });
+        await ui.strip.insert(seen, { track: before.name, holds: held }, pathOf(wanted)).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} ${track} is as it was.${nearest ? ` ${nearest}` : ''}`); });
         // Whatever the press said: what counts is what the slot says. A name we can't match is all right if it is a new one.
         const came = await whenIt(({ instrument }) => saysSo(instrument, wanted) || !wanted.menu && !!instrument && instrument !== held, seen, cancelled);
         if (typeof came === 'string') throw new Error(`Unknown: ${quoted(wanted.name, 60)} was chosen once for ${track}, but ${came}. It may still come. Look before you try again.`);
@@ -124,13 +125,3 @@ export function soundTool(
 
 const holding = (label: string | null | undefined) => (label ? quoted(label, 40) : 'nothing');
 const letters = (text: string | null | undefined) => (text ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-
-/** Where the setting is in its menu; undefined if none is asked for. Throws before anything is touched if it can't be found. */
-function settingPath({ setting }: Asked, wanted: Instrument, settings: (instrument: Instrument) => Setting[]): string[] | undefined {
-  if (setting === undefined) return undefined;
-  const all = settings(wanted);
-  if (!all.length) return parts(setting); // not on the disk where we look, so the menu has to know
-  const found = settingCalled(setting, all, wanted.name);
-  if (typeof found === 'string') throw new Error(`${found} Nothing was done.`);
-  return [...found.place, found.name];
-}

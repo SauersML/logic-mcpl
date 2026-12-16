@@ -39,11 +39,13 @@ export interface Setting {
 
 const letters = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 
+const is = (said: string) => ({ name, label }: Instrument) => letters(name) === letters(said) || label !== undefined && letters(label) === letters(said);
+
 /** Logic's own instrument of this name. For any other, such as an Audio Unit, only what was asked for: the slot's menu knows whether it is there. */
 export function instrumentCalled(asked: string): Instrument {
   const path = parts(asked), name = path.at(-1) ?? '';
   const ours = path.length > 1 && !INSTRUMENTS.some(({ menu }) => letters(menu!) === letters(path.at(-2)!)) ? undefined
-    : INSTRUMENTS.find((one) => letters(one.name) === letters(name) || one.label !== undefined && letters(one.label) === letters(name));
+    : INSTRUMENTS.find(is(name));
   return ours ?? { name, ...path.length > 1 && { menu: path.slice(0, -1).join(' > ') } };
 }
 
@@ -65,17 +67,58 @@ export function saysSo(label: string | null | undefined, { name, label: known }:
 /** "08 Plucked Instruments" and "plucked instruments" are the same folder. */
 const bare = (name: string) => name.toLowerCase().replace(/^\d+ +/, '').trim();
 
+/** Whether a setting is in these folders, or in some that end with them. */
+const inside = (path: string[]) => ({ place }: Setting) => path.every((part, i) => bare(place.at(i - path.length) ?? '') === bare(part));
+
+/** Whether its name has a longer word of this one. */
+const like = (name: string) => {
+  const words = bare(name).split(/[^a-z0-9]+/).filter((word) => word.length > 2);
+  return (one: Setting) => words.some((word) => bare(one.name).includes(word));
+};
+
 /** The one setting that is meant, or a sentence about why there is none. */
 export function settingCalled(asked: string, all: Setting[], of: string): Setting | string {
   const path = parts(asked), name = path.pop() ?? '';
-  const named = all.filter((one) => bare(one.name) === bare(name));
-  const found = named.filter(({ place }) => path.every((part, i) => bare(place.at(i - path.length) ?? '') === bare(part)));
+  const named = all.filter((one) => bare(one.name) === bare(name)), found = named.filter(inside(path));
   if (found.length === 1) return found[0]!;
   const shown = (some: Setting[]) => some.filter(({ own }) => !own).slice(0, 12).map(({ place, name }) => [...place, name].join(' > ')).join('; ');
   if (found.length) return `${of} has several settings called "${name}": ${shown(found)}. Say which, with its folder.`;
   if (named.length) return `"${name}" isn't in ${path.join(' > ')}. It is in: ${shown(named)}.`;
-  const words = bare(name).split(/[^a-z0-9]+/).filter((word) => word.length > 2);
-  const near = all.filter((one) => words.some((word) => bare(one.name).includes(word)));
+  const near = all.filter(like(name));
   const folders = [...new Set(all.filter(({ own }) => !own).map(({ place }) => place.join(' > ')).filter(Boolean))];
   return `${of} has no setting called "${name}". ${near.some(({ own }) => !own) ? `Nearest: ${shown(near)}.` : folders.length ? `Its folders: ${folders.join(', ')}.` : ''}`.trim();
+}
+
+export interface Chosen {
+  instrument: Instrument;
+  /** Where the setting is in the instrument's own menu. Without it, only the instrument is meant. */
+  path?: string[];
+  /** Nothing we know has this name, so it can only be an Audio Unit. If it isn't one, this helps. */
+  nearest?: string;
+}
+
+/**
+ * What is meant by "Sculpture > 08 Plucked Instruments > Nylon Fingered Guitar", as logic_find writes it; by a part of it, if
+ * there is only one such setting; by "Sculpture"; or by "Patina", which only the slot's menu knows. Or a sentence about why not.
+ */
+export function soundCalled(asked: string, settings: (instrument: Instrument) => Setting[]): Chosen | string {
+  const said = parts(asked.replace(/^\s*\d+\. /, '')), name = said.at(-1); // copied with its number, "2. Sculpture > …"
+  if (name === undefined) return 'No sound was named.';
+  if (letters(said[0]!) === 'auinstruments') return { instrument: instrumentCalled(said.join(' > ')) };
+  const from = said.length > 1 && INSTRUMENTS.some(({ menu }) => letters(menu!) === letters(said[0]!)) && INSTRUMENTS.some(is(said[1]!)) ? 1 : 0;
+  const instrument = INSTRUMENTS.find((one) => is(said[from]!)(one) && (!from || letters(one.menu!) === letters(said[0]!)));
+  if (instrument) {
+    const path = said.slice(from + 1), all = path.length ? settings(instrument) : [];
+    if (!path.length) return { instrument };
+    if (!all.length) return { instrument, path }; // not on the disk where we look, so the menu has to know
+    const found = settingCalled(path.join(' > '), all, instrument.name);
+    return typeof found === 'string' ? found : { instrument, path: [...found.place, found.name] };
+  }
+  const all = INSTRUMENTS.flatMap((one) => settings(one).map((setting) => ({ instrument: one, setting })));
+  const found = all.filter(({ setting }) => bare(setting.name) === bare(name) && inside(said.slice(0, -1))(setting));
+  const shown = (some: typeof all) => some.filter(({ setting }) => !setting.own).slice(0, 8).map(({ instrument, setting }) => [instrument.name, ...setting.place, setting.name].join(' > ')).join('; ');
+  if (found.length === 1) return { instrument: found[0]!.instrument, path: [...found[0]!.setting.place, found[0]!.setting.name] };
+  if (found.length) return `Several sounds are called "${said.join(' > ')}": ${shown(found)}. Say which, with what stands before it.`;
+  const near = shown(all.filter(({ setting }) => like(name)(setting))), nearest = near ? `Nearest: ${near}.` : 'logic_find with among: "sounds" tells which there are.';
+  return said.length > 1 ? `No sound of an instrument here is called "${said.join(' > ')}". ${nearest}` : { instrument: { name }, nearest };
 }

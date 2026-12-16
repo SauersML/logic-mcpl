@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { instrumentCalled, INSTRUMENTS, pathOf, saysSo, settingCalled } from '../src/instruments.js';
+import { instrumentCalled, INSTRUMENTS, pathOf, saysSo, settingCalled, soundCalled } from '../src/instruments.js';
 import { readSettings, settingsAsSounds } from '../src/mac/settings.js';
 import { together } from './together.js';
 
@@ -50,8 +50,27 @@ test('settings come from the disk, and what the person saved is found but never 
   assert.deepEqual(sounds.find(({ name }) => name === 'Solo Cello')!.place, ['Sculpture', '09 Bowed Instruments']);
 });
 
-const DAWN = { number: 2, name: 'Nylon', instrument: 'Sculpture', setting: 'Nylon Fingered Guitar' };
-const settings = () => [{ name: 'Nylon Fingered Guitar', place: [PLUCKED] }, { name: 'Solo Cello', place: ['09 Bowed Instruments'] }];
+test('a sound is known by the line of logic_find, or by its name if there is only one', (t) => {
+  const { app, own } = shelf(t);
+  put(join(app, 'Contents/Resources/Plug-In Settings/Retro Synth/02 Synth Pads/Solo Cello.pst'));
+  const ask = (said: string) => soundCalled(said, (instrument) => readSettings(instrument, app, own));
+  const nylon = { instrument: instrumentCalled('Sculpture'), path: [PLUCKED, 'Nylon Fingered Guitar'] };
+  const [, listed] = settingsAsSounds(app).map(({ place, name }) => [...place, name].join(' > ')).filter((line) => line.startsWith('Sculpture')).sort();
+  for (const said of [`Sculpture > ${PLUCKED} > Nylon Fingered Guitar`, '1. Sculpture > Plucked Instruments > Nylon Fingered Guitar', 'Synthesizer > Sculpture > Nylon Fingered Guitar', 'plucked instruments > nylon fingered guitar', 'Nylon Fingered Guitar']) {
+    assert.deepEqual(ask(said), nylon, said);
+  }
+  assert.equal(typeof ask(listed!), 'object', 'whatever is listed can be asked for');
+  for (const said of ['Sculpture', 'Synthesizer > Sculpture']) assert.deepEqual(ask(said), { instrument: instrumentCalled('Sculpture') }, said);
+  assert.deepEqual(ask('AU Instruments > Sauers > Alchemy'), { instrument: { name: 'Alchemy', menu: 'AU Instruments > Sauers' } });
+  assert.equal(ask('Solo Cello'), 'Several sounds are called "Solo Cello": Retro Synth > 02 Synth Pads > Solo Cello; Sculpture > 09 Bowed Instruments > Solo Cello. Say which, with what stands before it.');
+  assert.equal(ask('Synthesizer > Bass > Slow Cello'), 'No sound of an instrument here is called "Synthesizer > Bass > Slow Cello". Nearest: Retro Synth > 02 Synth Pads > Solo Cello; Sculpture > 09 Bowed Instruments > Solo Cello.');
+  assert.deepEqual(ask('Patina'), { instrument: { name: 'Patina' }, nearest: 'logic_find with among: "sounds" tells which there are.' }, 'perhaps an Audio Unit');
+  assert.doesNotMatch(JSON.stringify(ask('Big Harp')), /Secret/);
+  assert.equal(ask(' > '), 'No sound was named.');
+});
+
+const DAWN = { number: 2, name: 'Nylon', sound: 'Nylon Fingered Guitar' };
+const settings = ({ name }: { name: string }) => (name === 'Sculpture' ? [{ name: 'Nylon Fingered Guitar', place: [PLUCKED] }, { name: 'Solo Cello', place: ['09 Bowed Instruments'] }] : []);
 const studio = (tracks: NonNullable<Parameters<typeof together>[1]>['tracks'] = ['Steel', 'Nylon']) => together('mcp', { tracks, tempo: 78 }, undefined, { settings });
 
 test('a new track gets a guitar in one call, and nothing has to be said about what was in it', async () => {
@@ -60,8 +79,8 @@ test('a new track gets a guitar in one call, and nothing has to be said about wh
   assert.equal(await ask('logic_sound', { ...DAWN, name: 'Inst 2' }),
     'Track 2 "Inst 2" has "Sculpture" (its slot says "Sculpt") now, in place of "E-Piano". Its setting is "Nylon Fingered Guitar" (08 Plucked Instruments). Nobody has listened.');
   assert.deepEqual([logic.tracks[1]!.instrument, logic.tracks[1]!.setting], ['Sculpt', 'Nylon Fingered Guitar']);
-  assert.match(await ask('logic_sound', { ...DAWN, name: 'Inst 2', setting: 'Solo Cello' }), /has "Sculpture" \(its slot says "Sculpt"\) already\. Its setting is "Solo Cello"/);
-  assert.match(await ask('logic_sound', { number: 2, name: 'Inst 2', instrument: 'ES2' }), /^Track 2 "Inst 2" has "ES2" now, in place of "Sculpt"\. Nobody has listened\.$/);
+  assert.match(await ask('logic_sound', { ...DAWN, name: 'Inst 2', sound: 'Solo Cello' }), /has "Sculpture" \(its slot says "Sculpt"\) already\. Its setting is "Solo Cello"/);
+  assert.match(await ask('logic_sound', { number: 2, name: 'Inst 2', sound: 'ES2' }), /^Track 2 "Inst 2" has "ES2" now, in place of "Sculpt"\. Nobody has listened\.$/);
   await hangUp();
 });
 
@@ -78,19 +97,19 @@ test("what somebody else put into the slot goes only if it is named", async () =
 
 test('an empty slot is filled, and an Audio Unit is found by its name in the menu', async () => {
   const { logic, ask, hangUp } = await studio([{ name: 'Lead', instrument: null }]);
-  assert.equal(await ask('logic_sound', { number: 1, name: 'Lead', instrument: 'Patina' }), 'Track 1 "Lead" has "Patina" now. Nobody has listened.');
+  assert.equal(await ask('logic_sound', { number: 1, name: 'Lead', sound: 'Patina' }), 'Track 1 "Lead" has "Patina" now. Nobody has listened.');
   assert.deepEqual(logic.slots.chosen, ['AU Instruments > Sauers > Patina']);
-  assert.match(await ask('logic_sound', { number: 1, name: 'Lead', instrument: 'Kazoo' }), /^The menu has no 'Kazoo'\. Track 1 "Lead" is as it was\.$/);
-  assert.match(await ask('logic_sound', { number: 1, name: 'Lead', instrument: 'Studio Piano' }), /It plays recordings from a download of its own/);
+  assert.match(await ask('logic_sound', { number: 1, name: 'Lead', sound: 'Kazoo' }), /^The instrument slot's menu offers no 'Kazoo'\. Nothing was chosen\. Track 1 "Lead" is as it was\. logic_find with among: "sounds" tells which there are\.$/);
+  assert.match(await ask('logic_sound', { number: 1, name: 'Lead', sound: 'Studio Piano' }), /It plays recordings from a download of its own/);
   await hangUp();
 });
 
 test('nothing is touched if the call makes no sense', async () => {
   const { logic, ask, hangUp } = await studio(['Steel', 'Nylon', { name: 'Voice', kind: 'audio' }]);
-  assert.match(await ask('logic_sound', { ...DAWN, setting: 'Nylon Guitar' }), /^Sculpture has no setting called "Nylon Guitar"\. Nearest: 08 Plucked Instruments > Nylon Fingered Guitar\. Nothing was done\.$/);
+  assert.match(await ask('logic_sound', { ...DAWN, sound: 'Sculpture > Nylon Guitar' }), /^Sculpture has no setting called "Nylon Guitar"\. Nearest: 08 Plucked Instruments > Nylon Fingered Guitar\. Nothing was done\.$/);
   assert.match(await ask('logic_sound', { ...DAWN, name: 'Steel' }), /Nothing was done\.$/);
   assert.equal(logic.selected, logic.tracks[0]);
-  assert.match(await ask('logic_sound', { number: 3, name: 'Voice', instrument: 'Sculpture' }), /has no instrument slot/);
+  assert.match(await ask('logic_sound', { number: 3, name: 'Voice', sound: 'Sculpture' }), /has no instrument slot/);
   logic.openDialog('Save the song?');
   assert.match(await ask('logic_sound', DAWN), /dialog/i);
   logic.closeDialog();
@@ -106,7 +125,7 @@ test('it says so if nobody can tell what came of it', async () => {
   assert.match(await ask('logic_sound', { ...DAWN, replaces: 'E-Piano' }), /has "Sculpture" .* now, in place of "E-Piano"\. Unknown: the setting "Nylon Fingered Guitar" was chosen once, but the instrument's window says "Default Preset"/);
   logic.slots.stubborn = undefined;
   logic.slots.asks = 'Additional content is available. Download?';
-  assert.match(await ask('logic_sound', { number: 2, name: 'Nylon', instrument: 'Alchemy' }), /^Unknown: "Alchemy" was chosen once .*, but a dialog is open in Logic: "Additional content is available\. Download\?"\. Leave that to the person/);
+  assert.match(await ask('logic_sound', { number: 2, name: 'Nylon', sound: 'Alchemy' }), /^Unknown: "Alchemy" was chosen once .*, but a dialog is open in Logic: "Additional content is available\. Download\?"\. Leave that to the person/);
   await hangUp();
 });
 
@@ -114,8 +133,14 @@ test('logic_find names settings that need no download, and how to put one on a t
   const { app } = shelf(t);
   const { ask, hangUp } = await together('mcp', { tracks: ['Nylon'] }, undefined, { settings, sounds: () => settingsAsSounds(app), texts: () => ({ commands: [] }) });
   const answer = await ask('logic_find', { among: 'sounds', for: 'nylon guitar' });
-  assert.match(answer, /\n1\. Nylon Fingered Guitar - a setting of Sculpture > 08 Plucked Instruments\. /);
-  assert.match(answer, /\nlogic_sound puts a setting on a track: instrument "Sculpture", setting "08 Plucked Instruments > Nylon Fingered Guitar"\.\n/);
+  const [line] = /^1\. .*$/m.exec(answer)!;
+  assert.equal(line, '1. Sculpture > 08 Plucked Instruments > Nylon Fingered Guitar');
+  assert.match(answer, /\nTo put one on a track, give its line to logic_sound as "sound"\.\n/);
+  assert.match(await ask('logic_sound', { number: 1, name: 'Nylon', sound: line, replaces: 'E-Piano' }), /Its setting is "Nylon Fingered Guitar"/, 'the line works as it stands');
   assert.match(await ask('logic_find', { among: 'sounds', for: 'upright bass' }), /may start a download/);
+  const patch = { name: 'Nylon Dream', place: ['Synthesizer', 'Pad'], words: [], plugIns: [], stack: false, here: true };
+  const other = await together('mcp', { tracks: ['Nylon'] }, undefined, { settings, sounds: () => [patch], texts: () => ({ commands: [] }) });
+  assert.match(await other.ask('logic_find', { among: 'sounds', for: 'nylon dream' }), /Nothing fits[^]*these are patches in the Library, and no tool here can choose one yet\. Only the person can: Synthesizer > Pad > Nylon Dream\./);
+  await other.hangUp();
   await hangUp();
 });

@@ -110,7 +110,7 @@ class Slots(unittest.TestCase):
 
     def test_what_the_menu_does_not_have_leaves_it_closed(self):
         for why, *path in (("no 'Kazoo'", "Kazoo"), ("more than one 'Alchemy': Synthesizer > Alchemy; AU Instruments > Sauers > Alchemy", "Alchemy"),
-                           ("Synthesizer is no single thing. In it are: Alchemy", "Synthesizer"), ("ES2.* is no single thing. In it are: Mono, 5.1", "ES2")):
+                           ("Synthesizer, but that is no single thing. In it are: Alchemy", "Synthesizer"), ("ES2.*, but that is no single thing. In it are: Mono, 5.1", "ES2")):
             self.mac.pressed.clear()
             self.refuses(why, *path)
             self.assertEqual((self.mac.pressed, self.list["AXChildren"]), (["list", "AXCancel"], []), path)
