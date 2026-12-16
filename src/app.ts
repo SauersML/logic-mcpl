@@ -139,7 +139,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const ours = new OurSongs();
     server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf }, session, ours), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
       folder: songs.folder ?? join(homedir(), 'Music/Logic'), shelf: songs.shelf, ours, saw,
-      told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }),
+      told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }), select: (which) => mixer.select(which),
     }));
   }
   if (check) server.add(checkTool(async () => gone ?? check(), look));

@@ -1,8 +1,10 @@
 import { basename, join } from 'node:path';
 import { target } from '../bounce.js';
-import type { Session } from '../logic.js';
+import type { Change, Session, Track } from '../logic.js';
+import type { Which } from '../mixer.js';
 import { frameIn, frameOf, writeSong } from '../midifile.js';
 import type { Beginning, Frame, TempoChange } from '../midifile.js';
+import { meter } from '../notes.js';
 import { readMidi } from '../midiread.js';
 import type { Tool } from '../server.js';
 import { Unsaved, closeSong, neverSaved, openFile, songIn, until } from '../songs.js';
@@ -50,7 +52,7 @@ export interface Shelf extends SongDisk {
   read(path: string, markers: string[]): Promise<Saved | undefined>;
 }
 
-export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogUi; clock: Clock }, session: () => Session, { folder, shelf, ours, saw, told }: {
+export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogUi; clock: Clock }, session: () => Session, { folder, shelf, ours, saw, told, select }: {
   /** Where the songs go. */
   folder: string;
   shelf: Shelf;
@@ -59,6 +61,8 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
   saw: Saw;
   /** Hears what the saved song says about itself. */
   told(saved: Saved): void;
+  /** Makes this the one selected track. */
+  select(which: Which): Promise<Change<Track>>;
 }): Tool {
   const stage = { ui, clock, disk: shelf };
 
@@ -91,6 +95,31 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     await confirm(on, list, one(list, LOGIC.save), 'the last button, "Save",');
   };
 
+  /**
+   * Which tracks there are now. Logic selects none in a new song, and then its
+   * commands for tracks are grey [measured]. So we select the first one, which
+   * is there only because of us. `seat` says which one is selected now, or `trouble` why none is.
+   */
+  const firstChair = async (cancelled: AbortSignal): Promise<{ tracks?: string[]; seat: string; trouble: string }> => {
+    const look = async () => {
+      const front = await ui.front();
+      const list = await ui.tracks(front);
+      saw(front, list, true);
+      return list;
+    };
+    const list = await look().catch(() => undefined);
+    const [first] = list?.tracks ?? [];
+    if (!list || !first) return { seat: '', trouble: '' };
+    const { number } = list.tracks.find((track) => track.selected) ?? first;
+    let trouble = '';
+    if (!list.tracks.some((track) => track.selected)) {
+      const why = await select({ ...first, cancelled }).then(({ confirmed }) => (confirmed ? '' : 'select was pressed once, and the list doesn\'t show it'), reasonOf);
+      if (why) trouble = `No track is selected: ${why}. Until one is, Logic can't add tracks. Select one with logic_set_track, or the person clicks it.`;
+      else await look().catch(() => undefined);
+    }
+    return { tracks: list.all ? list.tracks.map((track) => (track.name === undefined ? `track ${track.number}` : quoted(track.name, 60))) : undefined, seat: `Track ${number} is selected, so new tracks go below it.`, trouble };
+  };
+
   const run = async ({ name, from, ...wish }: { name: string; from?: string; tempoChanges?: TempoChange[] } & Partial<Beginning>, cancelled: AbortSignal): Promise<string> => {
     const untouched = (error: unknown): never => { throw new Error(`${reasonOf(error)}. Nothing was done.`); };
     const { tempoChanges: changes = [] } = wish;
@@ -106,7 +135,8 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
           const song = readMidi(await shelf.midi(from));
           frame = frameIn(song);
           const notes = song.tracks.reduce((sum, track) => sum + track.notes.length, 0);
-          left = notes ? ` Its ${notes === 1 ? 'one note stays' : `${notes} notes stay`} out.` : '';
+          // Notes can ring on after everything else in the file. Who plays or bounces the song has to know.
+          left = notes ? ` Its ${notes === 1 ? 'one note stays' : `${notes} notes stay`} out. With ${notes === 1 ? 'it' : 'them'} the song goes to the end of bar ${Math.ceil(frame.rings! / meter(frame.time).bar)}.` : '';
         } catch (error) {
           throw new Error(`${quoted(from, 300)} can't be used: ${reasonOf(error)}`);
         }
@@ -173,13 +203,9 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
       saved.time === time ? '' : `its time signature is ${saved.time ?? 'not to be read'}, and not ${time}`,
       saved.missing.length ? `it has no marker ${saved.missing.map((marker) => quoted(marker, 100)).join(', ')} that we could find` : '',
     ].filter(Boolean);
-    const tracks = await ui.front().then(async (front) => {
-      const list = await ui.tracks(front);
-      saw(front, list, true);
-      return list.all ? list.tracks.map((track) => (track.name === undefined ? `track ${track.number}` : quoted(track.name, 60))) : undefined;
-    }).catch(() => undefined);
+    const { tracks, seat, trouble } = await firstChair(cancelled);
     told(wanted.length > 1 ? { ...saved, tempo: undefined } : saved); // no single tempo is right for the song then
-    if (wrong.length) throw new Error(`Only in part: the new song is open and saved as ${quoted(song, 300)}, but ${wrong.join('; ')}. The person can correct that in Logic. Don't make it again.${closed}`);
+    if (wrong.length) throw new Error(`Only in part: the new song is open and saved as ${quoted(song, 300)}, but ${wrong.join('; ')}. The person can correct that in Logic. Don't make it again.${closed}${trouble && ` ${trouble}`}`);
 
     const all = wanted.map(({ bpm }) => bpm);
     const moves = from === undefined ? changes.length : wanted.length - 1; // a glide is one change, in many steps
@@ -188,7 +214,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     return [
       `Made ${quoted(name, 100)}: an empty song at ${given}${breathes}, ${breathes ? 'and' : 'with'} ${marks}. It is open in Logic and saved as ${quoted(song, 300)}, and that file says the same.`,
       ...(from === undefined ? [] : [`All of that is from ${quoted(from, 300)}.${left}`]),
-      tracks?.length ? `Logic has put ${tracks.join(', ')} into it, with one note that nobody can hear. The person can delete that track once there are others.` : "What tracks Logic has put into it couldn't be read; logic_session shows them.",
+      tracks?.length ? `Logic has put ${tracks.join(', ')} into it, with one note that nobody can hear. ${trouble || seat} The person can delete that track once there are others.` : "What tracks Logic has put into it couldn't be read; logic_session shows them.",
       ...(closed ? [closed.trim()] : []),
     ].join('\n');
   };
