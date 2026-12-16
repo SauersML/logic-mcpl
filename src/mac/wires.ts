@@ -151,6 +151,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     }),
     panes: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['panes']>>>>({ do: 'panes', seen }),
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
+    // For replace and onTop. Whoever believes a wrong "Overlap" could lose a region, so this opens only once somebody has compared it with the screen in two modes.
+    ...(untried.has('drag') && { drag: async (seen: Front) => (await ask<string | null>({ do: 'drag', seen })) ?? undefined }),
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
     photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
     // slots.py and logic_sound.

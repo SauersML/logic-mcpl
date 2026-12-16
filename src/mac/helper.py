@@ -18,6 +18,7 @@ One JSON object on each line.
           {"id": 9, "do": "peaks", "seen": {what front answered}}, or "output" for the output alone, without the Mixer
           {"id": 10, "do": "panes", "seen": {what front answered}}
           {"id": 13, "do": "views", "seen": {what front answered}}
+          {"id": 19, "do": "drag", "seen": {what front answered}}
           {"id": 12, "do": "roll", "seen": {what front answered}}
           {"id": 16, "do": "events", "seen": {what front answered}}
           {"id": 17, "do": "tab", "name": "Event", "seen": {what front answered}}
@@ -226,7 +227,7 @@ def answer(windows, order, greeters):
             return {"result": windows.front()}
         if order["do"] == "tracks":
             return {"result": windows.tracks(order["seen"], order.get("behind", False))}
-        if order["do"] in ("tempo", "peaks", "photo", "panes", "views", "roll", "events"):
+        if order["do"] in ("tempo", "peaks", "photo", "panes", "views", "drag", "roll", "events"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
         if order["do"] == "regions":
             return {"result": windows.regions(order["seen"], order.get("track"))}

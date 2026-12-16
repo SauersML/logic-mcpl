@@ -136,7 +136,7 @@ HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog"
 class Orders(unittest.TestCase):
     """Each order as src/mac/wires.ts sends it, with what the client takes for the answer if none comes. Only what may press something has that."""
     # These change nothing in the song: they read, close a plug-in's window, or put a sound beside Logic. Whoever adds an order puts it here, or into PRESSES.
-    HARMLESS = {"offer", "output", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "photo", "strip", "knobs", "controls", "menus", "shut"}
+    HARMLESS = {"offer", "output", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "controls", "menus", "shut"}
     LOST = {"'unknown'": "unknown", "{ took: 'unknown' }": {"took": "unknown"}, "{}": {}}
 
     def sent(self):
@@ -1193,6 +1193,25 @@ class Song(unittest.TestCase):
         self.lines(None)
         self.fails(self.windows.views, "doesn't say whether Automation is showing")
 
+    def test_the_drag_mode_counts_only_from_a_menu_that_says_it_is_the_one(self):
+        """How the real one looks nobody has seen yet."""
+        popup = lambda name, value, **more: {"AXRole": "AXPopUpButton", "AXDescription": name, "AXValue": value, **more}
+
+        def above(*menus):
+            self.window(*control_bar(), {"AXRole": "AXGroup", "AXDescription": "Tracks", "AXChildren": [
+                {"AXRole": "AXGroup", "AXChildren": [popup("Snap", "Smart"), *menus]}, area(("Keys", [region("Overlap")]))]})
+            return self.windows.drag(HOME)
+
+        for mode in ("Overlap", "No Overlap", "X-Fade", "Shuffle L", "Shuffle R"):
+            self.assertEqual(above(popup("Drag", mode)), mode)
+        self.assertEqual(above(popup(None, "Overlap", AXHelp="Drag Mode")), "Overlap")
+        drag = popup("Drag", "Overlap")
+        for menus in ((), (popup(None, "Overlap"),), (popup("Snap", "Overlap"),), (popup("Drag and Drop", "Overlap"),), ({**drag, "AXRole": "AXStaticText"},),
+                      (drag, drag), (drag, popup("Drag", "Shuffle L")), *((popup("Drag", odd),) for odd in (None, "", "overlap", "Overlap, No Overlap", "Sovrapponi", 1.0))):
+            with self.subTest(menus):
+                self.assertIsNone(above(*menus))
+        self.assertEqual(self.mac.pressed, [])
+
     def test_a_view_is_pressed_like_a_part(self):
         self.lines(0.0, roll(shows="Score"))
         self.assertEqual([self.windows.pane(HOME, name, True) for name in ("Automation", "Piano Roll")], ["pressed"] * 2)
@@ -1218,7 +1237,7 @@ class Song(unittest.TestCase):
         self.fails(lambda seen: self.windows.pane(seen, "Mixer", True), "client has left")
 
     def test_nothing_is_read_from_another_song_or_behind_a_dialog(self):
-        for look in (self.windows.tempo, self.windows.regions, self.windows.peaks, self.windows.panes, self.windows.views, self.windows.roll, self.windows.events):
+        for look in (self.windows.tempo, self.windows.regions, self.windows.peaks, self.windows.panes, self.windows.views, self.windows.drag, self.windows.roll, self.windows.events):
             with self.assertRaisesRegex(Refused, "seen before"):
                 look({**HOME, "title": "Mine - Tracks"})
         self.assertNotIn("AXHelp", self.mac.asked)

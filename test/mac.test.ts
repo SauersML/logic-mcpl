@@ -27,7 +27,7 @@ test('what nobody has tried in the real Logic is there only for whoever tries it
     const { ui, close } = await cardboard();
     process.env.LOGIC_MCPL_UNTRIED = before;
     close();
-    return [canLay(ui) && 'a whole song', ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.dialog?.file && 'import', ui!.dialog?.midiFile && 'notes', ui!.offer && 'patina', ui!.events && 'read', ui!.tracksBehind && 'remove'].filter(Boolean).join();
+    return [canLay(ui) && 'a whole song', ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.dialog?.file && 'import', ui!.dialog?.midiFile && 'notes', ui!.offer && 'patina', ui!.events && 'read', ui!.tracksBehind && 'remove', ui!.drag && 'drag'].filter(Boolean).join();
   };
   assert.equal(await there(''), '');
   assert.equal(await there('sound,import'), 'sound,import');
@@ -38,6 +38,16 @@ test('what nobody has tried in the real Logic is there only for whoever tries it
   assert.equal(await there('sound,notes,patina'), 'a whole song,sound,notes,patina');
   assert.equal(await there('read'), 'read');
   assert.equal(await there('remove'), 'remove');
+  assert.equal(await there('drag'), 'drag');
+});
+
+test('a Drag mode that nobody can tell is undefined, as src/wires.ts has it', async () => {
+  const before = process.env.LOGIC_MCPL_UNTRIED;
+  process.env.LOGIC_MCPL_UNTRIED = 'drag';
+  const { ui, close } = await cardboard();
+  process.env.LOGIC_MCPL_UNTRIED = before;
+  assert.equal(await ui!.drag!(await ui!.front()), undefined); // its window has no such menu
+  await close();
 });
 
 test('a sound for one plug-in goes to where logic_sound finds it, and none for any other', async (t) => {
