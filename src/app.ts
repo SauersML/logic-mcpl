@@ -200,7 +200,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   });
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
     const ours = new OurSongs(), folder = songs.folder ?? join(homedir(), 'Music/Logic');
-    server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf }, session, ours), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
+    server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf, unsaved: () => surface.isLit('save') }, session, ours), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
       folder, shelf: songs.shelf, ours, saw,
       told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }), select: (which) => mixer.select(which),
       cameWith: canRemove(wires.ui) ? (...came) => tracks.cameWith(...came) : undefined,

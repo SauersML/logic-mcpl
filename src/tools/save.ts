@@ -49,7 +49,9 @@ export function saveTool(stage: Stage, session: () => Session, ours: OurSongs): 
       }
       const { path, before, written, asked } = await saveSong(stage, seen, cancelled);
       const ago = (at: number) => `${duration(Math.max(0, disk.now() - at))} ago`;
-      const said = `Saved ${quoted(open!, 100)} where it was, ${quoted(path, 300)}. Its file was written ${ago(written)}, and the time before that ${ago(before)}.`;
+      const said = written === undefined
+        ? `There was nothing to save in ${quoted(open!, 100)}. Its file, ${quoted(path, 300)}, was written ${ago(before)}, and Logic's SAVE light was dark before Save was pressed and ever since.`
+        : `Saved ${quoted(open!, 100)} where it was, ${quoted(path, 300)}. Its file was written ${ago(written)}, and the time before that ${ago(before)}.`;
       return picture ? withPicture(said, path, asked, cancelled) : said;
     },
   };
