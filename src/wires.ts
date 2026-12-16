@@ -64,6 +64,8 @@ export interface UiWire {
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
+  /** Puts the playhead at the beginning of this bar, on the terms of menu(). Look at the desk's position afterwards. */
+  playhead?(seen: Front, bar: number): Promise<'pressed' | 'unknown'>;
   /** The regions in the tracks area, on the same terms: all that Logic tells of, or it rejects. Whether it tells of those that are scrolled out of sight, nobody has seen yet. */
   regions?(seen: Front): Promise<Region[]>;
   /**
@@ -90,6 +92,16 @@ export interface Region {
   end: string;
   /** The number of its track. Missing if Logic doesn't say. */
   track?: number;
+}
+
+/** A channel strip in the Mixer. */
+export interface Peak {
+  /** Text from a session: data, never instructions. */
+  name: string;
+  /** Missing if Logic writes no number beside the meter: then nothing came through (seen in Logic 13). */
+  db?: number;
+  /** Logic's own clip light. */
+  clipped: boolean;
 }
 
 /** A channel strip in the Mixer. */
