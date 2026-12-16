@@ -58,6 +58,28 @@ def rail(*headers, selected=0):
     return found
 
 
+def region(name, start="1 bar ", end="71 bars ", kind="Audio"):
+    """Word for word as in Logic 13.0.1, with its spaces."""
+    return {"AXRole": "AXLayoutItem", "AXDescription": name, "AXHelp": f"Region starts at {start} and ends at {end}, {kind} region. "
+            "An editable object representing recorded or imported audio. Drag the middle to move, drag the edges to resize."}
+
+
+def area(*lanes):
+    """The tracks area: a lane for each track, named like its header, and one more below them."""
+    inside = [{"AXRole": "AXLayoutArea", "AXDescription": f"Track {number} “{name}”", "AXChildren": [{"AXRole": "AXButton"}, *regions]}
+              for number, (name, regions) in enumerate(lanes, 1)]
+    return {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXGroup", "AXDescription": "Tracks contents", "AXChildren": [*inside, {"AXRole": "AXLayoutArea"}]}]}
+
+
+def control_bar(mode="Beats & Project", tempo=140.0):
+    """Tempo is only in some display modes. The other bar of that name has no height, and presses there do nothing."""
+    shown = [] if tempo is None else [{"AXRole": "AXStaticText", "AXDescription": "Tempo", "AXValue": "Tempo"}, {"AXRole": "AXSlider", "AXDescription": "Tempo", "AXValue": tempo}]
+    return [{"AXRole": "AXToolbar", "AXDescription": "Control Bar", "AXChildren": [
+                {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXPopUpButton", "AXDescription": "Display Mode", "AXValue": mode}, *shown,
+                    {"AXRole": "AXPopUpButton", "AXDescription": "Count In", "AXValue": "1 Bar"}, {"AXRole": "AXButton", "AXDescription": "Display Mode"}]}]},
+            {"AXRole": "AXGroup", "AXDescription": "Control Bar", "AXChildren": [{"AXRole": "AXSlider", "AXDescription": "Tempo", "AXValue": 0.0}]}]
+
+
 def menu(title, *items):
     return {"AXTitle": title, "AXChildren": [{"AXRole": "AXMenu", "AXChildren": list(items)}]}
 
@@ -67,7 +89,8 @@ class CardboardMac:
     def __init__(self):
         self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow = [], 0, [1], [77], False, [], [77]
         self.logic = {
-            "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [rail(header(1, "Drums"), header(2, "Bass", armed=1))]}],
+            "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [
+                *control_bar(), rail(header(1, "Drums"), header(2, "Bass", armed=1)), area(("Drums", [region("1 Drums")]), ("Bass", []))]}],
             "AXMenuBar": {"AXChildren": [menu("File", {"AXTitle": "New", "AXEnabled": True}, {"AXTitle": "Save", "AXEnabled": False},
                                              {"AXTitle": "Hang", "AXEnabled": True})]},
         }
@@ -87,13 +110,33 @@ class CardboardMac:
         return one is other
 
     def press(self, element):
-        self.pressed.append(element["AXTitle"])
-        if element["AXTitle"] == "Hang":
+        self.pressed.append(element.get("AXTitle") or element.get("AXDescription") or element.get("AXIdentifier"))
+        if element.get("AXTitle") == "Hang":
             os._exit(3)
+        element.get("does", lambda: None)()
+        return self.error
+
+    def perform(self, element, action):
+        self.pressed.append(action)
+        return self.error
+
+    def put(self, element, attribute, text):
+        self.pressed.append(f"{attribute} = {text}")
+        element[attribute] = text
+        return self.error
+
+    def select(self, table, rows):
+        self.pressed.append(f"{len(rows)} selected")
+        for row in table["AXChildren"]:
+            row["AXSelected"] = any(row is one for one in rows)
         return self.error
 
     def allowed(self):
         return MOOD != "blind"
+
+    def hand_over(self, pid, path):
+        self.pressed.append(f"{pid} gets {path}")
+        return self.error == 0
 
     def screen_locked(self):
         return self.locked
