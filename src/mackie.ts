@@ -182,6 +182,7 @@ export class MackieSurface {
   private readonly lights = new Map<number, { light: Light; since: number; seenLit: boolean }>();
   private readonly sent = new Map<number, { value: number; until: number }>();
   private readonly listeners: ((heard: Heard, ours: boolean) => void)[] = [];
+  private written = 0;
 
   constructor(private readonly wire: MidiWire, private readonly now: () => number = Date.now) {
     wire.onMessage((message) => this.hear(decode(message)));
@@ -276,6 +277,15 @@ export class MackieSurface {
     };
   }
 
+  /**
+   * Goes up each time Logic writes into the upper row. While it stays the
+   * same, the strips show the same tracks. The labels alone don't tell: the
+   * next eight tracks can have the same six letters.
+   */
+  get layout(): number {
+    return this.written;
+  }
+
   get master(): number | undefined {
     return this.faders.get(MASTER);
   }
@@ -328,8 +338,10 @@ export class MackieSurface {
         [...heard.text].forEach((letter, i) => {
           if (heard.offset + i < this.letters.length) this.letters[heard.offset + i] = letter;
         });
-        // Even the same letters: the next eight tracks can have the same labels.
-        if (heard.offset < 56) this.forgetArmed();
+        if (heard.offset < 56) {
+          this.written++;
+          this.forgetArmed();
+        }
         break;
       case 'digits': {
         const dialog = this.alert !== undefined;

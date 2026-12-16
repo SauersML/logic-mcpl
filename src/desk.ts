@@ -5,7 +5,7 @@
  */
 
 import type { Change, Transport } from './logic.js';
-import { ECHO_STEP, STRIPS, type MackieSurface } from './mackie.js';
+import { ECHO_STEP, type MackieSurface } from './mackie.js';
 import type { Clock } from './wires.js';
 
 /** Guess. In recordings of Logic 12.3 the first answer took about 0.3 s. */
@@ -17,6 +17,8 @@ const LASTS_MS = 150;
 const RESTING_MS = 500;
 
 type Button = 'play' | 'stop' | 'cycle' | 'click';
+/** These undo each other, so while one is unanswered the other can't be trusted either. */
+const MOVES: Button[] = ['play', 'stop'];
 
 export class Desk {
   private last: Promise<unknown> = Promise.resolve();
@@ -61,16 +63,21 @@ export class Desk {
   }
 
   /**
-   * Put the volume fader of a strip at `value`, 0 to FADER_TOP. We push once.
-   * If somebody else moves it after that, it stays where they put it.
+   * Put the volume fader of a strip at `value`, 0 to FADER_TOP. `layout` is
+   * the surface's, from the moment the strip was picked: if it has changed, the
+   * strip may be another track. We push once. If somebody else moves the fader
+   * after that, it stays where they put it. A track whose automation is on Read
+   * may still go back to its old volume at the next playback.
    */
-  moveFader(strip: number, value: number): Promise<Change<number>> {
+  moveFader(strip: number, value: number, layout: number): Promise<Change<number>> {
     return this.alone(async () => {
       const before = this.surface.strip(strip).fader;
       this.ready();
       if (this.state === 'playing') {
-        throw refused("While Logic plays, a moved fader can write over the track's automation, and we can't see whether that is on");
+        throw refused("While Logic plays, a moved fader can write over the track's automation, and we can't see whether that is on. "
+          + 'It works once playback has stopped');
       }
+      if (this.surface.layout !== layout) throw refused('The strips may show other tracks by now');
       // On other pages, or with FLIP on, a fader can be a pan, a send or an EQ (manual, "Fader Behavior in Other Modes").
       if (this.surface.mode !== 'PN' || this.surface.isLit('flip') !== false) throw refused("The desk's faders may not be the volume now");
       if (before === undefined) throw refused("Logic hasn't shown where this fader is");
@@ -78,9 +85,7 @@ export class Desk {
       if (near(before)) return { before, after: before, confirmed: true };
       if (this.clock.now() - (this.moved.get(strip) ?? -Infinity) < RESTING_MS) throw refused('Somebody or something is moving this fader');
 
-      const labels = this.labels;
-      // Other labels mean that the strips may have moved on: then this fader belongs to another track.
-      const now = () => (this.labels === labels ? this.surface.strip(strip).fader : undefined);
+      const now = () => (this.surface.layout === layout ? this.surface.strip(strip).fader : undefined);
       // All in one breath, so that nothing can come between touching and letting go.
       try {
         this.surface.touch(strip, true);
@@ -91,10 +96,6 @@ export class Desk {
       const confirmed = await this.shown(() => near(now()));
       return { before, after: now(), confirmed };
     });
-  }
-
-  private get labels(): string {
-    return Array.from({ length: STRIPS }, (_, strip) => this.surface.strip(strip).label).join('|');
   }
 
   private get state(): Transport['state'] {
@@ -118,8 +119,10 @@ export class Desk {
       this.ready();
       const before = read();
       if (before === undefined) throw refused(`Logic hasn't said whether ${button} is on`);
+      // Asked first: "already stopped" is no comfort if a late Play then starts the music.
+      const late = [...this.unanswered].find((other) => other === button || (MOVES.includes(other) && MOVES.includes(button)));
+      if (late) throw refused(`Logic hasn't answered the last press of ${late} yet, and it may still act on it`);
       if (before === wanted) return { before, after: before, confirmed: true };
-      if (this.unanswered.has(button)) throw refused(`Logic hasn't answered the last press of ${button} yet, and it may still act on it`);
 
       const lit = this.surface.isLit(button);
       this.surface.press(button);
