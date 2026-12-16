@@ -94,9 +94,10 @@ export async function writePart(part: Part, wires: Wires, deck: Deck, cancelled:
   const range = low === high ? pitchName(low) : `${pitchName(low)} to ${pitchName(high)}`;
   const count = part.notes.length === 1 ? '1 note' : `${part.notes.length} notes`;
   const late = played.latestMs > 10 ? ` The latest left ${Math.round(played.latestMs)} ms late, because this computer was busy.` : '';
+  const moved = list.tracks.at(-1)!.number > track.number ? ' Every track below it has moved down by one.' : '';
   const { position } = deck.transport;
   const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now.`;
-  return `Played ${count}, ${range}, into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${late}${still}${playhead} `
+  return `Played ${count}, ${range}, into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${late}${still}${playhead} `
     + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us.";
 }
 
