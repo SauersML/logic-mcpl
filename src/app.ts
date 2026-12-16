@@ -159,7 +159,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const placed = new Placed();
   const saw: Saw = (front, read, ours, did) => {
     list.saw(front, read, ours, did);
-    const fresh = ours && read.tracks.find((track) => track.selected);
+    // Only a new track has the sound that Logic gives it.
+    const fresh = did && 'added' in did && read.tracks.find(({ number }) => number === did.added);
     if (fresh) placed.note(front, fresh);
   };
   /** For every tool that changes a track: the last lines of its answer. */
