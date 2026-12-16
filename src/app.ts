@@ -6,8 +6,10 @@ import type { Session } from './logic.js';
 import { MackieSurface } from './mackie.js';
 import { Server } from './server.js';
 import { State } from './state.js';
+import { addTrackTool } from './tools/add-track.js';
 import { sessionTool } from './tools/session.js';
 import { transportTool } from './tools/transport.js';
+import { writePartTool } from './tools/write-part.js';
 import { TrackList } from './tracklist.js';
 import type { Wires } from './wires.js';
 
@@ -33,7 +35,7 @@ export async function serve(conn: McplConnection, wires?: Wires, log?: (line: st
 
   const server = new Server(about(session));
   const refresh = () => server.between(() => list.read(), () => list.old('An edit is under way'));
-  server.add(sessionTool(session, refresh), transportTool(desk));
+  server.add(sessionTool(session, refresh), transportTool(desk), addTrackTool(wires), writePartTool(wires, desk, session));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   gather(state, clock, (news) => {
     if (news.level !== 'busy') void server.push(news);

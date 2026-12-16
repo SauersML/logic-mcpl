@@ -1,0 +1,37 @@
+import { PassThrough } from 'node:stream';
+import { McplConnection } from '@animalabs/mcpl-core';
+import type { PushEventParams } from '@animalabs/mcpl-core';
+import { serve } from '../src/app.js';
+import { SimLogic } from '../src/sim/logic.js';
+import type { SimOptions } from '../src/sim/logic.js';
+
+/** An agent and a person at the same simulated Logic. The agent has only what a client has. */
+export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { tracks: ['Drums', 'Bass'], tempo: 120 }) {
+  const logic = new SimLogic(options);
+  const up = new PassThrough();
+  const down = new PassThrough();
+  const served = serve(McplConnection.fromStreams(up, down), logic.wires);
+  const host = McplConnection.fromStreams(down, up);
+  const events: PushEventParams[] = [];
+  host.on('request', (request) => {
+    events.push(request.params as PushEventParams);
+    host.sendResponse(request.id, { accepted: true });
+  });
+  await host.sendRequest('initialize', {
+    protocolVersion: '2024-11-05',
+    clientInfo: { name: 'test', version: '0' },
+    capabilities: client === 'mcpl' ? { experimental: { mcpl: { version: '0.5', pushEvents: true } } } : {},
+  });
+  if (client === 'mcpl') await host.sendRequest('featureSets/update', { effectiveCapabilities: ['tools', 'pushEvents'] });
+  await logic.clock.pass(1000);
+  return {
+    logic,
+    hangUp: async () => { up.end(); await served; },
+    /** What was pushed since the last time this was asked. */
+    heard: () => events.splice(0).map(({ tags, payload }) => [tags, payload.content.map((block) => 'text' in block && block.text).join()]),
+    ask: async (name: string, args: object = {}): Promise<string> => {
+      const { content } = await logic.clock.finish(host.sendRequest('tools/call', { name, arguments: args })) as { content: { text: string }[] };
+      return content[0]!.text;
+    },
+  };
+}

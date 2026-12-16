@@ -5,6 +5,7 @@ import type { Tool } from '../server.js';
 const ACTIONS = {
   play: ['Playing', (desk: Desk) => desk.play()],
   stop: ['Stopped', (desk: Desk) => desk.stop()],
+  'to start': ['At bar 1', (desk: Desk) => desk.toStart()],
   'cycle on': ['Cycle on', (desk: Desk) => desk.setCycle(true)],
   'cycle off': ['Cycle off', (desk: Desk) => desk.setCycle(false)],
   'click on': ['Click on', (desk: Desk) => desk.setClick(true)],
@@ -14,7 +15,7 @@ const ACTIONS = {
 export function transportTool(desk: Desk): Tool {
   return {
     name: 'logic_transport',
-    description: 'Play or stop, and switch the cycle or the metronome click on and off. Plays from where the playhead stands. '
+    description: 'Play or stop, and switch the cycle or the metronome click on and off. Plays from where the playhead stands; "to start" puts it at bar 1. '
       + 'What is so already is left alone. It never records, and it does not stop a take. '
       + 'If someone else stops what you started, you get an event for it, provided your client takes events.',
     effect: 'edits',
