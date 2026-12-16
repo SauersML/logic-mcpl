@@ -306,7 +306,7 @@ class Dialogs(unittest.TestCase):
         self.windows = Windows(self.mac, lambda: self.gone, self.pass_time, lambda: self.time)
         self.project = {"AXRole": "AXCheckBox", "AXTitle": "Add to Project", "AXValue": 1, "AXEnabled": True}
         self.kind = {"AXRole": "AXPopUpButton", "AXTitle": "File Type:", "AXValue": "AIFF", "AXEnabled": True, "does": self.open_menu}
-        self.bounce = {"AXRole": "AXWindow", "AXSubrole": "AXDialog", "AXModal": True, "AXTitle": "Bounce", "AXChildren": [
+        self.bounce = {"AXRole": "AXWindow", "AXSubrole": "AXDialog", "AXModal": True, "AXTitle": "Bounce", "AXIdentifier": "_NS:1217", "AXChildren": [
             {"AXRole": "AXScrollArea", "AXChildren": [{"AXRole": "AXTable", "AXChildren": [{"AXRole": "AXRow", "AXChildren": [
                 {"AXRole": "AXCheckBox", "AXDescription": "Uncompressed", "AXIdentifier": "_NS:12", "AXValue": 1.0, "AXEnabled": True}]}]}]},
             {"AXRole": "AXGroup", "AXChildren": [self.kind, self.project, {"AXRole": "AXStaticText", "AXValue": "End:"}]},
@@ -365,7 +365,9 @@ class Dialogs(unittest.TestCase):
         self.save.update(AXIdentifier="save-panel", AXChildren=[self.name, {"AXRole": "AXTable", "AXChildren": [{"AXRole": "AXRow", "AXChildren": [
             {"AXRole": "AXStaticText", "AXValue": "letter to my lawyer.pdf"}]}]}])
         self.mac.logic["AXWindows"] = [self.save, song()]
-        self.assertEqual([what["id"] for what in dialog.controls(self.windows)], ["saveAsNameTextField"])
+        for known in ("save-panel", "open-panel", None, Unread("error -25200")):  # if nobody knows which window it is, it could be one
+            self.save["AXIdentifier"] = known
+            self.assertEqual([what["id"] for what in dialog.controls(self.windows)], ["saveAsNameTextField"])
 
     def test_a_name_is_used_that_stands_beside_it(self):
         self.kind.update(AXTitle="", AXTitleUIElement={"AXRole": "AXStaticText", "AXValue": "File Type:"})
