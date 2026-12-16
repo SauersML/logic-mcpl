@@ -24,7 +24,14 @@ export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { t
   const logic = new SimLogic(options);
   const up = new PassThrough();
   const down = new PassThrough();
-  const served = serve(McplConnection.fromStreams(up, down), logic.wires, { bounces, listen });
+  logic.imports.folder = '/Music/Logic';
+  /** Logic's own folder for songs, with ours in it. */
+  const keep = async (title: string, bytes: Uint8Array) => {
+    const path = `/Music/Logic/logic-mcpl parts/${title}.mid`;
+    logic.imports.put(path, bytes);
+    return path;
+  };
+  const served = serve(McplConnection.fromStreams(up, down), logic.wires, { bounces, listen, parts: { keep } });
   const host = McplConnection.fromStreams(down, up);
   const events: PushEventParams[] = [];
   host.on('request', (request) => {

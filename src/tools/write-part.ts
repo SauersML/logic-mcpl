@@ -9,6 +9,8 @@ import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
+import { placePart } from './place-part.js';
+import type { Placing } from './place-part.js';
 
 /** A part that ends after this bar is only recorded if the agent has said that it can wait. */
 const SOON = 24;
@@ -149,6 +151,44 @@ function bars({ from, bars: count }: Part): string {
   return count === 1 ? `bar ${from}` : `bars ${from}-${from + count - 1}`;
 }
 
+/** Writes parts into the song without playing them: onto a track that is there, or onto a new one. */
+export function placePartTool(placing: Placing): Tool {
+  return {
+    name: 'logic_write_part',
+    description: 'Write notes into the song, as a region that the person can open in the Piano Roll. They go onto an instrument track that is there, with its sound; '
+      + "without `track` they get a new one below the selected track, with the sound Logic gives new tracks. Nothing is played, so a long part doesn't take longer. "
+      + "Logic must be stopped. If something lies in those bars already, nothing happens unless you say onTop. One part is for one track.\n\n"
+      + NOTATION,
+    effect: 'edits',
+    busy: 'Logic is taking in a part',
+    args: {
+      part: { type: 'string', description: 'The notes, in the notation above' },
+      track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
+      name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved. Goes with `track`' },
+      bar: { type: 'integer', minimum: 1, description: 'Moves the whole part so that it begins at this bar. Left out, it lies where its own bar numbers say' },
+      onTop: { type: 'boolean', description: 'true adds the notes although something lies in those bars already. Both sound then' },
+    },
+    required: ['part'],
+    run: async ({ part: text, track, name, bar, onTop }: { part: string; track?: number; name?: string; bar?: number; onTop?: boolean }, cancelled) => {
+      if ((track === undefined) !== (name === undefined)) throw new Error('A track needs its number and its name, as a check. Nothing was done.');
+      const part = parsePart(text);
+      if (bar !== undefined) part.from = bar;
+      if (part.notes.length === 0 && !part.curves?.length) throw new Error('The part has no notes. Nothing was done.');
+      if (track !== undefined && name !== undefined) return placePart(part, { number: track, name, onTop }, placing, cancelled);
+      const { state } = placing.desk.transport;
+      if (state !== 'stopped') throw new Error(`${state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first'}. Nothing was done.`);
+      const added = await addTrack(placing, cancelled, placing.saw);
+      if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No notes were written. Look at the track list before you try again, or there may be two.`);
+      const { number, name: called } = added.track;
+      if (called === undefined) throw new Error(`Track ${number} is new and empty, but Logic doesn't say what it is called. No notes were written.`);
+      return placePart(part, { number, name: called }, placing, cancelled).catch((error: Error) => {
+        throw new Error(`${error.message.replace(/ Nothing was done\.$/, '')} Track ${number} ${quoted(called, 60)} is new.`);
+      });
+    },
+  };
+}
+
+/** The way back where no window can be used: plays them live. */
 export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw, timed?: Timed): Tool {
   return {
     name: 'logic_write_part',

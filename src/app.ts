@@ -27,7 +27,9 @@ import { listenTool } from './tools/listen.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { transportTool } from './tools/transport.js';
-import { writePartTool } from './tools/write-part.js';
+import { canPlace, keepIn } from './tools/place-part.js';
+import type { Keep } from './tools/place-part.js';
+import { placePartTool, writePartTool } from './tools/write-part.js';
 import type { Timed } from './tools/write-part.js';
 import { TrackList } from './tracklist.js';
 import { welcome } from './welcome.js';
@@ -41,12 +43,14 @@ const SILENT = 'Logic has not said anything on the MIDI ports "logic-mcpl" yet. 
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, listen, texts = readTexts, sounds = readSounds }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, parts = {}, listen, texts = readTexts, sounds = readSounds }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
   /** Where bounces go; Logic's own folder for them if nothing is said. */
   bounces?: { folder?: string; disk?: Disk };
+  /** Keeps the MIDI files that Logic takes in; next to Logic's songs if nothing is said, because its window mostly stands there. */
+  parts?: { keep?: Keep };
   /** How audio files are measured. */
   listen?: Listen;
   /** Where the names of Logic's commands come from. */
@@ -88,11 +92,13 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
   const saw: Saw = (front, tracks, ours) => list.saw(front, tracks, ours);
+  const mixer = new Mixer(surface, desk, wires.ui, clock);
   // Logic never tells us the tempo, but its clock shows it while we play.
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
-    transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw, timed),
+    transportTool(desk, list, session), addTrackTool(wires, saw),
+    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(join(homedir(), 'Music/Logic/logic-mcpl parts')), saw }) : writePartTool(wires, desk, session, saw, timed),
     findTool(texts, server, sounds),
   );
   const left = new AbortController();
@@ -103,7 +109,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
-  server.add(setTrackTool(new Mixer(surface, desk, wires.ui, clock)));
+  server.add(setTrackTool(mixer));
   try {
     surface.hello();
     await server.serve(conn);

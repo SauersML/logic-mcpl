@@ -1,0 +1,280 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Desk } from '../desk.js';
+import type { Part, Track } from '../logic.js';
+import { writeMidi } from '../midifile.js';
+import type { Mixer } from '../mixer.js';
+import { findTrack, quoted } from '../view.js';
+import type { Clock, Front, Region, UiWire } from '../wires.js';
+import { notNow, sameProject } from './add-track.js';
+import type { Saw } from './add-track.js';
+import { fileWindow } from './file-window.js';
+import type { FilesUi } from './file-window.js';
+
+/**
+ * Seen in Logic 13.0.1: a MIDI file comes in on a track of its own, without an
+ * instrument, so it is silent there. Selecting a track selects its regions. One
+ * region that is cut and pasted goes to the selected track, at the playhead;
+ * several go back to where they were. So one part is one region.
+ */
+const LOGIC = {
+  import: ['File', 'Import', 'MIDI File…'],
+  deselect: ['Edit', 'Select', 'Deselect All'],
+  cut: ['Edit', 'Cut'],
+  paste: ['Edit', 'Paste'],
+  remove: ['Track', 'Delete Track'],
+};
+/** How often we look for what a press should do, and for how long. Guess. */
+const LOOK_EVERY_MS = 400;
+const PATIENCE_MS = 10_000;
+
+type PlaceUi = FilesUi & Required<Pick<UiWire, 'regions'>>;
+export const canPlace = (ui: UiWire | undefined): ui is PlaceUi => ui?.regions !== undefined && ui.dialog?.file !== undefined;
+
+/** Writes a MIDI file under a name that isn't taken yet, and says its whole path. */
+export type Keep = (title: string, bytes: Uint8Array) => Promise<string>;
+
+export function keepIn(folder: string): Keep {
+  return async (title, bytes) => {
+    await mkdir(folder, { recursive: true });
+    const name = title.replace(/[/:\\\p{Cc}]/gu, ' ').replace(/^\.+/, '').trim().slice(0, 60) || 'Part';
+    for (let i = 1; ; i++) {
+      const path = join(folder, `${name}${i > 1 ? ` (${i})` : ''}.mid`);
+      try {
+        await writeFile(path, bytes, { flag: 'wx' });
+        return path;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || i > 999) throw error;
+      }
+    }
+  };
+}
+
+export interface Placing { ui: PlaceUi; desk: Desk; mixer: Pick<Mixer, 'select'>; clock: Clock; keep: Keep; saw?: Saw }
+
+interface Song { front: Front; list: Awaited<ReturnType<UiWire['tracks']>>; tracks: Track[]; regions: Region[] }
+
+/**
+ * Puts a part onto a track that is there, as a region of its own, without
+ * playing it. `onTop`: although something lies in those bars already. Throws if
+ * it isn't plainly done, and says what is left of it in the song.
+ */
+export async function placePart(part: Part, { number, name, onTop = false }: { number: number; name: string; onTop?: boolean }, { ui, desk, mixer, clock, keep, saw = () => {} }: Placing, cancelled: AbortSignal): Promise<string> {
+  const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
+  const until = part.from + part.bars;
+  const bars = part.bars === 1 ? `bar ${part.from}` : `bars ${part.from}-${until - 1}`;
+  const title = `${name} ${bars}`;
+
+  /** The whole song as it is now. Throws if Logic must be left alone, or if anything in it can't be read. */
+  const look = async (home?: Front): Promise<Song> => {
+    const { state } = desk.transport;
+    if (state !== 'stopped') throw new Error(state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first');
+    const front = await ui.front();
+    const why = notNow(front);
+    if (why) throw new Error(why);
+    if (home && !sameProject(front, home)) throw new Error('Another project is in front now');
+    const list = await ui.tracks(front);
+    if (!list.all) throw new Error("The track list couldn't be read to its end");
+    const regions = await ui.regions(front);
+    if (regions.some(({ track }) => track === undefined)) throw new Error("Logic doesn't say of every region on which track it lies");
+    return { front, list, tracks: list.tracks, regions };
+  };
+
+  /** Looks until `is` finds what it waits for. Throws with the last reason if it never comes. */
+  const wait = async <T>(home: Front, is: (now: Song) => T | string): Promise<T> => {
+    let why = 'Logic shows no change';
+    for (const end = clock.now() + PATIENCE_MS; clock.now() < end;) {
+      await pause(LOOK_EVERY_MS);
+      try {
+        const now = await look(home);
+        const found = is(now);
+        if (typeof found !== 'string') {
+          saw(now.front, now.list, true); // `is` has made sure that only we have changed anything
+          return found;
+        }
+        why = found;
+      } catch (error) {
+        why = reasonOf(error);
+      }
+    }
+    throw new Error(why);
+  };
+
+  // Nothing is pressed before all of this is clear.
+  const midi = writeMidi(part, { name, pad: true });
+  const first = await look().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
+  saw(first.front, first.list, false);
+  const target = findTrack({ transport: {}, tracks: first.tracks, allTracksSeen: true }, { number, name });
+  const home = first.front;
+  const there = first.regions.filter((region) => region.track === number && overlaps(region, part.from, until));
+  if (there.length && !onTop) {
+    throw new Error(`Track ${number} ${quoted(name, 60)} has something in ${bars} already: ${told(there)}. Nothing was done. To add the notes on top of it, call again with onTop: true.`);
+  }
+  if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
+  const file = await keep(title, midi).catch((error) => { throw new Error(`The MIDI file for Logic can't be written: ${reasonOf(error)}. Nothing was done.`); });
+
+  /** The playhead at the first bar, and the track selected. Returns the song as it is then. */
+  const ready = async (): Promise<Song> => {
+    if (part.from === 1) await desk.toStart();
+    else if (!isAt(desk, part.from)) {
+      await ui.playhead?.((await look(home)).front, part.from);
+      await pause(LOOK_EVERY_MS);
+    }
+    await pick(mixer, number, name, cancelled);
+    const now = await look(home);
+    if (theSelected(now)?.number !== number) throw new Error('Someone has selected another track');
+    if (!isAt(desk, part.from)) throw new Error(`The notes would go to the playhead, and that is at ${desk.transport.position ?? "a place we can't read"}, not at the beginning of bar ${part.from}`);
+    return now;
+  };
+
+  /** Where the notes are, for whoever has to clean up after us. Changes with every step. */
+  let left = 'Nothing has changed in the song';
+  try {
+    // In. If the playhead or the track can't be had, that shows here, before anything is in the song.
+    const files = fileWindow(ui, clock);
+    await ui.menu(LOGIC.import, (await ready()).front);
+    left = "It isn't clear whether anything has changed in the song";
+    const shown = await files.opened();
+    if (!shown) throw new Error("Logic's import window was asked for once, and it can't be seen");
+    await files.choose(shown, file).catch(async (error) => {
+      const closed = await files.letGo();
+      if (closed) left = 'Nothing has changed in the song';
+      throw new Error(`The file can't be chosen in Logic's import window: ${reasonOf(error)}. ${closed ? 'The window is closed again' : 'The window may still be open, and then nothing else works in Logic until someone presses Cancel there'}`);
+    });
+    const came = await wait(home, (now) => arrival(first, now));
+    let last = came.now;
+    if (came.track) {
+      const own = came.track;
+      left = `The notes are in the song, but on a new track, ${own.number} ${quoted(own.name ?? '?', 60)}, where they are silent`;
+
+      // Out again. Only if nothing but our region would go.
+      const ours = (now: Song) => {
+        const picked = now.regions.filter(({ selected }) => selected !== false);
+        return picked.length === 1 && picked[0]!.track === own.number && theSelected(now)?.number === own.number;
+      };
+      if (!ours(last)) {
+        await ui.menu(LOGIC.deselect, last.front);
+        await pause(LOOK_EVERY_MS);
+        // A track that is selected already doesn't select its regions again.
+        await pick(mixer, theirNumber(number, own.number), name, cancelled);
+        await pick(mixer, own.number, own.name!, cancelled);
+        last = await wait(home, (now) => (ours(now) ? now : 'other regions than ours are selected, or Logic doesn\'t say which'));
+      }
+      await ui.menu(LOGIC.cut, last.front);
+      left = `It isn't clear where the notes are. They are also in the file ${quoted(file, 300)}`;
+      last = await wait(home, (now) => (sameRegions(shifted(first, own.number), now.regions) ? now : 'the notes are still where they came in, or something else has changed'));
+      left = `The notes aren't in the song. An empty track is, ${own.number} ${quoted(own.name ?? '?', 60)}, which can go`;
+
+      // The track that Logic made for them. It is empty, it is the selected one, and it is ours.
+      if (theSelected(last)?.number !== own.number || last.regions.some(({ track }) => track === own.number)) throw new Error("The empty track isn't the one selected track, so it was left alone");
+      await ui.menu(LOGIC.remove, last.front);
+      last = await wait(home, (now) => (sameNames(first.tracks, now.tracks) && sameRegions(first.regions, now.regions) ? now : 'the empty track is still in the list, or something else has changed'));
+      left = 'The song is as it was, without the notes';
+
+      // And where they belong.
+      if (cancelled.aborted) throw new Error('Cancelled');
+      last = await ready();
+      await ui.menu(LOGIC.paste, last.front);
+      left = `It isn't clear where the notes are. They are also in the file ${quoted(file, 300)}`;
+      last = await wait(home, (now) => {
+        const more = newcomers(first.regions, now.regions);
+        return more.length && sameNames(first.tracks, now.tracks) ? now : 'the notes can\'t be seen on any track';
+      });
+    }
+
+    // Is it there, all of it, and nothing else touched?
+    const more = newcomers(first.regions, last.regions);
+    const gone = newcomers(last.regions, first.regions);
+    left = `The notes are in the song: ${more.map((region) => `on track ${region.track}, ${placeOf(region)}`).join('; ')}. Edit > Undo in Logic takes them back`;
+    if (gone.length) throw new Error(`Logic has changed what was there before: ${told(gone)}`);
+    const [region, ...others] = more;
+    if (!region || others.length || region.track !== number) throw new Error(`They should be one region on track ${number}, and aren't`);
+    const [start, end] = [barOf(region.start), barOf(region.end)];
+    if (!start.exact || start.bar !== part.from) throw new Error(`They should begin at bar ${part.from}`);
+    if (!end.exact || end.bar !== until) throw new Error(`They should end where bar ${until} begins. The part is in ${part.time}; perhaps the song isn't`);
+
+    const count = part.notes.length === 1 ? '1 note' : `${part.notes.length} notes`;
+    const lines = part.curves?.length ? `, with ${part.curves.map(({ shape, called = shape }) => called).join(' and ')},` : '';
+    const rest = first.regions.filter((one) => one.track === number && !there.includes(one));
+    return [
+      `${count}${lines} ${part.notes.length === 1 && !lines ? 'is' : 'are'} on track ${number} ${quoted(target.name ?? name, 60)}, ${bars}: one region, which opens in the Piano Roll. They were not played.`,
+      there.length ? `They lie on top of ${told(there)}, and both sound.` : '',
+      rest.length ? `Also on this track: ${told(rest)}.` : there.length ? '' : 'Nothing else is on this track.',
+      "Logic has shown us the region, not the notes in it.",
+    ].filter(Boolean).join(' ');
+  } catch (error) {
+    throw new Error(`${reasonOf(error)}. ${left}.`);
+  }
+}
+
+/** What an import has brought: one region, and the track that Logic has made for it, if it did. */
+function arrival(before: Song, now: Song): { now: Song; track?: Track } | string {
+  if (now.tracks.length === before.tracks.length) {
+    if (!sameNames(before.tracks, now.tracks)) return 'the track list has changed in another way';
+    return newcomers(before.regions, now.regions).length ? { now } : 'no new region can be seen';
+  }
+  const at = now.tracks.findIndex((_, i) => sameNames(before.tracks, now.tracks.filter((_, k) => k !== i), false));
+  const track = now.tracks[at];
+  if (!track || track.name === undefined) return 'the track list has changed in another way than by one new track';
+  const more = newcomers(shifted(before, track.number), now.regions);
+  return more.length === 1 && more[0]!.track === track.number ? { now, track } : 'a new track is there, but not just one new region on it';
+}
+
+/** The regions as they read once a track has come in at `number`. */
+const shifted = ({ regions }: Song, number: number): Region[] => regions.map((one) => ({ ...one, track: theirNumber(one.track!, number) }));
+const theirNumber = (track: number, made: number): number => (track >= made ? track + 1 : track);
+
+const keyOf = ({ name, start, end, track }: Region) => JSON.stringify([name, start.trim(), end.trim(), track]);
+
+/** What `now` has more than `before`. */
+function newcomers(before: Region[], now: Region[]): Region[] {
+  const known = before.map(keyOf);
+  return now.filter((one) => {
+    const i = known.indexOf(keyOf(one));
+    if (i >= 0) known.splice(i, 1);
+    return i < 0;
+  });
+}
+const sameRegions = (one: Region[], other: Region[]) => one.length === other.length && newcomers(one, other).length === 0;
+
+const sameNames = (one: Track[], other: Track[], numbers = true) => one.length === other.length
+  && one.every(({ name, number }, i) => name === other[i]!.name && (!numbers || number === other[i]!.number));
+
+function theSelected({ tracks }: Song): Track | undefined {
+  const [track, ...more] = tracks.filter(({ selected }) => selected);
+  return more.length ? undefined : track;
+}
+
+async function pick(mixer: Placing['mixer'], number: number, name: string, cancelled: AbortSignal): Promise<void> {
+  const { confirmed } = await mixer.select({ number, name, cancelled });
+  if (!confirmed) throw new Error(`Track ${number} ${quoted(name, 60)} was selected once, and Logic doesn't show that it is`);
+}
+
+const isAt = (desk: Desk, bar: number) => new RegExp(`^\\s*${bar}\\s+1\\s+1\\s+1\\s*$`).test(desk.transport.position ?? '');
+
+/** "9 bars" is where bar 9 begins; with anything behind it, it is somewhere in bar 9. */
+function barOf(place: string): { bar: number; exact: boolean } {
+  const [, bar, rest] = /^\s*(-?\d+) bars?\b(.*)$/.exec(place) ?? [];
+  if (bar === undefined) throw new Error(`Logic says ${quoted(place, 40)} for a place in the song, and we can't read that`);
+  return { bar: Number(bar), exact: !rest!.trim() };
+}
+
+function overlaps(region: Region, from: number, until: number): boolean {
+  const end = barOf(region.end);
+  return barOf(region.start).bar < until && (end.exact ? end.bar : end.bar + 1) > from;
+}
+
+function placeOf({ start, end }: Region): string {
+  const [first, last] = [barOf(start), barOf(end)];
+  if (!first.exact || !last.exact) return `from ${start.trim()} to ${end.trim()}`;
+  return last.bar - first.bar === 1 ? `bar ${first.bar}` : `bars ${first.bar}-${last.bar - 1}`;
+}
+
+function told(regions: Region[]): string {
+  const more = regions.length > 6 ? ` and ${regions.length - 6} more` : '';
+  return regions.slice(0, 6).map((region) => `${quoted(region.name, 60)}, ${placeOf(region)}`).join('; ') + more;
+}
+
+function reasonOf(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).replace(/\.?( (Nothing was (done|pressed|changed)|The file was not opened))?\.?$/, '');
+}

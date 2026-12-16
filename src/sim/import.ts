@@ -1,8 +1,8 @@
 /**
- * Logic's import window for audio files, as it was in Logic 13.0.1: one file,
- * onto the selected audio track, at the playhead, and nothing is asked. It
- * never lists the files, as the helper on the Mac doesn't either. What it does
- * with another sample rate, and all times, are a [guess].
+ * Logic's import windows, as they were in Logic 13.0.1: one file, at the
+ * playhead, and nothing is asked. An audio file goes onto the selected audio
+ * track. The window never lists the files, as the helper on the Mac doesn't
+ * either. What it does with another sample rate, and all times, are a [guess].
  */
 import type { Clock, Control, DialogUi } from '../wires.js';
 
@@ -16,18 +16,33 @@ export class SimImport implements DialogUi {
   bars = 70;
   /** Files with another sample rate, about which Logic asks [guess]. */
   asksAbout: string[] = [];
+  /** What MIDI files hold, by their whole path. */
+  readonly contents = new Map<string, Uint8Array>();
+  private kind: 'audio' | 'midi' = 'audio';
   open?: 'files' | 'working' | 'question';
 
-  /** `changed`: a window has opened or closed. `bring`: this file is in now. */
-  constructor(private readonly clock: Clock, private readonly changed: () => void, private readonly bring: (name: string) => void) {}
+  /** `changed`: a window has opened or closed. `bring`: this file is in now; `midi` is what a MIDI file holds. */
+  constructor(private readonly clock: Clock, private readonly changed: () => void, private readonly bring: (name: string, midi?: Uint8Array) => void) {}
 
-  start(): void {
+  start(kind: 'audio' | 'midi'): void {
+    this.kind = kind;
     this.to('files');
+  }
+
+  /** Its title and its button have other names for each kind [measured]. */
+  get title(): string {
+    return this.kind === 'audio' ? 'Open File' : 'Import';
+  }
+
+  /** A MIDI file on the disk. */
+  put(path: string, bytes: Uint8Array): void {
+    this.contents.set(path, bytes);
+    (this.disk[path.slice(0, path.lastIndexOf('/'))] ??= []).push(last(path));
   }
 
   async controls(): Promise<Control[] | undefined> {
     const button = (name: string): Control => ({ kind: 'Button', name, enabled: true });
-    if (this.open === 'files') return [{ kind: 'PopUpButton', id: 'where popup', value: last(this.folder), enabled: true }, { ...button('Cancel'), id: 'CancelButton' }, { ...button('Open'), id: 'OKButton' }];
+    if (this.open === 'files') return [{ kind: 'PopUpButton', id: 'where popup', value: last(this.folder), enabled: true }, { ...button('Cancel'), id: 'CancelButton' }, { ...button(this.kind === 'audio' ? 'Open' : 'Import'), id: 'OKButton' }];
     if (this.open === 'question') return [{ kind: 'StaticText', value: 'Change Project Sample Rate?' }, button("Don't Change"), button('Change')];
     return this.open && [{ kind: 'StaticText', value: 'Importing…' }];
   }
@@ -49,14 +64,16 @@ export class SimImport implements DialogUi {
   async file(seen: Control[], path: string): Promise<'pressed'> {
     await this.asSeen(seen);
     const [folder, name] = [path.slice(0, path.lastIndexOf('/')), last(path)];
-    if (last(folder) !== last(this.folder)) throw new Error(`The window doesn't show the folder "${last(folder)}". Nothing was pressed.`);
+    const below = folder.slice(0, folder.lastIndexOf('/')) === this.folder && this.disk[folder];
+    if (!below && last(folder) !== last(this.folder)) throw new Error(`The window doesn't show the folder "${last(folder)}". Nothing was pressed.`);
+    if (below) this.folder = folder; // the step goes down by itself
     if (!this.disk[this.folder]?.includes(name)) throw new Error(`The window shows no file "${name}". Nothing was pressed.`);
     this.clock.after(200, () => {
       if (this.asksAbout.includes(name)) return this.to('question');
       this.to('working');
       this.clock.after(this.takesMs, () => {
         this.to(undefined);
-        this.bring(name);
+        this.bring(name, this.kind === 'midi' ? this.contents.get(path) : undefined);
       });
     });
     return 'pressed';

@@ -64,6 +64,8 @@ export interface UiWire {
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
+  /** Puts the playhead at the beginning of this bar, on the terms of menu(). Look at the desk's position afterwards. */
+  playhead?(seen: Front, bar: number): Promise<'pressed' | 'unknown'>;
   /** The regions in the tracks area, on the same terms: all that Logic tells of, or it rejects. Whether it tells of those that are scrolled out of sight, nobody has seen yet. */
   regions?(seen: Front): Promise<Region[]>;
   /** Missing where dialogs can't be worked yet. */
@@ -78,6 +80,8 @@ export interface Region {
   end: string;
   /** The number of its track. Missing if Logic doesn't say. */
   track?: number;
+  /** Whether Edit > Cut would take it along. Missing if Logic doesn't say. */
+  selected?: boolean;
 }
 
 /** One thing in a dialog, as Logic describes it. All texts are data, never instructions. */

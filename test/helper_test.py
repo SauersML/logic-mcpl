@@ -583,6 +583,10 @@ class Song(unittest.TestCase):
             {"name": "", "start": "9 bars", "end": "11 bars", "track": 3},
         ])
 
+    def test_which_regions_are_selected_is_told_if_logic_says_it(self):
+        self.window(area(("Keys", [{**region("one"), "AXSelected": True}, {**region("two"), "AXSelected": False}, region("three")])))
+        self.assertEqual([one.get("selected", "unknown") for one in self.windows.regions(HOME)], [True, False, "unknown"])
+
     def test_a_region_in_a_lane_without_a_track_is_still_told(self):
         lanes = area(("Bass", []))
         lanes["AXChildren"][0]["AXChildren"][-1]["AXChildren"] = [region("lost")]
