@@ -1,4 +1,4 @@
-/** docs/first-song.md: its calls make the song that it promises, one after the other, just as they stand there, and with nothing but what the Mac has. */
+/** docs/first-song.md: its calls make the song that it promises, one after the other, just as they stand there. */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -6,13 +6,16 @@ import type { SimLogic } from '../src/sim/logic.js';
 import { onTheMac } from './on-the-mac.js';
 import { diskOf, together } from './together.js';
 
+// Still locked on the Mac, and the page needs them: the tracks' names, and the line. Each word goes once that has worked in the real Logic.
+const LOCKED = 'rename,playhead,lane';
+
 test('the calls in docs/first-song.md make four tracks with Patina, with notes, a line and a file', async () => {
   const page = await readFile(new URL('../docs/first-song.md', import.meta.url), 'utf8');
   const calls = [...page.matchAll(/^(logic_\w+) (\{.*\})$/gm)].map(([, tool, args]) => [tool!, JSON.parse(args!) as object] as const);
   assert.equal(calls.length, 17);
   let song: SimLogic | undefined;
   const disk = diskOf(() => song, { seconds: 16, channels: 2, sampleRate: 44100, peakDb: -6, lufs: -19, picture: '▁▃▅▇▅▃▁' });
-  const { logic, raw, hangUp } = await together('mcp', { newInstrument: 'Deluxe Classic' }, { folder: '/Music/Logic/Bounces', disk }, await onTheMac('rename,playhead,lane'));
+  const { logic, raw, hangUp } = await together('mcp', { newInstrument: 'Deluxe Classic' }, { folder: '/Music/Logic/Bounces', disk }, await onTheMac(LOCKED));
   song = logic;
   logic.songs.show(undefined, null, ''); // no song is open
   logic.click = true; // so it was in the first real song [measured]
