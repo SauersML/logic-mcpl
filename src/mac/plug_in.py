@@ -1,0 +1,123 @@
+"""The knobs of one plug-in, read from its own window. helper.py uses this.
+
+Logic can show every plug-in in two ways: as its maker drew it ("Editor"), and as a plain list ("Controls"). In the list each
+row has one cell with the knob's name as a text, "Cutoff:", and beside it a slider, a menu or a switch, which has no name of
+its own. So others have measured it in Logic 12.3 (MongLong0214/logic-pro-mcp, docs/observations); we haven't seen it in
+13.0.1 yet. Rows with only a text are titles, and rows called "-" are empty places.
+"""
+from dialog import choose
+from slots import as_seen, first, its_window
+from windows import Refused, Unread
+
+LIST, DRAWN = "Controls", "Editor"  # as the window's View menu calls them [seen in its help text]
+KNOBS = ("AXSlider", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTextField", "AXComboBox")
+ASKED = ("AXRole", "AXChildren", "AXValue", "AXValueDescription", "AXMinValue", "AXMaxValue", "AXEnabled")
+TABLE = "AXTable"
+DEEP = 4  # from a row down to its knob: a cell, and perhaps a group in it
+
+
+def knobs(windows, seen, slot):
+    """As Knobs in src/wires.ts. It opens the window and closes it again; no knob is touched."""
+    with windows.mac.asking():
+        strip = as_seen(windows, seen, slot)
+        with its_window(windows, strip, slot) as window:
+            view = as_list(windows, strip.pid, seen, window)
+            try:
+                return read(windows.mac, the_list(windows.mac, window))
+            finally:
+                if view:
+                    put_back(windows, view)
+
+
+def as_list(windows, pid, seen, window):
+    """Shows the list, if it isn't there already. The View button, if it was used."""
+    if the_list(windows.mac, window):
+        return None
+    get = windows.mac.get
+    buttons = [part for part in get(window, "AXChildren") or [] if get(part, "AXRole") == "AXMenuButton"
+               and "view" in {str(get(part, name)).lower() for name in ("AXTitle", "AXDescription")}]
+    if len(buttons) != 1:
+        raise Unread("The plug-in's window has no View menu")
+    windows.must_be_in_front(pid, seen)  # nobody has begun to type meanwhile, and Logic asks nothing
+    choose(windows, buttons[0], "The View menu", LIST)
+    for _ in range(5):
+        windows.sleep(0.5)
+        windows.wait_until_steady(pid)
+        if the_list(windows.mac, window):
+            return buttons[0]
+    put_back(windows, buttons[0])
+    raise Unread("The plug-in's window doesn't show its list of knobs")
+
+
+def put_back(windows, button):
+    """The view that the person had. If that fails, the list stays, and that harms nothing."""
+    try:
+        choose(windows, button, "The View menu", DRAWN)
+        windows.sleep(0.5)
+    except (Unread, Refused):
+        pass
+
+
+def the_list(mac, window):
+    return first(mac.get, [window], lambda part: mac.get(part, "AXRole") == TABLE)
+
+
+def read(mac, table):
+    """Each knob from the top. `missing` counts the rows that have a knob we can't name or read: a part is never taken for the whole."""
+    found, title, missing = [], None, 0
+    for row in mac.get(table, "AXChildren") or []:
+        try:
+            said = mac.many(row, ("AXRole", "AXChildren"))
+            if sure(said["AXRole"]) != "AXRow":
+                continue
+            texts, controls = inside(mac, sure(said["AXChildren"]) or [])
+        except Unread:
+            missing += 1
+            continue
+        if not controls:
+            title = texts[0] if len(texts) == 1 else title
+        elif texts[:1] == ["-"]:
+            continue
+        elif len(controls) == 1 and texts:
+            found.append({"name": texts[0], **({"under": title} if title else {}), **controls[0]})
+        else:
+            missing += 1
+    return {"knobs": found, "missing": missing}
+
+
+def inside(mac, level):
+    """The texts and the knobs of one row, in their order. Each part is asked for everything at once: 117 rows are many questions."""
+    texts, controls = [], []
+    for _ in range(DEEP):
+        below = []
+        for part in level:
+            said = mac.many(part, ASKED)
+            role, value = sure(said["AXRole"]), said["AXValue"]
+            if role == "AXStaticText":
+                if isinstance(sure(value), str) and value.strip():
+                    texts.append(value.strip().removesuffix(":").rstrip())
+            elif role in KNOBS:
+                controls.append(told(role, said))
+            else:
+                below += sure(said["AXChildren"]) or []
+        level = below
+    return texts, controls
+
+
+def sure(answer):
+    if isinstance(answer, Unread):
+        raise answer
+    return answer
+
+
+def told(role, said):
+    """What Logic doesn't say is left out. `shows` is the value in Logic's own words."""
+    value, words = said["AXValue"], said["AXValueDescription"]
+    if role in ("AXCheckBox", "AXRadioButton") and value in (0, 1):
+        value = bool(value)
+    knob = {
+        "kind": role.removeprefix("AX"), "value": value if isinstance(value, (str, int, float)) else None,
+        "shows": words if isinstance(words, str) and words else value if isinstance(value, str) else None,
+        "low": said["AXMinValue"], "high": said["AXMaxValue"], "enabled": said["AXEnabled"],
+    }
+    return {key: what for key, what in knob.items() if what is not None and what != "" and not isinstance(what, Unread)}
