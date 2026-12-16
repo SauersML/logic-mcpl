@@ -315,15 +315,16 @@ test('in a long song the desk goes where the selection goes, and only what is ne
 
 test('tracks that the list does not have are never taken for those of the same name that it has', async () => {
   const hidden = (names: string[]) => names.map((name) => ({ name, noHeader: true }));
-  const songs: [string, Parameters<typeof studio>[0], number[], number, number][] = [ // closed stacks, selected, wanted
-    ['the selected one is among them', [...PORCH, ...hidden(PORCH)], [], 10, 4],
-    ['they are in a closed stack at the end, and the person has moved the desk there', [...PORCH, ...hidden(PORCH)], [8], 8, 4],
-    ['they are in a closed stack further up', ['Kick', 'Bass', 'Choir', ...hidden(['Piano', 'Organ', 'Flute']), 'Vocals', 'Snare', 'Piano', 'Organ', 'Flute'], [3], 1, 10],
+  const songs: [string, Parameters<typeof studio>[0], { shut?: number[]; more?: boolean }, number, number][] = [ // what the list says of those, selected, wanted
+    ['the selected one is among them', [...PORCH, ...hidden(PORCH)], {}, 10, 4],
+    ['they are in a closed stack at the end, and the person has moved the desk there', [...PORCH, ...hidden(PORCH)], { shut: [8] }, 8, 4],
+    ['they are below the window, and the person has moved the desk there', [...PORCH, ...hidden(PORCH)], { more: true }, 8, 4],
+    ['they are in a closed stack further up', ['Kick', 'Bass', 'Choir', ...hidden(['Piano', 'Organ', 'Flute']), 'Vocals', 'Snare', 'Piano', 'Organ', 'Flute'], { shut: [3] }, 1, 10],
   ];
-  for (const [what, song, shut, selected, wanted] of songs) {
+  for (const [what, song, unseen, selected, wanted] of songs) {
     const { logic, clock, set, pushed } = await studio(song);
     const list = logic.wires.ui!.tracks.bind(logic.wires.ui);
-    logic.wires.ui!.tracks = async (seen) => ({ ...await list(seen), shut });
+    logic.wires.ui!.tracks = async (seen) => ({ ...await list(seen), ...unseen });
     logic.select(logic.tracks[selected - 1]!);
     await clock.pass(3000);
     if (selected === 8) {
@@ -584,4 +585,50 @@ test('a fader that may only have its first value is not known', async () => {
   assert.deepEqual(await levels(), ['0.0', '-Infinity', '-6.0']); // now Logic has moved it there
   says(0xe0, 0x00, 0x40); // the last message of the recorded greeting
   assert.deepEqual(await levels(), ['?', '-Infinity', '-6.0']);
+});
+
+test('a first value on the desk is no volume the track had, and nothing is "so already" because of it', async () => {
+  for (const [volumeDb, wanted] of [[-4, -12], [-4, -7.3], [-7.3, -7.3], [-20, -7]] as const) {
+    const { logic, clock, set, says } = await studio([{ name: 'Kick', volumeDb }, { name: 'Bass' }]);
+    says(0xe0, 0x00, 0x40); // the last message of the recorded greeting: about -7.3 dB on our scale
+    await clock.pass(1000);
+    assert.equal(await clock.finish(set(1, { volumeDb: wanted })), `Track 1 "Kick": volume ${wanted.toFixed(1)} dB.`);
+    assert.equal(logic.tracks[0]!.volumeDb.toFixed(1), wanted.toFixed(1));
+    // Now it is known.
+    assert.equal(await clock.finish(set(1, { volumeDb: -30 })), `Track 1 "Kick": volume -30.0 dB (was about ${wanted.toFixed(1)}).`);
+  }
+  const { clock, set } = await studio([{ name: 'Kick' }, { name: 'Bass', volumeDb: -Infinity }]); // the fader is at the bottom, or was never said
+  assert.equal(await clock.finish(set(2, { volumeDb: -12 })), 'Track 2 "Bass": volume -12.0 dB.');
+});
+
+test('a first value on the desk, and Logic has another scale, writes only the old volume, or hears nothing', async () => {
+  const start = async (wanted: number, wire?: Parameters<typeof studio>[1], change: (logic: SimLogic) => void = () => {}) => {
+    const { logic, clock, set, says } = await studio([{ name: 'Kick', volumeDb: -4 }, { name: 'Bass' }], wire);
+    says(0xe0, 0x00, 0x40);
+    change(logic);
+    await clock.pass(1000);
+    return { logic, said: await clock.finish(set(1, { volumeDb: wanted })).then(String, (error: Error) => error.message) };
+  };
+  const scale = bent((value) => 12443 * (value / 12443) ** 1.6, (value) => 12443 * (value / 12443) ** (1 / 1.6));
+  const other = await start(-12, scale);
+  assert.equal(other.said, 'Track 1 "Kick": volume -12.0 dB.');
+  assert.ok(Math.abs(other.logic.tracks[0]!.volumeDb + 12) < 0.15);
+
+  const onlyOld = (logic: SimLogic) => {
+    const say = logic['say'].bind(logic);
+    let had = '-4.0 dB';
+    logic['say'] = (about, upper, lower) => {
+      say(about, upper, upper === 'Volume' ? had : lower);
+      if (upper === 'Volume') logic.clock.after(100, () => { had = lower; });
+    };
+  };
+  const old = await start(-12, undefined, onlyOld);
+  assert.equal(old.said, 'Track 1 "Kick": volume -12.0 dB.');
+  assert.equal(old.logic.tracks[0]!.volumeDb.toFixed(1), '-12.0');
+  const both = await start(-12, scale, onlyOld);
+  assert.equal(both.said, `Track 1 "Kick": the fader is where -12.0 dB should be, but that is our own estimate: Logic hasn't written the volume.`);
+  assert.ok(Math.abs(both.logic.tracks[0]!.volumeDb + 12) < 0.15);
+
+  const deaf = await start(-7.3, undefined, (logic) => { logic.gremlin = (_, where) => (where === 'logic' ? 'lost' : 'arrives'); });
+  assert.match(deaf.said, /^Unknown: volume was sent/);
 });

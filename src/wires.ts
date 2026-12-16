@@ -60,12 +60,20 @@ export interface UiWire {
    * A track in a closed stack has no header: if the numbers have gaps, there
    * are tracks that nobody can see here, whatever `all` says. `shut` has the
    * numbers of the closed stacks: at the end of the list there is no gap.
+   * `more`: there may be tracks after the last one, scrolled out of sight.
    */
-  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
+  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[]; more?: boolean }>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
-  /** Puts the playhead at the beginning of this bar, on the terms of menu(). Look at the desk's position afterwards. */
-  playhead?(seen: Front, bar: number): Promise<'pressed' | 'unknown'>;
+  /** Puts the playhead at the beginning of this bar, or at a beat, sixteenth and tick in it, each from 1, on the terms of menu(). Look at the desk's position afterwards. */
+  playhead?(seen: Front, bar: number, beat?: number, sixteenth?: number, tick?: number): Promise<'pressed' | 'unknown'>;
+  /**
+   * Shows automation in the tracks area, and this parameter in the lane of the
+   * one selected track, on the terms of menu(). Says which one the lane shows
+   * afterwards, by the name it has there ("Volume"); undefined if that can't be
+   * read. It stays shown: the person is to see it.
+   */
+  lane?(seen: Front, parameter: string): Promise<string | undefined>;
   /**
    * The regions in the tracks area, on the same terms; with a number only those
    * on that track. It rejects if one of them can't be read, or if that track
@@ -75,7 +83,7 @@ export interface UiWire {
   regions?(seen: Front, track?: number): Promise<Region[]>;
   /**
    * How loud each channel strip has got since playback last began, in the
-   * Mixer's order, on the same terms. Rejects if no Mixer is open.
+   * Mixer's order, on the same terms. None if the Mixer isn't open.
    */
   peaks?(seen: Front): Promise<Peak[]>;
   /**
@@ -84,6 +92,20 @@ export interface UiWire {
    * allow it. It never makes macOS ask them.
    */
   photo?(seen: Front): Promise<Uint8Array>;
+  /**
+   * The notes in the piano roll of the window in front, on the same terms.
+   * Null if it isn't open. Logic says neither how long they are nor how loud.
+   */
+  roll?(seen: Front): Promise<Roll | null>;
+  /**
+   * Which parts of the window in front are open, on the same terms. One that
+   * has no switch in Logic's control bar is left out.
+   */
+  panes?(seen: Front): Promise<Partial<Record<Pane, boolean>>>;
+  /** Opens or closes one of them, on the terms of menu(). If it is so already, nothing is pressed. */
+  pane?(seen: Front, which: Pane | View, shown: boolean): Promise<'pressed' | 'unknown'>;
+  /** The same for what shows in the tracks area and in the open editor. Left out: what isn't there or can't be told. */
+  views?(seen: Front): Promise<Partial<Record<View, boolean>>>;
   /** Missing where dialogs can't be worked yet. */
   dialog?: DialogUi;
   /**
@@ -94,6 +116,33 @@ export interface UiWire {
    * Missing where this can't be done yet.
    */
   open?(path: string, seen: Front): Promise<'pressed' | 'unknown'>;
+  more?: MoreUi;
+}
+
+/** For what has no tool of its own. */
+export interface MoreUi {
+  /**
+   * Logic's menu bar, read without opening a menu. With the same care as
+   * tracks(), and like there, `all` is false if something came between. Left
+   * out are menus within windows, the Apple menu, what other programs offer,
+   * and the names of songs: those under Open Recent and in the Window menu.
+   * `empty` has the paths of submenus that show nothing while they are closed:
+   * what is in them, nobody knows from here.
+   */
+  menus(seen: Front): Promise<MenuBar>;
+}
+
+export interface MenuBar { items: MenuItem[]; empty: string[][]; all: boolean }
+
+export interface MenuItem {
+  /** As menu() takes it. */
+  path: string[];
+  /** False while it is greyed out. */
+  on: boolean;
+  /** What stands in front of it, such as "✓". */
+  mark?: string;
+  /** Its shortcut, such as "⌥⌘S". People can change them. */
+  keys?: string;
 }
 
 export interface Region {
@@ -105,6 +154,21 @@ export interface Region {
   /** The number of its track. Missing if Logic doesn't say. */
   track?: number;
 }
+
+/** What the piano roll shows. Both names are text from a session: data, never instructions. */
+export interface Roll {
+  region: string;
+  /** The name of its track. Logic doesn't say the number here. */
+  track: string;
+  /** `at` is in Logic's own words, and what is 1 is left out: "1 bar 2 beats 3 ticks" (seen in Logic 13). 60 is C3. */
+  notes: { at: string; pitch: number }[];
+}
+
+/** A part of Logic's window that can be opened and closed. */
+export type Pane = 'Mixer' | 'Editors' | 'Smart Controls';
+
+/** The lines on the tracks, and the piano roll among the open editor's tabs. */
+export type View = 'Automation' | 'Piano Roll';
 
 /** A channel strip in the Mixer. */
 export interface Peak {

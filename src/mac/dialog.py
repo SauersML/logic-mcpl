@@ -6,7 +6,7 @@ nothing happens. So a person who changes something meanwhile is never overruled,
 """
 from unicodedata import normalize
 
-from windows import DIALOGS, NOT_PRESSED, TEXT_FIELDS, Refused, Unread
+from windows import DIALOGS, NOT_PRESSED, TEXT_FIELDS, Refused, Unread, has_keyboard
 
 KINDS = ("AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXTextField", "AXComboBox", "AXSlider", "AXStaticText")
 # A window for files shows the person's own. Only pick() looks into its list, for one name, and tells of no other.
@@ -253,14 +253,7 @@ def typing_in(mac, app):
 
     A save window opens with the cursor in the name, and in Logic 13.0.1 that field names no window at all [measured]. Only
     that one is looked for. Anywhere else someone is typing, and then Logic's windows must not be asked."""
-    focused = mac.get(app, "AXFocusedUIElement")
-    if not focused:
-        if mac.get(app, "AXFrontmost") is False:
-            return [], None
-        raise Unread("It can't be seen whether someone is typing in Logic")
-    role = mac.get(focused, "AXRole")
-    if role is None:
-        raise Unread("It can't be seen whether someone is typing in Logic")
+    focused, role = has_keyboard(mac, app)
     if role not in TEXT_FIELDS:
         return [], None
     named = [home for home in (mac.get(focused, "AXTopLevelUIElement"), mac.get(focused, "AXWindow")) if home]
