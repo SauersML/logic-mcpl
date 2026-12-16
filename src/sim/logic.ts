@@ -135,7 +135,6 @@ export class SimLogic {
 
   // --- What a person does in Logic's window -------------------------------
 
-  /** Where the playhead is, in ticks from bar 1. */
   /** The song goes on at another tempo from here, as its tempo track may have it. */
   changeTempo(tempo: number): void {
     this.locate(this.position);
@@ -149,6 +148,7 @@ export class SimLogic {
     this.show();
   }
 
+  /** Where the playhead is, in ticks from bar 1. */
   get position(): number {
     if (this.running === 'stopped') return this.place;
     const there = this.place + ((this.clock.now() - this.since) * this.tempo * QUARTER) / 60_000;
