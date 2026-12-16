@@ -562,7 +562,7 @@ test('while somebody plays the song nothing is cut', async () => {
 
 test('a song that is played on and on isn\'t stopped, and after five minutes the answer says where the notes are', async () => {
   const { write, hangUp, logic, names } = await studio();
-  const chosen = atThatMoment(logic, 'Cut', () => logic.clock.after(1500, () => logic.play()));
+  const chosen = atThatMoment(logic, 'Cut', () => logic.clock.after(100, () => logic.play()));
   const said = await write();
   assert.match(said, /^Somebody has been playing the song for 5 minutes, and the notes can't go on to their track before it stops\. /);
   assert.ok(said.includes(CUT.slice(0, -1)), said);
