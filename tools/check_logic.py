@@ -766,7 +766,8 @@ def reconnect(line):
         by_itself = line.count
         line.send(b"\xf0\x00\x00\x66\x14\x00\xf7")
         time.sleep(3)
-        say("SEEN", f"our ports gone for 5 s and back with {how}: messages by itself, then after a question", f"{by_itself}, {line.count - by_itself}")
+        say("SEEN", f"our ports gone for 5 s and back with {how}: messages by itself, then after a question",
+            f"{by_itself}, {line.count - by_itself}")
 
 
 # ---- the steps --------------------------------------------------------------------------------------

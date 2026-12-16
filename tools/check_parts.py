@@ -13,6 +13,7 @@ Uses check_logic.py, and works like its `make`: only while no other project is o
 looking before every press. New here is that it chooses menu items, through Accessibility: Track > New Software
 Instrument Track, Edit > Paste, File > Bounce > Project or Section. It types nothing, clicks nothing on the screen,
 answers no dialog and saves nothing. If a dialog opens it prints what the dialog says and leaves it to you.
+With --song it closes its song at the end, as `make` does.
 
 Your clipboard
     `part` needs it for a second or two. It is read first and put back afterwards, every entry in every format, and
@@ -199,7 +200,8 @@ def dialogs(trial):
                 if role == "AXTextField" and (value := mac.get(element, "AXValue")):
                     words.append("OURS" if isinstance(value, str) and trial.token in value else "(some text)")
                 state = "" if mac.get(element, "AXEnabled") is not False else ", greyed out"
-                print("     " + "  " * depth + role + state + " " + " / ".join(repr(w) for w in words if isinstance(w, (str, bool, float)) and w != ""))
+                shown = " / ".join(repr(w) for w in words if isinstance(w, (str, bool, float)) and w != "")
+                print("     " + "  " * depth + role + state + " " + shown)
     return bool(found)
 
 
@@ -281,6 +283,9 @@ def new_track(trial):
     """Makes an instrument track. Goes on only if exactly one track is selected, that one is armed, and it wasn't there before."""
     trial.first_bank()
     before = labels(trial)
+    trial.button(SELECT)  # the first of three, so that it shows where a new track lands
+    if not trial.expect("the first track can be selected", lambda: strips(trial, SELECT) == [0]):
+        trial.stop("could not select the first track")
     trial.choose(NEW_TRACK)
     if dialogs(trial):
         trial.stop("Logic asks something about the new track. It is left for you to answer")
@@ -291,6 +296,7 @@ def new_track(trial):
     say("SEEN", "selected strips, armed strips", f"{[i + 1 for i in selected]}, {[i + 1 for i in sorted(armed)]}")
     if len(selected) != 1:
         trial.stop("could not tell which track is selected")
+    say("YES" if selected == [1] else "NO", "a new track lands right below the one that was selected", f"strip {selected[0] + 1}")
     label = labels(trial)[selected[0]]
     say("YES" if selected[0] in armed else "NO", "a new instrument track is selected and armed", repr(label))
     if label in before:
@@ -396,13 +402,15 @@ def play_live(trial, strip):
         "nothing else. A loud ninth note would mean that Logic takes our button presses for notes")
 
 
-def part():
+def part(song=None):
     warning = "If pasting fails you hear eight soft notes. Your clipboard is borrowed for a moment and put back."
-    with check.own_song(False, warning, TRACKS) as trial:
+    with check.own_song(False, warning, TRACKS, saved=check.ours(song) if song else None) as trial:
         strip = new_track(trial)
         headers(trial, TRACKS)
         if not paste(trial, strip):
             play_live(trial, strip)
+        if song:
+            trial.close(trial.file)
         print("\nLeft for another run: importing through the file panel.")
 
 
@@ -475,13 +483,15 @@ def self_test():
 if __name__ == "__main__":
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("step", choices=["part", "bounce", "clipboard", "self-test"])
-    chosen = options.parse_args().step
+    options.add_argument("--song", help="for `part` without anybody at the Mac: our own saved song, as for `make` in check_logic.py")
+    asked = options.parse_args()
+    chosen = asked.step
     if chosen != "self-test" and sys.platform != "darwin":
         sys.exit("This step needs a Mac.")
     for name in ("SIGTERM", "SIGHUP"):  # so that a closed terminal window still gives the clipboard back
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), lambda *_: sys.exit("Told to stop."))
     try:
-        {"part": part, "bounce": bounce, "clipboard": clipboard, "self-test": self_test}[chosen]()
+        {"part": lambda: part(asked.song), "bounce": bounce, "clipboard": clipboard, "self-test": self_test}[chosen]()
     except Unread as what:
         sys.exit(f"\nStopping: could not tell. {what}.")
