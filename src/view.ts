@@ -139,6 +139,11 @@ function notesOf(t: Track): string {
   ].filter(Boolean).join(' ');
 }
 
+export function duration(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  return seconds < 120 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}
+
 /** Which switches Logic hasn't told us about, so that a missing "muted" is never read as "not muted". */
 function notKnown(tracks: Track[]): string {
   return ([['mute', 'mute'], ['solo', 'solo'], ['arm', 'armed'], ['selection', 'selected']] as const).flatMap(([word, field]) => {
