@@ -20,14 +20,14 @@ export const ELSEWHERE: Elsewhere[] = [
     name: 'an effect',
     also: [
       ...wishes('effect, plug-in, plugin, reverb, delay, echo, eq, equalizer, compressor, compression, sidechain, limiter, distortion, chorus effect, de-esser', 'insert', 'add'),
-      ...wishes('boomy, muddy, harsh, hiss, noise, frequency spectrum, too quiet in places, uneven volume'),
+      ...wishes('boomy, muddy, harsh, too sharp, hiss, hum, noise, breaths, breaths too loud, s sounds, guitar amp, amp sound, frequency spectrum, too quiet in places, uneven volume'),
     ],
     help: `Not a command: an effect goes into an empty Audio FX slot of the track's channel strip, in the Mixer. ${BY_HAND}`,
   },
   {
     name: 'a sound',
     also: wishes('sound, instrument, preset, patch, piano, organ, pad, strings, bass sound, synth, drum kit', 'choose', 'change'),
-    help: `Not a command: to see which sounds there are, ask again with among: "sounds". One is given to the selected track in the Library ("Show/Hide Library"). ${BY_HAND}`,
+    help: `Not a command: to see which sounds there are, ask again with among: "sounds". One is given to the selected track in the Library, which the View menu opens. ${BY_HAND}`,
   },
   {
     name: 'a send',
@@ -36,7 +36,7 @@ export const ELSEWHERE: Elsewhere[] = [
   },
   {
     name: 'a curve',
-    also: wishes('automation, volume automation, volume curve, swell, swell up and down, fade in, pitch bend, slide note, vibrato, change over time', 'draw'),
+    also: wishes('automation, volume automation, volume curve, swell, swell up and down, fade in, louder in verse only, pitch bend, slide note, vibrato, change over time', 'draw'),
     help: `Not a command: whatever changes over time is drawn on the track, once "Show/Hide Automation" has made the curves visible. ${BY_HAND}`,
   },
   {
@@ -52,7 +52,7 @@ export const TOOLS: Record<string, string[]> = {
   logic_session: ['which tracks', 'list tracks', 'tracks and regions', 'track names', 'what\'s in song', 'what is in the song', 'session at a glance', 'what happened'],
   logic_transport: ['play', 'stop', 'play song', 'start playing', 'stop playing', 'pause', 'record', 'record take', 'record another try', 'start recording', 'stop recording', 'go to start', 'go to beginning', 'cycle on', 'cycle off', 'click on', 'click off', 'metronome on', 'metronome off', 'clicking sound off'],
   logic_listen: ['events', 'leave alone', 'be quiet', 'notify'],
-  logic_add_track: ['add instrument track', 'new software instrument track', 'add track'],
+  logic_add_track: ['make drums', 'add instrument track', 'new software instrument track', 'add track'],
   logic_write_part: ['write notes', 'write part', 'write melody', 'write chords', 'add chords', 'bass line', 'drum beat', 'midi notes'],
   logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'pan left', 'pan right', 'more to left', 'more to right', 'mute track', 'solo track', 'fader'],
 };
