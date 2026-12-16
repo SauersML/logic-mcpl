@@ -20,10 +20,12 @@ const AUTOMATION = 6;
 export const MOST_KNOBS = 256;
 export const TOP = 0x3fff;
 
-/** Guess, all three: how long Logic may take to answer, how long it must be quiet to be done, and how long after a move. */
+/** Guesses: how long Logic may take to answer, how long it must be quiet to be done, and how long after a move. */
 const ANSWER_MS = 3000;
 const QUIET_MS = 250;
 const MOVED_MS = 60;
+/** Guess. If a knob that was turned hasn't said anything by now, it may not have moved, and we look. */
+const STILL_MS = 400;
 
 /** By the numbers that Logic gives them. */
 export const MODES = ['off', 'read', 'touch', 'latch', 'write'] as const;
@@ -75,8 +77,6 @@ export interface LiveKnob {
   shows: string;
   /** From 0 to 1. */
   place: number;
-  /** How many places it has, if Logic counts them in whole steps. */
-  steps?: number;
 }
 
 export interface Whose { number: number; name: string }
@@ -154,11 +154,7 @@ export class Panels {
     const what = this.plugin(slot === undefined ? 'instrument' : `slot ${slot}`);
     if (!what) throw refused(`Track ${track.number} "${track.name}" has no ${slot === undefined ? 'instrument' : `effect in slot ${slot + 1}`}`);
     if (slot !== undefined) this.wire.send(say.slot(slot));
-    await this.show(slot === undefined ? 'instrument' : 'effect', () => this.whose !== undefined && this.count !== undefined, () =>
-      range(Math.min(this.count!, MOST_KNOBS)).every((i) => {
-        const one = this.seen.get(`knob ${i}`);
-        return one?.name !== undefined && one.value !== undefined && one.text !== undefined;
-      }));
+    await this.showKnobs(slot);
     const now = this.whose!;
     if (now.number !== track.number || now.name !== track.name) throw refused('Another track was selected meanwhile');
     const outOf = this.count;
@@ -167,6 +163,11 @@ export class Panels {
     this.openAs = this.plugin(slot === undefined ? 'instrument' : 'effect');
     this.open = { track, plugin: what, slot, knobs, ...(outOf !== undefined && outOf > knobs.length && { outOf }) };
     return this.open;
+  }
+
+  /** This knob as it is at this moment. Someone may have turned it since the panel was read. */
+  now(panel: Panel, index: number): LiveKnob {
+    return this.mustBeOpen(panel, index);
   }
 
   /**
@@ -181,8 +182,10 @@ export class Panels {
     const seen = this.seen.get(`knob ${index}`)!;
     const { moves } = seen;
     for (const message of say.turn(index, to)) this.wire.send(message);
-    const answered = await this.until(() => seen.moves > moves && this.clock.now() - seen.at >= MOVED_MS, ANSWER_MS);
-    return { before, after: this.knob(index), confirmed: answered && this.isOpen(panel) };
+    // A list says nothing between two of its entries. Reading it all again tells: the question comes after the move, so the answer does too.
+    const answered = await this.until(() => seen.moves > moves && this.clock.now() - seen.at >= MOVED_MS, STILL_MS) || await this.again(panel);
+    const after = this.knob(index);
+    return { before, after, confirmed: answered && after !== undefined && this.open === panel };
   }
 
   /**
@@ -265,6 +268,27 @@ export class Panels {
     throw refused(this.alive ? `Logic told us only part of what the ${what} has` : 'Our script in Logic, "logic-mcpl knobs", doesn\'t answer. logic_check says how to set it up');
   }
 
+  private showKnobs(slot: number | undefined): Promise<void> {
+    return this.show(slot === undefined ? 'instrument' : 'effect', () => this.whose !== undefined && this.count !== undefined, () =>
+      range(Math.min(this.count!, MOST_KNOBS)).every((i) => {
+        const one = this.seen.get(`knob ${i}`);
+        return one?.name !== undefined && one.value !== undefined && one.text !== undefined;
+      }));
+  }
+
+  /** Reads the same panel once more. False if it can't be read, or isn't the same any more. */
+  private async again(panel: Panel): Promise<boolean> {
+    if (this.open !== panel) return false;
+    try {
+      await this.showKnobs(panel.slot);
+    } catch {
+      return false;
+    }
+    if (!this.isOpen(panel)) return false;
+    this.open = panel;
+    return true;
+  }
+
   private get whose(): Whose | undefined {
     const [, number, name] = /^(\d+)-(.*)$/s.exec(this.seen.get('track')?.name ?? '') ?? [];
     return number ? { number: Number(number), name: name! } : undefined;
@@ -286,8 +310,7 @@ export class Panels {
     const one = this.seen.get(`knob ${index}`);
     if (!one?.name || one.name.startsWith('@') || one.value === undefined || index >= (this.count ?? MOST_KNOBS)) return undefined;
     const { value, low = 0, high = 1 } = one;
-    const whole = [value, low, high].every(Number.isInteger) && high - low < 128;
-    return { index, name: one.name, shows: one.text ?? '', place: high > low ? (value - low) / (high - low) : 0, ...(whole && { steps: high - low + 1 }) };
+    return { index, name: one.name, shows: one.text ?? '', place: high > low ? (value - low) / (high - low) : 0 };
   }
 
   private isOpen({ track, slot }: Panel): boolean {

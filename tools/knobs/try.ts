@@ -20,7 +20,7 @@ import { Panels, type LiveKnob } from '../../src/panel.js';
 import { SimLogic } from '../../src/sim/logic.js';
 import { someKnobs } from '../../src/sim/panel.js';
 import type { Wires } from '../../src/wires.js';
-import { fulfil } from '../../src/wishes.js';
+import { fulfil, putBack } from '../../src/wishes.js';
 
 const [log, rehearse] = process.argv.slice(2);
 if (!log || (rehearse && rehearse !== 'rehearse')) {
@@ -39,7 +39,7 @@ if (!wire) {
 writeFileSync(log, '', { flag: 'wx' });
 wire.onMessage((message) => appendFileSync(log, `${Math.round(clock.now())} ${Buffer.from(message.subarray(4, -1)).toString('latin1')}\n`));
 const panels = new Panels(wire, clock);
-const line = ({ index, name, shows, place, steps }: LiveKnob) => `${String(index + 1).padStart(3)}  ${name}: ${shows || '(no words)'}  [${place.toFixed(3)}${steps ? `, ${steps} steps` : ''}]`;
+const line = ({ index, name, shows, place }: LiveKnob) => `${String(index + 1).padStart(3)}  ${name}: ${shows || '(no words)'}  [${place.toFixed(3)}]`;
 
 const steps: Record<string, (rest: string[]) => Promise<string>> = {
   async wait([seconds = '60']) {
@@ -59,7 +59,7 @@ const steps: Record<string, (rest: string[]) => Promise<string>> = {
     const knob = panel.knobs.find(({ index }) => index === Number(number) - 1);
     if (!knob) throw new Error(`There is no knob ${number}.`);
     const away = await panels.turn(panel, knob.index, knob.place > 0.5 ? knob.place - 0.1 : knob.place + 0.1);
-    const back = await panels.turn(panel, knob.index, knob.place);
+    const back = await putBack(panels, panel, knob);
     return [`before ${line(knob)}`, `moved  ${away.after ? line(away.after) : '?'}  confirmed: ${away.confirmed}`, `back   ${back.after ? line(back.after) : '?'}  confirmed: ${back.confirmed}`].join('\n');
   },
   async wish([number, ...words]) {
@@ -67,7 +67,7 @@ const steps: Record<string, (rest: string[]) => Promise<string>> = {
     const knob = panel.knobs.find(({ index }) => index === Number(number) - 1);
     if (!knob) throw new Error(`There is no knob ${number}.`);
     const { done, unknown, after, saw } = await fulfil(panels, panel, knob.index, words.join(' '));
-    const back = await panels.turn(panel, knob.index, knob.place);
+    const back = await putBack(panels, panel, knob);
     return `${unknown ? 'unknown' : done ? 'done' : 'not reached'}: ${after ? line(after) : '?'}\non the way: ${saw.join(' | ')}\nback   ${back.after ? line(back.after) : '?'}  confirmed: ${back.confirmed}`;
   },
 };

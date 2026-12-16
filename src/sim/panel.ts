@@ -136,9 +136,7 @@ export class SimKnobs {
     const [, { automation, written }] = this.selected();
     // Touch and Latch write while the song runs, from the first touch on.
     if (running && (automation === 2 || automation === 3) && this.fingers.has(index)) written.push({ knob: knob.name, at: position, place: knob.place });
-    const before = this.sent.get(`knob ${index}`);
-    if (before) this.sent.set(`knob ${index}`, { ...before, value: undefined }); // it says where it went, also if that is where it was [guess]
-    this.show();
+    this.show(); // and if it stands where it stood, as a list does between two entries, Logic says nothing [guess]
   }
 
   private choose(control: number, value: number): void {

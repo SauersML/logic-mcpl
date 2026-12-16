@@ -46,8 +46,8 @@ test('the strip, the instrument and an effect, by name and with what Logic shows
   assert.deepEqual(await run(panels.strip()), { track: { number: 1, name: 'Bass' }, instrument: 'Rétro | Synth', effects: ['Compressor', undefined, 'Compressor'], automation: 'read' });
   const { knobs, plugin, slot } = await run(panels.panel());
   assert.deepEqual([plugin, slot], ['Rétro | Synth', undefined]);
-  assert.deepEqual(knobs.map(({ name, shows, steps }) => [name, shows, steps]), [
-    ['Filter Cutoff', '632 Hz', undefined], ['Resonance', '20 %', undefined], ['Volume', '-6.0 dB', undefined], ['Shape', 'Saw', 3],
+  assert.deepEqual(knobs.map(({ name, shows }) => [name, shows]), [
+    ['Filter Cutoff', '632 Hz'], ['Resonance', '20 %'], ['Volume', '-6.0 dB'], ['Shape', 'Saw'],
   ]);
   const effect = await run(panels.panel(2));
   assert.deepEqual([effect.plugin, effect.slot, effect.knobs.map(({ name }) => name)], ['Compressor', 2, ['Threshold', 'Circuit Type']]);
@@ -160,7 +160,22 @@ test('a knob that runs backwards, one that cannot go so far, and a word it does 
   const far = await run(fulfil(panels, now, 4, '5 s'));
   assert.deepEqual([far.done, far.unknown, far.after?.shows], [false, undefined, '25.0 ms']);
   const word = await run(fulfil(panels, now, 3, 'Triangle'));
-  assert.deepEqual([word.done, word.after?.shows, word.saw], [false, 'Saw', ['Saw', 'Square', 'Noise']]);
+  assert.deepEqual([word.done, word.back, word.after?.shows, word.saw], [false, true, 'Saw', ['Saw', 'Square', 'Noise']]);
+});
+
+test('switches, long lists, and rows of numbers that begin with a word', async () => {
+  const hold: SimKnob = { name: 'Hold', place: 0, shows: (at) => (at < 0.004 ? 'Off' : `${Math.round(at * 100)} ms`) };
+  const list = choice('Algorithm', Array.from({ length: 60 }, (_, i) => `Room ${String.fromCharCode(65 + (i % 26))}${i}`));
+  const { panels, run } = await studio({ tracks: [{ name: 'Lead', instrument: { name: 'Odd', knobs: [choice('Sync', ['Off', 'On'], 1), hold, list] } }] });
+  const wish = async (index: number, to: string) => {
+    const { done, after } = await run(fulfil(panels, await run(panels.panel()), index, to));
+    return [done, after?.shows];
+  };
+  assert.deepEqual(await wish(0, 'off'), [true, 'Off']);
+  assert.deepEqual(await wish(0, 'on'), [true, 'On']);
+  assert.deepEqual(await wish(1, '40 ms'), [true, '40 ms']);
+  assert.deepEqual(await wish(1, 'Off'), [true, 'Off']);
+  assert.deepEqual(await wish(2, 'Room D55'), [true, 'Room D55']);
 });
 
 test('if Logic falls silent on the way, the wish is unknown', async () => {
