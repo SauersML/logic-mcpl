@@ -13,6 +13,7 @@ import type { Texts } from './mac/texts.js';
 import { MackieSurface } from './mackie.js';
 import { Mixer } from './mixer.js';
 import { NewsStand } from './news.js';
+import { Panels } from './panel.js';
 import { Server } from './server.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
@@ -22,6 +23,7 @@ import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { findTool } from './tools/find.js';
 import { listenTool } from './tools/listen.js';
+import { pluginTool } from './tools/plugin.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { transportTool } from './tools/transport.js';
@@ -96,16 +98,22 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk }));
   }
-  if (check) server.add(checkTool(async () => gone ?? check(), look));
+  const panels = wires.knobs && new Panels(wires.knobs, clock);
+  if (check) server.add(checkTool(async () => gone ?? check(), look, panels && (() => panels.isThere)));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
-  server.add(setTrackTool(new Mixer(surface, desk, wires.ui, clock)));
+  const mixer = new Mixer(surface, desk, wires.ui, clock);
+  server.add(setTrackTool(mixer));
+  if (panels) server.add(pluginTool(panels, mixer, desk));
   try {
     surface.hello();
     await server.serve(conn);
   } finally {
     left.abort();
     try {
-      if (!gone) surface.letGo();
+      if (!gone) {
+        surface.letGo();
+        panels?.leave();
+      }
     } finally {
       await wires.close();
     }
