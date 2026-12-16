@@ -1,4 +1,5 @@
-import type { Note, Part } from './logic.js';
+import { curveOf, SHAPES, type ShapeCell } from './curves.js';
+import type { Curve, Note, Part, Shape } from './logic.js';
 
 const DRUMS: Record<string, number> = {
   kick: 36, rim: 37, snare: 38, clap: 39, 'low-tom': 45, hat: 42, 'pedal-hat': 44, 'open-hat': 46, 'mid-tom': 47,
@@ -13,7 +14,7 @@ export const NOTATION = `One line per bar, or per run of bars. Bars are the song
 
 The cells in a bar share it equally: 8 cells in 4/4 are eighths, 4 are quarters, 1 is the whole bar.
   .            silence
-  _            hold the note before, also over a bar line
+  _            hold the note before it in this line, also over a bar line
   A1  F#2  Bb0 a note. C3 is middle C, as Logic names it
   (A2 C3 E3)   notes together
   {Am7}        a chord by name, its root between C2 and B2. {C/E} puts E in the bass
@@ -21,7 +22,8 @@ The cells in a bar share it equally: 8 cells in 4/4 are eighths, 4 are quarters,
 After a note or chord, in this order:
   :110         velocity (1 to 127); an accent is a higher one
   '            short: half its length.  =470  exactly 470 ticks long (960 to a quarter)
-  +80  -20     80 ticks late, 20 early: x x+80 x x+80 swings. If the same note comes just before, it ends there
+  +80  -20     start and end 80 ticks later, or 20 earlier: x x+80 x x+80 swings. If that pushes a note into the next one of its pitch, the first ends as the second begins
+  A1:110'+20   all three together
 Repeat bars by giving a range. Two bars written for 9-16 play four times; a range they don't fill evenly is an error:
 
   9-16 | C2 _ G1 _ | C2 _ Bb1 G1 |
@@ -34,12 +36,26 @@ Drums, or any single pitch (F#1), can have a line each. x is a hit:
 
 The drum names: ${Object.keys(DRUMS).join(', ')}.
 
+Shape the sound while it plays, with a line for each thing that moves. It stays on a number for that cell, and on through _. It moves only in ~ cells, in one straight glide to the next number:
+
+  1-4 expression | 30 ~ ~ ~ 110 ~ ~ ~ |
+  9 bend | 0 _ ~ 2 |
+  9-10 mod | 0 _ ~ ~ | 70 |
+  1-8 pedal | down |
+
+  expression   loudness inside the part, 0 to 127: each bar above swells and fades
+  bend         semitones, -2 to 2. It bends every note that sounds
+  mod          the modulation wheel, 0 to 127: vibrato in many sounds
+  pedal        down or up. A down while it is down already lifts it on the beat and presses it again just after: here, a new pedal in each bar
+A ~ at the end of a line glides to the number that the next bar's line begins with, or if none follows, back to its own line's first number. Where its lines end, each goes back to rest: expression 127, bend and mod 0, pedal up. Only at the end of the whole part that waits until the take is over, so that the last note can fade as it is.
+
 Two lines for the same bar sound together. Before the bars you may put:
 
   time 6/8
   vel 80
+  late 40
 
-They set the time signature (4/4 if not given) and the velocity of notes without one (90 if not given).`;
+time is for counting the cells, 4/4 if not given. It doesn't change the song: if the song is in another one, you get an error and no notes. vel is the velocity of notes without one, 90 if not given. late plays the whole part 40 ticks behind the beat, curves too; late -15 pushes ahead of it. For one line only it goes before the first |, as in 1-8 snare late 15 | . . x . . . x . |. All of it adds up, a note's own +10 too.`;
 
 const QUARTER = 960;
 const VELOCITY = 90;
@@ -114,7 +130,7 @@ export function checkPart(part: Part): void {
   const last = new Map<number, Note>();
   for (const n of [...part.notes].sort((a, b) => a.start - b.start)) {
     const name = `${pitchName(n.pitch)} at ${place(Math.max(0, n.start), part.from, part.time)}`;
-    if (n.start < 0) throw new Error(`${name} is ${-n.start} ticks before the part begins`);
+    if (n.start < 0) throw new Error(`${name} is ${-n.start} ticks before the part begins. ${part.from > 1 ? `Give it room with a silent bar: ${part.from - 1} | . |` : 'Nothing can come before bar 1, so take the minus away, or give this note a plus'}`);
     if (n.length < 1) throw new Error(`${name} has no length`);
     const before = last.get(n.pitch);
     if (before && before.start + before.length > n.start) {
@@ -195,8 +211,10 @@ export function parsePart(text: string): Part {
   /** The last event of each voice, so `_` can hold it. A voice is a line's name, and its place among the lines with that name in a bar. */
   const held = new Map<string, Event | undefined>();
   const linesIn = new Map<string, number>();
+  const shapes = new Map<Shape, ShapeCell[]>();
   let time = '4/4';
   let velocity = VELOCITY;
+  let late = 0;
   let first = Infinity;
   let last = 0;
 
@@ -205,10 +223,13 @@ export function parsePart(text: string): Part {
     if (!line || line.startsWith('#')) continue;
     let at = `line ${i + 1}`;
     try {
-      const setting = /^(time|vel)\s+(\S+)$/.exec(line);
+      const setting = /^(time|vel|late)\s+(\S+)$/.exec(line);
       if (setting) {
-        if (last) throw new Error(`"${line}" must come before the first bar`);
-        if (setting[1] === 'time') {
+        if (last) throw new Error(`"${line}" must come before the first bar${setting[1] === 'late' ? `. For one line only, write it there: 9 ${line} | A1 . A1 . |` : ''}`);
+        if (setting[1] === 'late') {
+          if (!/^[+-]?\d+$/.test(setting[2]!)) throw new Error(`"${setting[2]}" is not a number of ticks. Write it like late 40, or late -15 for early`);
+          late = Number(setting[2]);
+        } else if (setting[1] === 'time') {
           meter(setting[2]!);
           time = setting[2]!;
         } else {
@@ -219,8 +240,12 @@ export function parsePart(text: string): Part {
       }
       const m = /^(\d+)(?:\s*-\s*(\d+))?\s*([^|]*?)\s*\|(.*)$/.exec(line);
       if (!m) throw new Error(`"${line}" is not a bar. Start with its number: 9 | A1 . A1 . |`);
-      const name = m[3]!.toLowerCase();
-      const lane = name === '' ? undefined : Object.hasOwn(DRUMS, name) ? DRUMS[name] : laneOf(m[3]!);
+      const lazy = /^(.*?)\s*\blate\s+([+-]?\d+)$/i.exec(m[3]!);
+      const called = lazy ? lazy[1]! : m[3]!;
+      const name = called.toLowerCase();
+      const shape = SHAPES.find((one) => one === name);
+      const lane = name === '' || shape ? undefined : Object.hasOwn(DRUMS, name) ? DRUMS[name] : laneOf(called);
+      if (shape && lazy) throw new Error(`${shape} can't be late by itself, it goes with the whole part. Write late ${lazy[2]} before the first bar`);
       const written = m[4]!.replace(/\|\s*$/, '').split('|');
       const from = Number(m[1]);
       const to = m[2] === undefined ? from + written.length - 1 : Number(m[2]);
@@ -246,6 +271,7 @@ export function parsePart(text: string): Part {
             const a = start + length * k / row.length;
             const b = start + length * (k + 1) / row.length;
             if (typeof cell !== 'string') fill(cell, a, b - a);
+            else if (shape) shapes.set(shape, [...shapes.get(shape) ?? [], { text: cell, start: Math.round(a), end: Math.round(b), line: i, at }]);
             else if (cell === '.') held.set(voice, undefined);
             else if (cell === '_') {
               const e = held.get(voice);
@@ -255,6 +281,7 @@ export function parsePart(text: string): Part {
             } else {
               if (Math.round(b) <= Math.round(a)) throw new Error('has more cells than there are ticks');
               const e = eventOf(cell, Math.round(a), Math.round(b), velocity, lane);
+              e.late += late + Number(lazy?.[2] ?? 0);
               held.set(voice, e);
               events.push(e);
             }
@@ -267,6 +294,15 @@ export function parsePart(text: string): Part {
     }
   }
   if (!wrong.length && !last) wrong.push('There are no bars. Write at least one: 9 | A1 . A1 . |');
+  const origin = first * meter(time).bar;
+  const curves: Curve[] = [];
+  for (const [shape, cells] of shapes) {
+    try {
+      curves.push(curveOf(shape, cells, origin - late, (last + 1) * meter(time).bar));
+    } catch (e) {
+      wrong.push((e as Error).message);
+    }
+  }
   if (wrong.length) throw new NotationError(wrong.join('\n'));
 
   // Cells that don't overlap as written must not do so because one was moved early or late: the note before gives way.
@@ -279,14 +315,13 @@ export function parsePart(text: string): Part {
     }
   }
 
-  const origin = first * meter(time).bar;
   const notes = events.flatMap((e) => e.pitches.map(({ pitch, velocity, until = Infinity }) => ({
     start: e.start - origin + e.late,
     length: e.exact ?? Math.min(e.short ? Math.max(1, Math.floor((e.end - e.start) / 2)) : e.end - e.start, until - e.start - e.late),
     pitch,
     velocity,
   })));
-  const part: Part = { from: first, bars: last - first + 1, time, notes: notes.sort(byTime) };
+  const part: Part = { from: first, bars: last - first + 1, time, notes: notes.sort(byTime), ...(curves.length && { curves }) };
   try {
     checkPart(part);
   } catch (e) {
@@ -299,7 +334,7 @@ function laneOf(name: string): number {
   try {
     return pitchOf(name);
   } catch {
-    throw new Error(`I don't know the line name "${name}". Use a note like F#1, or one of: ${Object.keys(DRUMS).join(' ')}`);
+    throw new Error(`I don't know the line name "${name}". Use a note like F#1, or one of: ${[...Object.keys(DRUMS), ...SHAPES].join(' ')}`);
   }
 }
 
