@@ -2,10 +2,12 @@ import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
-import { alike, called, canTurnKnobs, pick, placeOf, printed, same, says, slotsOf, withPlugIn } from '../plug-in.js';
+import { alike, called, canTurnKnobs, isDoubtful, pick, placeOf, printed, same, says, slotsOf, withPlugIn } from '../plug-in.js';
 import type { OpenPlugIn, Readable, Turned } from '../plug-in.js';
+import { likeThese, read } from '../readings.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
+import { NotThisKnob } from '../wishes.js';
 import type { PlugInKnob, PlugInKnobs, PlugInSlot, Strip } from '../wires.js';
 import { notNow, notSelected, otherShown } from './add-track.js';
 
@@ -84,9 +86,10 @@ function knobsOf(whose: string, { knobs, missing, why }: PlugInKnobs): string {
     const title = knob.under !== undefined && knob.under !== knobs[i - 1]?.under ? [`${printed(knob.under, 60)}:`] : [];
     const choices = knob.choices ? ` (of ${knob.choices.map((one) => printed(one, 40)).join(', ')})` : '';
     const place = knob.shows === undefined ? undefined : placeOf(knob), range = place === undefined || same(place, knob.shows!) ? '' : ` (${place} of its range)`;
+    if (isDoubtful(knob)) return [...title, `"${called(knobs, knob)}": ${says(knob)}?`]; // "45 % of its range" would set it to something else
     return [...title, `"${called(knobs, knob)}": ${says(knob)}${range}${choices}${knob.enabled === false ? ' (greyed out)' : ''}`];
   });
-  return [`${whose}, ${knobs.length} knob${knobs.length === 1 ? '' : 's'}.${lost}`, ...lines].join('\n');
+  return [`${whose}, ${knobs.length} knob${knobs.length === 1 ? '' : 's'}.${lost}`, ...lines, ...knobs.some(isDoubtful) ? ['A "?" means that Logic\'s list may show this wrongly: a knob in Hz or seconds is only right there once it is turned. With `set`, the answer has the true value.'] : []].join('\n');
 }
 
 function theKnob(whose: string, knobs: PlugInKnob[], said: string): PlugInKnob {
@@ -97,26 +100,58 @@ function theKnob(whose: string, knobs: PlugInKnob[], said: string): PlugInKnob {
   throw new Error(`${whose} has no knob ${quoted(said, 80)}.${near.length ? ` It has ${near.join(', ')}.` : ' Call without `set` to see all.'} Nothing was changed.`);
 }
 
-async function granted(whose: string, { knobs, turn }: OpenPlugIn, set: Wish[], cancelled: AbortSignal): Promise<string> {
-  const wishes = set.map(({ knob, to }) => ({ knob: theKnob(whose, knobs, knob), to })); // all of them, before the first one moves
-  const said: string[] = [];
-  for (const [i, { knob, to }] of wishes.entries()) {
-    const name = `"${called(knobs, knob)}"`;
-    const left = (from: number) => (from < wishes.length ? ` Not tried: ${wishes.slice(from).map((one) => `"${called(knobs, one.knob)}"`).join(', ')}.` : '');
-    const done = said.length ? `${whose}: ${said.join(', ')}. ` : '';
-    if (cancelled.aborted) throw new Error(`${done}Cancelled.${left(i)}`);
-    const result = await turn(knob, to, cancelled).catch((error: unknown) => { throw new Error(`${done}${whyOf(error).replace(/\.?$/, '.')}${left(i)}`); });
-    if (!result.done) throw new Error(`${done}${notDone(name, to, result)}${left(i + 1)}`);
-    const [before, after] = [says(result.before), says(result.after!)];
-    said.push(`${name} ${after}${same(before, after) ? ' already' : ` (was ${before})`}`);
-  }
-  return `${whose}: ${said.join(', ')}.`;
+/** This part of a frequency or a time may lie between what was asked for and the nearest that the slider has: its steps are about a thousandth of its way. */
+const CLOSE = 0.01;
+
+function isClose(shows: string, wish: string): boolean {
+  const [now, goal] = [read(shows), read(wish)];
+  if (!now || !goal || !['hz', 's'].includes(now.unit) || (goal.unit && goal.unit !== now.unit)) return false;
+  const wanted = goal.value * (goal.unit ? 1 : likeThese(shows).size);
+  return Math.abs(now.value - wanted) <= CLOSE * Math.abs(wanted);
 }
 
-function notDone(name: string, to: string, { before, after, back, unknown, halted, saw }: Turned): string {
-  if (unknown || !after) return `Unknown: ${name} was being turned, and Logic hasn't said where it is now. Before, it was at ${says(before)}. Look with this tool before you try again.`;
-  if (halted) return `${halted}. ${name} was on its way to ${quoted(to, 40)} then, and stands at ${says(after)} (was ${says(before)}).`;
+async function granted(whose: string, { knobs, turn }: OpenPlugIn, set: Wish[], cancelled: AbortSignal): Promise<string> {
+  const wishes = set.map(({ knob, to }) => ({ knob: theKnob(whose, knobs, knob), to })); // all of them, before the first one moves
+  const names = wishes.map(({ knob }) => `"${called(knobs, knob)}"`);
+  const said: string[] = [], missed: string[] = [], untold: string[] = [];
+  const all = (end?: string) => [
+    ...said.length ? [`${whose}: ${said.join(', ')}.`] : [], ...missed,
+    ...untold.length ? [`What ${untold.join(', ')} had before can't be told: Logic's list shows such a knob wrongly until it is turned.`] : [], ...end ? [end] : [],
+  ].join(' ');
+  for (const [i, { knob, to }] of wishes.entries()) {
+    const name = names[i]!, left = (from: number) => (from < names.length ? ` Not tried: ${names.slice(from).join(', ')}.` : '');
+    if (cancelled.aborted) throw new Error(all(`Cancelled.${left(i)}`));
+    const result = await turn(knob, to, cancelled).catch((error: unknown) => {
+      if (error instanceof NotThisKnob) return error;
+      throw new Error(all(`${whyOf(error).replace(/\.?$/, '.')}${left(i)}`));
+    });
+    if (result instanceof NotThisKnob) {
+      missed.push(`${name}: ${result.message}`);
+      continue;
+    }
+    const { before, after, done, back, left: stays, unknown, halted, doubtful } = result;
+    const near = !done && !back && !stays && !unknown && !halted && after !== undefined && isClose(says(after), to);
+    if (after && (done || near)) {
+      const now = says(after), was = says(before);
+      said.push(`${name} ${now}${near ? `, the nearest it has to ${quoted(to, 40)}` : ''}${doubtful ? '' : same(was, now) ? ' already' : ` (was ${was})`}`);
+      if (doubtful) untold.push(name);
+      continue;
+    }
+    const why = notDone(name, to, result);
+    if (!after || unknown || halted) throw new Error(all(`${why}${left(i + 1)}`)); // the next one could end like this, too
+    missed.push(why);
+  }
+  if (missed.length) throw new Error(all());
+  return all();
+}
+
+function notDone(name: string, to: string, { before, after, back, left, unknown, halted, saw, doubtful }: Turned): string {
+  const was = doubtful ? '' : ` (was ${says(before)})`;
+  if (unknown || !after) return `Unknown: ${name} was being turned, and Logic hasn't said where it is now. ${doubtful ? "What it had before can't be told either." : `Before, it was at ${says(before)}.`} Look with this tool before you try again.`;
+  if (halted) return `${halted}. ${name} was on its way to ${quoted(to, 40)} then, and stands at ${says(after)}${was}.`;
+  if (doubtful && back) return `${name} wasn't turned.`;
+  if (left) return `${name} never showed ${quoted(to, 40)}. It is at ${says(after)} now, and can't be put back: what it had before isn't known, because Logic's list shows such a knob wrongly until it is turned.`;
   const words = saw.filter(Boolean).slice(0, 24).map((text) => quoted(text, 40));
-  return `${name} never showed ${quoted(to, 40)}. It is ${back ? 'back ' : ''}at ${says(after)}${back ? '' : `, the nearest it has (was ${says(before)})`}.`
+  return `${name} never showed ${quoted(to, 40)}. It is ${back ? 'back ' : ''}at ${says(after)}${back ? '' : `, the nearest it has${was}`}.`
     + (back && words.length ? ` On the way it showed ${words.join(', ')}.` : '');
 }
