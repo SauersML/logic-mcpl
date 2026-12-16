@@ -75,7 +75,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     transport: desk.transport,
     tempoAge: state.source('song', 'tempo')?.age,
     tracks: state.session.tracks.map((track) => {
-      const age = state.source(track.number, 'volumeDb')?.age ?? 0;
+      const age = Math.max(...(['volumeDb', 'pan'] as const).map((field) => (track[field] === undefined ? 0 : state.source(track.number, field)?.age ?? 0)));
       return age > NEW_MS ? { ...track, levelAge: age } : track;
     }),
   });

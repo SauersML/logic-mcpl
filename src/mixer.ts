@@ -31,6 +31,8 @@ const LOOK_AGAIN_MS = 1000;
 const LOOKS_NEXT = 3;
 /** Guess. How much later than its window Logic changes the desk. In Logic 13 text came after 16 ms, a light after 80. */
 const DRAWN_MS = 150;
+/** Logic 12.3 ended its greeting with the first fader in the middle, whatever its track had, and nobody has explained it. */
+const STRAY = 0x2000;
 /** The same height, but for rounding. */
 const SAME = 0.01;
 /** Guess. A fader that moved this recently may still be in somebody's hand. */
@@ -89,6 +91,8 @@ export class Mixer {
   private stirs = 0;
   /** Those among them that no push of ours can cause. */
   private strangers = 0;
+  /** Faders that have stood above the bottom. With no song open, Logic 13 puts all of them there. */
+  private readonly risen = new Set<number>();
   /** When a fader last moved without us, by strip. */
   private readonly moved = new Map<number, number>();
   /** Until when Logic may still act on a push that it hasn't answered. */
@@ -103,6 +107,7 @@ export class Mixer {
   ) {
     surface.onHeard((heard, ours) => {
       const fader = heard.kind === 'fader' && !ours && heard.strip < STRIPS;
+      if (heard.kind === 'fader' && heard.value > 0) this.risen.add(heard.strip);
       if (fader) this.moved.set(heard.strip, clock.now());
       if (fader || isSelect(heard)) this.strangers++;
       if (fader || isSelect(heard) || heard.kind === 'text') this.stirs++;
@@ -166,16 +171,19 @@ export class Mixer {
 
   /**
    * Fader and pan of each track that is in the desk's view for certain. It only
-   * looks. Call it before the list is read, and what it returns with that list.
+   * looks, and only while Logic is stopped: automation moves faders. Call it
+   * before the list is read, and what it returns with that list.
    */
   levels(): (list: List) => Promise<Level[]> {
     const { stirs } = this;
+    const clear = () => this.desk.transport.state === 'stopped' && this.showsLevels();
     return async (list) => {
-      if (!list.all || !this.showsLevels()) return [];
+      if (!list.all || !clear()) return [];
       const numbers = await this.compare(list, stirs, (strips, whole) => numbersOf(strips, list.tracks, whole)) ?? [];
       return numbers.flatMap((number, i) => {
-        const { fader, value } = this.surface.strip(i);
-        if (number === undefined || !this.showsLevels()) return [];
+        const { value } = this.surface.strip(i);
+        const fader = this.told(i);
+        if (number === undefined || !clear()) return [];
         const [height, pan] = [fader === undefined ? undefined : guessDb(fader), numberIn(value)];
         const known = height === -Infinity || this.heights.some(({ ours }) => Math.abs(ours - height!) < SAME);
         return [{ number, ...(fader !== undefined && { volumeDb: this.toDb(fader), volumeAbout: !known }), ...(pan !== undefined && { pan }) }];
@@ -348,6 +356,12 @@ export class Mixer {
     }
     if (!this.showsLevels()) throw refused("The desk's faders and knobs may not be volume and pan now");
     if (this.clock.now() < (this.late.get(control) ?? -Infinity)) throw refused(`Logic hasn't answered our last push on ${control}, and may still act on it`);
+  }
+
+  /** Where a fader stands, unless that may be only a first value, before Logic has said anything about the track. */
+  private told(strip: number): number | undefined {
+    const { fader } = this.surface.strip(strip);
+    return (fader === 0 && !this.risen.has(strip)) || (fader === STRAY && strip === 0) ? undefined : fader;
   }
 
   /** On other pages, or with FLIP on, a fader can be a pan, a send or an EQ (manual, "Fader Behavior in Other Modes"). */
