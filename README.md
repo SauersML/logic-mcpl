@@ -31,7 +31,7 @@ swing 58 1/8
 1-8 hat   | x:80 x:50 x:80 x:50 x:80 x:50 x:80 x:50 |
 ```
 
-> Played 104 notes, C1 to F#1, into bars 1-8 of the new track 1 "Deluxe Classic", at 120 bpm.
+> 104 notes are on track 1 "Deluxe Classic", bars 1-8: one region, which opens in the Piano Roll. They were not played.
 
 Chords go by name, `1-8 | {Dm7} _ _ . {Dm7}' . . . |`, and swells, bends and vibrato are lines too. Every answer says what Logic shows now:
 
@@ -54,7 +54,7 @@ Everything here works in the pretended Logic. That one is made from public docum
 | Save a song where it already is, with a picture of its window if you like | not yet |
 | Find a command or a sound by what it does | yes; it only reads Logic's own files |
 
-**Only with `--pretend` so far, until it has been tried in the real Logic:** choosing a track's sound, volume and pan that move during the song (automation), bringing in audio files, reading the knobs of a plug-in, and any other command of Logic's menu bar.
+**Only with `--pretend` so far, until it has been tried in the real Logic:** choosing a track's sound, volume and pan that move during the song (automation), notes put onto a track without playing them, another name for a track, bringing in audio files, reading and turning the knobs of a plug-in, and any other command of Logic's menu bar.
 
 **Not possible yet:** effects and sends, getting notes back as text, and changing the tempo of a song that is there. The first two are being built.
 
