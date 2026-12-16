@@ -159,14 +159,16 @@ export class Mixer {
   /**
    * Disarms a track, and only while it is the selected one: meant for the one we
    * have just recorded on. Arming isn't offered, a take would then go there too.
+   * `armed` stays true for a second after the light went dark. Someone may have
+   * disarmed the track by then, so we press only while the light is on.
    */
   disarm(which: Which): Promise<Change<boolean>> {
-    return this.switch(which, 'arm', false, ({ selected, armed }) => (selected ? armed : undefined));
+    return this.switch(which, 'arm', false, ({ selected, armed }, strip) => (!selected || (armed && !this.surface.armLit(strip)) ? undefined : armed));
   }
 
-  private switch(which: Which, button: 'mute' | 'solo' | 'arm', on: boolean, read: (strip: Strip) => boolean | undefined): Promise<Change<boolean>> {
+  private switch(which: Which, button: 'mute' | 'solo' | 'arm', on: boolean, read: (seen: Strip, strip: number) => boolean | undefined): Promise<Change<boolean>> {
     return this.push(which, button, {
-      read: (strip) => read(this.surface.strip(strip)),
+      read: (strip) => read(this.surface.strip(strip), strip),
       is: (now) => now === on,
       done: (now) => now === on,
       send: (strip) => this.surface.pressStrip(button, strip),
@@ -202,8 +204,9 @@ export class Mixer {
       let strip = await this.find(which);
       // While an armed track's light is dark, a press could just as well arm it. Once it is on again, there is time to look and press.
       for (let look = 1; control === 'arm' && look < LOOKS && read(strip) === undefined; look++) {
-        await this.desk.until(() => read(strip) !== undefined, BLINK_MS);
-        strip = await this.find(which);
+        const { stirs } = this;
+        await this.desk.until(() => read(strip) !== undefined || this.stirs !== stirs, BLINK_MS);
+        if (this.stirs !== stirs) strip = await this.find(which); // else the proof still holds
       }
       this.ready(control); // the look took a while
       const before = read(strip);

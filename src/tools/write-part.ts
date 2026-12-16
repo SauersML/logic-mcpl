@@ -84,7 +84,7 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   if (!played) throw new Error(`${trouble}. The part is not complete: ${called} holds what was played until then.${still}`);
 
   // If Logic leaves our track armed, the next part would be refused because of it. Only ours, and only after a take that went as planned.
-  const armed = still || !mixer ? '' : await disarm(mixer, track);
+  const armed = still || !mixer ? '' : await disarm(mixer, track, cancelled);
 
   const pitches = part.notes.map((note) => note.pitch);
   const [low, high] = [Math.min(...pitches), Math.max(...pitches)];
@@ -118,10 +118,10 @@ async function endTake(desk: Desk): Promise<string> {
 }
 
 /** Presses nothing if the track isn't armed. Returns what to say if it may still be. */
-async function disarm(mixer: Pick<Mixer, 'disarm'>, { number, name }: Track): Promise<string> {
+async function disarm(mixer: Pick<Mixer, 'disarm'>, { number, name }: Track, cancelled: AbortSignal): Promise<string> {
   let why = "Logic didn't show that it was disarmed";
   try {
-    if ((await mixer.disarm({ number, name })).confirmed) return '';
+    if ((await mixer.disarm({ number, name, cancelled })).confirmed) return '';
   } catch (error) {
     why = reasonOf(error);
   }

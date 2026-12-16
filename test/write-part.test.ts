@@ -138,6 +138,34 @@ test('a track that is not armed gets no press', async () => {
   assert.deepEqual(pressed, []);
 });
 
+test('no press while the light is dark, and none once the client has gone', async () => {
+  for (let wait = 0; wait <= 1400; wait += 50) {
+    const { logic, surface, disarm } = await armedBass();
+    const dark: boolean[] = [];
+    const { send } = logic.wires.surface;
+    logic.wires.surface.send = (message) => {
+      if (message[0] === 0x90 && message[1]! < 8 && message[2]! > 0) dark.push(!surface.armLit(message[1]!));
+      send(message);
+    };
+    await logic.clock.pass(wait);
+    assert.equal((await disarm()).confirmed, true);
+    assert.deepEqual(dark, [false], `${wait} ms`);
+  }
+  const { logic, disarm } = await armedBass();
+  await assert.rejects(disarm(AbortSignal.abort()), /Cancelled/);
+  assert.equal(logic.tracks[1]!.armed, true);
+});
+
+async function armedBass() {
+  const logic = new SimLogic({ tracks: ['Drums', 'Bass'] });
+  const { surface, desk } = atTheDesk(logic);
+  const mixer = new Mixer(surface, desk, logic.wires.ui, logic.clock);
+  logic.select(logic.tracks[1]!);
+  logic.arm(logic.tracks[1]!, true);
+  await logic.clock.pass(5000);
+  return { logic, surface, disarm: (cancelled?: AbortSignal) => logic.clock.finish(mixer.disarm({ number: 2, name: 'Bass', cancelled })) };
+}
+
 test('if it can\'t be disarmed, nothing else is, and the answer says so', async () => {
   const cases: [RegExp, (logic: SimLogic) => void][] = [
     [/^Played 1 note, .* may still be armed, .* someone disarms it: The desk doesn't show that this track is selected, or not whether it is armed\.$/, (logic) => logic.select(logic.tracks[0]!)],

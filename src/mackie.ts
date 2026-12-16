@@ -314,6 +314,11 @@ export class MackieSurface {
     return this.digits.slice(0, 10).reverse().join('');
   }
 
+  /** The arm light at this moment. It may blink, so whether the track is armed is what `strip().armed` says. */
+  armLit(strip: number): boolean | undefined {
+    return this.alert === undefined ? this.lit(STRIP_BUTTON.arm + strip) : undefined;
+  }
+
   private lit(id: number): boolean | undefined {
     const known = this.lights.get(id);
     return known && known.light !== 'off';
