@@ -26,6 +26,7 @@ import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { transportTool } from './tools/transport.js';
 import { writePartTool } from './tools/write-part.js';
+import type { Timed } from './tools/write-part.js';
 import { TrackList } from './tracklist.js';
 import { welcome } from './welcome.js';
 import type { Wires } from './wires.js';
@@ -65,7 +66,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const state = new State(clock);
   const list = new TrackList(wires.ui, state, desk, clock);
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
-  const session = (): Session => (gone ? nothing : { ...state.session, transport: desk.transport });
+  const session = (): Session => (gone ? nothing : { ...state.session, transport: desk.transport, tempoAge: state.source('song', 'tempo')?.age });
 
   const server = new Server(about(session));
   const news = new NewsStand((event) => server.push(event), clock, listening);
@@ -83,9 +84,11 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
   const saw: Saw = (front, tracks, ours) => list.saw(front, tracks, ours);
+  // Logic never tells us the tempo, but its clock shows it while we play.
+  const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
-    transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw),
+    transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw, timed),
     findTool(texts, server, sounds),
   );
   const left = new AbortController();
