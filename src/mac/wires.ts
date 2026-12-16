@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { photograph } from './camera.js';
-import type { Clock, Condition, Control, Front, MidiWire, Peak, Region, UiWire, Wires } from '../wires.js';
+import type { Clock, Condition, Control, Front, MenuBar, MidiWire, Peak, Region, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -144,6 +144,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       press: (seen, which) => ask<'pressed' | 'unknown'>({ do: 'push', seen, which }, 'unknown'),
       file: (seen, path) => ask<'pressed' | 'unknown'>({ do: 'pick', seen, path }, 'unknown'),
     },
+    more: { menus: (seen) => ask<MenuBar>({ do: 'menus', seen }) },
   };
   return {
     surface: port('surface'),

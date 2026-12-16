@@ -101,6 +101,33 @@ export interface UiWire {
    * Missing where this can't be done yet.
    */
   open?(path: string, seen: Front): Promise<'pressed' | 'unknown'>;
+  more?: MoreUi;
+}
+
+/** For what has no tool of its own. */
+export interface MoreUi {
+  /**
+   * Logic's menu bar, read without opening a menu. With the same care as
+   * tracks(), and like there, `all` is false if something came between. Left
+   * out are menus within windows, the Apple menu, what other programs offer,
+   * and the names of songs: those under Open Recent and in the Window menu.
+   * `empty` has the paths of submenus that show nothing while they are closed:
+   * what is in them, nobody knows from here.
+   */
+  menus(seen: Front): Promise<MenuBar>;
+}
+
+export interface MenuBar { items: MenuItem[]; empty: string[][]; all: boolean }
+
+export interface MenuItem {
+  /** As menu() takes it. */
+  path: string[];
+  /** False while it is greyed out. */
+  on: boolean;
+  /** What stands in front of it, such as "✓". */
+  mark?: string;
+  /** Its shortcut, such as "⌥⌘S". People can change them. */
+  keys?: string;
 }
 
 export interface Region {

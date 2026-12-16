@@ -29,6 +29,7 @@ from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint
 
 sys.dont_write_bytecode = True  # this program writes no files, not even beside itself
 import dialog
+from menus import menus
 from windows import Mac, Refused, Unread, Windows
 
 # Logic asks on both who we are. Only the surface may answer: from the keys, it could make Logic add a second one.
@@ -227,6 +228,8 @@ def answer(windows, order, greeters):
             return {"result": windows.pane(order["seen"], order["name"], order["shown"])}
         if order["do"] == "open":
             return {"result": windows.open(order["path"], order["seen"])}
+        if order["do"] == "menus":
+            return {"result": menus(windows, order["seen"])}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
         nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "open": "Nothing was opened"}.get(order["do"], "Nothing was pressed")
