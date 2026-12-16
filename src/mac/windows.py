@@ -16,8 +16,9 @@ DIALOGS = ("AXDialog", "AXSystemDialog")
 # we haven't yet. In other languages Logic uses other words, and then nothing is found.
 RAIL, HEADER = "Tracks header", re.compile(r"Track (\d+) “(.*)”", re.DOTALL)
 SWITCHES = {"Mute": "mute", "Solo": "solo", "Record Enable": "armed"}
-# With these errors macOS never handed the press to Logic: bad argument, no such element, no such action, not allowed.
-NOT_PRESSED = (-25201, -25202, -25206, -25208, -25211)
+# With these errors macOS never handed the press to Logic: a bad argument, Accessibility not allowed. No other error says
+# so for sure: a pop-up button answered -25205, "no such attribute", and opened [measured].
+NOT_PRESSED = (-25201, -25211)
 
 
 class Unread(Exception):
