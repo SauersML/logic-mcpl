@@ -13,7 +13,8 @@ const WISHES: { what: string; by?: string }[] = [
   { what: 'exporting single tracks' },
   { what: 'hearing the music' },
   { what: 'seeing regions and notes' },
-  { what: 'taking back a part, or removing a track' },
+  { what: 'taking back a part or removing a track' },
+  { what: "and whatever else is only in Logic's menus, such as cutting, copying, stacks, colors, saving and undo", by: 'logic_do' },
 ];
 
 /** The tools that WISHES has been checked against. A test asks for each new one, so that nothing here gets out of date. */
