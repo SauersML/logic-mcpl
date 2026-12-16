@@ -10,7 +10,7 @@ It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way 
 
 **Early. Try it on a copy of a project.** On one Mac with Logic Pro 13.0.1 it has connected and read where the playhead stands. It hasn't pressed a button in a real Logic yet. Everything else is tested only against a simulated Logic, made from public documentation and other people's measurements.
 
-What it offers today: looking at the session, play, stop and record, listening for what happens, adding a track, writing a part by playing it in live, and setting volume, pan, mute and solo in songs with up to eight tracks. Sounds, plug-ins and bouncing are on their way.
+What it offers today: looking at the session, play, stop and record, listening for what happens, adding a track, writing a part by playing it in live, and setting volume, pan, mute and solo in songs with up to eight tracks. It also finds Logic's commands and sounds by what they do or how they sound, and says which ways into Logic are open when something doesn't work. Choosing sounds, plug-ins and bouncing are on their way.
 
 ## Moving in
 
