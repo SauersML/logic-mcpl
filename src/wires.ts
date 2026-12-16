@@ -104,10 +104,11 @@ export interface DialogUi {
   press(seen: Control[], which: number): Promise<'pressed' | 'unknown'>;
   /**
    * In a window for opening a file, which our own press has opened: selects
-   * just this one, looks whether it is so, and presses the button once. Only
-   * if the window shows its folder, of which it tells no more than the last
-   * name. Rejects if the button wasn't pressed: the window is still open then,
-   * and the file may be selected. What else is in the folder is never told.
+   * just this one, looks whether it is so, and presses the button once. If
+   * the window shows a folder above, it goes down to the file's first; it can't
+   * go up. Of a folder the window tells no more than the last name. Rejects if
+   * the file wasn't opened: the window is still open then, maybe in another
+   * folder than before. What else is in a folder is never told.
    */
   file?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
 }
