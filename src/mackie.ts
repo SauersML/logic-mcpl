@@ -36,9 +36,10 @@ export const STRIP_BUTTON = { arm: 0x00, solo: 0x08, mute: 0x10, select: 0x18 } 
 
 /**
  * Lights to read, never to press. `save` is lit while the project has unsaved
- * changes, `flip` while the faders do what the knobs did.
+ * changes, `flip` while the faders do what the knobs did, `replace` while a
+ * recording wipes what was there.
  */
-export const LIGHT = { flip: 0x32, save: 0x50, smpte: 0x71, beats: 0x72, anySolo: 0x73 } as const;
+export const LIGHT = { flip: 0x32, save: 0x50, replace: 0x58, smpte: 0x71, beats: 0x72, anySolo: 0x73 } as const;
 
 const TOUCH = 0x68;
 /** SHIFT, OPTION, CONTROL and CMD. We never hold them, only let go of them. */
@@ -153,6 +154,11 @@ export function answerTo([a = 0, b = 0, c = 0, d = 0]: number[]): number[] {
   ].map((value) => value & 0x7f);
 }
 
+/** These move the strips on to other tracks. */
+const SHIFTS: number[] = [BUTTON.bankLeft, BUTTON.bankRight, BUTTON.channelLeft, BUTTON.channelRight];
+/** Guess. By then Logic has moved the strips. It may not say so: if all letters stay the same, perhaps nothing is written. */
+const SHIFT_MS = 2000;
+
 /** An echo comes back this close to what we sent: the desk's faders count in steps of 16. */
 export const ECHO_STEP = 16;
 /** Guess. Real Logic will tell. */
@@ -183,6 +189,7 @@ export class MackieSurface {
   private readonly sent = new Map<number, { value: number; until: number }>();
   private readonly listeners: ((heard: Heard, ours: boolean) => void)[] = [];
   private written = 0;
+  private shiftedAt = -Infinity;
 
   constructor(private readonly wire: MidiWire, private readonly now: () => number = Date.now) {
     wire.onMessage((message) => this.hear(decode(message)));
@@ -214,11 +221,13 @@ export class MackieSurface {
   }
 
   press(button: keyof typeof BUTTON): void {
+    if (SHIFTS.includes(BUTTON[button])) this.shift();
     for (const message of say.press(BUTTON[button])) this.wire.send(message);
   }
 
   pressStrip(button: keyof typeof STRIP_BUTTON, strip: number): void {
     const id = STRIP_BUTTON[button] + check('strip', strip, 0, STRIPS - 1);
+    if (button === 'select') this.shift(); // Logic can bring another bank with the selected track
     for (const message of say.press(id)) this.wire.send(message);
   }
 
@@ -278,14 +287,17 @@ export class MackieSurface {
   }
 
   /**
-   * Goes up each time Logic writes into the upper row. While it stays the
-   * same, the strips show the same tracks. The labels alone don't tell: the
-   * next eight tracks can have the same six letters. Take it only while the row
-   * shows names: Logic also writes passing messages there, such as "Volume"
-   * while a fader moves.
+   * Goes up each time Logic writes into the upper row, and when we press what
+   * can move the strips on. If it has changed, a strip may be another track.
+   * Undefined for a moment after such a press, whatever Logic writes: that may
+   * be about something else. Take it only while the row shows names: Logic also
+   * writes passing messages there, such as "Volume" while a fader moves.
+   *
+   * The same number proves nothing among tracks with the same six letters: a
+   * person can move those, and perhaps not one letter is written.
    */
-  get layout(): number {
-    return this.written;
+  get layout(): number | undefined {
+    return this.now() - this.shiftedAt < SHIFT_MS ? undefined : this.written;
   }
 
   get master(): number | undefined {
@@ -307,6 +319,13 @@ export class MackieSurface {
     if (!known) return undefined;
     if (this.now() - known.since >= BLINK_MS) return known.light !== 'off';
     return known.seenLit || undefined;
+  }
+
+  /** We are about to press something that can move the strips on. */
+  private shift(): void {
+    this.written++;
+    this.shiftedAt = this.now();
+    this.forgetArmed();
   }
 
   /** The strips may show other tracks now: what their arm lights said before counts no more. */
