@@ -5,7 +5,7 @@
 import { BEND, LIFT, messagesOf, RANGES, STEP } from './curves.js';
 import type { Curve, Note, Part, Point, Shape } from './logic.js';
 import type { Message, MidiTrack } from './midiread.js';
-import { byTime, chordName, DRUMS, meter, parsePart, pitchName, VELOCITY } from './notes.js';
+import { byTime, chordName, DRUMS, meter, parsePart, pitchName, ROLL, VELOCITY } from './notes.js';
 
 /** The finest cells we write: so many to a beat. */
 const FINE = 24;
@@ -82,8 +82,8 @@ export function textOf(heard: Heard, style: Style = {}, near = 0): Read {
   const early = late ? heard.notes.map((n) => ({ ...n, start: Math.max(0, n.start - late) })) : heard.notes;
   const messages = late ? heard.messages.map((m) => ({ ...m, at: Math.max(0, m.at - late) })) : heard.messages;
   const { curves, about, left } = curvesOf(messages, frame);
-  const { notes, moved, cut, twice, off } = tidy(early, near);
-  const look = { lanes: style.lanes ?? drums(notes), flats: style.flats };
+  const look = { lanes: style.lanes ?? drums(early), flats: style.flats };
+  const { notes, moved, cut, twice, off } = tidy(early, near, look.lanes);
   const part = { ...frame, notes, ...(curves.length && { curves }) };
   const text = swung(part, early, look, late, near) ?? printPart(part, look, late);
   return { text, about, left: [...ringing(heard, look, near), ...(twice ? [`${twice === 1 ? 'one note that was' : `${twice} notes that were`} there twice at the same moment: the louder one is in the text`] : []), ...left], moved, cut, off };
@@ -109,11 +109,15 @@ function ringing({ from, time, notes, before = [], others = 0, asked = 0 }: Hear
 
 /** The same with a line for swing, if there is one and it says exactly this. */
 function swung(part: Part, played: Note[], style: Style, behind: number, near: number): string | undefined {
+  // A rolled chord swings as a whole.
+  const later = new Map(style.lanes ? [] : rollsOf(played, near).flatMap(({ notes, step }) => notes.slice(1).map((n, i) => [n, { first: notes[0]!, after: (i + 1) * step }] as const)));
   for (const step of [240, 480]) {
     const pair = 2 * step;
-    const second = played.map(({ start }) => start % pair).filter((at) => at > step - 20 && at <= 1.5 * step + near).sort((a, b) => a - b);
+    const offbeats = played.filter((n) => !later.has(n) && n.start % pair > step - 20 && n.start % pair <= 1.5 * step + near);
+    const second = offbeats.map(({ start }) => start % pair).sort((a, b) => a - b);
     const late = second[Math.floor(second.length / 2)];
-    if (second.length < 2 || late === undefined || late <= step + near || second.some((one) => Math.abs(one - late) > near)) continue;
+    // One late chord is no swing.
+    if (new Set(offbeats.map(({ start }) => Math.floor(start / pair))).size < 2 || late === undefined || late <= step + near || second.some((one) => Math.abs(one - late) > near)) continue;
     const percent = [0, 1, 2].map((digits) => Number(((late / pair) * 100).toFixed(digits))).find((p) => Math.abs(Math.round((p / 100) * pair) - late) <= near);
     if (percent === undefined || percent > 75) continue;
     const share = percent / 100;
@@ -124,7 +128,8 @@ function swung(part: Part, played: Note[], style: Style, behind: number, near: n
     };
     const settle = (tick: number) => (Math.abs(home(straight(tick)) - straight(tick)) <= Math.max(near, 1) ? home(straight(tick)) : straight(tick));
     const notes = played.map((n) => {
-      const start = settle(n.start);
+      const { first = n, after = 0 } = later.get(n) ?? {};
+      const start = settle(first.start) + after;
       return { ...n, start, length: settle(n.start + n.length) - start };
     });
     if (!notes.every(({ start, length }) => Number.isInteger(start) && Number.isInteger(length) && length > 0)) continue;
@@ -211,7 +216,9 @@ function flatsOf(notes: Note[], flats?: boolean): (pitch: number) => boolean {
 }
 
 /** By how much every note is behind the sixteenths, if that is the same for all, or nearly. */
-function lateness({ notes, bars, time }: Heard, near: number): number {
+function lateness({ notes: all, bars, time }: Heard, near: number): number {
+  const later = new Set(rollsOf(all, near).flatMap(({ notes }) => notes.slice(1)));
+  const notes = all.filter((n) => !later.has(n));
   const off = ({ start }: Note) => start - Math.round(start / 240) * 240;
   const late = [...notes].map(off).sort((a, b) => a - b)[Math.floor(notes.length / 2)] ?? 0;
   const same = notes.length > 1 && Math.abs(late) > near && Math.abs(late) < 80 && notes.every((n) => Math.abs(off(n) - late) <= near && n.start - late < bars * meter(time).bar);
@@ -221,6 +228,57 @@ function lateness({ notes, bars, time }: Heard, near: number): number {
 /** How many cells a bar can have, from the fewest. */
 function gridsOf(beats: number): number[] {
   return [1, 2, 3, 4, 5, 6, 7].filter((n) => n < beats && beats % n === 0).concat([1, 2, 3, 4, 6, 8, 12, FINE].map((k) => k * beats));
+}
+
+/** From note to note in a rolled chord, in ticks: less is a slip of the fingers, more is a tune. */
+const ROLLS = { least: 25, most: 120 };
+
+/** Rolled chords: three notes or more, one after the other upwards or downwards in even steps, that end together. Each may be `near` ticks off that. */
+function rollsOf(notes: Note[], near: number): { notes: Note[]; step: number }[] {
+  const loose = Math.min(near, 40);
+  const used = new Set<Note>();
+  const sorted = [...notes].sort(byTime);
+  return sorted.flatMap((first, i) => {
+    if (used.has(first)) return [];
+    const chord = [first];
+    for (const n of sorted.slice(i + 1)) {
+      const last = chord.at(-1)!;
+      if (n.start - last.start > ROLLS.most + loose) break;
+      if (used.has(n) || n.start === last.start || Math.abs(n.start + n.length - first.start - first.length) > loose) continue;
+      if (chord.length > 1 && Math.sign(n.pitch - last.pitch) !== Math.sign(last.pitch - chord.at(-2)!.pitch)) break;
+      chord.push(n);
+    }
+    const step = Math.round((chord.at(-1)!.start - first.start) / (chord.length - 1));
+    if (chord.length < 3 || step < ROLLS.least || step > ROLLS.most || chord.some((n, k) => Math.abs(n.start - first.start - k * step) > loose || first.start + k * step >= first.start + first.length)) return [];
+    for (const n of chord) used.add(n);
+    return [{ notes: chord, step }];
+  });
+}
+
+/** Notes that end together and begin at once, or nearly: what stands inside one ( ). In order of time. */
+function chordsIn(notes: Note[]): Note[][] {
+  const ends = new Map<number, Note[]>();
+  for (const n of [...notes].sort(byTime)) ends.set(n.start + n.length, [...ends.get(n.start + n.length) ?? [], n]);
+  const chords: Note[][] = [];
+  for (const list of ends.values()) {
+    for (let rest = list; rest.length;) {
+      const upTo = (gap: number) => {
+        const cut = rest.findIndex((n, i) => i > 0 && n.start - rest[i - 1]!.start > gap);
+        return rest.slice(0, cut < 0 ? rest.length : cut);
+      };
+      const wide = upTo(ROLLS.most);
+      const chord = stepOf(wide) ? wide : upTo(ROLLS.most - 1); // a thirty-second is a note of its own
+      chords.push(chord);
+      rest = rest.slice(chord.length);
+    }
+  }
+  return chords.sort((a, b) => byTime(a[0]!, b[0]!));
+}
+
+/** From note to note, if that is always the same and long enough for a rolled chord. */
+function stepOf(chord: Note[]): number | undefined {
+  const step = (chord[1]?.start ?? 0) - chord[0]!.start;
+  return step >= ROLLS.least && (chord.length > 2 || step < ROLLS.most) && chord.every((n, i) => n.start === chord[0]!.start + i * step) ? step : undefined;
 }
 
 /** A chord or note on its way to text. */
@@ -241,23 +299,17 @@ function noteLines(part: Part, style: Style, usual: number): string[] {
   const grids = gridsOf(beats);
   const flat = flatsOf(part.notes, style.flats);
 
-  const groups = new Map<string, Shown>();
-  for (const n of [...part.notes].sort(byTime)) {
-    const key = `${n.start} ${n.length} ${style.lanes ? n.pitch : ''}`;
-    const group = groups.get(key);
-    if (group) {
-      group.notes.push(n);
-      continue;
-    }
-    const cell = Math.min(Math.round(home(n.start) / fine), part.bars * wide - 1);
-    const end = cell + n.length / fine;
+  const groups = (style.lanes ? [...part.notes].sort(byTime).map((n) => [n]) : chordsIn(part.notes)).map((notes): Shown => {
+    const { start, length } = notes[0]!;
+    const cell = Math.min(Math.round(home(start) / fine), part.bars * wide - 1);
+    const end = cell + length / fine;
     const reachable = (end % 3 === 0 || end % 4 === 0) && end <= part.bars * wide;
-    groups.set(key, { notes: [n], start: n.start, length: n.length, cell, until: reachable ? end : undefined });
-  }
+    return { notes, start, length, cell, until: reachable ? end : undefined };
+  });
 
   // Notes that sound at different times over each other go on separate lines.
   const voices = new Map<string, Array<{ end: number; bars: Map<number, Shown[]> }>>();
-  for (const g of groups.values()) {
+  for (const g of groups) {
     const name = style.lanes ? laneName(g.notes[0]!.pitch, flat(g.notes[0]!.pitch)) : '';
     const lines = voices.get(name) ?? [];
     voices.set(name, lines);
@@ -271,9 +323,11 @@ function noteLines(part: Part, style: Style, usual: number): string[] {
     const same = g.notes.every((n) => n.velocity === g.notes[0]!.velocity);
     const vel = (v: number): string => (v === usual ? '' : `:${v}`);
     if (style.lanes) return `x${vel(g.notes[0]!.velocity)}`;
-    const chord = same ? chordName(g.notes.map((n) => n.pitch), flat) : undefined;
+    const together = g.notes.every((n) => n.start === g.start);
+    const chord = same && (together || stepOf(g.notes)) ? chordName(g.notes.map((n) => n.pitch), flat) : undefined;
     if (chord) return `{${chord}}${vel(g.notes[0]!.velocity)}`;
-    const names = g.notes.map((n) => pitchName(n.pitch, flat(n.pitch)) + (same ? '' : vel(n.velocity)));
+    const after = (n: Note): string => (n.start > g.start && !stepOf(g.notes) ? `+${n.start - g.start}` : '');
+    const names = g.notes.map((n) => pitchName(n.pitch, flat(n.pitch)) + (same ? '' : vel(n.velocity)) + after(n));
     return (names.length > 1 ? `(${names.join(' ')})` : names[0]!) + (same ? vel(g.notes[0]!.velocity) : '');
   };
 
@@ -297,7 +351,9 @@ function noteLines(part: Part, style: Style, usual: number): string[] {
         else if (g.length === Math.floor(size / 2)) mark = "'";
         else mark = `=${g.length}`;
         if (cells[k] !== undefined) return undefined;
-        cells[k] = `${word(g)}${mark}${late > 0 ? '+' : ''}${late || ''}`;
+        const step = stepOf(g.notes);
+        const roll = step ? `~${step === ROLL ? '' : step}` : '';
+        cells[k] = `${word(g)}${mark}${roll}${late > 0 ? '+' : ''}${late || ''}`;
         cost += (late ? 8 : 0) + (mark ? 5 : 0);
       } else {
         to = over ? n : (g.until! - b * wide) * fine / size;
@@ -424,8 +480,10 @@ function wordOf(shape: Shape, value: number, digits = 4): string {
  * succession, a flam, stay as they were if they would meet there. `cut`: notes
  * that sounded into the next one of their pitch, which text can't say. They end
  * there now. `twice`: notes that another one doubled. The louder one is left.
+ * What was played as one chord begins and ends together, unless it goes onto
+ * `lanes`, where each pitch has its own.
  */
-export function tidy(notes: Note[], near: number): { notes: Note[]; moved: number; cut: number; twice: number; off: number } {
+export function tidy(notes: Note[], near: number, lanes = false): { notes: Note[]; moved: number; cut: number; twice: number; off: number } {
   let [moved, cut, off] = [0, 0, 0];
   const single = new Map<string, Note>();
   for (const n of [...notes].sort(byTime)) {
@@ -434,7 +492,14 @@ export function tidy(notes: Note[], near: number): { notes: Note[]; moved: numbe
   }
   const played = [...single.values()].sort(byTime);
   const stays = new Set<Note>();
-  const begin = (n: Note) => (!stays.has(n) && Math.abs(home(n.start) - n.start) <= near ? home(n.start) : n.start);
+  /** Where a person would write it, if that is near. */
+  const placed = (at: number) => (Math.abs(home(at) - at) <= near ? home(at) : at);
+  /** A rolled chord goes to its cell as a whole, in even steps, and ends together. */
+  const rolled = new Map((lanes ? [] : rollsOf(played, near)).flatMap((roll) => {
+    const end = Math.max(...roll.notes.map((n) => n.start + n.length));
+    return roll.notes.map((n, i) => [n, { start: placed(roll.notes[0]!.start) + i * roll.step, end }] as const);
+  }));
+  const begin = (n: Note) => (stays.has(n) ? n.start : rolled.get(n)?.start ?? placed(n.start));
   for (let before = -1; before < stays.size;) {
     before = stays.size;
     const last = new Map<number, Note>();
@@ -445,9 +510,21 @@ export function tidy(notes: Note[], near: number): { notes: Note[]; moved: numbe
     }
   }
   const last = new Map<number, Note>();
+  const loose = lanes ? 0 : Math.min(near, 40);
+  const places = new Map<Note, { start: number; end: number }>();
+  const begun = new Map<number, number>();
+  let chord: { start: number; end: number }[] = [];
+  for (const n of played) {
+    const over = rolled.get(n)?.end ?? n.start + n.length;
+    const own = { start: begin(n), end: close(over, near) ?? over };
+    if (chord[0] && own.start - chord[0].start > loose) chord = [];
+    const with_ = rolled.has(n) ? undefined : chord.find(({ start, end }) => Math.abs(start - own.start) <= loose && Math.abs(end - own.end) <= loose && start > (begun.get(n.pitch) ?? -1));
+    if (!with_ && !rolled.has(n)) chord.push(own);
+    places.set(n, with_ ?? own);
+    begun.set(n.pitch, own.start);
+  }
   const all = played.map((n) => {
-    const start = begin(n);
-    const end = close(n.start + n.length, near) ?? n.start + n.length;
+    const { start, end } = places.get(n)!;
     const now = { ...n, start, length: Math.max(1, (end > start ? end : n.start + n.length) - start) };
     if (now.start !== n.start || now.length !== n.length) moved++;
     off = Math.max(off, Math.abs(now.start - n.start), Math.abs(now.start + now.length - n.start - n.length));

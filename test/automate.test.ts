@@ -249,7 +249,7 @@ test('a fade-in before a fade-out, when nobody can tell where the song ends', as
 
 test('too many corners for one call', async () => {
   const { line, drawn, hangUp } = await studio();
-  assert.match(await line({ curve: '1-16 | -12 ~ 0 _ |' }), /^This line has 65 corners, and each takes about four seconds\. 48 are the most in one call: write fewer bars at a time\. Nothing was drawn\./);
+  assert.match(await line({ curve: '1-16 | -12 ~ 0 _ |' }), /^This line has 65 corners, and each takes about four seconds\. 50 are the most in one call: write fewer bars at a time\. Nothing was drawn\./);
   assert.deepEqual(drawn(2), []);
   await hangUp();
 });

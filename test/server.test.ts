@@ -106,6 +106,24 @@ test('a look between edits: not during one, and none starts before it is over', 
   assert.deepEqual(log, ['slow starts', 'session', 'slow ends', 'look', 'session', 'look ends', 'louder']);
 });
 
+test('a tool that is made of others runs them within its own turn, on the terms that hold for everybody', async () => {
+  const { log, tools } = desk();
+  const { server, call } = await connect('mcp', ...tools);
+  const left = new AbortController();
+  server.add({ name: 'medley', description: 'Several.', effect: 'edits', run: async () => {
+    log.push('medley');
+    await server.within('louder', { db: 1 }, left.signal);
+    await assert.rejects(server.within('louder', { db: 'much' }, left.signal), /Nothing was done\.$/);
+    await assert.rejects(server.within('softer', {}, left.signal), /^Error: There is no softer here\. Nothing was done\.$/);
+    left.abort();
+    await assert.rejects(server.within('louder', { db: 1 }, left.signal), /^Error: Cancelled\. Nothing was done\.$/);
+    log.push('medley ends');
+    return 'Sung.';
+  } });
+  await Promise.all([call('medley'), call('louder', { db: 2 })]);
+  assert.deepEqual(log, ['medley', 'louder', 'medley ends', 'louder']);
+});
+
 test('logic_find looks nothing up while an edit runs or waits', async () => {
   const { finish, tools } = desk();
   const { server, call } = await connect('mcp', ...tools);

@@ -44,6 +44,7 @@ export const CHECKED = [
   'logic_do',
   'logic_plugin',
   'logic_read_part',
+  'logic_open_patina_song',
   // For Patina's own songs, so nothing about Logic changes.
   'patina_sounds',
   'patina_render',

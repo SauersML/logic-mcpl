@@ -903,6 +903,10 @@ class Song(unittest.TestCase):
             {"name": "", "start": "9 bars", "end": "11 bars", "track": 3},
         ])
 
+    def test_which_regions_are_selected(self):
+        self.window(area(("Bass", [{**region("one"), "AXSelected": True}, {**region("two"), "AXSelected": False}, region("three")])))
+        self.assertEqual([found.get("selected") for found in self.windows.regions(HOME)], [True, False, None])
+
     def test_the_regions_of_one_track(self):
         self.window(area(("Bass", [region("one")]), ("Keys", []), ("Bass", [region("two"), region("three")])))
         names = lambda number: [found["name"] for found in self.windows.regions(HOME, number)]
