@@ -76,8 +76,9 @@ export interface UiWire {
   /**
    * Asks macOS to open a file with Logic, as a double click in Finder would,
    * on the same terms as menu(): it rejects with nothing done if what is in
-   * front is not what the caller saw. What Logic makes of the file is only to
-   * be seen in its windows. Missing where this can't be done yet.
+   * front is not what the caller saw. Logic stays behind other programs if it
+   * is there. What it makes of the file is only to be seen in its windows.
+   * Missing where this can't be done yet.
    */
   open?(path: string, seen: Front): Promise<'pressed' | 'unknown'>;
 }
