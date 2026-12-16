@@ -136,7 +136,7 @@ test('if Logic shows the new region otherwise, it goes again, and the old one st
     const note = list?.region === 'Piano 2' ? list.rows.findIndex(({ kind }) => kind === 'Note') : -1;
     return list && { ...list, rows: list.rows.map((row, i) => (i === note ? { ...row, value: 1 } : row)) };
   };
-  assert.match(await swap(THIRD, '3'), /^Logic shows the new region otherwise than it was written: 1 of 13 notes aren't there as they were written, .*\. The new region is out again, and "Piano" is still there; we haven't touched it\.$/);
+  assert.match(await swap(THIRD, '3'), /^Logic shows the new region otherwise than it was written: 1 of 13 notes aren't there as they were written, .*\. The new region is out again\. The old region "Piano" is still there; we haven't touched it\.$/);
   assert.deepEqual([lie(), sounds()], [['Piano: 1 bar to 5 bars'], before]);
   await hangUp();
 });
@@ -149,9 +149,52 @@ test('what somebody changes in the old region meanwhile is never lost', async ()
     if (path.at(-1) === 'Paste') mine.pitch = 48;
     return menu(path, seen);
   };
-  assert.equal(await swap(THIRD, '3'), 'Somebody has changed "Piano" meanwhile. The new region is out again, and "Piano" is still there; we haven\'t touched it.');
+  assert.equal(await swap(THIRD, '3'), 'Somebody has changed "Piano" meanwhile. The new region is out again. The old region "Piano" is still there; we haven\'t touched it.');
   assert.deepEqual([lie(), pitches(1), pitches(3)], [['Piano: 1 bar to 5 bars'], [48, 64, 67, 64], [67, 71, 74, 71]]);
   await hangUp();
+});
+
+test('nobody hears that the old region is still there unless it is', async () => {
+  type Song = Awaited<ReturnType<typeof studio>>;
+  const old = ({ logic }: Song) => logic.scores.find(({ name }) => name === 'Piano')!;
+  const takeAway = (song: Song) => {
+    const { on, laid = [] } = old(song), { logic } = song;
+    Object.assign(on, { notes: on.notes.filter((one) => !laid.includes(one)), controls: on.controls.filter((one) => !laid.includes(one)) });
+    logic.scores = logic.scores.filter((one) => one !== old(song));
+  };
+  /** In the moment when the new region is there. */
+  const onPaste = (does: (song: Song) => void) => (song: Song) => {
+    const ui = song.logic.wires.ui!, { menu } = ui;
+    ui.menu = async (path, seen) => {
+      const pressed = await menu(path, seen);
+      if (path.at(-1) === 'Paste') song.logic.clock.after(200, () => does(song));
+      return pressed;
+    };
+  };
+  const CHANGED = 'The old region "Piano" isn\'t as it was any more: it is different now, or gone\\. Edit > Undo in Logic brings it back, step by step\\.$';
+  const cases: [what: string, prepare: (song: Song) => void, says: RegExp, lies: string[] | undefined][] = [
+    ['Logic shortens it', onPaste((song) => { old(song).bars = 2; }), new RegExp(`^Logic has changed what was there before: "Piano", bars 1-4\\. .* ${CHANGED}`), ['Piano 2: 1 bar to 5 bars', 'Piano: 1 bar to 3 bars']],
+    ['Logic takes it away', onPaste(takeAway), new RegExp(`^Logic has changed what was there before: "Piano", bars 1-4\\. .* ${CHANGED}`), ['Piano 2: 1 bar to 5 bars']],
+    ['nobody can see it', onPaste(({ logic }) => { logic.wires.ui!.regions = async () => { throw new Error('The tracks can\'t be seen'); }; }), /It isn't clear where the notes are\. .* It can't be seen whether the old region "Piano" is still as it was\.$/, undefined],
+    ['somebody deletes it while the new one is read', (song) => {
+      const ui = song.logic.wires.ui!, { events } = ui;
+      ui.events = async (seen) => {
+        const list = await events!(seen);
+        if (list?.region === 'Piano 2' && old(song)) takeAway(song);
+        return list;
+      };
+    }, new RegExp(`\\. The new region is out again\\. ${CHANGED}`), []],
+  ];
+  for (const [what, prepare, says, lies] of cases) {
+    const song = await studio();
+    await song.write(PART);
+    prepare(song);
+    const said = await song.swap(THIRD, '3');
+    assert.match(said, says, what);
+    assert.doesNotMatch(said, /we haven't touched it/, what);
+    if (lies) assert.deepEqual(song.lie().sort(), lies, what);
+    await song.hangUp();
+  }
 });
 
 test('an old region that doesn\'t go is never tried a second time, and the answer says that both sound', async () => {

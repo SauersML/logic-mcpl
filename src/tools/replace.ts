@@ -16,6 +16,7 @@ import type { Taking } from '../take-out.js';
 import { findTrack, quoted } from '../view.js';
 import { eventsIn, isPlaceholder, unlike, weave } from '../weave.js';
 import type { Region, UiWire } from '../wires.js';
+import { sameProject } from './add-track.js';
 import { barsOf, canPlace, listed as listOf, notYet, placeRegion, reasonOf } from './place-part.js';
 import type { Placing } from './place-part.js';
 import { rangeOf } from './read-part.js';
@@ -87,15 +88,28 @@ export async function replaceBars({ part: text, bars: asked, number, name, their
     }
     const lanes = fresh.messages.map(laneOf);
     const kept = listed.track.messages.filter((one) => one.at >= start && one.at < end && !isPlaceholder(one) && !isSetting(one) && !lanes.includes(laneOf(one)));
-    return { front, old, listed, woven, time, bar, mine, where: barsOf({ from, bars }), from, kept: [...new Set(kept.map(whatOf))] };
+    return { front, all, old, listed, woven, time, bar, mine, where: barsOf({ from, bars }), from, kept: [...new Set(kept.map(whatOf))] };
   };
   const plan = await prepare().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was changed.`); });
   if ('same' in plan) return plan.same!;
-  const { front, old, listed, woven, time, bar, mine, where, from, kept } = plan;
+  const { front, all, old, listed, woven, time, bar, mine, where, from, kept } = plan;
   const was = quoted(old.name, 60);
 
-  const { region: laid, track, under, song } = await placeRegion(woven, { number, name, onTop: true }, placing, cancelled).catch((error: Error) => {
-    throw new Error(/ Nothing (was done|has changed in the song)\.$/.test(error.message) ? error.message : `${error.message} The old region ${was} is still there; we haven't touched it.`);
+  /** After a failure: what has become of the old region. Not only a person can have changed it. In some Drag modes Logic itself cuts off what a later region covers [manual]; whether Paste does that, nobody has seen. */
+  const oldNow = async (): Promise<string> => {
+    const alike = (regions: Region[]) => regions.filter((one) => sameRegion({ ...one, track: old.track }, old)).length; // its track may have another number for the moment
+    try {
+      const now = await ui.front();
+      if (!sameProject(now, front)) throw new Error('Another project is in front now');
+      return alike(await ui.regions(now)) >= alike(all) ? `The old region ${was} is still there; we haven't touched it.`
+        : `The old region ${was} isn't as it was any more: it is different now, or gone. Edit > Undo in Logic brings it back, step by step.`;
+    } catch {
+      return `It can't be seen whether the old region ${was} is still as it was.`;
+    }
+  };
+
+  const { region: laid, track, under, song } = await placeRegion(woven, { number, name, onTop: true }, placing, cancelled).catch(async (error: Error) => {
+    throw new Error(/ Nothing (was done|has changed in the song)\.$/.test(error.message) ? error.message : `${error.message} ${await oldNow()}`);
   });
   const is = quoted(laid.name, 60);
 
@@ -115,9 +129,9 @@ export async function replaceBars({ part: text, bars: asked, number, name, their
     // The new one is ours and a few seconds old. Without it the song is as it was.
     const out = await takeOut(laid, { ui, clock }, front, busy, toTheEnd).then(() => {
       tracks?.tookOut(number, laid);
-      return `The new region is out again, and ${was} is still there; we haven't touched it.`;
-    }, (failed: Error) => `The new region ${is} should go again, and that didn't work: ${failed.message} ${was} is still there, and as long as both are, both sound.`);
-    throw new Error(`${reasonOf(error)}. ${out}`);
+      return 'The new region is out again.';
+    }, (failed: Error) => `The new region ${is} should go again, and that didn't work: ${failed.message} As long as both are there, both sound.`);
+    throw new Error(`${reasonOf(error)}. ${out} ${await oldNow()}`);
   }
 
   await takeOut(old, { ui, clock }, front, busy, toTheEnd).catch((error: Error) => {
