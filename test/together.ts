@@ -30,7 +30,7 @@ export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { t
     /** What was pushed since the last time this was asked. */
     heard: () => events.splice(0).map(({ tags, payload }) => [tags, payload.content.map((block) => 'text' in block && block.text).join()]),
     ask: async (name: string, args: object = {}): Promise<string> => {
-      const { content } = await logic.clock.finish(host.sendRequest('tools/call', { name, arguments: args })) as { content: { text: string }[] };
+      const { content } = await logic.clock.finish(host.sendRequest('tools/call', { name, arguments: args }), 600_000) as { content: { text: string }[] };
       return content[0]!.text;
     },
   };

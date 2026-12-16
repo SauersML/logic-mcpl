@@ -87,8 +87,10 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const moved = list.tracks.at(-1)!.number > track.number ? ' Every track below it has moved down by one.' : '';
   const { position } = desk.transport;
   const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now.`;
-  return `Played ${count}, ${range}, into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${still}${playhead} `
+  const answer = `Played ${count}, ${range}, into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${playhead} `
     + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us.";
+  if (still) throw new Error(`${still.trim()} ${answer}`); // the notes are there, but it isn't plainly done
+  return answer;
 }
 
 /** Ends our take, and only ours. Returns what to say if Logic may be recording all the same. */

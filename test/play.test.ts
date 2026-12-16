@@ -90,8 +90,8 @@ test('in another division than sixteenths it refuses before the first note, and 
       const { result, notes } = await record(`time ${time}\n1-2 | C3 |`, { division, tempo, beatsPerBar: Number(time[0]) });
       const what = `1/${division}, ${time} at ${tempo} bpm`;
       // At some tempos two divisions look the same for a beat. 1/16 is never one of them.
-      const [, named] = /^Error: Logic's time display counts in (.*), and we can only follow 1\/16\. The division is set in Logic's LCD/.exec(String(result)) ?? [];
-      assert.ok(named?.split(' or ').includes(`1/${division}`), `${what}: ${result}`);
+      const [, named = ''] = /^Error: Logic's time display counts in (.*), and we can only follow 1\/16\. The division is set in Logic's LCD/.exec(String(result)) ?? [];
+      assert.ok(named.split(' or ').includes(`1/${division}`), `${what}: ${result}`);
       assert.doesNotMatch(named, /1\/16\b/, what);
       assert.equal(notes.length, 0, what);
     }

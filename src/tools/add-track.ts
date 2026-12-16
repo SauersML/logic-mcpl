@@ -105,7 +105,7 @@ export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw): Too
     effect: 'edits',
     run: async (_args, cancelled) => {
       const added = await addTrack(wires, cancelled, saw);
-      if ('unknown' in added) return `Unknown: the menu item was pressed once, but ${added.unknown}. Look at the track list before you try again, or there may be two.`;
+      if ('unknown' in added) throw new Error(`Unknown: the menu item was pressed once, but ${added.unknown}. Look at the track list before you try again, or there may be two.`);
       const { number, name, selected } = added.track;
       return `Track ${number}${name === undefined ? '' : ` ${quoted(name, 60)}`} is new and empty${selected ? ', and selected' : ''}. Its instrument was not chosen by us. Any track below it has moved down by one.`;
     },

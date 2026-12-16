@@ -160,6 +160,15 @@ test('if the take breaks off, it says so, and nothing keeps running', async () =
   assert.match(String(await dialog.write(BASS)), /^Error: Logic no longer shows that it records\..* Logic may still be recording, and was left alone: Logic hasn't said what the transport is doing\.$/);
 });
 
+test('if every note was played but our take may go on, that is an error and comes first', async () => {
+  const { logic, write, notes } = await setUp();
+  const { surface } = logic.wires;
+  const { send } = surface;
+  surface.send = (message) => { if (logic.state !== 'recording' || message[1] !== 0x5d) send(message); }; // the STOP that ends the take gets lost
+  assert.match(String(await write('1 | C3 D3 E3 F3 |')), /^Error: Logic is recording, and was left alone: it didn't show that it stopped\. Played 4 notes, C3 to F3, into bar 1 of the new track 2 "Inst 2"/);
+  assert.deepEqual([notes(), logic.state], [[0, 4, 0], 'recording']);
+});
+
 test('a tempo change is told, and another division than sixteenths is refused with nothing played', async () => {
   const change = await setUp();
   change.logic.clock.after(12_000, () => change.logic.changeTempo(112));
