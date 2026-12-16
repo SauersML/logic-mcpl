@@ -14,6 +14,7 @@
 import { basename } from 'node:path';
 import { GIVEN } from '../instruments.js';
 import type { Track } from '../logic.js';
+import { STILL } from '../still.js';
 import type { Control, DialogUi, Front, MenuBar, MenuItem, Pane, Peak, Send, Wires } from '../wires.js';
 import { laneOf, SimAutomation, type SimKnob } from './automation.js';
 import { SimBounce } from './bounce.js';
@@ -191,6 +192,9 @@ export class SimLogic {
   /** Logic is in front, and a person has their hand on the mouse. */
   person = false;
 
+  /** macOS doesn't bring its windows for files. As soon as Logic needs one it stands still, until this is false again [measured with the one for a name]. */
+  withoutPanels = false;
+
   /** Whether the inspector shows the strip Stereo Out. With some tracks selected it shows a bus there. */
   outputInSight = true;
   /** Which parts of the window are open. Only one of them at a time [guess]. */
@@ -286,7 +290,10 @@ export class SimLogic {
       set: async () => { throw new Error('There is nothing in it that can be set. Nothing was changed.'); },
       press: (seen, which) => this.answer(seen, which),
     };
-    const dialog = () => (this.dialog ? simple : [this.imports, this.songs].find(({ open }) => open) ?? this.bounce);
+    const dialog = () => {
+      if (this.standsStill) throw new Error('Logic did not say what AXFocusedUIElement is (error -25204)');
+      return this.dialog ? simple : [this.imports, this.songs].find(({ open }) => open) ?? this.bounce;
+    };
     this.wires = {
       surface: {
         send: (message) => this.carry(message, 'logic', () => this.fromSurface(message)),
@@ -404,7 +411,7 @@ export class SimLogic {
           return 'pressed';
         },
         dialog: {
-          controls: () => dialog().controls(), set: (...change) => dialog().set(...change), press: (...press) => dialog().press(...press),
+          controls: async () => dialog().controls(), set: async (...change) => dialog().set(...change), press: async (...press) => dialog().press(...press),
           ...(options.files !== false && { file: (seen, path) => this.imports.file(seen, path), midiFile: (seen, path) => this.imports.file(seen, path), byPath: (seen, path) => this.imports.byPath(seen, path) }),
         },
         more: { menus: async (seen, only) => this.menus(seen, only) },
@@ -909,13 +916,19 @@ export class SimLogic {
 
   // --- Menus: only what the first goal needs, until we have seen the real names ---
 
+  private get standsStill(): boolean {
+    return this.withoutPanels && (this.bounce.open === 'save' || this.songs.open === 'save' || this.imports.open === 'files');
+  }
+
   private look(): Front {
     if (this.gone) throw new Error('Logic is not running.');
+    if (this.standsStill) return { silent: true };
     return this.front.typing ? { typing: true } : { ...this.front, ...this.behind && { background: true } };
   }
 
   private mustBeInFront(seen: Front): void {
     const now = this.look();
+    if (now.silent) throw new Error(`${STILL}. Nothing was pressed.`);
     if (now.typing !== false) throw new Error('Someone is typing in Logic. Nothing was pressed.');
     for (const key of ['project', 'title', 'dialog'] as const) {
       if (now[key] === undefined || now[key] !== seen[key]) throw new Error(`What is in front in Logic is not what was seen before (${key}). Nothing was pressed.`);

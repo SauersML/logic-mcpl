@@ -320,7 +320,10 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     const files = fileWindow(ui, clock, (...what) => ui.dialog.midiFile(...what));
     await ui.menu(LOGIC.import, (await ready(false)).front);
     left = "It isn't clear whether anything has changed in the song";
-    const shown = await files.opened();
+    const shown = await files.opened().catch((error) => { // no file was chosen
+      left = 'Nothing has changed in the song. The window may still come, and then nothing else works in Logic until someone presses Cancel there';
+      throw error;
+    });
     if (!shown) throw new Error("Logic's import window was asked for once, and it can't be seen");
     await files.choose(shown, hand).catch(async (error) => {
       const closed = await files.letGo();

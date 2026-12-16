@@ -6,6 +6,7 @@
 import { placeOf } from './event-list.js';
 import type { Session, Track } from './logic.js';
 import { pitchName } from './notes.js';
+import { STILL } from './still.js';
 import { nameOf, panned, quoted, volumeOf } from './view.js';
 import type { Region, UiWire } from './wires.js';
 
@@ -67,6 +68,7 @@ export async function regionsOn(ui: UiWire | undefined, number?: number): Promis
   if (!ui?.regions) return "regions can't be read here";
   try {
     const front = await ui.front();
+    if (front.silent) return STILL;
     if (front.typing !== false) return front.typing ? 'someone is typing in Logic' : "it can't be seen whether someone is typing in Logic";
     if (front.dialog) return `Logic shows a dialog, ${quoted(front.dialog, 100)}`;
     return await ui.regions(front, number);

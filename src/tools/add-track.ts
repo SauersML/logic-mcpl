@@ -4,6 +4,7 @@ import type { Mixer } from '../mixer.js';
 import type { Did } from '../ours.js';
 import { makeRoom } from '../panes.js';
 import type { Tool } from '../server.js';
+import { STILL } from '../still.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, UiWire, Wires } from '../wires.js';
 import { asName, nameIt } from './name-it.js';
@@ -126,7 +127,8 @@ function newcomer(before: Track[], after: Track[]): Track | string {
 }
 
 /** Why Logic must be left alone at this moment. Not being able to see it is a reason too. */
-export function notNow({ typing, dialog }: Front): string | undefined {
+export function notNow({ typing, dialog, silent }: Front): string | undefined {
+  if (silent) return STILL;
   if (typing) return 'Someone is typing in Logic';
   if (typing === undefined) return "It can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for 10 seconds";
   if (dialog === undefined) return "It can't be seen whether a dialog is open in Logic";

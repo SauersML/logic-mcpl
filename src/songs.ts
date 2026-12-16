@@ -11,6 +11,7 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { notNow, sameProject } from './tools/add-track.js';
 import type { Saw } from './tools/add-track.js';
+import { STILL, standsStill } from './still.js';
 import { songName } from './tracklist.js';
 import { duration, quoted } from './view.js';
 import type { Clock, Control, Front, UiWire } from './wires.js';
@@ -177,9 +178,13 @@ export async function saveSong({ ui, clock, disk, unsaved }: Stage, seen: Front,
   });
   if (done) return { path, before: before.written, written: last, asked: pressed };
   if (asked) throw new Error(`Unknown: ${name} should be saved, and now Logic shows a window: ${quoted(asked, 300)} We pressed nothing in it. The person has to look.`);
+  if (await standsStill(ui)) throw new Error(`Unknown: Save was pressed once for ${name}, and now ${notYet(last > before.written)}`);
   if (nothing && last && last === before.written && !cancelled.aborted) return { path, before: last, asked: pressed };
   throw new Error(`Unknown: Save was pressed once for ${name}, but its file is ${last > before.written ? 'still changing' : `${age()}, as before. Either there was nothing to save, or Logic didn't do it`}. Ask the person to look before you go on.`);
 }
+
+/** What is known of a save if Logic doesn't answer any more. */
+const notYet = (newer: boolean) => `${STILL}. ${newer ? "The song's file is newer than before, but it may not be complete" : "The song's file is as before, so nothing is saved yet"}. Press nothing again before Logic answers; logic_session shows when it does.`;
 
 /**
  * Saves the song and opens it again. Behind other programs File > Save is
@@ -217,6 +222,7 @@ export async function saveByClosing(stage: Stage, seen: Front, cancelled: AbortS
   });
   const once = `Unknown: ${name} was asked to close, and "Save" was pressed once in Logic's question`;
   if (!after && shows) throw new Error(`${once}. Now Logic shows a window: ${quoted(shows, 300)} We pressed nothing in it. The person has to look.`);
+  if (!after && await standsStill(ui)) throw new Error(`${once}, and now ${notYet(last > before.written)} The song may be closed then: logic_open_song opens it.`);
   if (!after) {
     throw new Error(`${once}, but ${last > before.written ? "it can't be seen that all of it is written and the song is closed" : `its file is ${before.written ? `from ${duration(Math.max(0, disk.now() - before.written))} ago, as before` : 'still empty'}`}. `
       + "So it wasn't opened again. Ask the person to look before you go on.");
@@ -241,7 +247,7 @@ async function askToClose({ ui, clock }: Stage, seen: Front, name: string, cance
     asks = await question(ui, front);
     return asks || isGone(front, seen) ? front : undefined;
   });
-  if (!now) throw new Error(`Unknown: ${name} was asked once to close, and it can't be seen that it has. Look with logic_session before you try again.`);
+  if (!now) throw new Error(`Unknown: ${name} was asked once to close, and ${await standsStill(ui) ? `now ${STILL}` : "it can't be seen that it has"}. Look with logic_session before you try again.`);
   return { now, asks };
 }
 
@@ -349,7 +355,7 @@ export async function openFile({ ui, clock, disk }: Stage, path: string, seen: F
   }
   const other = songIn(last);
   if (other) throw new Error(`Unknown: ${quoted(other, 100)} is open now, and that isn't what we opened. We left it alone. Ask the person.`);
-  throw new Error(`Unknown: Logic was asked once to open ${quoted(path, 300)}, and nothing has come. It still may. Look with logic_session before you try again.`);
+  throw new Error(`Unknown: Logic was asked once to open ${quoted(path, 300)}, and ${await standsStill(ui) ? `now ${STILL}. The song may still come` : 'nothing has come. It still may'}. Look with logic_session before you try again.`);
 }
 
 /** The tracks of a song that has just been opened, once Logic shows them all. Undefined if that takes too long. */

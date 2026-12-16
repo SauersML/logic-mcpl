@@ -164,6 +164,8 @@ test('while someone types, or a dialog is open, or a take runs, the old list sta
   const { front } = ui;
   ui.front = async () => ({});
   assert.equal(await list.read(), "It can't be seen whether someone is typing in Logic, so the list of tracks hasn't been read yet.");
+  ui.front = async () => ({ silent: true });
+  assert.equal(await list.read(), "Logic doesn't answer: it is busy, or it waits for a window of macOS, so the list of tracks hasn't been read yet.");
   ui.front = front;
   logic.front.typing = false;
   await list.read();

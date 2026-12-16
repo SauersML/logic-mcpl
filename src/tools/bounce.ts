@@ -7,6 +7,7 @@ import type { NewsStand } from '../news.js';
 import { AS_BEFORE, openPane } from '../panes.js';
 import type { Lent } from '../panes.js';
 import type { Tool } from '../server.js';
+import { StandsStill, lookFor, macOsOwes } from '../still.js';
 import { quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
@@ -81,7 +82,8 @@ const LOGIC = {
 
 /** Something in a window of ours isn't as it has to be, so it isn't confirmed. `next` is what lets another call go through. */
 class YourTurn extends Error {
-  constructor(message: string, readonly next?: string) {
+  /** `still`: Logic doesn't answer, so nobody can do anything in it now. */
+  constructor(message: string, readonly next?: string, readonly still = false) {
     super(message);
   }
 }
@@ -89,10 +91,10 @@ class YourTurn extends Error {
 /** The bars that have to be in the file, whether Logic may play the song aloud for it, whether only the soloed tracks are wanted, and whether nothing may be cut off over 0 dB. */
 type How = { firstBar?: number; lastBar?: number; aloud?: boolean; soloed?: boolean; float?: boolean };
 
-type Pressing = { dialog: DialogUi; clock: Clock; cancelled: AbortSignal };
+type Pressing = { ui: UiWire; dialog: DialogUi; clock: Clock; cancelled: AbortSignal };
 
 /** For every tool that works a window which its own press has opened. */
-export { YourTurn, change, confirm, one, opened, reasonOf, said };
+export { YourTurn, change, confirm, nameWindow, one, reasonOf, said };
 
 /**
  * Goes through Logic's two bounce windows, up to and with the last press.
@@ -140,7 +142,7 @@ async function press(goal: Target, { firstBar = 1, lastBar, aloud = false, float
 
   if (modeOf(seen) !== mode) throw new YourTurn(`"Mode:" was ${said(mode)}, and now it shows ${said(modeOf(seen))}`);
   await confirm(on, seen, one(seen, LOGIC.ok), '"OK" in the Bounce window');
-  seen = await opened(on, (list) => one(list, LOGIC.nameField) !== undefined, 'the window for the name');
+  seen = await nameWindow(on);
 
   // It may open in another folder [measured].
   const folder = basename(goal.folder);
@@ -162,21 +164,24 @@ async function press(goal: Target, { firstBar = 1, lastBar, aloud = false, float
 }
 
 /** Waits for a window that our press has opened, and reads it. */
-async function opened({ dialog, clock, cancelled }: Pressing, isIt: (list: Control[]) => boolean, called: string): Promise<Control[]> {
+async function opened(on: Pressing, isIt: (list: Control[]) => boolean, called: string, still = `${called} doesn't come`): Promise<Control[]> {
   let why = "it didn't come";
-  for (const wait of LOOKS) {
-    await pause(clock, wait);
-    if (cancelled.aborted) break;
+  const found = await lookFor(on, LOOKS, still, async () => {
     try {
-      const list = await dialog.controls();
+      const list = await on.dialog.controls();
       if (list && isIt(list)) return list;
       why = list ? 'another one is in front' : "it didn't come";
     } catch (error) {
       why = reasonOf(error);
     }
-  }
-  throw new YourTurn(cancelled.aborted ? 'the call was cancelled' : `${called} can't be seen: ${why}`);
+    return undefined;
+  }).catch((error) => { throw error instanceof StandsStill ? new YourTurn(error.message, undefined, true) : error; });
+  if (found) return found;
+  throw new YourTurn(on.cancelled.aborted ? 'the call was cancelled' : `${called} can't be seen: ${why}`);
 }
+
+/** The window for a file's name comes from macOS, and Logic stands still until it is there. */
+const nameWindow = (on: Pressing) => opened(on, isName, 'the window for the name', macOsOwes('save window'));
 
 /** Changes one thing once, and reads the window again. */
 async function change(
@@ -349,8 +354,13 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     }) : [];
     const notes = [about, made, how.soloed && `Only what is soloed is in the file${alone.length ? `: ${alone.join(', ')}` : ''}. The solo is still on. Once the file is there, end it with logic_set_track.`].filter(Boolean) as string[];
     try {
-      notes.push(...await press(goal, how, { dialog, clock, cancelled }, disk));
+      notes.push(...await press(goal, how, { ui, dialog, clock, cancelled }, disk));
     } catch (error) { // whatever it was, "Bounce" wasn't pressed
+      if (error instanceof YourTurn && error.still) {
+        mayBeOpen = true;
+        throw new Error([`${error.message}. Nothing was bounced, and nothing more was pressed. The window may still come, and then nothing else works in Logic. `
+          + 'Wait until logic_session can read the tracks again or tells of an open dialog. Then send the call again: that closes the window first.', made, await giveBack()].filter(Boolean).join(' '));
+      }
       const state = await putAway(ui, { dialog, clock }, isName);
       mayBeOpen = state !== 'closed';
       const next = error instanceof YourTurn && error.next || 'Send the call again when nobody else is working in Logic';

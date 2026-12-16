@@ -16,7 +16,7 @@ import type { TimeLine } from '../timeline.js';
 import { quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, Region, UiWire } from '../wires.js';
 import type { Saw } from './add-track.js';
-import { YourTurn, change, confirm, one, opened, reasonOf, said } from './bounce.js';
+import { YourTurn, change, confirm, nameWindow, one, reasonOf, said } from './bounce.js';
 
 /** Guess. How long Logic may take to write a new song, or to close a window of ours. */
 const WRITES_MS = 10_000;
@@ -89,9 +89,9 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
 
   /** From File > Save As… to its last press. */
   const save = async (name: string, seen: Front, cancelled: AbortSignal): Promise<void> => {
-    const on = { dialog, clock, cancelled };
+    const on = { ui, dialog, clock, cancelled };
     await ui.menu(LOGIC.saveAs, seen).catch((error) => { throw new YourTurn(reasonOf(error)); });
-    let list = await opened(on, (controls) => one(controls, LOGIC.nameField) !== undefined, 'the window for the name');
+    let list = await nameWindow(on);
     const home = basename(folder);
     const shows = (like: Partial<Control>) => list[one(list, like) ?? -1]?.value;
     const where = one(list, LOGIC.where);

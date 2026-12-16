@@ -189,6 +189,28 @@ test('if Logic is still bouncing, the Mixer that was opened for it stays, and th
   await hangUp();
 });
 
+test('if macOS doesn\'t show its save window, that is said, nothing is pressed again, and the next call puts away what comes late', async () => {
+  const { ask, hangUp, logic, bounce } = await studio();
+  const press = bounce.press.bind(bounce), pressed: (string | undefined)[] = [];
+  bounce.press = async (seen, which) => { pressed.push(seen[which]!.name); return press(seen, which); };
+  const light = () => ask('logic_bounce', { name: 'Porch Light', lastBar: 34 });
+  logic.withoutPanels = true;
+  assert.match(await light(), /^macOS doesn't show its save window, and Logic waits for it: Logic hasn't answered for 4\d s\. Nothing was bounced, and nothing more was pressed\. The window may still come, .* that closes the window first\.$/);
+  assert.match(await ask('logic_session'), /Logic doesn't answer: it is busy, or it waits for a window of macOS, so the list of tracks /);
+  assert.equal(await light(), "Logic doesn't answer: it is busy, or it waits for a window of macOS. Nothing was done.");
+  assert.deepEqual([pressed, bounce.made.length], [['OK'], 0]);
+
+  logic.withoutPanels = false;
+  assert.match(await light(), /^Bounced to /);
+  assert.deepEqual([pressed, bounce.made.length], [['OK', 'Cancel', 'OK', 'Bounce'], 1]);
+
+  // One that comes while we still wait is as good as any.
+  logic.withoutPanels = true;
+  logic.clock.after(15_000, () => { logic.withoutPanels = false; });
+  assert.match(await ask('logic_bounce', { name: 'Porch Light 2', lastBar: 34 }), /^Bounced to /);
+  await hangUp();
+});
+
 test('a window that is not ours is never put away', async () => {
   const { ask, hangUp, logic, bounce } = await studio();
   bounce.start = () => { logic.front.dialog = 'Save the changes?'; };

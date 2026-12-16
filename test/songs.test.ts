@@ -58,6 +58,22 @@ test('a file that stays as it was: there was nothing to save only if the SAVE li
   assert.equal((await save()).written, songs.files.get(NIGHT_BUS)!.written, 'a file that is new counts, whatever the light says');
 });
 
+test('if Logic answers nothing after the press, nothing is called saved, and nothing is pressed again', async () => {
+  const silent = async (): Promise<Front> => ({ silent: true });
+  const { logic: { wires: { ui } }, songs, save } = await studio(true, [false]);
+  let presses = 0;
+  Object.assign(ui!, { menu: async () => { presses++; ui!.front = silent; return 'unknown'; } });
+  await assert.rejects(save(), /^Error: Unknown: Save was pressed once for "Night Bus", and now Logic doesn't answer: it is busy, or it waits for a window of macOS\. The song's file is as before, so nothing is saved yet\. Press nothing again before Logic answers; logic_session shows when it does\.$/);
+  assert.deepEqual([presses, songs.files.get(NIGHT_BUS)!.written], [1, 0]);
+
+  const other = await studio();
+  other.songs.edited = true;
+  const there = other.logic.wires.ui!;
+  there.dialog!.press = async () => { presses++; there.front = silent; return 'unknown'; };
+  await assert.rejects(other.saveBehind(), /^Error: Unknown: .* "Save" was pressed once in Logic's question, and now Logic doesn't answer: .* nothing is saved yet\. .* The song may be closed then: logic_open_song opens it\.$/);
+  assert.equal(presses, 2);
+});
+
 test('a song without a name of its own is not saved, though it has a file', async () => {
   const { logic, songs, save } = await studio();
   songs.put('/Music/Logic/Untitled.logicx', { song: SONG });

@@ -1,4 +1,5 @@
 import { basename, dirname } from 'node:path';
+import { lookFor, macOsOwes } from '../still.js';
 import { quoted } from '../view.js';
 import type { Clock, Control, DialogUi, UiWire } from '../wires.js';
 import { one } from './bounce.js';
@@ -29,15 +30,8 @@ export function fileWindow(ui: UiWire & { dialog: DialogUi }, clock: Clock, brin
   };
 
   return {
-    /** Waits for it to open. */
-    async opened(): Promise<Control[] | undefined> {
-      for (const wait of OPENS_MS) {
-        await pause(wait);
-        const list = await look();
-        if (list) return list;
-      }
-      return undefined;
-    },
+    /** Waits for it to open. Rejects if Logic stands still instead. */
+    opened: () => lookFor({ ui, clock }, OPENS_MS, macOsOwes('window for choosing a file'), look),
 
     /**
      * Goes to the file's folder if the window shows another, and brings the file in. Rejects with nothing brought in.

@@ -21,6 +21,8 @@ export interface MidiWire {
 export interface Front {
   /** Someone is typing in a text field. Then nothing else has been read, and nothing may be pressed. */
   typing?: boolean;
+  /** True if Logic answers nothing at all. Then nothing else has been read. */
+  silent?: boolean;
   /** The front project's file; null if it was never saved. */
   project?: string | null;
   /**

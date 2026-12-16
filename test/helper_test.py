@@ -373,6 +373,13 @@ class Looking(unittest.TestCase):
         self.mac.quiet = 0
         self.assertEqual(self.windows.front(), {})
 
+    def test_a_logic_that_stands_still_says_nothing_at_all(self):
+        self.mac.logic.update(AXFocusedUIElement=Unread("no", -25204), AXWindows=Unread("no", -25204))  # it waits for a window of macOS
+        self.assertEqual(self.windows.front(), {"silent": True})
+        self.refused("Logic doesn't answer: it is busy, or it waits for a window of macOS")
+        self.mac.logic["AXWindows"] = Unread("no", -25200)  # an answer, though not a good one
+        self.assertEqual(self.windows.front(), {})
+
     def test_behind_another_program_nobody_types_in_logic(self):
         self.mac.logic.update(AXFocusedUIElement=None, AXFrontmost=False)
         self.assertEqual(self.windows.front(), {**HOME, "background": True})

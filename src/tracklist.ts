@@ -6,6 +6,7 @@
 import type { Track, Transport } from './logic.js';
 import type { Did, OurTracks } from './ours.js';
 import type { State } from './state.js';
+import { STILL } from './still.js';
 import { oddRows } from './tools/add-track.js';
 import { duration, quoted } from './view.js';
 import type { Clock, Front, UiWire } from './wires.js';
@@ -69,6 +70,7 @@ export class TrackList {
     try {
       const front = await this.ui.front();
       if (front.typing) return this.old('Someone is typing in Logic');
+      if (front.silent) return this.old(STILL);
       if (front.typing === undefined) return this.old("It can't be seen whether someone is typing in Logic");
       if (front.dialog) return this.old(`Logic shows a dialog, ${quoted(front.dialog, 200)}`);
       const list = await this.ui.tracks(front);

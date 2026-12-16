@@ -50,6 +50,7 @@ AREA, REGION = "Tracks contents", re.compile(r"Region starts at (.+?)\s+and ends
 NOT_PRESSED = (-25201, -25211)
 # "It went wrong", without a reason. Logic 13.0.1 says so about its keyboard after a region was cut, until somebody clicks [measured].
 FAILED = -25200
+NO_ANSWER = -25204
 # In seconds. Who types, touches a key more often than this [guess].
 QUIET = 10
 # Logic stays behind the program that a person works in, so nothing here ever brings it to the front. Behind another program, Logic 13.0.1
@@ -57,6 +58,7 @@ QUIET = 10
 BEHIND = "while Logic is in the background, and it isn't brought to the front for that"
 # So many seconds after a click or a key it can have been the person who chose the program in front [guess].
 CHOSE = 1.0
+STILL = "Logic doesn't answer: it is busy, or it waits for a window of macOS"
 UNSEEN = f"It can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for {QUIET} seconds"
 
 
@@ -1081,13 +1083,22 @@ class Windows:
         """Whether someone may be typing. Always read this before anything else."""
         try:
             return {"typing": has_keyboard(self.mac, app)[1] in TEXT_FIELDS}
-        except Unread:
-            return {}
+        except Unread as unread:
+            return {"silent": True} if unread.error == NO_ANSWER and self.silent(app) else {}
+
+    def silent(self, app):
+        """Whether Logic doesn't answer the plainest question either. Then it stands still, and everything else would only cost seconds.
+        For a minute and more it did that while macOS didn't bring the window for a file's name [measured]."""
+        try:
+            self.mac.get(app, "AXWindows")
+        except Unread as unread:
+            return unread.error == NO_ANSWER
+        return False
 
     def must_be_in_front(self, pid, seen, behind=False):
         now = self.look(pid)
         if now.get("typing") is not False:
-            raise Refused("Someone is typing in Logic" if now.get("typing") else UNSEEN)
+            raise Refused("Someone is typing in Logic" if now.get("typing") else STILL if now.get("silent") else UNSEEN)
         for key in ("project", "title", "dialog"):
             if key not in now or key not in seen or now[key] != seen[key]:
                 raise Refused(f"What is in front in Logic is not what was seen before ({key})")

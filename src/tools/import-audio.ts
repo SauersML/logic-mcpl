@@ -140,7 +140,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     const seen = await ui.front();
     if (!sameProject(seen, home)) throw new Left(`another project is in front now. ${empty}`);
     await ui.menu(MENU, seen).catch((error) => { throw new Left(`the import window can't be opened: ${reasonOf(error)}. ${empty}`); });
-    const shown = await opened();
+    const shown = await opened().catch((error) => { throw new Left(`${reasonOf(error)}. The window may still come, and then nothing else works in Logic until someone presses Cancel there. ${empty}`); });
     if (!shown) throw new Left(`the import window was asked for once, and it can't be seen. ${empty}`);
     await choose(shown, file).catch(async (error) => {
       const window = await letGo() ? 'The window is closed again' : 'The window may still be open, and then nothing else works in Logic until someone presses Cancel there';

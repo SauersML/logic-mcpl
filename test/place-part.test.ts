@@ -666,6 +666,14 @@ test('a window that stands beside our folder, or far below it, gets there by the
   }
 });
 
+test('if macOS doesn\'t show its window for files, that is said, and nothing has changed', async () => {
+  const { write, hangUp, logic, names, scores } = await studio();
+  logic.withoutPanels = true;
+  assert.match(await write(), /^macOS doesn't show its window for choosing a file, and Logic waits for it: Logic hasn't answered for 4\d s\. Nothing has changed in the song\. The window may still come, /);
+  assert.deepEqual([names().length, scores().length], [3, 1]);
+  await hangUp();
+});
+
 test('a window that stands elsewhere is closed again, and the song is as it was', async () => {
   const { write, hangUp, logic, names, scores } = await studio(undefined, (logic) => { logic.imports.folder = '/Users/someone/Desktop'; });
   assert.equal(await write(), 'The file can\'t be chosen in Logic\'s import window: The window doesn\'t show the folder "logic-mcpl parts". The window is closed again. Nothing has changed in the song.');

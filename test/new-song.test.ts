@@ -165,6 +165,7 @@ test('if Logic comes to the front by itself and stays there, the answer says so'
 test('a song that is there but not as it should be is never called made', async () => {
   const cases: [string, (all: Awaited<ReturnType<typeof studio>>) => void, RegExp, string[]][] = [
     ['the folder is not to be had', ({ songs }) => { songs.folders = ['Bounces']; }, /^Only in part: the new song is open in Logic, at 140 bpm in 4\/4, but it isn't saved: .*"Logic".*\. The person can save it with File > Save As…, as "Goes Hard" in "\/Music\/Logic"\. Don't make it again\.$/, ['Cancel']],
+    ['macOS doesn\'t show its save window', ({ logic }) => { logic.withoutPanels = true; }, /^Only in part: the new song is open in Logic, at 140 bpm in 4\/4, but it isn't saved: macOS doesn't show its save window, and Logic waits for it: Logic hasn't answered for 4\d s\. A window may still be open there, .*Don't make it again\.$/, []],
     ['the folder stays', ({ songs }) => { songs.stubborn = 'where popup'; }, /isn't saved: it would go to "Bounces", and not to "\/Music\/Logic"\. The person can/, ['Cancel']],
     ['the name stays', ({ songs }) => { songs.stubborn = 'saveAsNameTextField'; }, /isn't saved: the name should be "Goes Hard", but it shows "Untitled\.logicx"\. The person can/, ['Cancel']],
     ['someone else took the name', ({ logic, songs }) => { logic.clock.after(4500, () => songs.put(PATH, { song: OLD })); }, /isn't saved: by now there is something called "Goes Hard"\./, ['Cancel']],

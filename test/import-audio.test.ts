@@ -287,6 +287,11 @@ test('a question of Logic\'s is left to the person, and a region of the wrong le
   assert.equal(other.imports.open, 'question', 'a window that we don\'t know is not touched');
   await other.hangUp();
 
+  const stuck = await studio();
+  stuck.logic.withoutPanels = true;
+  assert.match(await stuck.add(), /^Stopped at "1 Drums": macOS doesn't show its window for choosing a file, and Logic waits for it: Logic hasn't answered for 4\d s\. The window may still come, .* Track 3 is new and empty\. /);
+  await stuck.hangUp();
+
   const waltz = await studio();
   waltz.imports.bars = 93;
   assert.match(await waltz.add({ files: paths(['2 Sub']) }), /^Added the file: .*\n- "2 Sub" ends at "94 bars" instead of 71\. If the song isn't in 4\/4, or its tempo changes, that may be right; otherwise Logic has stretched it\./);
