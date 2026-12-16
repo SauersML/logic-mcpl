@@ -158,7 +158,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       // It worked by hand with eight stems. Until logic_import_audio itself has been tried in the real Logic, it is only offered with --pretend.
       ...(untried.has('import') && { file: pick }),
       // logic_write_part, onto a track that is there. By hand it worked with eight notes [measured].
-      ...(untried.has('notes') && { midi: pick }),
+      ...(untried.has('notes') && { midiFile: pick }),
     },
     // logic_do.
     ...(untried.has('do') && { more: { menus: (seen: Front, only?: string[]) => ask<MenuBar>({ do: 'menus', seen, only }) } }),

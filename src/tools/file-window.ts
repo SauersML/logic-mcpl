@@ -14,9 +14,9 @@ const OPENS_MS = [500, 1000, 2000];
 /** Guess. How long the window needs to show another folder, or to go. */
 const SETTLE_MS = 500;
 
-export type FilesUi<K extends 'file' | 'midi'> = UiWire & { dialog: DialogUi & Required<Pick<DialogUi, K>> };
+export type FilesUi<K extends 'file' | 'midiFile'> = UiWire & { dialog: DialogUi & Required<Pick<DialogUi, K>> };
 
-/** Logic's window for bringing in one file, after our own press has opened it. `bring`: dialog.file for audio, dialog.midi for notes. */
+/** Logic's window for bringing in one file, after our own press has opened it. `bring`: dialog.file for audio, dialog.midiFile for notes. */
 export function fileWindow(ui: UiWire & { dialog: DialogUi }, clock: Clock, bring: NonNullable<DialogUi['file']>) {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
 

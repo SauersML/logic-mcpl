@@ -324,7 +324,7 @@ export interface DialogUi {
    */
   file?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
   /** The same for a MIDI file. It stands apart because each of the two is only offered once it has been tried in the real Logic. */
-  midi?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
+  midiFile?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
 }
 
 /** What may stand between us and Logic on this Mac. */

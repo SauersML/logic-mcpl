@@ -33,8 +33,8 @@ const TEMPO = { asks: 'Also import tempo information?', no: { kind: 'Button', na
 const LOOK_EVERY_MS = 400;
 const PATIENCE_MS = 10_000;
 
-type PlaceUi = FilesUi<'midi'> & Required<Pick<UiWire, 'regions' | 'panes'>>;
-export const canPlace = (ui: UiWire | undefined): ui is PlaceUi => ui?.regions !== undefined && ui.panes !== undefined && ui.dialog?.midi !== undefined;
+type PlaceUi = FilesUi<'midiFile'> & Required<Pick<UiWire, 'regions' | 'panes'>>;
+export const canPlace = (ui: UiWire | undefined): ui is PlaceUi => ui?.regions !== undefined && ui.panes !== undefined && ui.dialog?.midiFile !== undefined;
 
 /** Writes a MIDI file under a name that isn't taken yet, and says its whole path. */
 export type Keep = (title: string, bytes: Uint8Array) => Promise<string>;
@@ -203,7 +203,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   let left = 'Nothing has changed in the song';
   try {
     // In. If the playhead or the track can't be had, that shows here, before anything is in the song.
-    const files = fileWindow(ui, clock, (...what) => ui.dialog.midi(...what));
+    const files = fileWindow(ui, clock, (...what) => ui.dialog.midiFile(...what));
     await ui.menu(LOGIC.import, (await ready()).front);
     left = "It isn't clear whether anything has changed in the song";
     const shown = await files.opened();
