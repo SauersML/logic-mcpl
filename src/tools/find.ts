@@ -9,7 +9,7 @@ import type { Hit, Sound } from '../sounds.js';
 
 const NOT_SEEN = "The names come from Logic's own files; whether one can be chosen at this moment, only Logic's menus show.";
 /** Said once for all of them, or whoever asks goes on searching for one that can be called. */
-const NOBODY_PRESSES = 'Nothing was pressed, and no tool here can press a command of Logic yet: if none of our own is named above, ask the person to do it.';
+const NOBODY_PRESSES = 'Nothing was pressed, and no tool here can press a command of Logic yet: if none of our own is named above, tell the person where it is.';
 const NO_MENU = 'Where only a key command is named, we know no menu that has it. The person can look up or set its key in Logic Pro > Key Commands > Edit Assignments.';
 
 /** Commands and sounds are each read once, at the first search in them. The server tells which of our own tools it offers, and whether an edit is under way. */
@@ -34,7 +34,7 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
       + 'It only looks things up: nothing happens in Logic.',
     effect: 'reads',
     args: {
-      area: { enum: AREAS, description: 'All commands of this area, by name only. A command can be in several' },
+      area: { enum: AREAS, description: 'All commands of this area, by name only. A command can be in several. Settings inside plug-ins are in none' },
       for: { type: 'string', minLength: 2, maxLength: 200, description: "A command's name, or nearly. With an area: these come first" },
       among: { enum: ['commands', 'sounds'], description: 'commands if left out' },
       count: { type: 'integer', minimum: 1, maximum: 8, description: 'How many answers to "for", 5 if left out' },
@@ -101,7 +101,11 @@ function nearest(wish: string, found: Found<Findable>[]): string[] {
 function shelf(area: string, all: Command[], aside: Findable[], source: string, end: string[], hits: Found<Findable>[]): string {
   const here = all.filter((command) => areasOf(command).includes(area)), beside = aside.filter(({ name }) => BESIDE[area]?.includes(name));
   const others = here.filter(({ menus }) => !menus.length), menus = new Map<string, Command[]>();
-  for (const command of here) if (command.menus[0]) menus.set(command.menus[0], [...menus.get(command.menus[0]) ?? [], command]);
+  for (const command of here) {
+    // Where the person is anyway, if it is there too, and not in a window that has to be opened first.
+    const menu = command.menus.find((one) => !/^[^:>]+: /.test(one) || one.startsWith('Tracks: ')) ?? command.menus[0];
+    if (menu) menus.set(menu, [...menus.get(menu) ?? [], command]);
+  }
   const first = hits.map(({ thing }) => thing).filter((thing) => here.includes(thing as Command)).slice(0, 3);
   return [
     `${area}: ${here.length} of ${source}.`,
