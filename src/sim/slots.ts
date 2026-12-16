@@ -66,7 +66,7 @@ export class SimSlots implements StripUi {
     RetroSyn: { missing: 0, knobs: [
       { name: 'Oscillator 1 Shape', kind: 'Slider', value: 0, shows: '0 %', low: 0, high: 1, enabled: true }, { name: 'Oscillator 1 Shape', kind: 'Slider', value: 0.4, shows: '40 %', low: 0, high: 1, enabled: true },
       { name: 'Cutoff', under: 'Filter', kind: 'Slider', value: 0.5, shows: '640 Hz', low: 0, high: 1, enabled: true }, { name: 'Filter Type', under: 'Filter', kind: 'PopUpButton', value: 'LP 24dB Lush', shows: 'LP 24dB Lush' },
-      { name: 'Mono', kind: 'CheckBox', value: true }, { name: 'Width', kind: 'Slider', value: 25, low: 0, high: 100 }, { name: 'Bend', kind: 'Slider', enabled: false }] },
+      { name: 'Mono', kind: 'CheckBox', value: true }, { name: 'Filter State', kind: 'RadioButton', value: 'Active', shows: 'Active', choices: ['Bypass', 'Active'] }, { name: 'Width', kind: 'Slider', value: 25, low: 0, high: 100 }, { name: 'Bend', kind: 'Slider', enabled: false }] },
   };
 
   async knobs(seen: Front, { track, holds, effect }: PlugInSlot): Promise<PlugInKnobs> {

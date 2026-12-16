@@ -14,8 +14,8 @@ test('what is on a track', async () => {
 
 test('every knob by name, in the words of Logic', async () => {
   const { ask } = await together('mcp', { tracks: TRACKS });
-  const said = ['"RetroSyn" on track 1 "Lead", 7 knobs.', '"Oscillator 1 Shape (knob 1)": 0 %', '"Oscillator 1 Shape (knob 2)": 40 %', 'Filter:', '"Cutoff": 640 Hz', '"Filter Type": LP 24dB Lush',
-    '"Mono": on', '"Width": at 25 % of its range', '"Bend": Logic doesn\'t say (Slider) (greyed out)'].join('\n');
+  const said = ['"RetroSyn" on track 1 "Lead", 8 knobs.', '"Oscillator 1 Shape (knob 1)": 0 %', '"Oscillator 1 Shape (knob 2)": 40 %', 'Filter:', '"Cutoff": 640 Hz', '"Filter Type": LP 24dB Lush',
+    '"Mono": on', '"Filter State": Active (of Bypass, Active)', '"Width": at 25 % of its range', '"Bend": Logic doesn\'t say (Slider) (greyed out)'].join('\n');
   assert.equal(await ask('logic_plugin', { ...LEAD, plugin: 'instrument' }), said);
   assert.equal(await ask('logic_plugin', { ...LEAD, plugin: 'retrosyn' }), said);
 });
