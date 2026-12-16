@@ -168,6 +168,32 @@ test('bars that are taken stay as they are, unless the agent says on top', async
   await hangUp();
 });
 
+test('on top only with the Drag mode Overlap, and beside other regions with any but Shuffle', async () => {
+  const { write, hangUp, scores, logic } = await studio();
+  const ui = logic.wires.ui!, { drag } = ui, before = scores();
+  const no = (mode: string) => `The Drag mode above the tracks is "${mode}", and then Logic may change other regions by itself. Choose Overlap in the Drag menu above the tracks first. Nothing was done.`;
+  for (const mode of ['No Overlap', 'X-Fade', 'Shuffle L', 'Shuffle R']) {
+    logic.drag = mode;
+    assert.equal(await write({ bar: 4, onTop: true }), no(mode));
+    if (mode.startsWith('Shuffle')) assert.equal(await write(), no(mode));
+  }
+  ui.drag = async () => undefined;
+  assert.match(await write({ bar: 4, onTop: true }), /^It can't be seen which Drag mode is set above the tracks, .* Nothing was done\.$/);
+  assert.deepEqual([scores(), logic.imports.contents.size], [before, 0]);
+
+  assert.match(await write(), /^6 notes, .* bars 5-6: /);
+  ui.drag = drag;
+  assert.match(await write({ track: 3, name: 'Bass' }), /^6 notes, .* on track 3 "Bass", bars 5-6: /, 'with Shuffle, where nothing lies on the track');
+  for (const [mode, bar] of [['No Overlap', 9], ['X-Fade', 13]] as const) {
+    logic.drag = mode;
+    assert.match(await write({ bar }), new RegExp(`^6 notes, .* bars ${bar}-${bar + 1}: `));
+  }
+  delete ui.drag; // as on the Mac for now
+  logic.drag = 'Overlap';
+  assert.match(await write({ bar: 4, onTop: true }), /^6 notes, .* They lie on top of /);
+  await hangUp();
+});
+
 test('without a track the notes get a new one', async () => {
   const { ask, hangUp, names, scores } = await studio();
   assert.match(await ask('logic_write_part', { part: PART }), /^6 notes, with pedal, are on track 2 "Inst 4", bars 5-6: .*\n\nTrack 2 "Inst 4".*\n  regions: "Inst 4" bars 5-6\n/);

@@ -31,11 +31,12 @@ export function theOnlyOne(regions: Region[]): Region | undefined {
  * Overlap a later region cuts off what it covers of an earlier one, and with
  * Shuffle the others on the track move when one is deleted [manual]. We would
  * notice both, but only afterwards. If the mode can't be told, that is a reason
- * too.
+ * too. `beside`: the new region covers nothing. Then only Shuffle is one, because
+ * nobody knows whether the others move when something is pasted.
  */
-export async function dragInTheWay(ui: Required<Pick<UiWire, 'drag'>>, front: Front): Promise<string | undefined> {
+export async function dragInTheWay(ui: Required<Pick<UiWire, 'drag'>>, front: Front, beside = false): Promise<string | undefined> {
   const mode = await ui.drag(front).catch(() => undefined);
-  if (mode === 'Overlap') return undefined;
+  if (mode === 'Overlap' || (beside && !mode?.startsWith('Shuffle'))) return undefined;
   return mode === undefined ? "It can't be seen which Drag mode is set above the tracks, and in some of them Logic changes other regions by itself"
     : `The Drag mode above the tracks is ${quoted(mode, 40)}, and then Logic may change other regions by itself. Choose Overlap in the Drag menu above the tracks first`;
 }
