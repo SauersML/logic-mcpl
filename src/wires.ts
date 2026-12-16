@@ -329,15 +329,15 @@ export interface EventList {
 }
 
 export interface EventRow {
-  /** In Logic's words. "Note" and "Control" have been seen; of any other kind only `at` is told. */
+  /** In Logic's words. "Note" and "Control" have been seen; of any other kind only `at` is told, and of a "Pitch Bend" its two numbers if they are sure. */
   kind: string;
   /** Bar, beat, division and tick in the song, each counted from 1. */
   at: number[];
   /** From 1. */
   channel?: number;
-  /** The pitch, or the number of the controller. */
+  /** The pitch, the number of the controller, or the fine part of a bend. */
   number?: number;
-  /** The velocity, or the controller's value. */
+  /** The velocity, the controller's value, or the coarse part of a bend: 64 when nobody bends. */
   value?: number;
   /** Of a note: bars, beats, divisions and ticks, each counted from 0. */
   length?: number[];

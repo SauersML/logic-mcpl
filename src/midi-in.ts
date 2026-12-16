@@ -84,7 +84,7 @@ const moves = ({ bytes: [status = 0, number] }: Message) => (status === 0xb0 ? n
 export const isSetting = ({ bytes: [status, number = 0] }: Message) => status === 0xb0 && SETTINGS.includes(number);
 
 /** How many semitones its pitch wheel goes each way, if it says so: setting 0 of those that all instruments have in common. */
-function wheelIn(messages: Message[]): number | undefined {
+export function wheelIn(messages: Message[]): number | undefined {
   let [high, low, range]: (number | undefined)[] = [];
   for (const { bytes: [, number, value] } of messages.filter(isSetting)) {
     if (number === 101) high = value;
