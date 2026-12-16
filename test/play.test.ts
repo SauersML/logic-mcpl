@@ -3,17 +3,17 @@ import { test } from 'node:test';
 import { parsePart } from '../src/notes.js';
 import { playPart, type OnTime } from '../src/play.js';
 import { SimLogic, type SimOptions } from '../src/sim/logic.js';
-import { simDeck } from './sim-deck.js';
+import { atTheDesk } from './at-the-desk.js';
 
 async function record(text: string, options: SimOptions = {}, meanwhile: (logic: SimLogic, cancel: AbortController) => void = () => {}) {
   const logic = new SimLogic({ tracks: ['Ours'], ...options });
-  const { onTime } = simDeck(logic);
+  const { desk } = atTheDesk(logic);
   await logic.clock.pass(300);
   const cancel = new AbortController();
   const part = parsePart(text);
   logic.record();
   meanwhile(logic, cancel);
-  const played = playPart(part, logic.wires, onTime, () => (cancel.signal.aborted ? 'Cancelled' : undefined));
+  const played = playPart(part, logic.wires, (listener) => desk.onTime(listener), () => (cancel.signal.aborted ? 'Cancelled' : undefined));
   const result = await logic.clock.finish(played.catch((error: Error) => error), 300_000);
   if (logic.state !== 'stopped') logic.stop();
   return { result, part, notes: logic.tracks[0]!.notes };
