@@ -118,6 +118,15 @@ export class OurTracks {
     one.regions?.push(region);
   }
 
+  /** We have taken this region off its track again. `mixed`: what we have put in its place has notes in it that weren't ours. */
+  tookOut(number: number, { name, start, end }: Region, mixed = false): void {
+    const one = this.at(number);
+    if (!one) return;
+    const i = one.regions?.findIndex((other) => other.name === name && other.start.trim() === start.trim() && other.end.trim() === end.trim()) ?? -1;
+    if (i >= 0) one.regions!.splice(i, 1);
+    if (mixed) one.doubt ??= 'a region on it has notes in it that somebody else wrote';
+  }
+
   /** Logic records. Unless that is our own take, nobody can tell which tracks it goes to. */
   recording(): void {
     if (!this.expecting) for (const one of this.mine) one.doubt ??= 'somebody has recorded since then, perhaps onto it';

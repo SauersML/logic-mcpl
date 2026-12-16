@@ -16,9 +16,11 @@ import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
-import { notYet, placeScore, scoreOf } from './place-part.js';
+import { fromTheTop, notYet, placeScore, scoreOf } from './place-part.js';
 import type { Placing, Score } from './place-part.js';
 import { canRemove } from './remove-part.js';
+import { asName } from './rename.js';
+import { canReplace, replaceBars } from './replace.js';
 import { canShow } from './show.js';
 
 /** A part that ends after this bar is only recorded if the agent has said that it can wait. */
@@ -170,32 +172,48 @@ function bars({ from, bars: count }: Part): string {
   return count === 1 ? `bar ${from}` : `bars ${from}-${from + count - 1}`;
 }
 
-interface Wish { part: string; from?: string; track?: number; name?: string; bar?: number; onTop?: boolean }
+interface Wish { part: string; from?: string; track?: number; name?: string; bar?: number; onTop?: boolean; replace?: string; theirs?: boolean }
 
 /** Writes parts into the song without playing them: onto a track that is there, or onto a new one. */
 export function placePartTool(means: Placing): Tool {
-  const placing = { written: new Written(), ...means };
+  const placing = { written: new Written(), ...means }, { ui } = placing;
+  const swapping = canReplace(ui) ? { ...placing, ui } : undefined;
+  /** Where nothing can move the playhead, only bar 1 can be reached. Then the region begins there, with silence before the first note. */
+  const inReach = (score: Score) => (placing.ui.playhead ? score : fromTheTop(score));
   const read = async ({ part, from, bar }: Wish): Promise<Score> => {
     if (from === undefined) {
-      return { ...scoreOf(parsePart(part)), ...(bar !== undefined && { from: bar }) };
+      return inReach({ ...scoreOf(parsePart(part)), ...(bar !== undefined && { from: bar }) });
     }
     if (!isAbsolute(from)) throw new Error(`${quoted(from, 200)} needs its whole path, from the first slash on`);
     const bytes = await placing.read(from).catch((error) => { throw new Error(`${quoted(from, 200)} can't be read: ${reasonOf(error)}`); });
-    // Where nothing can move the playhead, only bar 1 can be reached. Then the region begins there, with silence before the first note.
     const fromBar1 = bar === undefined && !placing.ui.playhead;
-    return { ...takeTrack(bytes, part, { fromBar1 }), ...(bar !== undefined && { from: bar }) };
+    return inReach({ ...takeTrack(bytes, part, { fromBar1 }), ...(bar !== undefined && { from: bar }) });
   };
   const running = () => {
     const { state } = placing.desk.transport;
     return state === 'stopped' ? undefined : state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
   };
   const aside = automationAside(placing, running);
+  /** Logic calls a new track after its sound, like every other with that sound. While it is still empty, it gets the part's name. Without that the notes go in all the same, and `says` tells of it. */
+  const named = async ({ number, name }: { number: number; name: string }, wanted: string | undefined, cancelled: AbortSignal): Promise<{ called: string; says?: string }> => {
+    if (wanted === undefined || wanted === name) return { called: name };
+    const still = (why: string) => ({ called: name, says: `The track itself is still called ${quoted(name, 60)}: ${why}.` });
+    if (!placing.rename) return still('nothing here can rename it yet');
+    try {
+      const { after, twin, why } = await placing.rename({ number, name, cancelled }, wanted);
+      if (after === wanted) return { called: wanted, ...twin && { says: 'Another track has the same name.' } };
+      return { called: after ?? name, says: `Unknown: the track was given the name ${quoted(wanted, 60)} once, and ${why}. It may still come.` };
+    } catch (error) {
+      return still(reasonOf(error));
+    }
+  };
 
   return {
     name: 'logic_write_part',
     description: 'Write notes into the song, as a region that the person can open in the Piano Roll. They go onto an instrument track that is there, with its sound; '
       + "without `track` they get a new one below the selected track, with the sound Logic gives new tracks. Nothing is played, so a long part doesn't take longer. "
       + 'Logic must be stopped. If something lies in those bars already, nothing happens unless you say onTop. One part is for one track. '
+      + (swapping ? 'To change some bars of what is there, say which with `replace`: all else in that region stays as it was, to the tick. ' : '')
       + 'Write the notes yourself, or take them from a MIDI file with `from`: its tempo and markers stay out of the song.\n\n'
       + NOTATION,
     effect: 'edits',
@@ -204,27 +222,45 @@ export function placePartTool(means: Placing): Tool {
       part: { type: 'string', description: 'The notes, in the notation above. With `from`: what the track is called in that file' },
       from: { type: 'string', description: 'The whole path of a MIDI file (.mid) to take the notes from, with all their controllers and bends' },
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list. Goes with `name`" },
-      name: { type: 'string', minLength: 1, description: 'With `track`: its name, as a check, because numbers change when tracks are moved. Without: what the new part is to be called' },
+      name: { type: 'string', minLength: 1, description: 'With `track`: its name, as a check, because numbers change when tracks are moved. Without: what the new part is to be called' + (placing.rename ? ', and its track with it' : '') },
       bar: { type: 'integer', minimum: 1, description: 'Moves the whole part so that it begins at this bar. Left out, it lies where its own bar numbers say' },
       onTop: { type: 'boolean', description: 'true adds the notes although something lies in those bars already. Both sound then' },
+      ...(swapping && {
+        replace: { type: 'string', minLength: 1, description: '"9-16", or "9" for one bar: in these bars `part` takes the place of the notes that are there. A pedal, swell or other controller stays, unless the part has a line for it. Needs `track` and `name`' },
+        theirs: { type: 'boolean', description: "With `replace`: true if the person wants it, although the region isn't yours, or somebody has worked on it since" },
+      }),
     },
     required: ['part'],
     run: async (wish: Wish, cancelled) => {
-      const { track, name, onTop } = wish;
+      const { track, name, onTop, replace } = wish;
+      if (replace !== undefined && swapping) {
+        if (track === undefined || name === undefined) throw new Error('With replace, say track and name, too: where the region lies. Nothing was done.');
+        if (wish.from !== undefined || wish.bar !== undefined || onTop) throw new Error('With replace, the part is text with its own bar numbers, and nothing comes on top of anything. Leave from, bar and onTop out. Nothing was done.');
+        return aside.during(() => replaceBars({ part: wish.part, bars: replace, number: track, name, theirs: wish.theirs }, swapping, aside, running, cancelled));
+      }
+      if (wish.theirs !== undefined) throw new Error('theirs only goes with replace. Nothing was done.');
       const title = wish.from === undefined ? undefined : wish.part;
       if (track !== undefined && name === undefined) throw new Error(`Track ${track} needs its name too, as a check. Nothing was done.`);
+      const wanted = track === undefined ? asName(name ?? title ?? '') : undefined;
+      if (track === undefined && name !== undefined && wanted === undefined) throw new Error('name has to be one line with something in it, 100 characters at most. Nothing was done.');
       const score = await read(wish).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
       return aside.during(async () => {
         await aside.hide().catch((error) => { throw new Error(`${reasonOf(error)}. No notes were written.`); });
-        if (track !== undefined) return placeScore(score, title ?? name!, { number: track, name: name!, onTop }, placing, cancelled);
+        if (track !== undefined) {
+          return placeScore(score, title ?? name!, { number: track, name: name!, onTop }, placing, cancelled).catch((error: Error) => {
+            if (swapping && wish.from === undefined && error.message.endsWith('onTop: true.')) throw new Error(`${error.message} To put them in place of what is there, say which bars with replace.`);
+            throw error;
+          });
+        }
         const why = running() ?? await notYet(placing.ui);
         if (why) throw new Error(`${why}. Nothing was done.`);
         const added = await addTrack(placing, cancelled, placing.saw, placing.mixer);
         if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No notes were written. Look at the track list before you try again, or there may be two.`);
-        const { number, name: called } = added.track;
-        if (called === undefined) throw new Error(`Track ${number} is new and empty, but Logic doesn't say what it is called. No notes were written.`);
-        return placeScore(score, name ?? title ?? called, { number, name: called }, placing, cancelled).catch((error: Error) => {
-          throw new Error(`${error.message.replace(/ Nothing was done\.$/, '')} Track ${number} ${quoted(called, 60)} is new.`);
+        const { number, name: given } = added.track;
+        if (given === undefined) throw new Error(`Track ${number} is new and empty, but Logic doesn't say what it is called. No notes were written.`);
+        const { called, says } = await named({ number, name: given }, wanted, cancelled);
+        return placeScore({ ...score, ...says && { remarks: [...score.remarks ?? [], says] } }, wanted ?? title ?? called, { number, name: called }, placing, cancelled).catch((error: Error) => {
+          throw new Error(`${error.message.replace(/ Nothing was done\.$/, '')} Track ${number} ${quoted(called, 60)} is new.${says ? ` ${says}` : ''}`);
         });
       });
     },

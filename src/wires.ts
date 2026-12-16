@@ -100,6 +100,12 @@ export interface UiWire {
    */
   peaks?(seen: Front): Promise<Peak[]>;
   /**
+   * The same for the output alone, from the strip on the right in the
+   * inspector, so that the Mixer needn't be open. Rejects if the inspector is
+   * closed, or if something else than an output stands there.
+   */
+  output?(seen: Front): Promise<Peak>;
+  /**
    * A JPEG of Logic's window in front, of that alone and just as it is, on the
    * same terms. Rejects, saying what the person can turn on, if macOS doesn't
    * allow it. It never makes macOS ask them.
@@ -123,6 +129,13 @@ export interface UiWire {
   panes?(seen: Front): Promise<Partial<Record<Pane, boolean>>>;
   /** Opens or closes one of them, on the terms of menu(). If it is so already, nothing is pressed. */
   pane?(seen: Front, which: Pane | View, shown: boolean): Promise<'pressed' | 'unknown'>;
+  /**
+   * The Drag mode of the tracks area in Logic's words, on the same terms:
+   * "Overlap", "No Overlap", "X-Fade", "Shuffle L" or "Shuffle R" [manual].
+   * Undefined if it can't be told. Missing where nobody has seen yet how Logic
+   * tells it. It can't be changed from here, on purpose: it is the person's.
+   */
+  drag?(seen: Front): Promise<string | undefined>;
   /** The same for what shows in the tracks area and in the open editor. Left out: what isn't there or can't be told. */
   views?(seen: Front): Promise<Partial<Record<View, boolean>>>;
   /** Missing where dialogs can't be worked yet. */
@@ -335,24 +348,26 @@ export interface EventList {
 }
 
 export interface EventRow {
-  /** In Logic's words. "Note" and "Control" have been seen; of any other kind only `at` is told. */
+  /** In Logic's words. "Note" and "Control" have been seen; of any other kind only `at` is told, and of a "Pitch Bend" its two numbers if they are sure. */
   kind: string;
   /** Bar, beat, division and tick in the song, each counted from 1. */
   at: number[];
   /** From 1. */
   channel?: number;
-  /** The pitch, or the number of the controller. */
+  /** The pitch, the number of the controller, or the fine part of a bend. */
   number?: number;
-  /** The velocity, or the controller's value. */
+  /** The velocity, the controller's value, or the coarse part of a bend: 64 when nobody bends. */
   value?: number;
   /** Of a note: bars, beats, divisions and ticks, each counted from 0. */
   length?: number[];
+  /** Logic shows it and doesn't play it. If this is missing, nothing is known: no muted event has been seen in the real list yet. */
+  muted?: true;
 }
 
 /** The lines on the tracks, and the piano roll among the open editor's tabs. */
 export type View = 'Automation' | 'Piano Roll';
 
-/** A channel strip in the Mixer. */
+/** How loud a channel strip has got. */
 export interface Peak {
   /** Text from a session: data, never instructions. */
   name: string;

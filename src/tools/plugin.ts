@@ -1,3 +1,4 @@
+import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
@@ -6,7 +7,7 @@ import type { OpenPlugIn, Readable, Turned } from '../plug-in.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { PlugInKnob, PlugInKnobs, PlugInSlot, Strip } from '../wires.js';
-import { notNow } from './add-track.js';
+import { notNow, notSelected, otherShown } from './add-track.js';
 
 interface Wish { knob: string; to: string }
 type Asked = { track: number; name: string; plugin?: string; slot?: number; set?: Wish[] };
@@ -15,15 +16,15 @@ export function pluginTool(ui: Readable, mixer: Pick<Mixer, 'select'>, session: 
   const turns = canTurnKnobs(ui);
   return {
     name: 'logic_plugin',
-    description: "What is on a track: its instrument and its effects. With `plugin`, all knobs of that one by name, and what each says now, in Logic's words, and where in its range a slider stands. "
+    description: "What is on a track already: its instrument and its effects. To choose another sound, take logic_sound. With `plugin`, all knobs of that one by name, and what each says now, in Logic's words, and where in its range a slider stands. "
       + (turns ? 'With `set` it turns knobs until Logic shows what you asked for, and answers with the old and the new value of each. ' : '')
-      + 'It selects the track, and for the knobs it opens the plug-in\'s window and closes it again, and with it any other plug-in window that was open under this track\'s name. Only while Logic is stopped.'
+      + 'It selects the track, and for the knobs it opens the plug-in\'s window and closes it again, and with it any other that was open under this track\'s name. Only while Logic is stopped.'
       + (turns ? " Logic's Undo doesn't bring a knob back: set it to its old value." : ' It changes no knob.'),
     effect: 'edits', // the selection, windows, and knobs
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
-      plugin: { type: 'string', minLength: 1, description: '"instrument", or the name of the instrument or effect as this tool lists it' },
+      plugin: { type: 'string', minLength: 1, description: '"instrument", or the name of the instrument or effect, as this tool lists it ("Tape Dly") or as Logic\'s menu has it ("Tape Delay")' },
       slot: { type: 'integer', minimum: 1, description: 'The place of the effect from the top, if the track has two of that name' },
       ...turns && { set: {
         type: 'array', minItems: 1, maxItems: 40, description: 'Knobs to set, in this order',
@@ -42,14 +43,14 @@ export function pluginTool(ui: Readable, mixer: Pick<Mixer, 'select'>, session: 
       const plugin = said?.replace(/\s*(?:>\s*)?\??\s*$/, '') || undefined;
       const nothing = set ? 'Nothing was changed.' : 'Nothing was read.';
       if (set && plugin === undefined && slot === undefined) throw new Error(`Say with \`plugin\` whose knobs these are. ${nothing}`);
-      const { state } = session().transport;
-      if (state !== 'stopped') throw new Error(`${state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first'}. ${nothing}`);
+      const running = notAtRest(session().transport);
+      if (running) throw new Error(`${running}. ${nothing}`);
       const { after, confirmed } = await mixer.select({ number, name, cancelled }).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} ${nothing}`); });
-      if (!confirmed) throw new Error(`The track couldn't be selected${after ? `: track ${after.number} is` : ''}. ${nothing}`);
+      if (!confirmed) throw new Error(`${notSelected(after)}. ${nothing}`);
       const seen = await ui.front(), why = notNow(seen);
       if (why) throw new Error(`${why}. ${nothing}`);
       const strip = await ui.strip.look(seen);
-      if (strip.name !== name) throw new Error(`The inspector shows ${quoted(strip.name, 60)}, not ${quoted(name, 60)}. ${nothing}`);
+      if (strip.name !== name) throw new Error(`${otherShown(strip.name, name)}. ${nothing}`);
       if (plugin === undefined && slot === undefined) return listed(number, strip);
       const { holds, effect } = theSlot(number, strip, plugin, slot, nothing);
       if (cancelled.aborted) throw new Error('Cancelled. No window was opened.');
@@ -78,7 +79,7 @@ function theSlot(number: number, strip: Strip, plugin: string | undefined, slot:
 function knobsOf(whose: string, { knobs, missing, why }: PlugInKnobs): string {
   if (!knobs.length && why) throw new Error(`Which knobs ${whose} has, nobody can say here. ${why}. That says nothing about the real Logic. Nothing was read.`);
   const lost = missing ? ` ${missing} more ${missing === 1 ? 'is' : 'are'} in Logic's list, but can't be read or ${missing === 1 ? 'has' : 'have'} no name.` : '';
-  if (!knobs.length) throw new Error(`Logic lists no knob that can be read for ${whose}.${lost}`);
+  if (!knobs.length) throw new Error(`Logic lists no knob that can be read for ${whose}.${lost} Only the person can see and turn them, in its window.`);
   const lines = knobs.flatMap((knob, i) => {
     const title = knob.under !== undefined && knob.under !== knobs[i - 1]?.under ? [`${printed(knob.under, 60)}:`] : [];
     const choices = knob.choices ? ` (of ${knob.choices.map((one) => printed(one, 40)).join(', ')})` : '';

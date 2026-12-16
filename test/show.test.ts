@@ -77,7 +77,7 @@ test('what did not work is told, with what is different now, and what has nothin
     ['nothing is selected', 'automation', (logic) => { logic.selected = logic.stereoOut; }, /^Automation is shown now\.\n\nNot exactly one track is selected, so there may be nothing to see\. logic_set_track selects one\./],
     ['Logic does nothing', 'mixer', (logic) => { logic.wires.ui!.pane = async () => 'unknown'; }, /^Unknown: Logic was asked once to show the Mixer, and it can't be seen that it did\. Look with logic_look before you try again\.$/],
     ['macOS refuses', 'mixer', (logic) => { logic.wires.ui!.pane = async () => { throw new Error('macOS would not press the switch for Mixer (error -25202). Nothing was pressed.'); }; }, /^macOS would not press the switch for Mixer \(error -25202\)\. Nothing was done\.$/],
-    ['no switch to be sure of', 'automation', (logic) => { logic.wires.ui!.views = async () => ({}); }, /^It can't be told for certain which switch in Logic's window is for the automation\. Nothing was done\.$/],
+    ['no switch to be sure of', 'automation', (logic) => { logic.wires.ui!.views = async () => ({}); }, /^It can't be told for certain which switch in Logic's window is for the automation, so only the person can press it\. Nothing was done\.$/],
     ["a switch elsewhere can't be read", 'mixer', (logic) => { logic.wires.ui!.views = async () => { throw new Error('no'); }; }, /^The Mixer is open now\.\n/],
     ['someone types', 'mixer', (logic) => { logic.front.typing = true; }, /^Someone is typing in Logic\. Nothing was done\.$/],
   ];

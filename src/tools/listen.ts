@@ -7,16 +7,16 @@ const TROUBLE = ", and when Logic can't be reached any more";
 /** Only what is really sent: bounces belong into all three, once something reports them. */
 const HEARS: Record<Listening, string> = {
   quiet: `when a take ends${TROUBLE}`,
-  companion: 'when a take begins or ends, when someone stops what you play, when another project opens, '
+  companion: 'when a take begins or ends, when someone stops what you play, when the output clipped while the person played, when another project opens, '
     + `when the person changes something (gathered, a few lines at a time)${TROUBLE}`,
-  busy: 'when a take begins or ends, each time playback stops, when another project opens, when another track is selected, '
+  busy: 'when a take begins or ends, each time playback stops, when the output clipped while the person played, when another project opens, when another track is selected, '
     + `when the person changes something (gathered, a few lines at a time)${TROUBLE}`,
 };
 
 export function listenTool(news: NewsStand, canPush: () => boolean): Tool {
   return {
     name: 'logic_listen',
-    description: 'How much of what happens in Logic is sent to you as events. Turn it down when the person wants to be left alone. '
+    description: 'Set how much of what happens in Logic is sent to you as events. It isn\'t for hearing the music. Turn it down when the person wants to be left alone. '
       + 'Whatever is not sent waits for you in logic_session.\n'
       + LEVELS.map((level) => `${level}: an event ${HEARS[level]}.`).join('\n'),
     effect: 'reads', // it changes nothing in Logic

@@ -99,7 +99,7 @@ test('a sound is found by name, by folder and by character', () => {
 test('the answer says what is missing, and what would need a download', () => {
   const tool = findTool(() => assert.fail('commands were not asked for'), { has: (name) => name !== 'logic_sound', isEditing: false }, () => SOUNDS);
   const answer = (said: string) => tool.run({ for: said, among: 'sounds' }, new AbortController().signal) as string;
-  assert.match(answer('grand piano'), /^Of Logic's own .*\nWhat fits "grand piano" best can't be chosen from here:\n- As far as we can tell, they need a download first, and that is for the person to decide: Keyboard > Acoustic Piano > Steinway Grand Piano \(in Apple's sound pack "Studio Pianos", 3\.5 GB\)\.\nLess close, but ready:\n1\. .* > (?:Synth Piano|Wide Suitcase)\n   .*Not known as "grand"\.\n/, 'before all electric ones');
+  assert.match(answer('grand piano'), /^Of Logic's own .*\nWhat fits "grand piano" best can't be chosen from here:\n- As far as we can tell, they need a download first, and that is for the person to decide: Keyboard > Acoustic Piano > Steinway Grand Piano \(in Apple's sound pack "Studio Pianos", 3\.5 GB\)\.\nNo acoustic piano is ready\. Nearest by name:\n1\. .* > (?:Synth Piano|Wide Suitcase)\n   .*Not known as "grand"\.\n/, 'before all electric ones');
   assert.doesNotMatch(answer('synth piano'), /can't be chosen|Less close/, 'the best one is here');
   assert.match(answer('tough kit'), /^1\. Drums > Electronic Drums > Tough Kit\n   aggressive\. Brings several tracks/m);
   assert.doesNotMatch(answer('glass pad'), /download/);

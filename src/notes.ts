@@ -18,7 +18,7 @@ The cells in a bar share it equally: 8 cells in 4/4 are eighths, 4 are quarters,
   A1  F#2  Bb0 a note. C3 is middle C, as Logic names it
   (A2 C3 E3)   notes together
   {Am7}        a chord by name, its root between C2 and B2. {C/E} puts E in the bass
-  [A2 B2 C3]   notes one after another inside one cell, here a triplet
+  [A2 B2 C3]   notes one after another inside one cell, here a triplet. As the only cell of a bar they go evenly across all of it: | [C3 E3 G3 B3] | is four notes in 4/4, and four across the seven beats in 7/4
 After a note or chord, in this order:
   :110         velocity (1 to 127); an accent is a higher one. In Logic 32 is pp, 48 p, 64 mp, 80 mf, 96 f, 112 ff
   '            short: half its length.  =470  exactly 470 ticks long (960 to a quarter)
@@ -343,7 +343,7 @@ export function parsePart(text: string): Part {
         if (!cells.length) throw new Error('is empty. For a silent bar write .');
         // A miscounted bar is the likeliest slip, and would shift everything in it.
         if (beats % cells.length && cells.length % beats) {
-          throw new Error(`has ${cells.length} cells, which don't fit ${beats} beats. Count again, or put uneven groups in [ ]`);
+          throw new Error(`has ${cells.length} cells, which don't fit ${beats} beats. Count again, or put uneven groups in [ ]${shape ? '' : ', the whole bar too: | [C3 E3 G3 B3] | is four notes evenly across it'}`);
         }
         /** `on` and `off` are where `start` and the end of the row come with swing. What isn't on its grid is spread evenly between them, and so is all that is inside it: `grid` is missing there. */
         const fill = (row: Cell[], start: number, length: number, on: number, off: number, grid: Swing | undefined): void => {

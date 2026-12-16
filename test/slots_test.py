@@ -2,7 +2,7 @@
 import sys, unittest
 
 sys.dont_write_bytecode = True
-from cardboard import CardboardMac, song
+from cardboard import CardboardMac, song, strip
 import slots
 from windows import Refused, Unread, Windows
 
@@ -93,6 +93,17 @@ class Slots(unittest.TestCase):
 
     def test_a_strip_from_the_top(self):
         self.assertEqual(slots.look(self.windows, FRONT), {"name": "Nylon", "instrument": "E-Piano", "effects": ["Comp", "Chroma"]})
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_the_output_tells_its_peak_without_the_mixer(self):
+        right = self.mac.logic["AXWindows"][0]["AXChildren"][0]["AXChildren"][0]["AXChildren"][0]
+        name, meter = strip("Stereo Out", "3.9")["AXChildren"]
+        right["AXChildren"] = [name, button("bounce", "Bounce button."), {**meter, "AXValue": "mixed"}]  # as in Logic 13.0.1 on 16 December 2026
+        self.assertEqual(slots.output(self.windows, FRONT), {"name": "Stereo Out", "clipped": True, "db": 3.9})
+        for other in ([name, meter], [name, button("bounce", "Bounce button.")]):  # a bus, which has no Bounce button; and one without a meter
+            right["AXChildren"] = other
+            with self.assertRaisesRegex(Unread, "no output"):
+                slots.output(self.windows, FRONT)
         self.assertEqual(self.mac.pressed, [])
 
     def test_an_audio_track_has_no_instrument_slot(self):

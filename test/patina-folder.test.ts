@@ -60,9 +60,9 @@ test('a knob without a unit, the reach of the wheel and the list of all knobs ar
 
 test('a line with too many points is left out, and the rest of the song is not', async () => {
   const steps = (length: number) => ({ knob: 'Drive', id: 'drive', points: Array.from({ length }, (_, i) => [i, i]) });
-  const [pad] = (JSON.parse(await withChange((song) => { song.tracks[0].lanes.push(steps(51), steps(50)); })) as Json).tracks;
-  assert.deepEqual(pad.lanes.map(({ knob, points }: Json) => [knob, points.length]), [['Filter Cutoff', 3], ['Drive', 50]]);
-  assert.deepEqual(pad.leftOut, ['reverb_send 0.3', 'stereo 1.5', 'how "Drive" moves (51 corners, and a line here has at most 50)']);
+  const [pad] = (JSON.parse(await withChange((song) => { song.tracks[0].lanes.push(steps(201), steps(200)); })) as Json).tracks;
+  assert.deepEqual(pad.lanes.map(({ knob, points }: Json) => [knob, points.length]), [['Filter Cutoff', 3], ['Drive', 200]]);
+  assert.deepEqual(pad.leftOut, ['reverb_send 0.3', 'stereo 1.5', 'how "Drive" moves (201 corners, and a line here has at most 200)']);
 });
 
 test('where a knob stands before its first point is part of its line', async () => {

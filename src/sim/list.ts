@@ -27,6 +27,10 @@ export class SimList {
   front = 'Event';
   /** The kinds that somebody has hidden with the buttons above the list. */
   hidden: string[] = [];
+  /** Whether the list tells a bend's two numbers in a way that we know. [guess] */
+  bends = true;
+  /** Whatever begins at these ticks of the song is muted. How the real list says that is a [guess]. */
+  muted: number[] = [];
   /** Logic tells of no more rows than this. Nobody has seen yet what it does with a long part. */
   most = Infinity;
   /** How long the list still shows what was selected before. [guess] */
@@ -35,7 +39,9 @@ export class SimList {
   stiff = false;
   private shown: Lying[] = [];
 
-  constructor(private readonly clock: HandClock, private readonly tracks: () => Strip[], private readonly count: Count, private readonly audio: () => Placed[] = () => [], private readonly scores: () => Placed[] = () => []) {}
+  constructor(private readonly clock: HandClock, private readonly tracks: () => Strip[], private readonly count: Count, private readonly audio: () => Placed[] = () => [], private readonly scores: () => Placed[] = () => [],
+    /** That Logic is silent about regions beside a track that is out of sight is a [guess]. */
+    private readonly inSight: (on: Strip) => boolean = () => true) {}
 
   /** What was recorded live on a track is one region with the track's name, in whole bars, unless a test has put others there. A note may be a little early or late. [guess] */
   private lying(on: Strip): Lying[] {
@@ -73,8 +79,9 @@ export class SimList {
 
   regions(track?: number): Region[] {
     const tracks = this.tracks();
-    if (track !== undefined && !tracks[track - 1]) throw new Error(`the tracks area shows no row for track ${track}`);
-    return tracks.flatMap((on, i) => (track === undefined || track === i + 1 ? this.lying(on) : []).map((one) => told(one, i + 1, this.picked.some((other) => same(other, one)))));
+    const row = track === undefined ? undefined : tracks[track - 1];
+    if (track !== undefined && !(row && this.inSight(row))) throw new Error(`the tracks area shows no row for track ${track}`);
+    return tracks.flatMap((on, i) => ((row ?? on) === on && this.inSight(on) ? this.lying(on) : []).map((one) => told(one, i + 1, this.picked.some((other) => same(other, one)))));
   }
 
   /** Its regions are selected along with a track [measured]. */
@@ -113,12 +120,12 @@ export class SimList {
     const { name } = shown, mine = this.within(shown);
     const rows: (EventRow & { tick: number })[] = [
       ...mine.controls.map(({ at, bytes: [status = 0, number = 0, value = 0] }) => ({
-        tick: at, kind: KINDS[status & 0xf0] ?? '?', at: this.place(at), ...((status & 0xf0) === 0xb0 && { channel: 1, number, value }),
+        tick: at, kind: KINDS[status & 0xf0] ?? '?', at: this.place(at), ...((status & 0xf0) === 0xb0 && { channel: 1, number, value }), ...((status & 0xf0) === 0xe0 && this.bends && { number, value }),
       })),
       ...mine.notes.map(({ at, length, pitch, velocity }) => ({ tick: at, kind: 'Note', at: this.place(at), channel: 1, number: pitch, value: velocity, length: this.parts(length) })),
     ];
     const seen = rows.filter(({ kind }) => !this.hidden.includes(`${kind}s`) && !(kind === 'Control' && this.hidden.includes('Controller')))
-      .sort((a, b) => a.tick - b.tick).map(({ tick: _, ...row }) => row);
+      .sort((a, b) => a.tick - b.tick).map(({ tick, ...row }): EventRow => (this.muted.includes(tick) ? { ...row, muted: true } : row));
     return { list: 'Event', region: name, count: seen.length, rows: seen.slice(0, this.most), hidden: [...this.hidden] };
   }
 

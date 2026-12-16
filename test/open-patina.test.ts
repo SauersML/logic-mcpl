@@ -179,6 +179,18 @@ test('an older sound of ours that had to make room is named, also if it stops af
   }
 });
 
+test('where the window is too low for all tracks it stops at the first that is cut off, and goes on once it is higher', async () => {
+  for (const [rows, stops] of [[1, 'pad'], [2, 'sub'], [3, 'rain (audio)']] as const) {
+    const { logic, open, song, hangUp } = await visit(undefined, ({ sight }) => { sight.height = rows * sight.row + 1; });
+    const first = await open();
+    assert.ok(first.includes(`It stopped at "${stops}": Logic doesn't show all of its tracks, so nobody can tell what is there already. The person can open closed stacks and make the window higher.`), `${rows}: ${first}`);
+    logic.sight.height = Infinity;
+    assert.match(await open(), /^"Pad and Sub" was open already, with [0-3] of these tracks in it\.\nAll 3 tracks/, `${rows}`);
+    assert.deepEqual(await song(), WHOLE, `${rows}`);
+    await hangUp();
+  }
+});
+
 test('it says which tracks are ready, where it stopped and what is left', async () => {
   const { open, hangUp } = await visit(undefined, ({ wires }) => {
     const ui = wires.ui!, { menu } = ui;
@@ -188,6 +200,27 @@ test('it says which tracks are ready, where it stopped and what is left', async 
   assert.equal(await open(), 'Only in part: "Pad and Sub" is open in Logic. Finished and saved: "pad". It stopped at "sub": The menu item is greyed out. Nothing has changed in the song. Not begun: "rain (audio)". '
     + 'Once nothing is in the way, call this again with the same path, and it goes on from there.');
   await hangUp();
+});
+
+test('while something is left to do, a finished track is told as it was then, and not looked at again', async () => {
+  for (const renamed of [false, true]) {
+    const looked: string[] = [];
+    const { logic, open, hangUp } = await visit(undefined, (one) => {
+      const ui = one.wires.ui!, { menu } = ui, strip = ui.strip!, look = strip.look.bind(strip);
+      let files = 0;
+      ui.menu = async (path, seen) => (path.join(' > ') === MIDI && ++files === 2 ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : menu(path, seen));
+      strip.look = async (seen) => { looked.push(one.selected.name); return look(seen); };
+    });
+    assert.match(await open(), /Finished and saved: "pad"\. It stopped at "sub"/);
+    looked.length = 0;
+    if (renamed) logic.tracks[1]!.name = 'Cloud'; // then somebody has been at it, and it is looked at
+    logic.show();
+    const said = await open();
+    assert.match(said, renamed ? /\nTrack 2 "Cloud"(?:(?!\nTrack 3)[^])*\n  was there already, /
+      : /\nTrack 2 "Pad and Sub pad"(?:(?!\nTrack 3)[^])*\n  left out: "reverb_send 0\.3", "stereo 1\.5"\n  as it was [\dmins ]+ ago, when it was finished; not looked at since\nTrack 3/);
+    assert.equal(looked.includes(logic.tracks[1]!.name), renamed);
+    await hangUp();
+  }
 });
 
 const POINT = 'Create 1 Automation Point for Visible Parameter';
@@ -268,6 +301,29 @@ test('a line that was cut off halfway is told to the next one who asks, before a
   assert.match(await open(), /^Only in part: .* It stopped at "pad": From the try that was cut off, and Undo only fits if nobody has changed the song since: Cancelled\. 2 of 3 points were asked for, .* Edit > Undo in Logic takes them back one by one\. To draw the whole line again after that: logic_automate \{.*\}\. Not begun: "sub"/s);
   assert.deepEqual((await song()).map(({ name }) => name), ['GM Device 1', 'Pad and Sub pad']);
   assert.match(await open(), /All 3 tracks[^]*Track 2 "Pad and Sub pad"(?:(?!Track 3)[^])*  "Filter Cutoff" is not all as in Patina, because an earlier try stopped there\. .* To draw it whole after that: logic_automate \{"track":2,.*\}\n/);
+  await hangUp();
+});
+
+test('a song that takes long is only begun if the agent can wait, and can be stopped then', async () => {
+  const [pad, ...rest] = patina.tracks;
+  assert.ok(pad && isPlayed(pad));
+  const lanes = [{ ...pad.lanes[0]!, points: Array.from({ length: 150 }, (_, i): [number, number] => [i * 120, i % 2 ? 640 : 900]) }];
+  let second!: () => void;
+  const drawn = new Promise<void>((resolve) => { second = resolve; });
+  const { logic, open, giveUp, hangUp } = await visit(undefined, ({ wires, songs }) => {
+    Object.assign(songs, { patina: async () => ({ ...patina, tracks: [{ ...pad, lanes }, ...rest] }) });
+    const ui = wires.ui!, { menu } = ui;
+    let points = 0;
+    ui.menu = async (path, seen) => {
+      const pressed = await menu(path, seen);
+      if (path.at(-1) === POINT && ++points === 2) second();
+      return pressed;
+    };
+  });
+  assert.match(await open(), /^This song takes about 13 minutes, and nobody can use Logic all that time\. .* call again with canWait: true\. Nothing was done\.$/);
+  assert.equal(logic.songs.files.has(HOME), false);
+  await giveUp('logic_open_patina_song', { path, canWait: true }, drawn);
+  assert.match(await open(), /^Only in part: .* It stopped at "pad": From the try that was cut off, .*: Cancelled\. 2 of 15\d points were asked for, .* logic_automate \{.*"canWait":true\}\. Not begun: "sub"/s);
   await hangUp();
 });
 

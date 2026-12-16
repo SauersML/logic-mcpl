@@ -144,6 +144,8 @@ export class SimLogic {
   private cutOut: Score[] = [];
   /** Regions that stay selected beside the new one after an import. */
   alsoPicked: Score[] = [];
+  /** The Drag mode above the tracks. What the others than Overlap do to regions with notes, Apple's guide says of dragging and deleting; that Paste counts as dragging is a [guess]. */
+  drag = 'Overlap';
   /** Where a MIDI file goes: onto a track that Logic makes for it [measured], or onto the selected one, which nobody has seen. */
   midiGoes: 'a track of its own' | 'the selected track' = 'a track of its own';
   /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
@@ -154,6 +156,12 @@ export class SimLogic {
   readonly sends: SimSends;
   /** Its automation lines. */
   readonly automation = new SimAutomation<Strip>((db) => toFader(db), (height) => toDb(height));
+
+  /**
+   * The part of the window with the tracks, in points: how high it is, how high each track is, and how far down it is scrolled. There is
+   * room for all tracks unless a test makes it lower. A real one was 916 high, with 113 for each track [measured].
+   */
+  readonly sight = { height: Infinity, row: 113, from: 0 };
 
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
@@ -177,6 +185,8 @@ export class SimLogic {
   private recordFrom = 0;
   private ticking?: () => void;
   private readonly peaks = new Map<Strip, number>();
+  /** Strips whose clip light is on from before, whatever their peak says now. Whether Logic leaves it on when it begins to play, nobody has seen. */
+  readonly stillLit = new Set<Strip>();
   private held = new Map<number, { at: number; velocity: number; onto: Strip[] }>();
 
   // The surface.
@@ -189,8 +199,11 @@ export class SimLogic {
   vague = false;
   /** A plug-in's window is in front. Then the Edit menu is short [measured]. */
   plugInFront = false;
-  /** What Undo in the Edit menu would take back. */
-  private step?: { name: string; back(): void };
+  /**
+   * What Undo in the Edit menu would take back, the last one at the end. An import, "Import", and a paste, "Paste", are steps of their
+   * own [measured]. That a cut is one, too, and what each of them brings back, are each a [guess]. New tracks and takes aren't in here yet.
+   */
+  private steps: { name: string; back(): void }[] = [];
   /** Menu items that do nothing although they were pressed, by their path. With "rename", a new name doesn't come either. */
   readonly deaf = new Set<string>();
   private closed = false;
@@ -231,10 +244,11 @@ export class SimLogic {
       // Each has a region: the one of our own file is "Notes", from bar 1 to 2 [measured]. In a file from elsewhere it is another name [guess].
       this.audio.splice(0, Infinity, ...song ? this.tracks.map((on) => ({ name: 'Notes', bar: 1, bars: 1, on })) : []);
       this.scores = [];
+      this.steps = []; // "Can’t Undo" [measured in a new song]
       this.place = 0;
       this.show();
     });
-    this.regions = new SimList(this.clock, () => this.tracks, () => ({ bar: this.bar, division: (QUARTER * 4) / this.division }), () => this.audio, () => this.scores);
+    this.regions = new SimList(this.clock, () => this.tracks, () => ({ bar: this.bar, division: (QUARTER * 4) / this.division }), () => this.audio, () => this.scores, (on) => this.inSight(on));
     this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show(), (track, knob, slot) => this.automation.number(track, knob, slot), (track, knob) => this.automation.drop(track, knob));
     this.sends = new SimSends(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (one) => this.select(one), (name) => strip({ name, kind: 'aux' }));
     this.imports = new SimImport(this.clock, () => {
@@ -278,7 +292,15 @@ export class SimLogic {
           return 'pressed';
         },
         peaks: async (seen) => this.levels(seen),
+        output: async (seen) => {
+          this.mustBeInFront(seen);
+          return this.levelOf(this.stereoOut);
+        },
         ...listWires(this.regions, () => this.panes['List Editors'], (seen) => this.mustBeInFront(seen), this.clock, () => this.automation.shown),
+        drag: async (seen) => {
+          this.mustBeInFront(seen);
+          return this.drag; // how the real one tells it, nobody has seen
+        },
         panes: async (seen) => {
           this.mustBeInFront(seen);
           return { ...this.panes };
@@ -716,14 +738,35 @@ export class SimLogic {
     this.timeShown = true;
     this.peaks.clear(); // they begin again with each start (seen in Logic 13)
     this.ticking?.();
+    let heard = from - 1;
     const tick = () => {
       if (this.running === 'stopped') return;
-      this.automation.follow(this.tracks, this.position);
+      const now = this.position;
+      if (now < heard) heard = this.cycle.from - 1; // round again
+      this.obey(heard, now);
+      heard = now;
+      this.automation.follow(this.tracks, now);
       this.hear();
       this.show();
       this.ticking = this.clock.after(50, tick); // how often the time display moves: [guess]
     };
     tick();
+  }
+
+  /**
+   * Controller 7 of a region moves its track's fader, and the fader stays there: it was at 0.0 dB before a region with a 100 in it was
+   * pasted and played, and at +1.8 dB afterwards [measured in 13.0.1]. That it was the playing, the rest of the scale (it goes through
+   * this point and through +6 dB at the top), the same for controller 10 and the pan, and that a line of automation has the last word,
+   * are each a [guess].
+   */
+  private obey(after: number, until: number): void {
+    for (const track of this.tracks) {
+      const passed = track.controls.filter(({ at, bytes: [status = 0] }) => (status & 0xf0) === 0xb0 && at > after && at <= until);
+      for (const { bytes: [, number, value = 0] } of passed.sort((one, other) => one.at - other.at)) {
+        if (number === 7) track.volumeDb = value ? Math.round(400 * Math.log10(value / 90)) / 10 : -Infinity;
+        if (number === 10) track.pan = value - 64;
+      }
+    }
   }
 
   /**
@@ -824,8 +867,7 @@ export class SimLogic {
       'Track > Global Tracks > Show Tempo Track': () => { this.tempoTrack = true; },
       'Track > Global Tracks > Hide Tempo Track': () => { this.tempoTrack = false; },
       ...this.step && { [`Edit > Undo ${this.step.name}`]: () => {
-        this.step!.back();
-        this.step = undefined;
+        this.steps.pop()?.back();
         this.show();
       } },
       'File > Import > Audio File…': () => this.imports.start('audio'),
@@ -881,8 +923,12 @@ export class SimLogic {
     return [...all.filter(({ path }) => path[0] !== 'Edit' || path.length === 2), { path: ['Window', 'Hide All Plug-in Windows'], on: true, keys: 'V' }];
   }
 
+  private get step() {
+    return this.steps.at(-1);
+  }
+
   private did(name: string, back: () => void): void {
-    this.step = { name, back };
+    this.steps.push({ name, back });
     this.songs.edited = true;
     this.show();
   }
@@ -925,20 +971,39 @@ export class SimLogic {
   }
 
   /** Volume and pan may be in the headers too, but nobody of us has seen them there yet. */
-  private list(seen: Front): { tracks: Track[]; all: boolean } {
+  private list(seen: Front): { tracks: Track[]; all: boolean; more?: boolean } {
     this.mustBeInFront(seen);
     const read = this.tracks.slice(0, this.typingAfter);
     const all = this.tracks.length <= this.typingAfter;
     if (!all) this.front.typing = true;
     const headers = read.map((one, i) => ({ number: i + 1, name: one.name, ...(this.tracks.includes(this.selected) && { selected: one === this.selected }), armed: one.armed, mute: one.mute, solo: one.solo }));
-    return { tracks: headers.filter((_, i) => !read[i]!.noHeader), all };
+    const tracks = headers.filter((_, i) => !read[i]!.noHeader && this.inSight(read[i]!));
+    const last = this.tracks[(tracks.at(-1)?.number ?? 0) - 1];
+    const more = last !== undefined && this.endOf(last) >= this.sight.height; // as may_go_on in windows.py sees it
+    return { tracks, all, ...(more && { more }) };
+  }
+
+  /** Where a track ends, in points below the upper edge of what is in sight. */
+  private endOf(track: Strip): number {
+    const { row, from } = this.sight;
+    return (this.tracks.filter(({ noHeader }) => !noHeader).indexOf(track) + 1) * row - from;
+  }
+
+  /** Logic tells only of the tracks that are in sight, and a part of one is enough: 8 of 10 [measured]. */
+  private inSight(track: Strip): boolean {
+    const end = this.endOf(track);
+    return track.noHeader || (end > 0 && end - this.sight.row < this.sight.height);
   }
 
   /** The master has no meter [guess]. Over 0 the clip light goes on [manual]. */
   private levels(seen: Front): Peak[] {
     this.mustBeInFront(seen);
     if (!this.panes.Mixer) return [];
-    return [...this.tracks, ...this.sends.auxes, this.stereoOut].map((one) => ({ name: one.name, db: this.peaks.get(one), clipped: (this.peaks.get(one) ?? 0) > 0 }));
+    return [...this.tracks, ...this.sends.auxes, this.stereoOut].map((one) => this.levelOf(one));
+  }
+
+  private levelOf(one: Strip): Peak {
+    return { name: one.name, db: this.peaks.get(one), clipped: this.stillLit.has(one) || (this.peaks.get(one) ?? 0) > 0 };
   }
 
   /** Below the selected track [manual], and then selected. "Audio 3" is the third audio track [measured]; for the others see `newInstrument`. */
@@ -958,17 +1023,35 @@ export class SimLogic {
 
   /** Logic makes a track "GM Device 1" without an instrument for it, at the end. The new region is selected, and still the track from before [all measured]. */
   private addScore(midi: Uint8Array): void {
-    const held = readMidi(midi);
+    const held = readMidi(midi), undo = this.remember(), own = this.midiGoes === 'a track of its own';
     let on = this.selected;
-    if (this.midiGoes === 'a track of its own') this.tracks.push(on = strip({ name: 'GM Device 1' })); // a second one is called the same [measured]
+    if (own) this.tracks.push(on = strip({ name: 'GM Device 1' })); // a second one is called the same [measured]
     this.show();
     this.place = Math.round(this.place / this.bar) * this.bar; // [manual]
     const score: Score = { name: held.name, bar: this.place / this.bar + 1, bars: Math.floor(held.last / this.bar) + 1, on, held };
     this.lay(score);
     this.regions.pickOnly([score, ...this.alsoPicked]);
+    this.did('Import', () => {
+      undo();
+      const at = own ? this.tracks.indexOf(on) : -1;
+      if (at < 0) return;
+      this.tracks.splice(at, 1);
+      if (this.selected === on) this.selected = this.tracks.at(-1) ?? this.stereoOut;
+    });
+  }
+
+  /** The way back to the regions with notes as they are now, and to what is on the tracks. */
+  private remember(): () => void {
+    const scores = this.scores.map((one) => ({ one, was: { ...one } }));
+    const tracks = this.tracks.map((one) => ({ one, was: { notes: [...one.notes], controls: [...one.controls] } }));
+    return () => {
+      this.scores = scores.map(({ one, was }) => Object.assign(one, was));
+      for (const { one, was } of tracks) Object.assign(one, was);
+    };
   }
 
   private cut(): void {
+    const undo = this.remember();
     this.songs.edited = true;
     this.cutOut = this.scores.filter((one) => this.regions.isPicked(one)); // audio, and what was played live, stays: no test cuts that
     for (const { on, laid } of this.cutOut) {
@@ -977,6 +1060,7 @@ export class SimLogic {
     }
     this.scores = this.scores.filter((one) => !this.cutOut.includes(one));
     this.regions.pick([]);
+    if (this.cutOut.length) this.did('Cut', undo);
   }
 
   /** Every selected region goes, seen or not. */
@@ -990,6 +1074,10 @@ export class SimLogic {
       this.scores = this.scores.filter((one) => one !== it);
       this.audio.splice(0, Infinity, ...this.audio.filter((one) => one !== it));
     }
+    if (this.drag.startsWith('Shuffle')) {
+      const gaps = gone.flatMap(({ on, it }) => ('bars' in it ? [{ on, gap: it as SimRegion }] : []));
+      for (const { on, gap } of gaps.sort((one, other) => other.gap.bar - one.gap.bar)) this.closeUp(on, gap); // from the back, so that those in front are still where they were
+    }
     this.regions.pick([]);
     this.did('Delete', () => {
       for (const { on, ...rest } of before.reverse()) Object.assign(on, rest);
@@ -998,20 +1086,54 @@ export class SimLogic {
     });
   }
 
+  /** With Shuffle, the others on the track move by the length of what was deleted [manual]. That it is those behind it, and to the left, is a [guess]. Audio stays where it is: no test needs that. */
+  private closeUp(on: Strip, { bar, bars }: SimRegion): void {
+    const behind = bar + bars, moved = new Map<object, object>();
+    const nearer = <T extends { at: number }>(list: T[]) => list.map((one) => {
+      if (one.at < (behind - 1) * this.bar) return one;
+      const next = { ...one, at: one.at - bars * this.bar };
+      moved.set(one, next);
+      return next;
+    });
+    const shift = <T extends SimRegion>(one: T): T => (one.bar < behind ? one : { ...one, bar: one.bar - bars });
+    Object.assign(on, { notes: nearer(on.notes), controls: nearer(on.controls), ...(on.regions && { regions: on.regions.map(shift) }) });
+    this.scores = this.scores.map((one) => (one.on === on ? { ...shift(one), laid: one.laid?.map((it) => moved.get(it) ?? it) } : one));
+  }
+
+  /** With No Overlap, a later region cuts off what it covers of those that were brought in [manual]. What is left in front of it stays. */
+  private cutOff({ on, bar: from, bars: long }: Score): void {
+    const to = from + long;
+    for (const one of this.scores) {
+      const end = one.bar + one.bars;
+      if (one.on !== on || end <= from || one.bar >= to) continue;
+      const [bar, bars] = one.bar < from ? [one.bar, from - one.bar] : [to, end - to];
+      const stays = (it: object) => (it as { at: number }).at >= (bar - 1) * this.bar && (it as { at: number }).at < (bar - 1 + bars) * this.bar;
+      const gone = new Set(one.laid?.filter((it) => !stays(it)));
+      Object.assign(on, { notes: on.notes.filter((it) => !gone.has(it)), controls: on.controls.filter((it) => !gone.has(it)) });
+      Object.assign(one, { bar, bars });
+    }
+    this.scores = this.scores.filter(({ bars }) => bars > 0);
+  }
+
   /** One region goes to the selected track, at the playhead. Several go back to their old tracks [both measured]. */
   private paste(): void {
+    const undo = this.remember();
     const from = Math.min(...this.cutOut.map(({ bar }) => bar));
     const alone = this.cutOut.length === 1;
     const back = this.cutOut.map((one) => ({ ...one, on: alone ? this.selected : one.on, bar: this.place / this.bar + 1 + one.bar - from }));
-    back.forEach((one) => this.lay(one));
+    for (const one of back) {
+      if (this.drag === 'No Overlap') this.cutOff(one);
+      this.lay(one);
+    }
     this.regions.pickOnly(back);
+    if (back.length) this.did('Paste', undo);
   }
 
   /** The track then has the notes, just as if they had been played. */
   private lay(score: Score): void {
     const { on, held, bar } = score;
     const later = <T extends { at: number }>(list: T[] = []) => list.map((one) => ({ ...one, at: one.at + Math.round((bar - 1) * this.bar) }));
-    const [notes, controls] = [later(held?.notes), later(held?.controls.filter(({ bytes }) => bytes[1] !== 110))]; // 110 only holds the place
+    const [notes, controls] = [later(held?.notes), later(held?.controls.filter(({ bytes: [status, number] }) => status !== 0xb0 || number !== 110))]; // 110 only holds the place
     on.notes.push(...notes);
     on.controls.push(...controls);
     score.laid = [...notes, ...controls];

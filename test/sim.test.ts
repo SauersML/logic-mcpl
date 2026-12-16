@@ -281,3 +281,15 @@ test('a dialog that comes up right after a press hides what the press did', asyn
   await logic.clock.pass(100);
   assert.deepEqual(lit(0x5d, 0x5f), [0x5e]);
 });
+
+test('only the tracks that are in sight are listed, as in a real window with ten of them', async () => {
+  const logic = new SimLogic({ tracks: Array.from({ length: 10 }, (_, i) => `Inst ${i + 1}`) });
+  const ui = logic.wires.ui!, ten = logic.tracks.map((_, i) => i + 1);
+  const listed = async () => { const { tracks, more = false } = await ui.tracks(await ui.front()); return [tracks.map(({ number }) => number), more]; };
+  assert.deepEqual(await listed(), [ten, false]);
+  logic.sight.height = 916;
+  assert.deepEqual(await listed(), [ten.slice(0, 9), true], 'a little of the ninth is in sight');
+  logic.sight.from = 256; // where the real one stood: it began 30 points into the third
+  assert.deepEqual(await listed(), [ten.slice(2), false]);
+  await assert.rejects(async () => ui.regions!(await ui.front(), 2), /no row for track 2/);
+});

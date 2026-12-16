@@ -1,22 +1,25 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Desk } from '../desk.js';
-import type { Note, Part, Track } from '../logic.js';
-import { writeMidi } from '../midifile.js';
+import type { Part, Track } from '../logic.js';
+import { eventsOf, fileOf, writeMidi } from '../midifile.js';
+import { readMidi } from '../midiread.js';
 import type { Mixer } from '../mixer.js';
 import type { Did, OurTracks } from '../ours.js';
 import { meter } from '../notes.js';
 import type { LookAt } from '../picture.js';
-import { editorInTheWay, newcomers, sameRegions, theOnlyOne } from '../regions.js';
+import { dragInTheWay, editorInTheWay, newcomers, sameRegions, theOnlyOne } from '../regions.js';
 import type { Written } from '../rubs.js';
 import { MAY_GO_ON } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
+import { isPlaceholder } from '../weave.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
 import { one } from './bounce.js';
 import { fileWindow } from './file-window.js';
 import type { FilesUi } from './file-window.js';
+import type { Rename } from './rename.js';
 
 /**
  * Seen in Logic 13.0.1: a MIDI file comes in on a track of its own, without an
@@ -72,8 +75,12 @@ export interface Placing {
   saw?: Saw;
   /** Hears of each region that we lay onto a track, so that it can be taken back. */
   ours?: OurTracks;
-  /** Hears of each part, and says where it rubs against another. */
+  /** Gives a new track its part's name, where that can be done. */
+  rename?: Rename;
+  /** Hears of each part, says where it rubs against another, and knows afterwards what we wrote. */
   written?: Written;
+  /** The song's time signature, if Logic has told it. */
+  time?: () => string | undefined;
 }
 
 interface Song { front: Front; list: Awaited<ReturnType<UiWire['tracks']>>; tracks: Track[]; regions: Region[] }
@@ -86,6 +93,8 @@ export interface Load {
   /** The bars of the song that it will cover. */
   from: number;
   bars: number;
+  /** How many of them, from the first on, are only there because the region can't begin later. */
+  silent?: number;
 }
 
 export interface Goal {
@@ -129,7 +138,7 @@ export async function notYet(ui: PlaceUi): Promise<string | undefined> {
  */
 export async function placeRegion(load: Load, { number, name, onTop = false }: Goal, { ui, desk, mixer, clock, keep, saw = () => {}, ours: tracks }: Placing, cancelled: AbortSignal): Promise<Placed> {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
-  const { from } = load;
+  const { from, silent = 0 } = load;
   const until = from + load.bars;
   const bars = barsOf(load);
 
@@ -187,9 +196,17 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   const target = findTrack({ transport: {}, tracks: first.tracks, allTracksSeen: true }, { number, name });
   const home = first.front;
   const there = first.regions.filter((region) => region.track === number && overlaps(region, from, until));
+  const covered = silent ? there.filter((region) => overlaps(region, from, from + silent)) : [];
+  if (covered.length) {
+    throw new Error(`Track ${number} ${quoted(name, 60)} has something before ${bars}: ${told(covered)}. Nothing here can move Logic's playhead yet, so the new region would begin at bar ${from} and cover that. Nothing was done. `
+      + 'Put the notes onto another track, or write everything for this track as one part onto a new one.');
+  }
   if (there.length && !onTop) {
     throw new Error(`Track ${number} ${quoted(name, 60)} has something in ${bars} already: ${told(there)}. Nothing was done. To add the notes on top of it, call again with onTop: true.`);
   }
+  const { drag } = ui; // while the Mac doesn't have it, we only see afterwards what Logic has done
+  const itself = drag && (onTop || first.regions.some(({ track }) => track === number)) ? await dragInTheWay({ drag }, home, !onTop) : undefined;
+  if (itself) throw new Error(`${itself}. Nothing was done.`);
   if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
   const file = await keep(`${load.name} ${bars}`, load.bytes).catch((error) => { throw new Error(`The MIDI file for Logic can't be written: ${reasonOf(error)}. Nothing was done.`); });
 
@@ -275,7 +292,12 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     // Is it there, all of it, and nothing else touched?
     const more = newcomers(first.regions, last.regions);
     const gone = newcomers(last.regions, first.regions);
-    left = `The notes are in the song: ${more.map((region) => `on track ${region.track}, ${placeOf(region)}`).join('; ')}. Edit > Undo in Logic takes them back`;
+    // One that Logic has shortened looks new, too. Whoever took it for ours could delete what is left of it.
+    const [mine, ...twins] = more.length === 1 && !gone.length ? more : more.filter((one) => one.track === number && one.name === load.name && fills(one, from, until));
+    const rest = more.filter((one) => one !== mine);
+    left = mine && !twins.length
+      ? `The notes are in the song: on track ${mine.track}, ${placeOf(mine)}. Edit > Undo in Logic takes them back${rest.length ? `. New or different, too, but not your notes: ${told(rest, true)}` : ''}`
+      : `New or different now: ${told(more, true)}. It can't be told which of them has your notes, so look before you delete any. Edit > Undo in Logic takes the notes back`;
     if (gone.length) throw new Error(`Logic has changed what was there before: ${told(gone)}`);
     const [region, ...others] = more;
     if (!region || others.length || region.track !== number) throw new Error(`They should be one region on track ${number}, and aren't`);
@@ -291,28 +313,46 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
 }
 
 /** A part before it is known what Logic will call it, with what there is to say about it. */
-export interface Score extends Omit<Load, 'bytes' | 'name'> { file(name: string): Uint8Array; notes: number; moves: string[]; remarks?: string[]; /** The notes in ticks from its first bar, and how long a bar is. */ sounds: Note[]; bar: number }
+export interface Score extends Omit<Load, 'bytes' | 'name'> { file(name: string): Uint8Array; notes: number; moves: string[]; remarks?: string[]; /** How long a bar is, in ticks. */ bar: number }
 
 export function scoreOf(part: Part): Score {
   if (part.notes.length === 0 && !part.curves?.length) throw new Error('The part has no notes');
-  return { file: (name) => writeMidi(part, { name, pad: true }), from: part.from, bars: part.bars, notes: part.notes.length, moves: part.curves?.map(({ shape, called = shape }) => called) ?? [], sounds: part.notes, bar: meter(part.time).bar };
+  return { file: (name) => writeMidi(part, { name, pad: true }), from: part.from, bars: part.bars, notes: part.notes.length, moves: part.curves?.map(({ shape, called = shape }) => called) ?? [], bar: meter(part.time).bar };
+}
+
+/** The same, as a region that begins at bar 1: for as long as nothing can move the playhead. Every note stays where it is in the song. */
+export function fromTheTop(score: Score): Score {
+  const { from, bars, bar } = score, silent = from - 1, before = silent * bar, end = (silent + bars) * bar;
+  if (!silent) return score;
+  return {
+    ...score, from: 1, bars: silent + bars, silent,
+    file: (name) => {
+      const { notes, messages } = readMidi(score.file(name)).tracks[0]!;
+      const moves = messages.filter((one) => !isPlaceholder(one)); // the ends are elsewhere now
+      return fileOf({ name, events: eventsOf(notes.map((note) => ({ ...note, start: note.start + before })), moves.map((one) => ({ ...one, at: one.at + before })), end), end });
+    },
+  };
 }
 
 /** Notes onto a track that is there, as a region with this name, and the answer for the agent. */
 export async function placeScore(score: Score, name: string, goal: Goal, placing: Placing, cancelled: AbortSignal): Promise<string> {
-  const { from, bars, notes, moves, remarks = [], sounds, bar } = score;
-  const { region, track, under, song } = await placeRegion({ bytes: score.file(name), name, from, bars }, goal, placing, cancelled);
+  const { from, bars, silent, notes, moves, remarks = [], bar } = score;
+  const bytes = score.file(name), held = readMidi(bytes).tracks[0]!, origin = (from - 1) * bar;
+  const { region, track, under, song } = await placeRegion({ bytes, name, from, bars, silent }, goal, placing, cancelled);
   const count = notes === 1 ? '1 note' : `${notes} notes`;
   return [
     `${count}${moves.length ? `, with ${listed(moves)},` : ''} ${notes === 1 ? 'is' : 'are'} on track ${track.number} ${quoted(track.name ?? goal.name, 60)}, ${barsOf(score)}: one region, ${name === goal.name ? '' : `${quoted(name, 60)}, `}which opens in the Piano Roll. They were not played.`,
     under.length ? `They lie on top of ${told(under)}, and both sound.` : '',
+    silent ? "The region begins at bar 1, with silence before the notes, because nothing here can move Logic's playhead yet." : '',
     ...remarks,
-    placing.written?.add(region, sounds.map((note) => ({ ...note, start: note.start + (from - 1) * bar })), song, bar),
+    placing.written?.add(region, {
+      notes: held.notes.map((note) => ({ ...note, start: note.start + origin })), messages: held.messages.map((one) => ({ ...one, at: one.at + origin })),
+    }, song, bar),
   ].filter(Boolean).join(' ') + `\n\n${await placing.lookAt({ number: track.number, name: track.name })}`;
 }
 
-const listed = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join());
-const barsOf = ({ from, bars }: { from: number; bars: number }) => (bars === 1 ? `bar ${from}` : `bars ${from}-${from + bars - 1}`);
+export const listed = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join());
+export const barsOf = ({ from, bars, silent = 0 }: Pick<Load, 'from' | 'bars' | 'silent'>) => (bars - silent === 1 ? `bar ${from + silent}` : `bars ${from + silent}-${from + bars - 1}`);
 
 /** What an import has brought: one region, and the track that Logic has made for it, if it did. */
 function arrival(before: Song, now: Song): { now: Song; track?: Track } | string {
@@ -362,17 +402,23 @@ function overlaps(region: Region, from: number, until: number): boolean {
   return barOf(region.start).bar < until && (end.exact ? end.bar : end.bar + 1) > from;
 }
 
+/** From the beginning of the one bar to the beginning of the other. */
+function fills(region: Region, from: number, until: number): boolean {
+  const [start, end] = [barOf(region.start), barOf(region.end)];
+  return start.exact && end.exact && start.bar === from && end.bar === until;
+}
+
 function placeOf({ start, end }: Region): string {
   const [first, last] = [barOf(start), barOf(end)];
   if (!first.exact || !last.exact) return `from ${start.trim()} to ${end.trim()}`;
   return last.bar - first.bar === 1 ? `bar ${first.bar}` : `bars ${first.bar}-${last.bar - 1}`;
 }
 
-function told(regions: Region[]): string {
+function told(regions: Region[], tracks = false): string {
   const more = regions.length > 6 ? ` and ${regions.length - 6} more` : '';
-  return regions.slice(0, 6).map((region) => `${quoted(region.name, 60)}, ${placeOf(region)}`).join('; ') + more;
+  return regions.slice(0, 6).map((region) => `${quoted(region.name, 60)}${tracks ? ` on track ${region.track}` : ''}, ${placeOf(region)}`).join('; ') + more;
 }
 
-function reasonOf(error: unknown): string {
+export function reasonOf(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/\.?( (Nothing was (done|pressed|changed)|The file was not opened))?\.?$/, '');
 }

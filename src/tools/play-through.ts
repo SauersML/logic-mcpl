@@ -1,4 +1,5 @@
 import type { Desk } from '../desk.js';
+import { notAtRest, unsaid } from '../logic.js';
 import type { Track, Transport } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Tool } from '../server.js';
@@ -73,7 +74,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
   const goTo = async (bar: number, home: Front): Promise<void> => {
     if (bar === 1) await desk.toStart();
     else await ui.playhead!(home, bar);
-    if (!(await desk.shown(() => new RegExp(`^${bar} 1 1 1$`).test(desk.transport.position ?? '')))) throw new Error(`Logic didn't show that it went to bar ${bar}`);
+    if (!(await desk.shown(() => new RegExp(`^${bar} 1 1 1$`).test(desk.transport.position ?? '')))) throw new Error(`Logic didn't show that it went to bar ${bar}. Perhaps the song ends before that`);
   };
 
   const levels = async (home: Front): Promise<Peak[]> => {
@@ -96,6 +97,20 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     throw new Error(why);
   };
 
+  /** The output alone, from the inspector, if the Mixer can't be read. Empty if that can't be, either. */
+  const outputAlone = async (home: Front): Promise<string> => {
+    try {
+      const now = await ui.front();
+      if (!ui.output || notNow(now) || !sameProject(now, home) || desk.transport.state !== 'stopped') return '';
+      const { name, db, clipped } = await ui.output(now);
+      if (desk.transport.state !== 'stopped') return ''; // it may be from what plays now
+      const over = clipped && db !== undefined && db >= 0; // below 0 the light is still on from before
+      return ` Of the output alone: ${quoted(name, 60)} ${db === undefined ? 'was silent' : `got to ${signed(db)} dB`}${over ? ' and clipped' : ''}.`;
+    } catch {
+      return '';
+    }
+  };
+
   /** From the first look to the numbers. Throws, saying what happened, if it didn't come to that. */
   const listen = async (firstBar: number, lastBar: number, cancelled: AbortSignal): Promise<string> => {
     const home = await ui.front();
@@ -107,7 +122,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     await goTo(firstBar, home).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was played.`); });
     const { click } = desk.transport;
     const began = await desk.play();
-    if (began.before === 'playing') throw new Error('Somebody has just begun to play, and that was left alone. Nothing was played by us.');
+    if (began.before === 'playing') throw new Error('Somebody has just begun to play, and that was left alone. Try again when it has stopped. Nothing was played by us.');
     if (!began.confirmed) throw new Error("Unknown: play was pressed once, and Logic hasn't shown that it plays. It still may. Look with logic_session before you try again.");
 
     const { why, bar, to } = await until(firstBar, lastBar, desk, clock, cancelled);
@@ -115,7 +130,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
       throw new Error(`Only in part: after bar ${bar} it went on in bar ${to}. Somebody moved it, or Logic did so by itself. It was left alone and plays on; logic_transport with stop ends it. `
         + "The levels weren't read, because they wouldn't be those of the bars you asked for.");
     }
-    if (why === 'recording') throw new Error(`Only in part: somebody began to record in bar ${bar}, and that was left alone. The levels weren't read.`);
+    if (why === 'recording') throw new Error(`Only in part: somebody began to record in bar ${bar}, and that was left alone. The levels weren't read. Try again when the take has ended.`);
     const open = why === 'stopped' ? undefined : await stop(home);
     if (open) throw new Error(`Unknown: it got to bar ${bar}, and ${open}. It may still be playing. Look with logic_session, and tell the person.`);
     if (why === 'cancelled') throw new Error(`Cancelled in bar ${bar}, and stopped.`);
@@ -126,7 +141,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now${over}.`;
     const part = why === 'stopped' ? `Only in part: it was stopped in bar ${bar}, not by this call.` : why === 'still' ? `Only in part: Logic's clock stood still in bar ${bar}, so we stopped it.` : '';
     const played = `${part || `Played bar${lastBar === firstBar ? ` ${lastBar}` : `s ${firstBar}-${lastBar}`} and stopped.`}${playhead}`;
-    const heard = await levels(home).catch((error) => { throw new Error(`${played} The levels can't be read: ${reasonOf(error)}.`); });
+    const heard = await levels(home).catch(async (error) => { throw new Error(`${played} The levels can't be read: ${reasonOf(error)}.${await outputAlone(home)}`); });
     const answer = `${played} ${part ? 'Up to there: ' : ''}${report(heard, tracks)}${click ? ' The click was on, and may be part of the output\'s level.' : ''}\n\n${table(heard, tracks)}`;
     if (part) throw new Error(answer);
     return answer;
@@ -135,14 +150,14 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
   return {
     name: 'logic_play_through',
     description: 'Hear some bars of the song in numbers: it plays them, and tells how loud each track and the output got, what clipped and what stayed silent. '
-      + "It can be heard in the room, at the volume the Mac has now, so ask first if that may surprise somebody. It takes as long as the music does: 4 bars at 120 bpm are 8 seconds, and a whole song is minutes. "
+      + "It can be heard in the room, at the volume the Mac has now, so ask first if that may surprise somebody. It takes as long as the music does, and makes no file. "
       + "Logic must be stopped, with cycle off. If its Mixer is closed, it is opened for this and closed again. If somebody stops or moves the song meanwhile, it stays as they want it. "
       + 'A track may go over 0 dB without harm, the output may not. How it sounds can\'t be told from here.',
     effect: 'edits',
     busy: 'Logic is playing the song through',
     args: {
       ...(ui.playhead && { firstBar: { type: 'integer' as const, minimum: 1, maximum: 998, description: 'Where it begins; 1 if left out' } }),
-      lastBar: { type: 'integer', minimum: 1, maximum: 998, description: 'It plays to the end of this bar' },
+      lastBar: { type: 'integer', minimum: 1, maximum: 998, description: ui.playhead ? 'It plays to the end of this bar' : 'It plays from bar 1 to the end of this bar' },
     },
     required: ['lastBar'],
     run: async ({ firstBar = 1, lastBar }: { firstBar?: number; lastBar: number }, cancelled) => {
@@ -150,7 +165,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
       const front = await ui.front();
       const not = notNow(front) ?? notReady(desk.transport);
       if (not) throw new Error(`${not}. Nothing was played.`);
-      const running = () => (desk.transport.state === 'stopped' ? undefined : 'Logic is running');
+      const running = () => (desk.transport.state === 'stopped' ? undefined : "Logic isn't stopped");
       const { giveBack } = await openPane({ ui, clock }, front, 'Mixer', running).catch((error) => { throw new Error(`The levels can't be read: ${reasonOf(error)}. Nothing was played.`); });
       let answer: string;
       try {
@@ -164,9 +179,10 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
   };
 }
 
-function notReady({ state, cycle }: Transport): string | undefined {
-  if (state !== 'stopped') return state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
-  if (cycle !== false) return cycle ? 'Cycle is on, and then it goes round and never gets there; turn it off first' : "Logic hasn't said whether cycle is on";
+function notReady(transport: Transport): string | undefined {
+  const { cycle } = transport, running = notAtRest(transport);
+  if (running) return running;
+  if (cycle !== false) return cycle ? 'Cycle is on, and then it goes round and never gets there; turn it off with logic_transport first' : unsaid('cycle is on');
   return undefined;
 }
 

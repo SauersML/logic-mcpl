@@ -1,5 +1,6 @@
 import { ANY_KNOB, LINE_NOTATION, marksOf, parseLine, placeOf, placeText, stretchText, type Mark, type Moving, type Written } from '../automation.js';
 import type { Desk } from '../desk.js';
+import { notAtRest } from '../logic.js';
 import type { Mixer } from '../mixer.js';
 import { near, onTheStrip, theKnob, type Knobs, type Mover, type Seen } from '../movers.js';
 import type { Known, LookAt } from '../picture.js';
@@ -19,6 +20,10 @@ const LOGIC = {
 };
 /** Each point takes about three seconds. Guess. 48 places can be asked for; at both ends the line needs one more, to meet what was there. */
 const MOST_POINTS = 50;
+/** And with canWait: about thirteen minutes. Hosts are asked to wait fifteen for one call. */
+const MOST_WAITED_FOR = 200;
+/** How long so many corners take. Guess, until the real Logic has drawn some. */
+export const minutesFor = (corners: number) => corners * 4 / 60;
 /** The most places where we look, in one stretch, whether something moves there already: at the beginnings of bars, and at our own corners. */
 const MOST_LOOKS = 24;
 /** If nobody can tell where the song ends, we look this many bars behind our last corner. */
@@ -49,14 +54,15 @@ export interface Drawing {
   time(): string | undefined;
   lookAt: LookAt;
 }
-interface Asked { track?: number; name: string; what: string; plugin?: string; slot?: number; curve: string }
+interface Asked { track?: number; name: string; what: string; plugin?: string; slot?: number; curve: string; canWait?: boolean }
 
 export function automateTool(drawing: Drawing): Tool {
   return {
     name: 'logic_automate',
-    description: `Makes a track's volume${drawing.knobs ? ', its pan or a knob of its plug-ins' : ' or pan'} move over time. It draws a line that the person sees on the track and can go on editing: Logic's own track automation. `
-      + 'Afterwards it reads the line back from Logic. Logic must be stopped, nothing is played. It takes about four seconds for each corner of the line. '
-      + "Bars where it moves already are refused, because old points can't be taken out yet.\n\n"
+    description: `Make a track's volume${drawing.knobs ? ', its pan or a knob of its plug-ins' : ' or pan'} move during the song. It draws Logic's own track automation, which the person sees and can go on editing. `
+      + 'For a level that stays, take logic_set_track; for a swell inside one part, its expression line in logic_write_part. '
+      + 'Afterwards it reads the line back from Logic. Logic must be stopped, nothing is played. About four seconds for each corner of the line. '
+      + "No tool can correct a line yet: bars where it moves already are refused, so plan it whole.\n\n"
       + LINE_NOTATION,
     effect: 'edits',
     busy: 'Logic is drawing an automation line',
@@ -69,6 +75,7 @@ export function automateTool(drawing: Drawing): Tool {
         slot: { type: 'integer', minimum: 1, description: 'The place of the effect from the top, if the track has two of that name' },
       }),
       curve: { type: 'string', description: 'The line, in the notation above' },
+      canWait: { type: 'boolean', description: `true draws a line with more than ${MOST_POINTS} corners too, up to ${MOST_WAITED_FOR}. Logic is busy with it all that time` },
     },
     required: ['name', 'what', 'curve'],
     async run(asked: Asked, cancelled) {
@@ -85,7 +92,7 @@ export class HalfALine extends Error {}
  * Draws one line, for the tool above and for whoever puts a whole song together. If it rejects with a HalfALine, something
  * was drawn. With any other error nothing was, and the song can go on without this line. The message says what isn't as before.
  */
-export async function drawLine({ track, name, what: called, plugin, slot, curve }: Asked, { ui, desk, mixer, knobs, clock, time, drew }: Omit<Drawing, 'lookAt'>, cancelled: AbortSignal): Promise<{ said: string; which: { number: number; name: string }; lines: NonNullable<Known['lines']> }> {
+export async function drawLine({ track, name, what: called, plugin, slot, curve, canWait }: Asked, { ui, desk, mixer, knobs, clock, time, drew }: Omit<Drawing, 'lookAt'>, cancelled: AbortSignal): Promise<{ said: string; which: { number: number; name: string }; lines: NonNullable<Known['lines']> }> {
   const strip = movingOf(called, plugin ?? slot, knobs !== undefined);
   let mover = strip && onTheStrip(strip, mixer, ui);
   const song = time();
@@ -95,8 +102,8 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve 
   let tidying = false;
   /** What is in front, if Logic may be touched at all. */
   const front = async (home?: Front): Promise<Front> => {
-    const { state } = desk.transport;
-    if (state !== 'stopped') throw new Error(state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first');
+    const running = notAtRest(desk.transport);
+    if (running) throw new Error(running);
     if (cancelled.aborted && !tidying) throw new Error('Cancelled');
     const seen = await ui.front();
     const why = notNow(seen) ?? (home && !sameProject(seen, home) ? 'Another project is in front now' : undefined);
@@ -130,7 +137,7 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve 
     };
     const goTo = async (at: number): Promise<void> => {
       if (!await reach(at)) {
-        throw new Error(`The playhead was sent to ${placeText(at, line)}, and Logic shows it at ${desk.transport.position ?? "a place we can't read"}. Perhaps the song is in another time than ${line.bar / line.beat} beats a bar`);
+        throw new Error(`The playhead was sent to ${placeText(at, line)}, and Logic shows it at ${desk.transport.position ?? "a place we can't read"}. Perhaps the song is in another time than ${line.bar / line.beat} beats a bar. If so, begin the curve with a line like: time 3/4`);
       }
     };
 
@@ -153,7 +160,7 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve 
       return said.filter(Boolean).join(' ');
     };
     const { confirmed } = await mixer.select(which);
-    if (!confirmed) throw new Error(`${title} was selected once, and Logic doesn't show that it is`);
+    if (!confirmed) throw new Error(`${title} was selected once, and Logic doesn't show that it is. Look with logic_session before you try again`);
     if (!mover) {
       mover = await theKnob(knobs!, which.name, called, plugin, slot);
       line = parseLine(mover.scale, curve, song);
@@ -171,7 +178,7 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve 
         if (seen) return seen;
       }
       throw new Error(strip
-        ? `The desk doesn't show the ${what} of ${title}. Perhaps the track isn't among the eight that it shows: select it in Logic, and ask again`
+        ? `The desk doesn't show the ${what} of ${title}. Perhaps the track isn't among the eight that it shows: select it with logic_set_track, and ask again`
         : `The ${what} shows no number with the playhead at ${placeText(at, line)}`);
     };
     let span = 0; // from the line's lowest value to its highest, once we know them
@@ -203,7 +210,10 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve 
     }
     const marks = line.stretches.map((stretch) => marksOf(stretch, old));
     const count = marks.flat().length;
-    if (count > MOST_POINTS) throw new Error(`This line has ${count} corners, and each takes about four seconds. ${MOST_POINTS} are the most in one call: write fewer bars at a time`);
+    if (count > MOST_WAITED_FOR || (count > MOST_POINTS && !canWait)) {
+      throw new Error(`This line has ${count} corners, and each takes about four seconds. ${count > MOST_WAITED_FOR ? `${MOST_WAITED_FOR} are the most in one call: write fewer bars at a time`
+        : `That is about ${Math.round(minutesFor(count))} minutes in which nobody can use Logic. If that is fine, call again with canWait: true. Or write fewer bars at a time`}`);
+    }
     const heights = marks.flat().map(({ value }) => value).filter(Number.isFinite);
     span = heights.length ? Math.max(...heights) - Math.min(...heights) : 0;
 

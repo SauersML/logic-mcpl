@@ -22,7 +22,7 @@ test('a filter opens slowly, and a second one on the same track has knobs of its
   assert.match(await ask('logic_plugin', { ...PAD, plugin: 'AutoFilter', slot: 2 }), /"Cutoff": 50 %\n"Resonance": 70 %/);
 
   // Another instrument leaves the effects as they are.
-  await ask('logic_sound', { ...PAD, sound: 'Synthesizer > Retro Synth' });
+  assert.match(await ask('logic_sound', { ...PAD, sound: 'Synthesizer > Retro Synth', replaces: 'E-Piano' }), / now, in place of "E-Piano"\./);
   assert.match(await ask('logic_plugin', { ...PAD, plugin: 'AutoFilter', slot: 2 }), /"Resonance": 70 %/);
   await hangUp();
 });
@@ -69,7 +69,7 @@ test('each of them is listed by name, with a value in words', async () => {
     ['sound', 'Synthesizer > ES2', 'ES2', '"MMF Cutoff": 1.00'], ['sound', 'Synthesizer > Alchemy', 'Alchemy', '"Filter 1 Cutoff": 20.0 kHz'],
   ] as const) {
     const { ask, hangUp } = await start();
-    await ask(`logic_${tool}`, { ...PAD, [tool]: what });
+    await ask(`logic_${tool}`, { ...PAD, [tool]: what, ...tool === 'sound' && { replaces: 'E-Piano' } });
     const said = await ask('logic_plugin', { ...PAD, plugin: says });
     assert.ok(said.split('\n').some((line) => line === knob || line.startsWith(`${knob} (`)), `${what}: ${said}`);
     await hangUp();

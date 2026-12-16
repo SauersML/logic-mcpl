@@ -79,6 +79,30 @@ export function saysSo(label: string | null | undefined, { name, label: known }:
   return short.length > 1 && at === short.length && short[0] === long[0];
 }
 
+/**
+ * Whether two names can mean one plug-in, one of them as a slot shortens it: "Tape Delay" and "Tape Dly", "Vintage Electric Piano" and "E-Piano".
+ * Two names that Logic itself has are two plug-ins, such as "Distortion" and "Distortion II".
+ */
+export function canBeOne(one: string, other: string): boolean {
+  if (letters(one) && letters(one) === letters(other)) return true;
+  const [first, second] = [one, other].map((name) => [...INSTRUMENTS, ...EFFECTS].find(is(name)));
+  if (first && second) return first === second;
+  if (first) return saysSo(other, first);
+  if (second) return saysSo(one, second);
+  return shortens(one, other) || shortens(other, one);
+}
+
+/** Of plug-ins that we don't know. Each word has to leave something: "Patina Te" is short for "Patina Test", but "Patina" is another one. */
+function shortens(short: string, long: string): boolean {
+  const left = [...letters(short)];
+  if (left.length < 2 || left[0] !== letters(long)[0]) return false;
+  return long.split(/\s+/).map(letters).filter(Boolean).every((word) => {
+    const before = left.length;
+    for (const letter of word) if (letter === left[0]) left.shift();
+    return left.length < before;
+  }) && left.length === 0;
+}
+
 /** "08 Plucked Instruments" and "plucked instruments" are the same folder. */
 const bare = (name: string) => name.toLowerCase().replace(/^\d+ +/, '').trim();
 

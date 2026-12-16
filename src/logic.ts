@@ -60,9 +60,22 @@ export interface Session {
 
 /** Why nothing may be edited now, or undefined if it may. Not knowing is a reason too. */
 export function whyNoEdits({ transport }: Session): string | undefined {
-  if (transport.state === 'recording') return 'A take is running';
-  if (transport.state === undefined) return "Logic hasn't said whether it is recording";
+  if (transport.state === 'recording') return TAKE;
+  if (transport.state === undefined) return unsaid('it is recording');
   return undefined;
+}
+
+/** Nobody hears here how a take is ended: that may be the person's best one. */
+const TAKE = 'A take is running: somebody is recording, so wait until that has ended';
+
+/** For what Logic's control surface should have told us by now. logic_session says so if it has never told us anything. */
+export const unsaid = (what: string): string => `Logic hasn't said whether ${what}; logic_session may tell why`;
+
+/** Why something has to wait until Logic stands still, or undefined if it does. */
+export function notAtRest({ state }: Transport): string | undefined {
+  if (state === 'stopped') return undefined;
+  if (state === undefined) return unsaid('it is playing');
+  return state === 'recording' ? TAKE : 'Logic is playing; stop it with logic_transport first';
 }
 
 /** A note in a part. Time is in Logic's ticks, 960 to a quarter note: a triplet has no exact length in beats. */

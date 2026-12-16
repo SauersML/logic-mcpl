@@ -1,5 +1,6 @@
 import { basename, join } from 'node:path';
 import { target } from '../bounce.js';
+import { notAtRest } from '../logic.js';
 import type { Change, Session, Track } from '../logic.js';
 import type { Which } from '../mixer.js';
 import { frameIn, frameOf, writeSong } from '../midifile.js';
@@ -171,8 +172,8 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     /** What is different by now, whatever comes next. */
     let closed = '';
     if (old !== null) {
-      const { state } = session().transport;
-      if (state !== 'stopped') throw new Error(`${state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first'}. Nothing was done.`);
+      const running = notAtRest(session().transport);
+      if (running) throw new Error(`${running}. Nothing was done.`);
       const before = seen;
       seen = await closeSong(stage, seen, cancelled).catch((error: Error) => {
         if (error instanceof Unsaved && !neverSaved(before)) {
@@ -235,8 +236,8 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
 
   return {
     name: 'logic_new_song',
-    description: 'Make a new, empty song in Logic with your tempo, time signature and markers, saved under a name of its own. The tempo may change on the way, at once or little by little, like a player who breathes. `from` takes all three out of a MIDI file. '
-      + 'It never adds to the open song and never changes it. That one is closed first, and only if it has nothing unsaved, or else nothing happens. Logic must be stopped.',
+    description: 'Make a new, empty song in Logic with your tempo, time signature and markers, saved under a name of its own: the first call for music that isn\'t meant for the open song. The tempo may change on the way, at once or little by little: say it here, because no tool can change it later. `from` takes all three out of a MIDI file. '
+      + 'The open song isn\'t changed. It is closed first, and only if it has nothing unsaved, or else nothing happens. Logic must be stopped.',
     effect: 'edits',
     busy: 'A new song is being made',
     checksItself: true,
@@ -246,7 +247,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
       tempo: { type: 'number', minimum: 5, maximum: 990, description: 'In bpm, in bar 1. 120 if left out' },
       tempoChanges: {
         type: 'array',
-        description: 'Other tempos later on, like { bar: 9, tempo: 84 } from bar 9 on, or { bar: 9, tempo: 84, glide: true } to get there little by little, from the change before. To hold 88 and slow down only at the end: { bar: 15, tempo: 88 }, { bar: 17, tempo: 62, glide: true }',
+        description: 'Other tempos later on: { bar: 9, tempo: 84 } from bar 9 on, or with glide: true little by little, from the change before. To hold 88 and slow down only at the end: { bar: 15, tempo: 88 }, { bar: 17, tempo: 62, glide: true }',
         items: {
           type: 'object',
           properties: { bar: { type: 'integer', minimum: 2 }, tempo: { type: 'number', minimum: 5, maximum: 990 }, glide: { type: 'boolean' } },

@@ -168,7 +168,7 @@ test('a refusal does not hold up the next call', async () => {
   await assert.rejects(silent.play(), /hasn't said.*Nothing was done/);
   logic.show({ record: true, play: true, stop: false });
   const [stop, click] = await Promise.allSettled([desk.stop(), desk.setClick(false)]);
-  assert.match(String(stop.status === 'rejected' && stop.reason), /A take is running. To end it, .*Nothing was done/);
+  assert.match(String(stop.status === 'rejected' && stop.reason), /A take is running. If it is yours, .*Nothing was done/);
   assert.match(String(click.status === 'rejected' && click.reason), /A take is running/);
   assert.equal(desk.transport.state, 'recording');
   logic.show({ record: false, play: false, stop: true });

@@ -59,7 +59,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
       throw new Error(`Track ${track} ${quoted(name, 60)} sends to ${there.join(' and ')} already. If that is the room, ask with to: ${quoted(sends[0]!.bus, 20)}. If it shall be in a second one, too, with another: true`);
     }
     const free = offered.find(({ bus, to }) => to === undefined && !sends.some((send) => send.bus === bus));
-    if (!free) throw new Error('Every bus in the menu leads somewhere already');
+    if (!free) throw new Error('Every bus in the menu leads somewhere already. To use one of them, name it in `to`, like "Bus 1"');
     const room = { bus: free.bus };
     rooms.set(key, room);
     return { room, made: true };
@@ -70,7 +70,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
     const strip = await ui.sends.follow(now, slot), whose = `${slot.bus} (${quoted(strip.name, 60)})`;
     const seen = await ui.front(), why = notNow(seen), at = strip.effects.findIndex((one) => saysSo(one, instrument));
     if (why) throw new Error(why);
-    if (at < 0 && strip.effects.length) throw new Error(`${whose} has ${strip.effects.map((one) => quoted(one, 40)).join(', ')} already, so somebody else uses it`);
+    if (at < 0 && strip.effects.length) throw new Error(`${whose} has ${strip.effects.map((one) => quoted(one, 40)).join(', ')} already, so somebody else uses it. With another: true, a bus that is free gets the room`);
     const put: InSlot = at < 0 ? await addEffect({ ui, clock }, { whose, seen, before: strip, cancelled, again: AGAIN }, instrument)
       : { now: seen, strip, at, label: strip.effects[at]!, said: `${whose} has ${quoted(instrument.name, 60)}.` };
     const how = path ? await loadSetting(ui, put, path, cancelled, AGAIN) : 'It is as Logic starts it.';
@@ -80,9 +80,9 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
   const sent = (bus: string, track: string) => watch({ ui, clock }, (now) => ui.sends.look(now, track), (sends) => `its strip shows ${sends.map((one) => one.bus).join(', ') || 'no sends'}, not ${bus}`);
   return {
     name: 'logic_send',
-    description: 'Put one or more tracks into the same room, or the same echo: each sends some of its sound to a bus of the song, and the bus has the effect. The more a track sends, the further back it stands in that room. '
-      + 'With an effect in `to`, a bus that is free gets it, and only the room comes out there. The same call again, or `to` with its bus, finds the room again: so you can add tracks, or change how much one of them sends. '
-      + 'To see which effects there are, ask for `to: "reverb"`. The tracks keep their own sound and volume. No tool here takes a send out again: the person can, with No Send in its menu. '
+    description: 'Put one or more tracks into the same room, or the same echo: each sends some of its sound to a bus of the song, and the bus has the effect. The more a track sends, the further back it stands in that room. For an effect on one track alone, take logic_effect. '
+      + 'With an effect in `to`, a free bus gets it. The same call again, or `to` with its bus, finds it again: so you can add tracks, or change how much one sends. '
+      + 'To see which effects there are, ask for `to: "reverb"`. The tracks keep their sound and volume. No tool here takes a send out again: the person can, with No Send in its menu. '
       + 'It selects the tracks one after the other. Only while Logic is stopped. Nobody has listened: whether it is too much or too little, the person hears.',
     effect: 'edits',
     args: {
@@ -93,7 +93,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
           type: 'object', required: ['track', 'name', 'db'], additionalProperties: false,
           properties: {
             track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
-            name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
+            name: { type: 'string', minLength: 1, description: 'Its name, as a check' },
             db: { type: 'number', minimum: -60, maximum: 6, description: 'How much of it goes there: 0 is all of it, -60 next to nothing' },
           },
         },
@@ -111,7 +111,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
       if (another && !meant) no('For a new room, `to` has to be an effect');
       const twice = tracks.find(({ track }, i) => tracks.findIndex((one) => one.track === track) < i);
       if (twice) no(`Track ${twice.track} is in the list twice`);
-      if (session().transport.state !== 'stopped') no('A new send could interrupt what is playing. Stop first');
+      if (session().transport.state !== 'stopped') no('A new send could interrupt what is playing. Stop it with logic_transport first');
       await allThere(tracks).catch((error: unknown) => no(whyOf(error)));
 
       let room: Room | undefined = number === undefined ? undefined : { bus: `Bus ${Number(number)}`, ready: true };

@@ -98,7 +98,7 @@ test('automation steps aside while a part is written, and is there again afterwa
   const pressed = lines(logic);
   assert.match(await write(), /^6 notes, .*They were not played\.\n\nTrack 2 "Piano".*\n  regions: "Melody" bars 1-4; "Piano" bars 5-6\n/s);
   assert.deepEqual([pressed, logic.automation.shown, scores().length], [[false, true], true, 2]);
-  assert.match(await write(), /^Track 2 "Piano" has something in bars 5-6 already: .* Nothing was done\. .*onTop: true\.$/);
+  assert.match(await write(), /^Track 2 "Piano" has something in bars 5-6 already: .* Nothing was done\. .*onTop: true\. To put them in place of what is there, say which bars with replace\.$/);
   assert.deepEqual([pressed, logic.automation.shown], [[false, true, false, true], true]); // also when it is refused
   assert.match(await write({ name: undefined }), /needs its name too/);
   assert.equal(pressed.length, 4, 'nor for a call that is wrong in itself');
@@ -160,11 +160,37 @@ test('bar moves the whole part, also to bar 1', async () => {
 
 test('bars that are taken stay as they are, unless the agent says on top', async () => {
   const { write, hangUp, scores, logic } = await studio();
-  assert.equal(await write({ bar: 4 }), 'Track 2 "Piano" has something in bars 4-5 already: "Melody", bars 1-4. Nothing was done. To add the notes on top of it, call again with onTop: true.');
+  assert.equal(await write({ bar: 4 }), 'Track 2 "Piano" has something in bars 4-5 already: "Melody", bars 1-4. Nothing was done. To add the notes on top of it, call again with onTop: true. To put them in place of what is there, say which bars with replace.');
   assert.equal(scores().length, 1);
   assert.equal(logic.imports.contents.size, 0);
   assert.match(await write({ bar: 4, onTop: true }), /bars 4-5: .* They lie on top of "Melody", bars 1-4, and both sound\.\n\n/);
   assert.deepEqual(scores(), ['Melody: bars 1-4 on Piano, no notes', 'Piano: bars 4-5 on Piano, 6 notes']);
+  await hangUp();
+});
+
+test('on top only with the Drag mode Overlap, and beside other regions with any but Shuffle', async () => {
+  const { write, hangUp, scores, logic } = await studio();
+  const ui = logic.wires.ui!, { drag } = ui, before = scores();
+  const no = (mode: string) => `The Drag mode above the tracks is "${mode}", and then Logic may change other regions by itself. Choose Overlap in the Drag menu above the tracks first. Nothing was done.`;
+  for (const mode of ['No Overlap', 'X-Fade', 'Shuffle L', 'Shuffle R']) {
+    logic.drag = mode;
+    assert.equal(await write({ bar: 4, onTop: true }), no(mode));
+    if (mode.startsWith('Shuffle')) assert.equal(await write(), no(mode));
+  }
+  ui.drag = async () => undefined;
+  assert.match(await write({ bar: 4, onTop: true }), /^It can't be seen which Drag mode is set above the tracks, .* Nothing was done\.$/);
+  assert.deepEqual([scores(), logic.imports.contents.size], [before, 0]);
+
+  assert.match(await write(), /^6 notes, .* bars 5-6: /);
+  ui.drag = drag;
+  assert.match(await write({ track: 3, name: 'Bass' }), /^6 notes, .* on track 3 "Bass", bars 5-6: /, 'with Shuffle, where nothing lies on the track');
+  for (const [mode, bar] of [['No Overlap', 9], ['X-Fade', 13]] as const) {
+    logic.drag = mode;
+    assert.match(await write({ bar }), new RegExp(`^6 notes, .* bars ${bar}-${bar + 1}: `));
+  }
+  delete ui.drag; // as on the Mac for now
+  logic.drag = 'Overlap';
+  assert.match(await write({ bar: 4, onTop: true }), /^6 notes, .* They lie on top of /);
   await hangUp();
 });
 
@@ -194,6 +220,25 @@ test('a song in another metre is told apart by where the region ends', async () 
   await hangUp();
 });
 
+test('what Logic has left of another region is never called ours', async () => {
+  const cut = (logic: SimLogic) => {
+    const ui = logic.wires.ui!, { menu } = ui;
+    ui.menu = (path, seen) => { if (path.at(-1) === 'Paste') logic.drag = 'No Overlap'; return menu(path, seen); };
+  };
+  const CHANGED = 'Logic has changed what was there before: "Melody", bars 1-4. ';
+  for (const name of ['Piano', 'Melody']) { // the second: both are called the same
+    const { write, hangUp, scores } = await studio(['Strings', name, 'Bass'], cut);
+    assert.equal(await write({ name, bar: 3, onTop: true }), `${CHANGED}The notes are in the song: on track 2, bars 3-4. Edit > Undo in Logic takes them back. New or different, too, but not your notes: "Melody" on track 2, bars 1-2.`);
+    assert.deepEqual(scores(), [`Melody: bars 1-2 on ${name}, no notes`, `${name}: bars 3-4 on ${name}, 6 notes`]);
+    await hangUp();
+  }
+  const { write, hangUp, logic } = await studio(undefined, cut);
+  const ui = logic.wires.ui!, { regions } = ui;
+  ui.regions = async (...asked) => (await regions!(...asked)).map((one) => (one.track === 2 && one.name === 'Piano' ? { ...one, name: 'Take' } : one)); // not the name that we gave it
+  assert.equal(await write({ bar: 3, onTop: true }), `${CHANGED}New or different now: "Melody" on track 2, bars 1-2; "Take" on track 2, bars 3-4. It can't be told which of them has your notes, so look before you delete any. Edit > Undo in Logic takes the notes back.`);
+  await hangUp();
+});
+
 test('bars of rest at the end belong to the part', async () => {
   const { write, hangUp, scores } = await studio();
   assert.match(await write({ part: '9 | . C3 |\n10-12 | . |' }), /^1 note is on track 2 "Piano", bars 9-12: /);
@@ -204,7 +249,7 @@ test('bars of rest at the end belong to the part', async () => {
 test('a question we don\'t know stays open, and the answer has its words', async () => {
   const { write, hangUp, logic, scores } = await studio();
   logic.imports.asksAbout = ['Piano bars 5-6.mid'];
-  assert.match(await write(), /^A dialog is open in Logic: "Change Project Sample Rate\?"\. It isn't clear whether anything has changed in the song\.$/);
+  assert.match(await write(), /^A dialog is open in Logic, and only the person can answer it: "Change Project Sample Rate\?"\. It isn't clear whether anything has changed in the song\.$/);
   assert.deepEqual([logic.imports.tempo, scores().length], [[], 1]);
   await hangUp();
 });
@@ -224,10 +269,49 @@ test('if Logic puts the file onto the selected track at once, that is all there 
   await hangUp();
 });
 
-test('if the playhead can\'t be moved, nothing comes into the song', async () => {
-  const { write, hangUp, logic, names, scores } = await studio(undefined, (one) => { delete one.wires.ui!.playhead; });
+test('if the playhead doesn\'t go where it should, nothing comes into the song', async () => {
+  const { write, hangUp, logic, names, scores } = await studio(undefined, (one) => { one.wires.ui!.playhead = async () => 'unknown'; });
   assert.match(await write(), /^The notes would go to the playhead, and that is at .*, not at the beginning of bar 5\. Nothing has changed in the song\.$/);
   assert.deepEqual([names().length, scores().length, logic.front.dialog], [3, 1, null]);
+  await hangUp();
+});
+
+const still = (one: SimLogic) => { delete one.wires.ui!.playhead; };
+
+test('where nothing can move the playhead, a part for a later bar begins at bar 1 with silence, and sounds where it should', async () => {
+  /** What the bass has afterwards, in ticks of the song, and the region that has it. */
+  const played = async (change: ((logic: SimLogic) => void) | undefined, args: object) => {
+    const { write, hangUp, logic, files } = await studio(undefined, change);
+    files.set('/one.mid', midiFile(960, [[[0, 0xff, 0x03, 3, ...chars('One')], [960, 0x90, 48, 70], [0, 0xb0, 1, 40], [0, 0xe0, 110, 64], [480, 0x80, 48, 0]]]));
+    const said = await write({ track: 3, name: 'Bass', ...args });
+    const [{ notes, controls }, { name, bar, bars }] = [logic.tracks[2]!, logic.scores.at(-1)!];
+    await hangUp();
+    return { said, sounds: { notes, controls }, lies: `${name} ${bar}-${bar + bars - 1}` };
+  };
+  const SILENCE = " The region begins at bar 1, with silence before the notes, because nothing here can move Logic's playhead yet.";
+  for (const [args, where, there, here] of [
+    [{}, 'bars 5-6', 'Bass 5-6', 'Bass 1-6'],
+    [{ bar: 9 }, 'bars 9-10', 'Bass 9-10', 'Bass 1-10'],
+    [{ from: '/one.mid', part: 'One', bar: 3 }, 'bar 3', 'One 3-3', 'One 1-3'],
+  ] as const) {
+    const [free, held] = [await played(undefined, args), await played(still, args)];
+    assert.ok(free.sounds.notes.length && free.sounds.controls.length, free.said);
+    if ('from' in args) assert.ok(free.sounds.controls.some(({ bytes }) => bytes[0] === 0xe0), 'a bend with 110 in it is no silent mark of ours');
+    assert.deepEqual(held.sounds, free.sounds, where);
+    assert.deepEqual([free.lies, held.lies], [there, here]);
+    assert.ok(held.said.includes(` track 3 "Bass", ${where}: one region, `) && held.said.split('\n')[0]!.includes(SILENCE), held.said);
+    assert.ok(!free.said.includes(SILENCE));
+  }
+  assert.ok(!(await played(still, { bar: 1 })).said.includes(SILENCE));
+});
+
+test('but it never covers what lies before those bars, not even on top', async () => {
+  const { write, hangUp, logic, scores } = await studio(undefined, still);
+  for (const args of [{}, { onTop: true }]) {
+    assert.equal(await write(args), 'Track 2 "Piano" has something before bars 5-6: "Melody", bars 1-4. Nothing here can move Logic\'s playhead yet, so the new region would begin at bar 1 and cover that. Nothing was done. '
+      + 'Put the notes onto another track, or write everything for this track as one part onto a new one.');
+  }
+  assert.deepEqual([scores().length, logic.imports.contents.size], [1, 0]);
   await hangUp();
 });
 
@@ -299,8 +383,8 @@ test('notes from a file come as they are, and its tempo and markers stay behind'
     { at: 320, bytes: [0xe0, 5, 70] }, { at: 320, bytes: [0xb0, 11, 50] }, { at: 3920, bytes: [0xb0, 64, 127] }, { at: 7679, bytes: [0xb0, 64, 0] }, // still in bar 10
   ]);
   assert.equal(held!.aboutTheSong, false);
-  assert.match(await ask('logic_write_part', { from: '/Users/someone/waltz.mid', part: 'Flute', bar: 20 }), /^1 note is on track 4 "Inst 4", bar 20: one region, "Flute", /);
-  assert.equal(scores().at(-1), 'Flute: bars 20-20 on Inst 4, 1 notes');
+  assert.match(await ask('logic_write_part', { from: '/Users/someone/waltz.mid', part: 'Flute', bar: 20 }), /^1 note is on track 4 "Flute", bar 20: one region, which opens /);
+  assert.equal(scores().at(-1), 'Flute: bars 20-20 on Flute, 1 notes');
   files.set('/loud.mid', midiFile(960, [[[0, 0xff, 0x03, 4, ...chars('Loud')], [0, 0xb0, 7, 100], [0, 0xb0, 10, 20], [0, 0x90, 60, 70], [960, 0x80, 60, 0]]]));
   assert.match(await write({ from: '/loud.mid', part: 'Loud', bar: 30 }), /with volume and pan, .* It brings its own volume and pan: while Logic plays it, that moves the track's fader and pan knob\./);
   await hangUp();
@@ -371,10 +455,29 @@ test('a file that is wrong changes nothing, and the answer says what it has', as
   await hangUp();
 });
 
-test('a new part is called as the agent says', async () => {
-  const { ask, hangUp, scores } = await studio();
-  assert.match(await ask('logic_write_part', { part: PART, name: 'Felt Piano' }), /^6 notes, with pedal, are on track 2 "Inst 4", bars 5-6: one region, "Felt Piano", /);
-  assert.equal(scores().at(-1), 'Felt Piano: bars 5-6 on Inst 4, 6 notes');
+test('a new part is called as the agent says, and so is its track', async () => {
+  const { ask, hangUp, scores, names } = await studio();
+  assert.match(await ask('logic_write_part', { part: PART, name: 'Felt Piano' }), /^6 notes, with pedal, are on track 2 "Felt Piano", bars 5-6: one region, which opens in the Piano Roll\. They were not played\.\n\nTrack 2 "Felt Piano"/);
+  assert.deepEqual([scores().at(-1), names()], ['Felt Piano: bars 5-6 on Felt Piano, 6 notes', ['Strings', 'Felt Piano', 'Piano', 'Bass']]);
+  // It is still ours: it can go again.
+  assert.match(await ask('logic_remove_part', { track: 2, name: 'Felt Piano' }), /^Took back track 2 "Felt Piano"/);
+  assert.deepEqual(names(), ['Strings', 'Piano', 'Bass']);
+  for (const name of ['  ', 'two\nlines']) assert.equal(await ask('logic_write_part', { part: PART, name }), 'name has to be one line with something in it, 100 characters at most. Nothing was done.');
+  assert.deepEqual(names(), ['Strings', 'Piano', 'Bass']);
+  await hangUp();
+});
+
+test('if its track can\'t get that name, the notes are there all the same, and the answer says what it is called', async () => {
+  const deaf = await studio(undefined, (logic) => { logic.deaf.add('rename'); });
+  assert.match(await deaf.ask('logic_write_part', { part: PART, name: 'Felt Piano' }), /^6 notes, with pedal, are on track 2 "Inst 4", bars 5-6: one region, "Felt Piano", .* Unknown: the track was given the name "Felt Piano" once, and the track list says "Inst 4"\. It may still come\.\n/);
+  assert.equal(deaf.scores().at(-1), 'Felt Piano: bars 5-6 on Inst 4, 6 notes');
+  await deaf.hangUp();
+
+  // As on the Mac today.
+  const { logic, ask, hangUp } = await together('mcpl', undefined, undefined, ({ wires }) => { delete wires.ui!.rename; });
+  logic.show(); await logic.clock.pass(5000);
+  assert.match(await ask('logic_write_part', { part: PART, name: 'Felt Piano' }), /: one region, "Felt Piano", .* The track itself is still called "Inst \d": nothing here can rename it yet\.\n/);
+  assert.equal(logic.scores.at(-1)!.name, 'Felt Piano');
   await hangUp();
 });
 

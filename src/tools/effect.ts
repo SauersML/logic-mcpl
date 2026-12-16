@@ -9,7 +9,7 @@ import { canReadKnobs } from '../plug-in.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, Strip, StripUi, UiWire } from '../wires.js';
-import { notNow } from './add-track.js';
+import { notNow, notSelected, otherShown } from './add-track.js';
 import { lowered, stripWatch } from './sound.js';
 import type { Placed } from './sound.js';
 
@@ -69,7 +69,7 @@ const listed = (effects: string[]) => effects.map((one) => quoted(one, 40)).join
 const effectWatch = (at: { ui: Adding; clock: Clock }) => stripWatch(at, ({ name, effects }) => `the strip of ${quoted(name, 60)} shows ${listed(effects)}`);
 
 /** One more effect on the strip that is in the inspector, `before` as it was just seen there. `whose`: 'Track 2 "Waltz"'. */
-export async function addEffect({ ui, clock }: { ui: Adding; clock: Clock }, { whose, seen, before, cancelled, again = 'Look before you try again, or it is there twice.' }: Where, wanted: Instrument): Promise<InSlot> {
+export async function addEffect({ ui, clock }: { ui: Adding; clock: Clock }, { whose, seen, before, cancelled, again = 'The same call again looks first.' }: Where, wanted: Instrument): Promise<InSlot> {
   const whenIt = effectWatch({ ui, clock });
   await ui.strip.add(seen, { track: before.name, effects: before.effects }, pathOf(wanted)).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} Nothing was added.`); });
   const came = await whenIt(({ name, effects }) => name === before.name && addedTo(before.effects, effects) !== undefined, seen, cancelled);
@@ -80,7 +80,7 @@ export async function addEffect({ ui, clock }: { ui: Adding; clock: Clock }, { w
 }
 
 /** One of its own settings. Says so, or rejects with what has been done so far, `said`. */
-export async function loadSetting(ui: Adding, { now, strip, at, label, said }: InSlot, path: string[], cancelled: AbortSignal, again = 'Look before you try again.'): Promise<string> {
+export async function loadSetting(ui: Adding, { now, strip, at, label, said }: InSlot, path: string[], cancelled: AbortSignal, again = "The person can see it at the top of the effect's window, and choose it there."): Promise<string> {
   const partly = `Only in part: ${said}`;
   if (cancelled.aborted) throw new Error(`${partly} Then the call was cut off, before the setting was chosen.`);
   const setting = path.at(-1)!;
@@ -112,7 +112,7 @@ async function takeOut({ ui, clock }: { ui: Adding; clock: Clock }, placed: Plac
   await ui.strip.remove(seen, { track: before.name, effects, at }).catch((error: unknown) => no(whyOf(error)));
   const left = effects.toSpliced(at, 1);
   const came = await effectWatch({ ui, clock })((now) => now.name === before.name && now.effects.join('\n') === left.join('\n'), seen, cancelled);
-  if (typeof came === 'string') throw new Error(`Unknown: No Plug-in was chosen once for ${quoted(effects[at]!, 40)} on ${whose}, but ${came}. It may still go. Look before you try again.`);
+  if (typeof came === 'string') throw new Error(`Unknown: No Plug-in was chosen once for ${quoted(effects[at]!, 40)} on ${whose}, but ${came}. It may still go. The same call again looks first.`);
   placed.tookEffect(came.now, which, effects, at);
   return { left, said: `Taken out of ${lowered(whose)}: ${quoted(wanted.name, 60)}, ${effects.length === 1 ? 'its only effect' : `number ${at + 1} of its ${effects.length} effects`}, with all that was set in it. It has ${listed(left)} now.` };
 }
@@ -128,17 +128,17 @@ export function effectTool(
   const canRemove = ui.strip.remove !== undefined;
   return {
     name: 'logic_effect',
-    description: "Put one more effect on a track, such as a reverb, after those it has. It is one of Logic's own, and can come with one of its own settings, which is the best way to a good sound. "
+    description: "Put one more effect on a track, such as a reverb, after those it has, best with one of its settings. " + (ui.strip.knobs ? 'To turn its knobs afterwards, logic_plugin. ' : '')
       + (room ? 'For one room or echo that several tracks share, logic_send. ' : '')
       + (canRemove ? 'One that doesn\'t fit can go again: the same call with remove: true. That is only for what this tool has put there, while nobody else has changed the track\'s effects. All others stay, and nothing is replaced. Whether somebody has turned its knobs since can\'t be seen from here, so if the person may have worked with it, ask first. '
         : 'Nothing that is there is replaced, and no tool here takes an effect out again: the person can, with No Plug-in in the menu of its slot. ')
       + 'It selects the track. '
       + 'To see what there is, ask for something that is no effect: "reverb" lists the reverbs, "ChromaVerb > ?" its settings or the folders they are in, "ChromaVerb > Ambiences" what is in one. That adds nothing. '
-      + 'Only while Logic is stopped. Nobody has listened: whether it fits, and is too much or too little, the person hears.',
+      + 'Only while Logic is stopped. Nobody has listened: whether it is too much or too little, the person hears.',
     effect: 'edits',
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
-      name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
+      name: { type: 'string', minLength: 1, description: 'Its name, as a check' },
       effect: { type: 'string', maxLength: 200, description: '"ChromaVerb > Ambiences > Small Ambience", or "ChromaVerb" as Logic starts it. An Audio Unit is "Audio Units > its maker > its name"' },
       another: { enum: [true], description: 'Only if the track has this effect already and shall have a second one' },
       ...canRemove && { remove: { enum: [true], description: 'Takes this effect out again, and with it all that is set in it. Of two with this name the lower one goes' } },
@@ -152,15 +152,15 @@ export function effectTool(
       const { instrument: wanted, path } = meant;
       if (asked.remove && asked.another) throw new Error(`One more and one less at once: say either another or remove. ${nothing}`);
       if (tooLoud(wanted) && !asked.remove) throw new Error(`${tooLoud(wanted)} ${nothing}`);
-      if (session().transport.state !== 'stopped') throw new Error(`${asked.remove ? 'That' : 'A new effect'} could interrupt what is playing. Stop first. ${nothing}`);
+      if (session().transport.state !== 'stopped') throw new Error(`${asked.remove ? 'That' : 'A new effect'} could interrupt what is playing. Stop it with logic_transport first. ${nothing}`);
       const none = (error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} ${nothing}`); };
       const { after: chosen, confirmed } = await mixer.select({ number: asked.track, name: asked.name, cancelled }).catch(none);
-      if (!confirmed) throw new Error(`The track couldn't be selected${chosen ? `: track ${chosen.number} is` : ''}. ${nothing}`);
+      if (!confirmed) throw new Error(`${notSelected(chosen)}. ${nothing}`);
 
       const seen = await ui.front(), why = notNow(seen);
       if (why) throw new Error(`${why}. ${nothing}`);
       const before = await ui.strip.look(seen).catch(none);
-      if (before.name !== asked.name) throw new Error(`The inspector shows ${quoted(before.name, 60)}, not ${quoted(asked.name, 60)}. ${nothing}`);
+      if (before.name !== asked.name) throw new Error(`${otherShown(before.name, asked.name)}. ${nothing}`);
       const track = `Track ${asked.track} ${quoted(asked.name, 60)}`;
       if (asked.remove) {
         const { left, said } = await takeOut({ ui, clock }, placed, { whose: track, seen, before, cancelled }, asked.track, wanted);
@@ -170,7 +170,7 @@ export function effectTool(
       if (there !== undefined && !asked.another) throw new Error(`${track} has ${quoted(there, 40)} already. Nothing was added. If it shall have a second one, ask again with another: true.`);
       if (cancelled.aborted) throw new Error('Cancelled. Nothing was added.');
 
-      const put = await addEffect({ ui, clock }, { whose: track, seen, before, cancelled }, wanted);
+      const put = await addEffect({ ui, clock }, { whose: track, seen, before, cancelled, ...asked.another && { again: 'Ask the person whether it is there before you try again, or it may be there twice.' } }, wanted);
       placed.addedEffect(put.now, { number: asked.track, name: put.strip.name }, put.strip.effects, put.at);
       const how = path ? await loadSetting(ui, put, path, cancelled) : 'It is as Logic starts it.';
       return `${put.said} ${how} Nobody has listened.\n\n${await lookAt({ number: asked.track, name: put.strip.name }, { effects: put.strip.effects })}`;

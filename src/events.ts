@@ -48,8 +48,12 @@ const VALUES: Record<string, [name: string, show: (value: unknown) => string]> =
   key: ['key', (key) => quoted(String(key))],
 };
 
-/** Listens to the state from now on. Call what it returns to hear at once what is still being gathered. */
-export function gather(state: State, clock: Clock, tell: (news: News) => void): () => void {
+/**
+ * Listens to the state from now on. Call what it returns to hear at once what is
+ * still being gathered. `played` is told when a playback has ended, if we didn't
+ * end it: which bars, or how long.
+ */
+export function gather(state: State, clock: Clock, tell: (news: News) => void, played?: (where: string) => void): () => void {
   const { session } = state;
   const edits = new Map<string, Edit>();
   /** Some numbers belong to other tracks since the last edits were told. */
@@ -140,6 +144,7 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
       const text = `Playback stopped${told(began)}.`;
       if (began?.ours) tell({ text: `${text} You had started it. Someone stopped it, or the song ended.`, tags: ['logic:stopped'], level: 'companion' });
       else tell({ text, tags: ['logic:transport'], level: 'busy' });
+      played?.(told(began, (to, time) => `${time}, up to bar ${to}`).replace(/^: /, ''));
     }
     if (now === 'recording' && start && !byUs) {
       const where = start.from ? ` at bar ${shown(start.from)}` : '';
@@ -153,8 +158,8 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
     tell({ text: `Recording stopped${told(began)}.`, tags: ['logic:take'], level: 'quiet' });
   }
 
-  /** ": 3 "Vocals", bars 9-16", or how long it took if the bars don't tell. */
-  function told(began: Run | undefined): string {
+  /** ": 3 "Vocals", bars 9-16", or how long it took if the bars don't tell. `ended` says it if nobody saw where it began. */
+  function told(began: Run | undefined, ended = (to: string, time: string) => `at bar ${to}, ${time}`): string {
     if (!began) return '';
     const { state: now, position, cycle } = session.transport;
     const [from, to] = [began.from, placeOf(position)];
@@ -162,7 +167,7 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
     const unseen = hidden || (now === undefined && lastState() === 'recording');
     const time = `${unseen ? 'at most' : 'about'} ${duration(clock.now() - began.at)}${cycle ? ', with cycle on' : ''}`;
     let where = `from bar ${from && shown(from)}, ${time}`;
-    if (!from) where = to ? `at bar ${shown(to)}, ${time}` : time;
+    if (!from) where = to ? ended(shown(to), time) : time;
     else if (to && isAfter(to, from) && !cycle) where = range(from, to);
     return `: ${began.tracks && `${began.sure ? '' : 'probably '}${began.tracks}, `}${where}`;
   }

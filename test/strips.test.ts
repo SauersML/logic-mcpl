@@ -168,6 +168,17 @@ test('"Bass" could be short for "Brass", and is tried for the track "Bass" all t
   assert.equal(likelyStrip(stripsOf([...song, 'Bass'], 3), listOf([...song, 'Bass'], 3), 2), -1, 'twins');
 });
 
+test('"Audio1" could be short for "Audio 10", and is tried for "Audio 1" all the same', () => {
+  for (const kind of ['Audio', 'Inst']) {
+    const song = Array.from({ length: 12 }, (_, i) => `${kind} ${i + 1}`);
+    for (const lit of [-1, 0, 3, 11]) {
+      assert.deepEqual(song.map((_, i) => likelyStrip(stripsOf(song, lit), listOf(song, lit), i + 1)), song.map((_, i) => i), `${kind}, ${lit}`);
+    }
+  }
+  const twins = ['Audio 1', 'Audio1', 'Audio 10'];
+  assert.deepEqual([1, 2, 3].map((number) => likelyStrip(stripsOf(twins), listOf(twins), number)), [-1, -1, 2]);
+});
+
 test('ten thousand songs: a strip is never given the number of another track', () => {
   let seed = 7;
   const random = (below: number) => { seed = (seed * 48271) % 2147483647; return seed % below; };

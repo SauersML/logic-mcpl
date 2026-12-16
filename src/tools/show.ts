@@ -49,7 +49,7 @@ export function showTool({ ui, clock }: { ui: Looking; clock: Clock }, session: 
   const turn = async (which: Part, shown: boolean): Promise<boolean> => {
     const now = (await look())[which];
     if (now === shown) return false;
-    if (now === undefined) throw new Error(`It can't be told for certain which switch in Logic's window is for ${CALLED[which]}`);
+    if (now === undefined) throw new Error(`It can't be told for certain which switch in Logic's window is for ${CALLED[which]}, so only the person can press it`);
     await ui.pane(await ui.front(), which, shown);
     if (!await until(clock, MOVES_MS, undefined, async () => ((await look())[which] === shown ? true : undefined))) {
       throw new Error(`Unknown: Logic was asked once to ${shown ? 'show' : 'close'} ${CALLED[which]}, and it can't be seen that it did. Look with logic_look before you try again.`);
@@ -112,7 +112,8 @@ export function showTool({ ui, clock }: { ui: Looking; clock: Clock }, session: 
 
   return {
     name: 'logic_show',
-    description: "Open a part of Logic's window, for the person and for you, and read what is there: the piano roll with the notes of the selected track, the Mixer with all faders, the Smart Controls of its instrument, or the automation on the tracks. "
+    description: "Open a part of Logic's window for the person, and read what is there: the piano roll with the notes of the selected track, the Mixer with all faders, the Smart Controls of its instrument, or the automation on the tracks. "
+      + (ui.regions ? 'If only you want to look, take logic_look. ' : '')
       + `It stays open, and nothing in the song changes. Logic may close one part to make room for another, and the answer says so. "${BACK}" puts back what these calls have changed.`,
     effect: 'edits',
     args: {

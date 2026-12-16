@@ -138,6 +138,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     regions: (seen, track) => ask<Region[]>({ do: 'regions', seen, track }),
     open: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'open', path, seen }, 'unknown'),
     peaks: (seen) => ask<Peak[]>({ do: 'peaks', seen }),
+    // The event for an output that clipped. It looks by itself after each stop, so somebody has to have read that strip in the real Logic first.
+    ...(untried.has('output') && { output: (seen: Front) => ask<Peak>({ do: 'output', seen }) }),
     roll: (seen) => ask<Roll | null>({ do: 'roll', seen }),
     // logic_remove_part.
     ...(untried.has('remove') && { tracksBehind: (seen: Front) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen, behind: true }) }),

@@ -72,7 +72,7 @@ export interface Lane {
 export const isPlayed = (track: PatinaTrack): track is PatinaTrack & Played => 'notes' in track;
 
 /** As many as logic_automate draws in one line. If it begins later than the song, one is for how it was before. */
-const MOST_POINTS = 50;
+const MOST_POINTS = 200;
 const cornersOf = ({ points }: Lane) => points.length + Number(points[0]![0] > 0);
 const VERSION = 1;
 

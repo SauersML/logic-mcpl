@@ -21,6 +21,12 @@ export interface Renamed {
 
 export type Rename = (which: Which & { name: string }, to: string) => Promise<Renamed>;
 
+/** A track's name is one line with something in it. Undefined if this can't be one. */
+export function asName(text: string): string | undefined {
+  const name = text.trim();
+  return name && name.length <= 100 && !/\p{Cc}/u.test(name) ? name : undefined;
+}
+
 /** Throws if nothing was changed. */
 export function renamer({ ui, clock }: { ui: Pick<UiWire, 'front' | 'tracks'> & Required<Pick<UiWire, 'rename'>>; clock: Clock }, placed: Pick<Placed, 'renamed'>, saw: Saw = () => {}): Rename {
   return async ({ number, name, cancelled }, to) => {

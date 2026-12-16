@@ -1,6 +1,7 @@
 import { basename, dirname, join } from 'node:path';
 import { described, disk as realDisk, finished, target } from '../bounce.js';
 import type { Bounced, Disk, Target } from '../bounce.js';
+import { notAtRest, unsaid } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { NewsStand } from '../news.js';
 import type { Tool } from '../server.js';
@@ -194,11 +195,12 @@ function pause(clock: Clock, ms: number): Promise<void> {
   return new Promise((resolve) => clock.after(ms, resolve));
 }
 
-function notReady({ transport: { state, cycle, click } }: Session, soloed: boolean | undefined): string | undefined {
-  if (state !== 'stopped') return state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
-  if (cycle !== false) return cycle ? 'Cycle is on, and then only that part is bounced; turn it off first' : "Logic hasn't said whether cycle is on";
-  if (click !== false) return click ? 'The click is on, and it could be in the file; turn it off first' : "Logic hasn't said whether the click is on";
-  if (soloed !== false) return soloed ? 'A track is soloed, and then only that is in the file; end the solo first' : "Logic hasn't said whether a track is soloed";
+function notReady({ transport }: Session, soloed: boolean | undefined): string | undefined {
+  const { cycle, click } = transport, running = notAtRest(transport);
+  if (running) return running;
+  if (cycle !== false) return cycle ? 'Cycle is on, and then only that part is bounced; turn it off with logic_transport first' : unsaid('cycle is on');
+  if (click !== false) return click ? 'The click is on, and it could be in the file; turn it off with logic_transport first' : unsaid('the click is on');
+  if (soloed !== false) return soloed ? 'A track is soloed, and then only that is in the file; end the solo with logic_set_track first' : unsaid('a track is soloed');
   return undefined;
 }
 
@@ -264,8 +266,8 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
 
   return {
     name: 'logic_bounce',
-    description: `Bounce the song to a new WAVE file, 24 bit, at the level of the mix, in ${folder}. Never over an old file. `
-      + 'Give the last bar that has music, and nothing can be cut off unnoticed: with regions selected in the song, Logic bounces only as far as they go. You get its path, length, peak, loudness and a picture of the level. '
+    description: `Bounce the song: write it to a new WAVE file, 24 bit, at the level of the mix, in ${folder}. Never over an old file. `
+      + 'Give lastBar, or the end may be cut off unnoticed: with regions selected, Logic bounces only as far as they go. You get its path, length, peak, loudness and a picture of the level. '
       + 'Logic must be stopped, with cycle and click off and no track soloed. If a window in Logic is not as we expect it, a person has to finish it, and the answer says how.',
     effect: 'edits',
     busy: 'Logic is bouncing',
