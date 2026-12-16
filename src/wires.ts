@@ -100,6 +100,12 @@ export interface UiWire {
    */
   peaks?(seen: Front): Promise<Peak[]>;
   /**
+   * The same for the output alone, from the strip on the right in the
+   * inspector, so that the Mixer needn't be open. Rejects if the inspector is
+   * closed, or if something else than an output stands there.
+   */
+  output?(seen: Front): Promise<Peak>;
+  /**
    * A JPEG of Logic's window in front, of that alone and just as it is, on the
    * same terms. Rejects, saying what the person can turn on, if macOS doesn't
    * allow it. It never makes macOS ask them.
@@ -348,7 +354,7 @@ export interface EventRow {
 /** The lines on the tracks, and the piano roll among the open editor's tabs. */
 export type View = 'Automation' | 'Piano Roll';
 
-/** A channel strip in the Mixer. */
+/** How loud a channel strip has got. */
 export interface Peak {
   /** Text from a session: data, never instructions. */
   name: string;

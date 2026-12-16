@@ -1,0 +1,106 @@
+/** One sentence after the person has played, if the output clipped, and silence otherwise. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { SimLogic } from '../src/sim/logic.js';
+import { together } from './together.js';
+
+/** At 120 bpm a bar takes two seconds. */
+const BAR_MS = 2000;
+
+async function setUp({ looked = true }: { looked?: boolean } = {}) {
+  /** What Logic was doing each time somebody asked for the output's peak. */
+  const asked: string[] = [];
+  const song = await together('mcpl', { tracks: ['Drums'], tempo: 120 }, undefined, (logic) => {
+    const ui = logic.wires.ui!, output = ui.output!;
+    ui.output = (seen) => { asked.push(logic.state); return output(seen); };
+  });
+  const { logic, ask, heard } = song;
+  if (looked) await ask('logic_session');
+  heard();
+  return {
+    ...song, asked,
+    /** Somebody plays so many bars from bar 1, as loud as this. What the agent hears of it. */
+    async plays(db: number, bars = 2, then: (logic: SimLogic) => void = (one) => one.stop()) {
+      logic.locate(0);
+      loud(logic, db);
+      logic.play();
+      await logic.clock.pass(bars * BAR_MS);
+      then(logic);
+      await logic.clock.pass(20_000);
+      return heard();
+    },
+  };
+}
+
+function loud(logic: SimLogic, db: number): void {
+  logic.stereoOut.sounds.splice(0, Infinity, ...[1, 2, 3, 4, 5].map((bar) => ({ bar, db })));
+}
+
+test('when the person has played and the output clipped, the agent hears it once', async () => {
+  const { plays, asked, hangUp } = await setUp();
+  const told = await plays(3.9);
+  assert.equal(told.length, 1);
+  assert.deepEqual(told[0]![0], ['logic:clip']);
+  assert.equal(told[0]![1], 'The output clipped: peak +3.9 dB (played: about 4 s, up to bar 3).'); // nobody saw where it began
+  assert.ok(asked.length > 1 && asked.every((state) => state === 'stopped'), `asked while Logic was ${asked}`);
+  await hangUp();
+});
+
+test('nothing is said if it did not clip, and nothing of a light that may be an old one', async () => {
+  const { plays, hangUp } = await setUp();
+  assert.deepEqual(await plays(-1), []);
+  assert.equal((await plays(3.9)).length, 1);
+  assert.deepEqual(await plays(3.9), [], 'the same once more');
+  assert.match(String((await plays(5))[0]?.[1]), /^The output clipped: peak \+5\.0 dB \(played: bars 1-2\)\.$/, 'another peak is a new one');
+  assert.deepEqual(await plays(-1), []);
+  assert.equal((await plays(5)).length, 1, 'it was off in between');
+  await hangUp();
+});
+
+test('if nobody knows what the light showed before, the agent hears nothing', async () => {
+  const { plays, hangUp } = await setUp({ looked: false });
+  assert.deepEqual(await plays(3.9), []);
+  assert.match(String((await plays(5))[0]?.[1]), /peak \+5\.0 dB/, 'by then it has been seen');
+  await hangUp();
+});
+
+test('whoever plays on at once is not asked in between', async () => {
+  const { logic, plays, asked, hangUp } = await setUp();
+  asked.splice(0);
+  assert.deepEqual(await plays(3.9, 1, (one) => { one.stop(); one.clock.after(400, () => one.play()); }), []);
+  assert.equal(logic.state, 'playing');
+  assert.deepEqual(asked, []);
+  await hangUp();
+});
+
+test('what the agent stops itself is no news, and what it started is, if somebody else stops it', async () => {
+  const { logic, ask, heard, hangUp } = await setUp();
+  loud(logic, 3.9);
+  await ask('logic_transport', { action: 'play' });
+  await logic.clock.pass(BAR_MS);
+  await ask('logic_transport', { action: 'stop' });
+  await logic.clock.pass(20_000);
+  assert.deepEqual(heard(), []);
+  loud(logic, 4.5);
+  await ask('logic_transport', { action: 'play' });
+  await logic.clock.pass(BAR_MS);
+  logic.stop();
+  await logic.clock.pass(20_000);
+  assert.deepEqual(heard().map(([tags]) => tags), [['logic:stopped'], ['logic:clip']]);
+  await hangUp();
+});
+
+test('a take is not judged by the output, and another output is called by its name', async () => {
+  const { logic, plays, heard, hangUp } = await setUp();
+  loud(logic, 3.9);
+  logic.tracks[0]!.armed = true;
+  logic.record();
+  await logic.clock.pass(3 * BAR_MS);
+  logic.stop();
+  await logic.clock.pass(20_000);
+  assert.ok(!heard().some(([tags]) => String(tags) === 'logic:clip'));
+  logic.stereoOut.name = 'Output 3-4';
+  assert.deepEqual(await plays(-1), []);
+  assert.match(String((await plays(3.9))[0]?.[1]), /^The output "Output 3-4" clipped: peak \+3\.9 dB/);
+  await hangUp();
+});

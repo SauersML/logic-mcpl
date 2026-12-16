@@ -11,7 +11,7 @@ const TAGS = {
   'logic:trouble': { desc: 'Logic quit, stopped answering, or is back.' },
   'logic:project': { desc: 'A project was opened or switched. What you knew of the last one no longer holds.' },
   'logic:edit': { desc: 'The person changed something: a fader, a pan, a name, the tempo. One event for a run of changes.' },
-  'logic:clip': { desc: 'A track went over full scale.' },
+  'logic:clip': { desc: 'The person played, and the output went over full scale: how far, and what was played.' },
   'logic:select': { desc: 'The person selected a track.' },
   'logic:transport': { desc: 'Playback stopped, or a recording started.' },
 } satisfies Record<string, TagDescriptor>;

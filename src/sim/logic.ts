@@ -278,6 +278,10 @@ export class SimLogic {
           return 'pressed';
         },
         peaks: async (seen) => this.levels(seen),
+        output: async (seen) => {
+          this.mustBeInFront(seen);
+          return this.levelOf(this.stereoOut);
+        },
         ...listWires(this.regions, () => this.panes['List Editors'], (seen) => this.mustBeInFront(seen), this.clock, () => this.automation.shown),
         panes: async (seen) => {
           this.mustBeInFront(seen);
@@ -938,7 +942,11 @@ export class SimLogic {
   private levels(seen: Front): Peak[] {
     this.mustBeInFront(seen);
     if (!this.panes.Mixer) return [];
-    return [...this.tracks, ...this.sends.auxes, this.stereoOut].map((one) => ({ name: one.name, db: this.peaks.get(one), clipped: (this.peaks.get(one) ?? 0) > 0 }));
+    return [...this.tracks, ...this.sends.auxes, this.stereoOut].map((one) => this.levelOf(one));
+  }
+
+  private levelOf(one: Strip): Peak {
+    return { name: one.name, db: this.peaks.get(one), clipped: (this.peaks.get(one) ?? 0) > 0 };
   }
 
   /** Below the selected track [manual], and then selected. "Audio 3" is the third audio track [measured]; for the others see `newInstrument`. */

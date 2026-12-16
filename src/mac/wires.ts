@@ -138,6 +138,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     regions: (seen, track) => ask<Region[]>({ do: 'regions', seen, track }),
     open: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'open', path, seen }, 'unknown'),
     peaks: (seen) => ask<Peak[]>({ do: 'peaks', seen }),
+    output: (seen) => ask<Peak>({ do: 'output', seen }),
     roll: (seen) => ask<Roll | null>({ do: 'roll', seen }),
     // logic_remove_part.
     ...(untried.has('remove') && { tracksBehind: (seen: Front) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen, behind: true }) }),

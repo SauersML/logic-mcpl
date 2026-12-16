@@ -8,10 +8,10 @@ is open, without opening what is inside it [measured].
 import re
 from contextlib import contextmanager
 from dialog import choose
-from windows import NOT_PRESSED, Refused, Unread
+from windows import METER, NOT_PRESSED, Refused, Unread
 
 # How Logic's help begins for each part. It comes from Apple's own list of these texts, so it is English only.
-STRIP = "Left inspector channel strip."
+STRIP, OUTPUT = "Left inspector channel strip.", "Right inspector channel strip."
 EMPTY_AUDIO, EMPTY_MIDI, EMPTY_INSTRUMENT = "Audio Effect slot.", "MIDI Effect slot.", "Instrument slot."  # the last: a guess, nobody has seen an empty one
 # These stand in the same menus, above what can be chosen there [measured]. No name of a sound may ever lead to one of them.
 # "Drum Machine Designer" stands with the instruments, but brings tracks of its own.
@@ -26,6 +26,19 @@ def look(windows, seen):
         strip = Strip(windows, *in_front(windows, seen))
         said = {"name": strip.name, "effects": strip.effects}
         return {**said, "instrument": strip.instrument} if strip.has_instrument else said
+
+
+def output(windows, seen):
+    """How loud the output has got, as Peak in src/wires.ts: from the right strip, so without the Mixer. Presses nothing.
+
+    That strip can show a bus as well. Only an output has a Bounce button [measured]."""
+    with windows.mac.asking():
+        get, (_, app) = windows.mac.get, in_front(windows, seen)
+        parts = {called(get, part): part for part in get(find_strip(windows, app, OUTPUT), "AXChildren") or []}
+        meter = next((part for part in parts.values() if get(part, "AXDescription") == METER), None)
+        if "bounce" not in parts or not meter:
+            raise Unread("The right strip in the inspector shows no output, or no meter")
+        return windows.peak(list(parts.values()), meter)
 
 
 def insert(windows, seen, slot, item):
@@ -181,13 +194,13 @@ class Strip:
         self.open_buttons = [button for *_, button in reversed(filled)]  # of the effects, in the same order
 
 
-def find_strip(windows, app):
+def find_strip(windows, app, which=STRIP):
     """In the inspector of the song's window, level by level."""
     get = windows.mac.get
     inspector = [part for part in get(windows.main(app), "AXChildren") or [] if called(get, part) == "Inspector"]
     if not inspector:
         raise Unread("The song's window shows no inspector (View > Show Inspector)")
-    strip = first(get, inspector, lambda part: get(part, "AXRole") == "AXLayoutItem" and (get(part, "AXHelp") or "").startswith(STRIP))
+    strip = first(get, inspector, lambda part: get(part, "AXRole") == "AXLayoutItem" and (get(part, "AXHelp") or "").startswith(which))
     if not strip:
         raise Unread("The inspector shows no channel strip")
     return strip

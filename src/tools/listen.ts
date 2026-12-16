@@ -7,9 +7,9 @@ const TROUBLE = ", and when Logic can't be reached any more";
 /** Only what is really sent: bounces belong into all three, once something reports them. */
 const HEARS: Record<Listening, string> = {
   quiet: `when a take ends${TROUBLE}`,
-  companion: 'when a take begins or ends, when someone stops what you play, when another project opens, '
+  companion: 'when a take begins or ends, when someone stops what you play, when the output clipped while the person played, when another project opens, '
     + `when the person changes something (gathered, a few lines at a time)${TROUBLE}`,
-  busy: 'when a take begins or ends, each time playback stops, when another project opens, when another track is selected, '
+  busy: 'when a take begins or ends, each time playback stops, when the output clipped while the person played, when another project opens, when another track is selected, '
     + `when the person changes something (gathered, a few lines at a time)${TROUBLE}`,
 };
 
