@@ -31,6 +31,7 @@ import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { saveTool } from './tools/save.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
+import { canShow, showTool } from './tools/show.js';
 import { transportTool } from './tools/transport.js';
 import { writePartTool } from './tools/write-part.js';
 import type { Timed } from './tools/write-part.js';
@@ -128,6 +129,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk }));
   }
+  if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock }, saw, lookAt));
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
     const ours = new OurSongs();
