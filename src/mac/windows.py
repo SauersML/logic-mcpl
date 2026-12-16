@@ -193,11 +193,16 @@ class Windows:
             self.must_be_in_front(pid, seen)
             app = self.mac.app(pid)
             rail = self.rail(app)
-            chosen = get(rail, "AXSelectedChildren")
             inside = get(rail, "AXChildren")
             if inside is None:
                 raise Unread("Logic didn't say which tracks there are")
             headers = [item for item in inside if get(item, "AXRole") == "AXLayoutItem"]
+
+            def selection():
+                chosen = get(rail, "AXSelectedChildren") or []
+                return [any(self.mac.same(header, one) for one in chosen) for header in headers]
+
+            chosen = selection()
             found, shut, said = [], [], []
             for header in headers:
                 if self.keyboard(app).get("typing") is not False or self.mac.window_numbers(pid) != self.steady or self.leaving():
@@ -207,13 +212,16 @@ class Windows:
                 if not number_and_name:
                     raise Unread("a track's header doesn't say its number and name as expected")
                 track = {"number": int(number_and_name[1]), "name": number_and_name[2]}
-                if chosen is not None:
-                    track["selected"] = any(self.mac.same(header, one) for one in chosen)
+                if any(chosen):  # In Logic one always is. Otherwise it hasn't told us which.
+                    track["selected"] = chosen[len(found)]
                 if self.switches(header, track):
                     shut.append(track["number"])
                 found.append(track)
-            else:  # A track that moves takes its name to another header, and may leave its switches behind.
-                if said != [get(header, "AXDescription") for header in headers] or len(get(rail, "AXChildren") or []) != len(inside):
+            else:
+                # A track that moves takes its name to another header, and may leave its switches behind. If both have the
+                # same name, only the selection tells, because whoever drags a track selects it [guess].
+                now = [get(header, "AXDescription") for header in headers]
+                if said != now or chosen != selection() or len(get(rail, "AXChildren") or []) != len(inside):
                     raise Unread("the tracks changed while they were read")
             return {"tracks": found, "all": len(found) == len(headers), "shut": shut}
 
