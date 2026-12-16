@@ -9,7 +9,7 @@ import { quoted } from './view.js';
 import type { Clock, Front, Pane, UiWire } from './wires.js';
 
 /** Guess. How long a part takes to come or go. */
-const MOVES_MS = 5000;
+export const MOVES_MS = 5000;
 
 export interface Lent {
   /** Puts the window back, and says how that went. It says nothing if nothing was opened. It never rejects. */
