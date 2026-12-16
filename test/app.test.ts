@@ -126,14 +126,6 @@ test('without push the same tools work, and nothing is sent', async () => {
   assert.match(await ask('logic_session'), /■ Stopped/);
 });
 
-test('a press Logic never answers is unknown, not done', async () => {
-  const { logic, ask } = await together('mcpl');
-  logic.wires.surface.send = () => {};
-  assert.match(await ask('logic_transport', { action: 'play' }), /^Unknown: "play" was pressed once.*logic_session/);
-  assert.match(await ask('logic_transport', { action: 'stop' }), /last press of play.*Nothing was done/);
-  assert.equal(logic.state, 'stopped');
-});
-
 test('whoever was told "Playing." also hears that it ended, however soon', async () => {
   let checked = 0;
   for (let at = 0; at <= 800; at += 25) {
@@ -146,4 +138,12 @@ test('whoever was told "Playing." also hears that it ended, however soon', async
     checked++;
   }
   assert.ok(checked > 20, `${checked}`);
+});
+
+test('a press Logic never answers is unknown, not done', async () => {
+  const { logic, ask } = await together('mcpl');
+  logic.wires.surface.send = () => {};
+  assert.match(await ask('logic_transport', { action: 'play' }), /^Unknown: "play" was pressed once.*logic_session/);
+  assert.match(await ask('logic_transport', { action: 'stop' }), /last press of play.*Nothing was done/);
+  assert.equal(logic.state, 'stopped');
 });
