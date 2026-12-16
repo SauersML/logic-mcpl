@@ -47,6 +47,16 @@ test('an empty track that Logic has made for an earlier file isn\'t taken for th
   await hangUp();
 });
 
+test('nor is one with the same region on it, left from a try that stopped', async () => {
+  const { write, hangUp, logic, names } = await studio(['Strings', 'Piano', 'GM Device 1'], (one) => {
+    one.scores.push({ name: 'Piano', bar: 5, bars: 2, on: one.tracks[2]!, held: { notes: [{ at: 0, length: 960, pitch: 36, velocity: 1 }], controls: [], aboutTheSong: false } });
+  });
+  assert.match(await write(), /^6 notes, with pedal, are on track 2 "Piano", bars 5-6/);
+  const on = (name: string) => logic.scores.filter((one) => one.on.name === name).map(({ held }) => held?.notes.length);
+  assert.deepEqual([names(), on('Piano'), on('GM Device 1')], [['Strings', 'Piano', 'GM Device 1'], [undefined, 6], [1]]);
+  await hangUp();
+});
+
 test('with a plug-in\'s window in front nothing is begun, because the Edit menu is another one then', async () => {
   const { write, ask, hangUp, logic, names } = await studio();
   logic.front.plugIn = true;
@@ -319,6 +329,21 @@ test('of a song in 7/4 only the named track comes in, to the tick, and its pitch
   assert.deepEqual([logic.scores.length, on.name, logic.tracks.length], [1, 'lead', 2]);
   assert.deepEqual(held!.notes, [{ at: IN_SEVEN - 9, length: 480, pitch: 69, velocity: 101 }, { at: IN_SEVEN + 971, length: 480, pitch: 71, velocity: 80 }]);
   assert.deepEqual(held!.controls, [...WHEEL, { at: 0, bytes: [0xe0, 0, 64] }, { at: IN_SEVEN + 1071, bytes: [0xe0, 0, 80] }, { at: IN_SEVEN + 1461, bytes: [0xe0, 0, 64] }, { at: IN_SEVEN * 2 - 1, bytes: [0xb0, 110, 0] }]);
+  await hangUp();
+});
+
+test('where nothing can move the playhead, a part from a file begins at bar 1, and its notes are where they were', async () => {
+  const { ask, files, hangUp, logic } = await together('mcpl', { tracks: ['pad', 'lead'], tempo: 156, beatsPerBar: 7 });
+  logic.show(); await logic.clock.pass(5000);
+  files.set('/songs/seven.mid', inSeven());
+  delete logic.wires.ui!.playhead;
+  const { from } = takeTrack(inSeven(), 'lead');
+  assert.ok(from > 1, 'the lead comes in late');
+  const said = await ask('logic_write_part', { part: 'lead', from: '/songs/seven.mid', track: 2, name: 'lead' });
+  assert.match(said, /^2 notes, with bend, are on track 2 "lead", bars 1-3: one region/);
+  const { bar, held } = logic.scores.at(-1)!;
+  const lead = readMidi(inSeven()).tracks.find(({ name }) => name === 'lead')!;
+  assert.deepEqual([bar, held!.notes.map(({ at }) => at)], [1, lead.notes.map(({ start }) => start)]);
   await hangUp();
 });
 
