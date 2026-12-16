@@ -489,6 +489,19 @@ class Headers(unittest.TestCase):
         with self.assertRaisesRegex(Unread, "changed while they were read"):
             self.show(one, two)
 
+    def test_which_track_a_question_means(self):
+        asks = {"AXRole": "AXSheet", "AXChildren": [{"AXRole": "AXStaticText", "AXValue": "Delete Track and Regions?"}]}
+        self.show(header(1, "Drums"), header(2, "Bass"), selected=1)
+        self.mac.logic["AXWindows"][1]["AXChildren"].insert(0, asks)
+        question = {**HOME, "dialog": "Delete Track and Regions?"}
+        read = self.windows.tracks(question, behind=True)
+        self.assertEqual([track["name"] for track in read["tracks"] if track["selected"]], ["Bass"])
+        for other in (HOME, {**HOME, "dialog": "Save the changes?"}):
+            with self.assertRaisesRegex(Refused, "seen before .dialog"):
+                self.windows.tracks(other, behind=True)
+        with self.assertRaisesRegex(Refused, "A dialog is open"):
+            self.windows.tracks(question)
+
     def test_without_a_selection_none_is_claimed(self):
         self.assertNotIn("selected", self.show(header(1, "Drums"), selected=5)["tracks"][0])
 
@@ -1005,6 +1018,12 @@ class Song(unittest.TestCase):
             {"name": "Größe", "clipped": True, "db": 2.1},
             {"name": "Stereo Out", "clipped": False, "db": -1.0},
         ])
+
+    def test_an_output_that_went_over_on_one_side_says_mixed(self):
+        output = strip("Stereo Out", "3.9")
+        output["AXChildren"][-1]["AXValue"] = "mixed"  # as in Logic 13.0.1 on 16 December 2026, while the track itself said "on"
+        self.mixer(strip("Talker", "3.9", "on"), output)
+        self.assertEqual(self.windows.peaks(HOME), [{"name": "Talker", "clipped": True, "db": 3.9}, {"name": "Stereo Out", "clipped": True, "db": 3.9}])
 
     def test_silence_is_only_said_of_a_meter_that_says_it(self):
         self.mixer()

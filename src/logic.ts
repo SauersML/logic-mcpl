@@ -100,6 +100,8 @@ export interface Point {
   value: number;
   /** On to the next point in a straight line, instead of staying until then. */
   glides: boolean;
+  /** Nobody wrote it: a line that begins later than its part is at rest before. */
+  implied?: true;
 }
 
 export interface Curve {

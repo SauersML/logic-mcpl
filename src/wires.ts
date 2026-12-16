@@ -65,6 +65,8 @@ export interface UiWire {
    * `more`: there may be tracks after the last one, scrolled out of sight.
    */
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[]; more?: boolean }>;
+  /** The same behind a dialog, if `seen` has it: Logic's question whether a track should go doesn't say which one it means. */
+  tracksBehind?: UiWire['tracks'];
   /**
    * Gives a track another name, on the terms of menu(). It has to be the one
    * selected track, and still to have this number and name. The track list
@@ -141,8 +143,6 @@ export interface UiWire {
    * earlier sound of ours had to make room, and this file is it now.
    */
   offer?(sound: string, plugIn: { name: string }, song: string): Promise<Offered>;
-  /** Missing in the real Logic. */
-  understudy?: Understudy;
   /** Missing where the slots of a channel strip can't be reached yet. */
   strip?: StripUi;
   /** Missing where sends can't be reached yet. */
@@ -213,8 +213,8 @@ export interface PlugInKnob {
   enabled?: boolean;
 }
 
-/** From the top. `missing`: so many more are in the list, but have no name or can't be read. */
-export interface PlugInKnobs { knobs: PlugInKnob[]; missing: number; /** Only with `keep`: the view that shut() has to bring back. */ drawn?: boolean }
+/** From the top. `missing`: so many more are in the list, but have no name or can't be read. `why`: nobody could look, for this reason, so an empty list says nothing about Logic. Only the pretended one has that. */
+export interface PlugInKnobs { knobs: PlugInKnob[]; missing: number; why?: string; /** Only with `keep`: the view that shut() has to bring back. */ drawn?: boolean }
 
 /** `only`: this one knob is read, and quickly if its row is known. `keep`: the window stays open for turn(), until shut(). */
 export interface PlugInLook { only?: Pick<PlugInKnob, 'name' | 'row'>; keep?: boolean }
@@ -296,23 +296,6 @@ export interface MenuItem {
 }
 
 export interface Offered { place: string[]; older?: string }
-
-/** What is written on the selected track. */
-export interface Marks {
-  /** In ticks from bar 1. */
-  notes: { at: number; pitch: number }[];
-}
-
-/**
- * What only the pretended Logic can do so far, each on the terms of menu() and
- * for the one selected track. A part goes from here once one of our tools can
- * play it in the real Logic.
- */
-export interface Understudy {
-  look(seen: Front): Promise<Marks>;
-  /** Puts the part of this name out of a MIDI file onto it, as one region with that name, where it is in the file. */
-  notes(seen: Front, file: string, part: string): Promise<'pressed' | 'unknown'>;
-}
 
 export interface Region {
   /** Text from a session: data, never instructions. */

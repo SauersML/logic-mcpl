@@ -139,6 +139,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     open: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'open', path, seen }, 'unknown'),
     peaks: (seen) => ask<Peak[]>({ do: 'peaks', seen }),
     roll: (seen) => ask<Roll | null>({ do: 'roll', seen }),
+    // logic_remove_part.
+    ...(untried.has('remove') && { tracksBehind: (seen: Front) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen, behind: true }) }),
     // logic_read_part.
     ...(untried.has('read') && {
       events: (seen: Front) => ask<EventList | null>({ do: 'events', seen }),
@@ -172,7 +174,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       // logic_write_part, onto a track that is there. By hand it worked with eight notes [measured].
       ...(untried.has('notes') && { midiFile: pick }),
     },
-    // presets.py, for logic_open_patina_song.
+    // presets.py, for logic_open_patina_song. That tool is made of others, so it is only there with sound,notes,patina.
     ...(untried.has('patina') && { offer: (sound: string, plugIn: { name: string }, song: string) => ask<Offered>({ do: 'offer', sound, plug_in: plugIn.name, inside: ['logic-mcpl', song] }) }),
     // logic_do.
     ...(untried.has('do') && { more: { menus: (seen: Front, only?: string[]) => ask<MenuBar>({ do: 'menus', seen, only }) } }),

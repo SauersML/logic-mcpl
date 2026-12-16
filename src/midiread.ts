@@ -29,6 +29,9 @@ export interface MidiTrack {
 
 export interface Message { at: number; bytes: number[] }
 
+/** Which controller it moves, or that it is a bend: of two in one lane the later one counts. */
+export const laneOf = ({ bytes: [status = 0, number] }: Pick<Message, 'bytes'>): string => (status === 0xb0 || status === 0xa0 ? `${status},${number}` : String(status));
+
 /** Reads any MIDI file that counts in beats. Throws rather than read half of one. */
 export function readMidi(file: Uint8Array): MidiSong {
   const r = new Reader(file);

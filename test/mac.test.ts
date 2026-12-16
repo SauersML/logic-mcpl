@@ -12,6 +12,7 @@ import { serve } from '../src/app.js';
 import { readSettings } from '../src/mac/settings.js';
 import { macWires, realClock } from '../src/mac/wires.js';
 import { SimLogic } from '../src/sim/logic.js';
+import { canLay } from '../src/tools/open-patina.js';
 
 const here = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 /** The real helper, but its ports are of cardboard and say back whatever is sent. */
@@ -26,14 +27,17 @@ test('what nobody has tried in the real Logic is there only for whoever tries it
     const { ui, close } = await cardboard();
     process.env.LOGIC_MCPL_UNTRIED = before;
     close();
-    return [ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.dialog?.file && 'import', ui!.dialog?.midiFile && 'notes', ui!.offer && 'patina', ui!.events && 'read'].filter(Boolean).join();
+    return [canLay(ui) && 'a whole song', ui!.more && 'do', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.dialog?.file && 'import', ui!.dialog?.midiFile && 'notes', ui!.offer && 'patina', ui!.events && 'read', ui!.tracksBehind && 'remove'].filter(Boolean).join();
   };
   assert.equal(await there(''), '');
   assert.equal(await there('sound,import'), 'sound,import');
   assert.equal(await there('do'), 'do');
   assert.equal(await there('notes'), 'notes');
   assert.equal(await there('patina'), 'patina');
+  assert.equal(await there('sound,notes'), 'sound,notes');
+  assert.equal(await there('sound,notes,patina'), 'a whole song,sound,notes,patina');
   assert.equal(await there('read'), 'read');
+  assert.equal(await there('remove'), 'remove');
 });
 
 test('a sound for one plug-in goes to where logic_sound finds it, and none for any other', async (t) => {

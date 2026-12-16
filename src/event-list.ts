@@ -6,6 +6,7 @@
 import { AS_BEFORE, openPane } from './panes.js';
 import type { MidiTrack } from './midiread.js';
 import { meter } from './notes.js';
+import { sameRegion } from './regions.js';
 import { until } from './songs.js';
 import { notNow, sameProject } from './tools/add-track.js';
 import { quoted } from './view.js';
@@ -32,6 +33,8 @@ export interface Listed {
   track: MidiTrack;
   /** Events of kinds that we can't read yet, in words. */
   left: string[];
+  /** The kinds that somebody has hidden there: nobody can tell whether there are any. */
+  hidden: string[];
   /** Whatever else nobody should overlook, in sentences. */
   says: string[];
 }
@@ -122,8 +125,6 @@ export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home
   return { ...listed, says: [...listed.says, problem].filter(Boolean) };
 }
 
-const sameRegion = (one: Region, other: Region) => one.name === other.name && one.track === other.track && one.start === other.start && one.end === other.end;
-
 /** Why this can't be the whole region. */
 function faultOf(list: EventList | null, { name, from, to }: Lying, time: string): string {
   if (!list) return "it isn't open any more";
@@ -157,6 +158,7 @@ function gathered(read: { region: Lying; list: EventList }[], time: string): Lis
   return {
     track,
     left: [...others].map(([kind, count]) => `${count} ${count === 1 ? 'event' : 'events'} of the kind ${quoted(kind, 40)}`),
+    hidden: [...hidden],
     says: [
       hidden.size ? `Somebody has hidden ${[...hidden].map((kind) => quoted(kind)).join(', ')} in Logic's Event List, so it can't be told whether there are any.` : '',
       beyond ? `${beyond === 1 ? '1 event lies' : `${beyond} events lie`} beyond the borders of the region, where Logic doesn't play ${beyond === 1 ? 'it' : 'them'}. Not in the text.` : '',

@@ -109,7 +109,8 @@ test('what is wrong is said in the words of the knob, and nothing moves', async 
   assert.match(await line({ what: 'Wave', curve: '9 1' }), /^"Wave" shows "Saw", and only a knob that shows a number can move with this tool yet\. Nothing was drawn/);
   assert.match(await line({ what: 'Warmth' }), /^No plug-in on this track has a knob "Warmth"\. Nothing was drawn/);
   assert.match(await line({ what: 'Mix', curve: '9 20' }), /^Several plug-ins have a knob "Mix": Retro Synth, ChromaVerb\. Say which with plugin\. Nothing was drawn/);
-  assert.deepEqual([turned, drawn()], [[], []]);
+  assert.match(await line({ what: 'Mix', plugin: 'ChromaVerb', curve: '9 0 ~ 13 0.5, 14 1, 15 20' }), /^"Mix" shows percent, "100 %" now, so write the % too: 0\.5 could be half a percent or 50 %\. Nothing was drawn/);
+  assert.deepEqual([turned, drawn(), drawn('Mix', 'ChromaVerb')], [[], [], []]);
   assert.match(await line({ what: 'Mix', plugin: 'ChromaVerb', curve: '9 20' }), /^The knob "Mix" \("ChromaVerb"\) of track 2 "Bass" moves now/);
   assert.deepEqual([drawn('Mix'), drawn('Mix', 'ChromaVerb')], [[], [[9 - TICK, '100 %'], [9, '20 %']]]);
 });

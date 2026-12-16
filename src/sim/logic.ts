@@ -235,7 +235,7 @@ export class SimLogic {
       this.show();
     });
     this.regions = new SimList(this.clock, () => this.tracks, () => ({ bar: this.bar, division: (QUARTER * 4) / this.division }), () => this.audio, () => this.scores);
-    this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show());
+    this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show(), (track, knob, slot) => this.automation.number(track, knob, slot));
     this.sends = new SimSends(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (one) => this.select(one), (name) => strip({ name, kind: 'aux' }));
     this.imports = new SimImport(this.clock, () => {
       const { open } = this.imports;
@@ -257,7 +257,11 @@ export class SimLogic {
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
       ui: {
-        front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen),
+        front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => {
+          if (this.front.dialog) throw new Error('A dialog is open in Logic');
+          return this.list(seen);
+        },
+        tracksBehind: async (seen) => this.list(seen),
         tempo: async (seen) => {
           this.mustBeInFront(seen);
           return this.tempo;
@@ -443,7 +447,7 @@ export class SimLogic {
   }
 
   private async controls(): Promise<Control[] | undefined> {
-    return this.dialog && [{ kind: 'StaticText', value: this.front.dialog! }, ...this.dialog.buttons.map((name) => ({ kind: 'Button', name, enabled: true }))];
+    return this.dialog && [...this.front.dialog!.split('\n').map((value) => ({ kind: 'StaticText', value })), ...this.dialog.buttons.map((name) => ({ kind: 'Button', name, enabled: true }))];
   }
 
   private async answer(seen: Control[], which: number): Promise<'pressed'> {
@@ -813,7 +817,7 @@ export class SimLogic {
       'Track > Create Track Stack…': () => this.openDialog('Create a Track Stack:', ['Cancel', 'Create'], 'Alert', (button) => button === 'Create' && this.stack()),
       'Edit > Transpose > +1 Semitone': () => this.transpose(),
       'Edit > Undo …': () => {},
-      'Edit > Delete': () => {}, // it acts on regions, and which ones are selected here nobody has said
+      'Edit > Delete': () => this.deleteRegions(),
       'Edit > Select > All': () => {}, // which regions are selected, nobody sees from outside
       'Navigate > Go To > Position…': () => this.openDialog('Go to Position', ['Cancel', 'OK']),
       'Window > Hide All Plug-in Windows': () => { this.plugInFront = false; }, // that the song's window is in front then is a [guess]
@@ -883,15 +887,15 @@ export class SimLogic {
     this.show();
   }
 
-  /** A track with notes on it makes Logic ask first [guess]. The one below is selected then, or the last [guess]. */
-  private deleteTrack(): void {
+  /** With anything on it, Logic asks first: the words are from its own files, the buttons a [guess]. The one below is selected then, or the last [guess]. */
+  deleteTrack(): void {
     const track = this.selected, at = this.tracks.indexOf(track);
     const go = () => {
       this.tracks.splice(at, 1);
       this.selected = this.tracks[at] ?? this.tracks.at(-1) ?? this.stereoOut;
       this.did('Delete Track', () => { this.tracks.splice(at, 0, track); this.selected = track; });
     };
-    if (track.notes.length || [...this.scores, ...this.audio].some(({ on }) => on === track)) this.openDialog('There are regions on the track. Do you want to delete it?', ['Cancel', 'Delete'], 'Alert', (button) => button === 'Delete' && go());
+    if (this.regions.regions(at + 1).length) this.openDialog('Delete Track and Regions?\nDeleting this track also deletes the regions on the track.', ['Cancel', 'Delete'], 'Alert', (button) => button === 'Delete' && go());
     else go();
   }
 
@@ -973,6 +977,25 @@ export class SimLogic {
     }
     this.scores = this.scores.filter((one) => !this.cutOut.includes(one));
     this.regions.pick([]);
+  }
+
+  /** Every selected region goes, seen or not. */
+  private deleteRegions(): void {
+    const gone = this.regions.isolate();
+    if (!gone.length) return;
+    const [scores, audio] = [this.scores, [...this.audio]];
+    const before = gone.map(({ on }) => ({ on, notes: on.notes, controls: on.controls, regions: on.regions }));
+    for (const { on, it, notes, controls } of gone) {
+      Object.assign(on, { notes: on.notes.filter((one) => !notes.includes(one)), controls: on.controls.filter((one) => !controls.includes(one)), ...(on.regions && { regions: on.regions.filter((one) => one !== it) }) });
+      this.scores = this.scores.filter((one) => one !== it);
+      this.audio.splice(0, Infinity, ...this.audio.filter((one) => one !== it));
+    }
+    this.regions.pick([]);
+    this.did('Delete', () => {
+      for (const { on, ...rest } of before.reverse()) Object.assign(on, rest);
+      this.scores = scores;
+      this.audio.splice(0, Infinity, ...audio);
+    });
   }
 
   /** One region goes to the selected track, at the playhead. Several go back to their old tracks [both measured]. */

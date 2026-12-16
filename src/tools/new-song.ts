@@ -7,12 +7,13 @@ import type { Beginning, Frame, TempoChange } from '../midifile.js';
 import { meter } from '../notes.js';
 import { readMidi } from '../midiread.js';
 import type { PatinaSong } from '../patina-folder.js';
+import { rubs, toldRubs } from '../rubs.js';
 import type { Tool } from '../server.js';
 import { Unsaved, closeSong, neverSaved, openFile, songIn, until } from '../songs.js';
 import type { OurSongs, SongDisk } from '../songs.js';
 import type { TimeLine } from '../timeline.js';
 import { quoted } from '../view.js';
-import type { Clock, Control, DialogUi, Front, UiWire } from '../wires.js';
+import type { Clock, Control, DialogUi, Front, Region, UiWire } from '../wires.js';
 import { notNow } from './add-track.js';
 import type { Saw } from './add-track.js';
 import { YourTurn, change, confirm, one, opened, reasonOf, said } from './bounce.js';
@@ -58,7 +59,7 @@ export interface Shelf extends SongDisk {
   patina?(folder: string): Promise<PatinaSong>;
 }
 
-export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogUi; clock: Clock }, session: () => Session, { folder, shelf, ours, saw, told, select }: {
+export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogUi; clock: Clock }, session: () => Session, { folder, shelf, ours, saw, told, select, cameWith }: {
   /** Where the songs go. */
   folder: string;
   shelf: Shelf;
@@ -69,6 +70,8 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
   told(saved: Saved): void;
   /** Makes this the one selected track. */
   select(which: Which): Promise<Change<Track>>;
+  /** Hears what Logic has put into the song. Whether logic_remove_part can take all of that away again. */
+  cameWith?(tracks: Track[], regions: Region[] | undefined): boolean;
 }): Tool {
   const stage = { ui, clock, disk: shelf };
 
@@ -105,8 +108,9 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
    * Which tracks there are now. Logic selects none in a new song, and then its
    * commands for tracks are grey [measured]. So we select the first one, which
    * is there only because of us. `seat` says which one is selected now, or `trouble` why none is.
+   * `goes`: all of them can be taken away again.
    */
-  const firstChair = async (cancelled: AbortSignal): Promise<{ tracks?: string[]; seat: string; trouble: string }> => {
+  const firstChair = async (cancelled: AbortSignal): Promise<{ tracks?: string[]; seat: string; trouble: string; goes?: boolean }> => {
     const look = async () => {
       const front = await ui.front();
       const list = await ui.tracks(front);
@@ -123,7 +127,8 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
       if (why) trouble = `No track is selected: ${why}. logic_add_track and logic_write_part will select one themselves.`;
       else await look().catch(() => undefined);
     }
-    return { tracks: list.all ? list.tracks.map((track) => (track.name === undefined ? `track ${track.number}` : quoted(track.name, 60))) : undefined, seat: `Track ${number} is selected, so new tracks go below it.`, trouble };
+    const goes = list.all && cameWith?.(list.tracks, await ui.front().then((front) => ui.regions?.(front)).catch(() => undefined));
+    return { tracks: list.all ? list.tracks.map((track) => (track.name === undefined ? `track ${track.number}` : quoted(track.name, 60))) : undefined, seat: `Track ${number} is selected, so new tracks go below it.`, trouble, goes };
   };
 
   const run = async ({ name, from, ...wish }: { name: string; from?: string; tempoChanges?: TempoChange[] } & Partial<Beginning>, cancelled: AbortSignal): Promise<string> => {
@@ -140,9 +145,12 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
         try {
           const song = readMidi(await shelf.midi(from));
           frame = frameIn(song);
+          const { bar } = meter(frame.time);
+          const pitched = song.tracks.map(({ name, ...track }, i) => ({ ...track, name: name ?? `track ${i + 1}` })).filter(({ channels }) => !channels.includes(10)); // drums, by the standard
+          const rub = toldRubs(rubs(pitched), bar, song.flats);
           const notes = song.tracks.reduce((sum, track) => sum + track.notes.length, 0);
           // Notes can ring on after everything else in the file. Who plays or bounces the song has to know.
-          left = notes ? ` Its ${notes === 1 ? 'one note stays' : `${notes} notes stay`} out. With ${notes === 1 ? 'it' : 'them'} the song goes to the end of bar ${Math.ceil(frame.rings! / meter(frame.time).bar)}.` : '';
+          left = notes ? ` Its ${notes === 1 ? 'one note stays' : `${notes} notes stay`} out. With ${notes === 1 ? 'it' : 'them'} the song goes to the end of bar ${Math.ceil(frame.rings! / bar)}.${rub && ` ${rub}`}` : '';
         } catch (error) {
           throw new Error(`${quoted(from, 300)} can't be used: ${reasonOf(error)}`);
         }
@@ -209,7 +217,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
       saved.time === time ? '' : `its time signature is ${saved.time ?? 'not to be read'}, and not ${time}`,
       saved.missing.length ? `it has no marker ${saved.missing.map((marker) => quoted(marker, 100)).join(', ')} that we could find` : '',
     ].filter(Boolean);
-    const { tracks, seat, trouble } = await firstChair(cancelled);
+    const { tracks, seat, trouble, goes } = await firstChair(cancelled);
     told(wanted.length > 1 ? { ...saved, tempo: undefined } : saved); // no single tempo is right for the song then
     if (wrong.length) throw new Error(`Only in part: the new song is open and saved as ${quoted(song, 300)}, but ${wrong.join('; ')}. The person can correct that in Logic. Don't make it again.${closed}${trouble && ` ${trouble}`}`);
 
@@ -220,7 +228,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     return [
       `Made ${quoted(name, 100)}: an empty song at ${given}${breathes}, ${breathes ? 'and' : 'with'} ${marks}. It is open in Logic and saved as ${quoted(song, 300)}, and that file says the same.`,
       ...(from === undefined ? [] : [`All of that is from ${quoted(from, 300)}.${left}`]),
-      tracks?.length ? `Logic has put ${tracks.join(', ')} into it, with one note that nobody can hear. ${trouble || seat} The person can delete that track once there are others.` : "What tracks Logic has put into it couldn't be read; logic_session shows them.",
+      tracks?.length ? `Logic has put ${tracks.join(', ')} into it, with one note that nobody can hear. ${trouble || seat} ${goes ? 'Once there is another track, logic_remove_part takes that one away.' : 'The person can delete that track once there are others.'}` : "What tracks Logic has put into it couldn't be read; logic_session shows them.",
       ...(closed ? [closed.trim()] : []),
     ].join('\n');
   };
