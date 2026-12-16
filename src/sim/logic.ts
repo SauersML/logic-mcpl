@@ -131,6 +131,8 @@ export class SimLogic {
   click = false;
   /** In ticks. Bars 1 to 4 are a [guess] at a new song's own setting. */
   cycle = { on: false, from: 0, to: 16 * QUARTER };
+  /** The desk's buttons that are held down. */
+  private readonly down = new Set<number>();
   /** Which half of an answer comes first. Nobody has measured it, so a test should try both. */
   drawsFirst: Part = 'display';
   front: Front = { typing: false, project: null, title: 'Untitled - Tracks', dialog: null };
@@ -367,6 +369,14 @@ export class SimLogic {
             this.locate((bar - 1) * this.bar + (beat - 1) * QUARTER + (sixteenth - 1) * (QUARTER / 4) + tick - 1);
             this.timeShown = true; // as after any move [guess]
             this.show();
+          });
+          return 'pressed';
+        },
+        locator: async (seen, end) => {
+          this.mustBeInFront(seen);
+          this.clock.after(100, () => {
+            this.timeShown = true;
+            this.locate(end === 'left' ? this.cycle.from : this.cycle.to);
           });
           return 'pressed';
         },
@@ -725,6 +735,8 @@ export class SimLogic {
       else this.touched.delete(a - 0x68);
       return this.show();
     }
+    if (status === 0x90 && b > 0) this.down.add(a);
+    else if (status === 0x90) this.down.delete(a);
     if (status === 0x90) return b > 0 ? this.press(a) : undefined;
     if (status >= 0xe0 && status <= 0xe8) return this.moveFader(status - 0xe0, a | (b << 7));
     if (status === 0xb0 && a >= 0x10 && a <= 0x17) return this.turn(a - 0x10, (b & 0x40 ? -1 : 1) * (b & 0x3f));
@@ -758,6 +770,10 @@ export class SimLogic {
       case 0x35: this.beats = !this.beats; this.timeShown = true; break;
       case 0x56: return this.setCycle(!this.cycle.on);
       case 0x59: this.click = !this.click; break;
+      case 0x5b: case 0x5c: // with CYCLE held [manual]
+        if (!this.down.has(0x56)) throw new Error('The simulator does not know how far Logic winds.');
+        this.cycle[button === 0x5b ? 'from' : 'to'] = this.position;
+        return this.setCycle(true);
       case 0x5d: return this.stop();
       case 0x5e: return this.play();
       case 0x5f: return this.record();

@@ -70,9 +70,10 @@ const REST = 'the rest';
 /** What is no command, but belongs on a shelf all the same: our own tools, and what elsewhere.ts explains. */
 export const BESIDE: Record<string, string[]> = {
   'play, stop and go to a place': ['logic_transport', 'logic_play_through'],
-  'cycle and locators': ['logic_transport'],
+  'cycle and locators': ['logic_locators', 'logic_transport'],
   'recording and punching in': ['logic_transport', 'logic_write_part'],
   'click and metronome': ['logic_transport'],
+  'insert or cut time and sections': ['logic_locators'],
   'make, copy and delete tracks': ['logic_add_track', 'logic_remove_part'],
   'regions: convert, parameters, drum replacement': ['logic_look'],
   'notes, velocity and articulation': ['logic_write_part', 'logic_read_part', 'logic_show'],

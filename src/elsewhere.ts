@@ -80,6 +80,7 @@ export const TOOLS: Record<string, string[]> = {
   logic_look: ['see regions', 'where are regions', 'map of song', 'song structure', 'what is on track', 'look at track'],
   logic_show: ['show piano roll', 'open piano roll', 'see notes', 'show mixer', 'open mixer', 'show smart controls', 'show automation', 'hide automation', 'see automation lines'],
   logic_transport: ['play', 'stop', 'play song', 'start playing', 'stop playing', 'pause', 'record', 'record take', 'record another try', 'start recording', 'stop recording', 'go to start', 'go to beginning', 'cycle on', 'cycle off', 'click on', 'click off', 'metronome on', 'metronome off', 'clicking sound off'],
+  logic_locators: ['set locators', 'left locator', 'right locator', 'where are locators', 'cycle area', 'set cycle area'],
   logic_check: ['is logic connected', 'is logic set up', 'connection to logic', 'nothing works', 'why does nothing work', 'permission missing', 'control surface missing'],
   logic_listen: ['events', 'leave alone', 'be quiet', 'notify'],
   logic_add_track: ['make drums', 'add instrument track', 'new software instrument track', 'add track'],

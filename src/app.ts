@@ -41,6 +41,7 @@ import { findTool } from './tools/find.js';
 import { canImportAudio, importAudioTool } from './tools/import-audio.js';
 import type { Listen } from './tools/import-audio.js';
 import { listenTool } from './tools/listen.js';
+import { canSetLocators, locatorsTool } from './tools/locators.js';
 import { lookTool } from './tools/look.js';
 import { newSongTool } from './tools/new-song.js';
 import type { Saved, Shelf } from './tools/new-song.js';
@@ -197,6 +198,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   if (canRead(wires.ui)) server.add(readPartTool(wires.ui, clock, session, saw));
   const changed = new Changed();
   if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock, ours: changed }, session, lookNow, lookAt));
+  if (canSetLocators(wires.ui)) server.add(locatorsTool(wires.ui, desk));
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
   const turning = canTurnKnobs(wires.ui) ? wires.ui : undefined;
   const knobs = turning && knobsInWindows(turning, async () => {

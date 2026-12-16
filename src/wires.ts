@@ -94,6 +94,8 @@ export interface UiWire {
   tempo?(seen: Front): Promise<number>;
   /** Puts the playhead at the beginning of this bar, or at a beat, sixteenth and tick in it, each from 1, on the terms of menu(). On the Mac it takes a window of Logic's: if that may still be open, it rejects and says so. Look at the desk's position afterwards. */
   playhead?(seen: Front, bar: number, beat?: number, sixteenth?: number, tick?: number): Promise<'pressed' | 'unknown'>;
+  /** Sends the playhead to the beginning or the end of the cycle area, on the terms of menu(). Look at the desk's position afterwards. */
+  locator?(seen: Front, end: 'left' | 'right'): Promise<'pressed' | 'unknown'>;
   /**
    * Shows automation in the tracks area, and this parameter in the lane of the
    * one selected track, on the terms of menu(). Says which one the lane shows

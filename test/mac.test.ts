@@ -27,11 +27,11 @@ test('what nobody has tried in the real Logic is there only for whoever tries it
     const { ui, close } = await cardboard();
     process.env.LOGIC_MCPL_UNTRIED = before;
     close();
-    return [ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.strip?.turn && 'turn', ui!.dialog?.midiFile && 'notes', canLay(ui) && 'a whole song', ui!.offer && 'patina', ui!.strip?.add && 'effects', ui!.strip?.remove && 'out', ui!.sends && 'sends', ui!.dialog?.file && 'import', ui!.more && 'do', ui!.events && 'read', ui!.tracksBehind && 'remove', ui!.drag && 'drag', ui!.rename && 'rename', ui!.playhead && 'playhead', ui!.lane && 'lane'].filter(Boolean).join();
+    return [ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.strip?.turn && 'turn', ui!.dialog?.midiFile && 'notes', canLay(ui) && 'a whole song', ui!.offer && 'patina', ui!.strip?.add && 'effects', ui!.strip?.remove && 'out', ui!.sends && 'sends', ui!.dialog?.file && 'import', ui!.more && 'do', ui!.events && 'read', ui!.tracksBehind && 'remove', ui!.drag && 'drag', ui!.rename && 'rename', ui!.playhead && 'playhead', ui!.locator && 'locators', ui!.lane && 'lane'].filter(Boolean).join();
   };
   const tried = 'sound,knobs,turn,notes';
   assert.equal(await there(''), tried);
-  for (const one of ['effects', 'effects,out', 'sends', 'import', 'do', 'read', 'remove', 'drag', 'rename', 'playhead', 'lane']) assert.equal(await there(one), `${tried},${one}`);
+  for (const one of ['effects', 'effects,out', 'sends', 'import', 'do', 'read', 'remove', 'drag', 'rename', 'playhead', 'locators', 'lane']) assert.equal(await there(one), `${tried},${one}`);
   assert.equal(await there('patina'), `${tried},a whole song,patina`);
 });
 
@@ -109,10 +109,13 @@ test('the playhead goes to its place through a window of its own, and that is cl
 
 test('where the playhead should go reaches the helper', async () => {
   const before = process.env.LOGIC_MCPL_UNTRIED;
-  process.env.LOGIC_MCPL_UNTRIED = 'playhead';
+  process.env.LOGIC_MCPL_UNTRIED = 'playhead,locators';
   const { ui, close } = await cardboard();
   process.env.LOGIC_MCPL_UNTRIED = before;
-  await assert.rejects(ui!.playhead!(await ui!.front(), 5), /no menu item Navigate\. Nothing was pressed\.$/); // its Logic has only a File menu
+  const front = await ui!.front();
+  for (const go of [() => ui!.playhead!(front, 5), () => ui!.locator!(front, 'left')]) {
+    await assert.rejects(go, /no menu item Navigate\. Nothing was pressed\.$/); // its Logic has only a File menu
+  }
   await close();
 });
 
