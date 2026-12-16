@@ -8,8 +8,8 @@ import { together } from './together.js';
 const BAR = 3840;
 
 /** An agent, and a person's song. The playhead stands at bar 3, and the first track is selected. */
-async function studio(change: (logic: SimLogic) => void = () => {}, options: SimOptions = { tracks: ['Drums', { name: 'Bass', volumeDb: -4 }, 'Strings'] }) {
-  const all = await together('mcpl', options);
+async function studio(change: (logic: SimLogic) => void = () => {}, options: SimOptions = { tracks: ['Drums', { name: 'Bass', volumeDb: -4 }, 'Strings'] }, prepare?: (logic: SimLogic) => void) {
+  const all = await together('mcpl', options, undefined, prepare);
   const { logic } = all;
   logic.wires.ui!.regions = async () => [{ name: 'Song', start: '1 bar', end: '49 bars', track: 1 }];
   await logic.wires.ui!.playhead!(logic.front, 3);
@@ -95,7 +95,7 @@ test('what moves already is left as it is', async () => {
 });
 
 test('nothing is touched if the call is wrong', async () => {
-  const { line, drawn, hangUp, logic } = await studio(({ slots }) => { Object.assign(slots, { turn: undefined }); }); // so far, nothing turns knobs in the real Logic
+  const { line, drawn, hangUp, logic } = await studio(undefined, undefined, ({ slots }) => { Object.assign(slots, { turn: undefined }); }); // so far, nothing turns knobs in the real Logic
   const before = logic.position;
   assert.equal(await line({ what: 'filter cutoff' }), 'Only volume and pan can move with this tool yet, not "filter cutoff". Nothing was done.');
   assert.match(await line({ what: 'gain' }), /You may mean volume\. Nothing was done\.$/);
