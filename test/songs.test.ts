@@ -35,14 +35,14 @@ test('a song is saved when its file is newer, and not when Logic took the press'
   await save();
   assert.deepEqual([songs.edited, songs.files.get(NIGHT_BUS)!.written > 1000, songs.pressed], [false, true, []]);
   songs.savesMs = Infinity;
-  await assert.rejects(save(), /^Error: Unknown: Save was pressed once for "Night Bus", but its file is as old as before\. Perhaps there was nothing to save\. Ask the person/);
+  await assert.rejects(save(), /^Error: Unknown: Save was pressed once for "Night Bus", but its file is from 3\d s ago, as before\. Either there was nothing to save, or Logic didn't do it\. Ask the person/);
 });
 
 test('a song without a name of its own is not saved, though it has a file', async () => {
   const { logic, songs, save } = await studio();
   songs.put('/Music/Logic/Untitled.logicx', { song: SONG });
   songs.show(SONG, '/Music/Logic/Untitled.logicx');
-  await assert.rejects(save(), /^Error: "Untitled" has never been saved under a name of its own, .*Nothing was done\.$/);
+  await assert.rejects(save(), /^Error: "Untitled" has never been saved under a name of its own, so the person has to do that first, .*Nothing was done\.$/);
   songs.show(SONG, null, 'Untitled - Tracks');
   await assert.rejects(save(), /^Error: "Untitled" has never been saved .*Nothing was done\.$/);
   songs.show(undefined, null, '');

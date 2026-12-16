@@ -1,10 +1,11 @@
 import { backToRest } from '../curves.js';
 import type { Desk } from '../desk.js';
 import type { Part, Session, Track, Transport } from '../logic.js';
+import type { Mixer } from '../mixer.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
 import { playPart, type Played } from '../play.js';
 import type { Tool } from '../server.js';
-import { outOfSight } from '../tracklist.js';
+import { MAY_GO_ON, outOfSight } from '../tracklist.js';
 import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
@@ -22,7 +23,7 @@ export type Timed = (bpm: number | undefined) => void;
  * Records a part, played live, onto a new track of its own. It never touches
  * a track that was there before: if another one would record too, nothing starts.
  */
-export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal, saw?: Saw, timed?: Timed): Promise<string> {
+export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>): Promise<string> {
   if (part.notes.length === 0) throw new Error('The part has no notes. Nothing was done.');
   const { ui } = wires;
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. Nothing was done.");
@@ -35,7 +36,7 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const listening = othersListening(before.tracks) ?? withoutHeader(before);
   if (listening) throw new Error(`${listening}. Nothing was done.`);
 
-  const added = await addTrack(wires, cancelled, saw);
+  const added = await addTrack(wires, cancelled, saw, mixer);
   if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No note was played. Look at the track list before you try again, or there may be two.`);
   const { track } = added;
   const called = `track ${track.number}${track.name === undefined ? '' : ` ${quoted(track.name, 60)}`}`;
@@ -142,14 +143,15 @@ function othersListening(tracks: Track[]): string | undefined {
 
 function withoutHeader(list: Parameters<typeof outOfSight>[0]): string | undefined {
   const numbers = outOfSight(list);
-  return numbers && `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
+  if (numbers) return `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
+  return list.more ? `${MAY_GO_ON}, and if one of them is armed, the notes would be recorded there too. Someone has to scroll the tracks down to their end first` : undefined;
 }
 
 function bars({ from, bars: count }: Part): string {
   return count === 1 ? `bar ${from}` : `bars ${from}-${from + count - 1}`;
 }
 
-export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw, timed?: Timed): Tool {
+export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>): Tool {
   return {
     name: 'logic_write_part',
     description: 'Write notes into the song. Each part gets a new software instrument track of its own, below the selected one; you need no logic_add_track first. '
@@ -168,7 +170,7 @@ export function writePartTool(wires: Wires, desk: Desk, session: () => Session, 
       const part = parsePart(text);
       const last = part.from + part.bars - 1;
       if (last > SOON && !canWait) throw new Error(`This would record from bar 1 to the end of bar ${last}${duration(last, part.time, session().tempo)}. If that is fine, call again with canWait: true. Nothing was done.`);
-      return writePart(part, wires, desk, cancelled, saw, timed);
+      return writePart(part, wires, desk, cancelled, saw, timed, mixer);
     },
   };
 }

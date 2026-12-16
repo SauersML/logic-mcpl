@@ -15,8 +15,12 @@ One JSON object on each line.
           {"id": 7, "do": "open", "path": "/Music/A.logicx", "seen": {what front answered}}
           {"id": 8, "do": "photo", "seen": {what front answered}}
           {"id": 9, "do": "peaks", "seen": {what front answered}}
-          {"id": 10, "do": "strip", "seen": {what front answered}}
-          {"id": 11, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
+          {"id": 10, "do": "panes", "seen": {what front answered}}
+          {"id": 13, "do": "views", "seen": {what front answered}}
+          {"id": 12, "do": "roll", "seen": {what front answered}}
+          {"id": 11, "do": "pane", "name": "Mixer", "shown": true, "seen": {what front answered}}
+          {"id": 14, "do": "strip", "seen": {what front answered}}
+          {"id": 15, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
           {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
@@ -29,6 +33,7 @@ from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint
 
 sys.dont_write_bytecode = True  # this program writes no files, not even beside itself
 import dialog, slots
+from menus import menus
 from windows import Mac, Refused, Unread, Windows
 
 # Logic asks on both who we are. Only the surface may answer: from the keys, it could make Logic add a second one.
@@ -201,7 +206,7 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-PRESSES = ("menu", "change", "push", "pick", "open", "insert", "load")  # the orders after which something may have happened
+PRESSES = ("menu", "change", "push", "pick", "open", "pane", "insert", "load")  # the orders after which something may have happened
 
 
 def answer(windows, order, greeters):
@@ -211,7 +216,7 @@ def answer(windows, order, greeters):
             return {"result": condition(windows.mac, greeters)}
         if order["do"] == "front":
             return {"result": windows.front()}
-        if order["do"] in ("tracks", "tempo", "peaks", "photo"):
+        if order["do"] in ("tracks", "tempo", "peaks", "photo", "panes", "views", "roll"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
         if order["do"] == "regions":
             return {"result": windows.regions(order["seen"], order.get("track"))}
@@ -223,12 +228,16 @@ def answer(windows, order, greeters):
             return {"result": dialog.push(windows, order["seen"], order["which"])}
         if order["do"] == "pick":
             return {"result": dialog.pick(windows, order["seen"], order["path"])}
+        if order["do"] == "pane":
+            return {"result": windows.pane(order["seen"], order["name"], order["shown"])}
         if order["do"] == "open":
             return {"result": windows.open(order["path"], order["seen"])}
         if order["do"] == "strip":
             return {"result": slots.look(windows, order["seen"])}
         if order["do"] in ("insert", "load"):
             return {"result": getattr(slots, order["do"])(windows, order["seen"], order["slot"], order["item"])}
+        if order["do"] == "menus":
+            return {"result": menus(windows, order["seen"])}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
         nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "open": "Nothing was opened",

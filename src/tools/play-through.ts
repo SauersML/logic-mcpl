@@ -2,6 +2,7 @@ import type { Desk } from '../desk.js';
 import type { Track, Transport } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Tool } from '../server.js';
+import { openPane } from '../panes.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, Peak, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
@@ -83,7 +84,11 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
         const now = await ui.front();
         why = notNow(now) ?? (sameProject(now, home) ? '' : 'another project is in front now');
         if (desk.transport.state !== 'stopped') why = 'somebody plays it again, and then they begin anew';
-        if (!why) return await ui.peaks(now);
+        if (!why) {
+          const heard = await ui.peaks(now);
+          if (heard.length) return heard;
+          why = "the Mixer isn't open any more";
+        }
       } catch (error) {
         why = reasonOf(error);
       }
@@ -91,11 +96,47 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     throw new Error(why);
   };
 
+  /** From the first look to the numbers. Throws, saying what happened, if it didn't come to that. */
+  const listen = async (firstBar: number, lastBar: number, cancelled: AbortSignal): Promise<string> => {
+    const home = await ui.front();
+    const { tracks } = await ui.tracks(home);
+    // Better now than after two minutes of music.
+    const strips = await ui.peaks(home).catch((error) => { throw new Error(`The levels can't be read: ${reasonOf(error)}. Nothing was played.`); });
+    if (!strips.length) throw new Error("The levels can't be read: Logic's window shows no Mixer. The person can open it with View > Show Mixer. Nothing was played.");
+    if (cancelled.aborted) throw new Error('Cancelled. Nothing was played.');
+    await goTo(firstBar, home).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was played.`); });
+    const { click } = desk.transport;
+    const began = await desk.play();
+    if (began.before === 'playing') throw new Error('Somebody has just begun to play, and that was left alone. Nothing was played by us.');
+    if (!began.confirmed) throw new Error("Unknown: play was pressed once, and Logic hasn't shown that it plays. It still may. Look with logic_session before you try again.");
+
+    const { why, bar, to } = await until(firstBar, lastBar, desk, clock, cancelled);
+    if (why === 'moved') {
+      throw new Error(`Only in part: after bar ${bar} it went on in bar ${to}. Somebody moved it, or Logic did so by itself. It was left alone and plays on; logic_transport with stop ends it. `
+        + "The levels weren't read, because they wouldn't be those of the bars you asked for.");
+    }
+    if (why === 'recording') throw new Error(`Only in part: somebody began to record in bar ${bar}, and that was left alone. The levels weren't read.`);
+    const open = why === 'stopped' ? undefined : await stop(home);
+    if (open) throw new Error(`Unknown: it got to bar ${bar}, and ${open}. It may still be playing. Look with logic_session, and tell the person.`);
+    if (why === 'cancelled') throw new Error(`Cancelled in bar ${bar}, and stopped.`);
+
+    const { position } = desk.transport;
+    // Stop comes a moment after the bar line, and a first note there may be the loudest of all.
+    const over = position?.startsWith(`${lastBar + 1} `) ? `, so the beginning of bar ${lastBar + 1} counts too` : '';
+    const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now${over}.`;
+    const part = why === 'stopped' ? `Only in part: it was stopped in bar ${bar}, not by this call.` : why === 'still' ? `Only in part: Logic's clock stood still in bar ${bar}, so we stopped it.` : '';
+    const played = `${part || `Played bar${lastBar === firstBar ? ` ${lastBar}` : `s ${firstBar}-${lastBar}`} and stopped.`}${playhead}`;
+    const heard = await levels(home).catch((error) => { throw new Error(`${played} The levels can't be read: ${reasonOf(error)}.`); });
+    const answer = `${played} ${part ? 'Up to there: ' : ''}${report(heard, tracks)}${click ? ' The click was on, and may be part of the output\'s level.' : ''}\n\n${table(heard, tracks)}`;
+    if (part) throw new Error(answer);
+    return answer;
+  };
+
   return {
     name: 'logic_play_through',
     description: 'Hear some bars of the song in numbers: it plays them, and tells how loud each track and the output got, what clipped and what stayed silent. '
       + "It can be heard in the room, at the volume the Mac has now, so ask first if that may surprise somebody. It takes as long as the music does: 4 bars at 120 bpm are 8 seconds, and a whole song is minutes. "
-      + "Logic must be stopped, with cycle off and its Mixer open. If somebody stops or moves the song meanwhile, it stays as they want it. "
+      + "Logic must be stopped, with cycle off. If its Mixer is closed, it is opened for this and closed again. If somebody stops or moves the song meanwhile, it stays as they want it. "
       + 'A track may go over 0 dB without harm, the output may not. How it sounds can\'t be told from here.',
     effect: 'edits',
     busy: 'Logic is playing the song through',
@@ -106,39 +147,19 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     required: ['lastBar'],
     run: async ({ firstBar = 1, lastBar }: { firstBar?: number; lastBar: number }, cancelled) => {
       if (lastBar < firstBar) throw new Error(`lastBar ${lastBar} comes before firstBar ${firstBar}. Nothing was played.`);
-      const home = await ui.front();
-      const not = notNow(home) ?? notReady(desk.transport);
+      const front = await ui.front();
+      const not = notNow(front) ?? notReady(desk.transport);
       if (not) throw new Error(`${not}. Nothing was played.`);
-      const { tracks } = await ui.tracks(home);
-      // Better now than after two minutes of music.
-      await ui.peaks(home).catch((error) => { throw new Error(`The levels can't be read: ${reasonOf(error)}. Nothing was played.`); });
-      if (cancelled.aborted) throw new Error('Cancelled. Nothing was played.');
-      await goTo(firstBar, home).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was played.`); });
-      const { click } = desk.transport;
-      const began = await desk.play();
-      if (began.before === 'playing') throw new Error('Somebody has just begun to play, and that was left alone. Nothing was played by us.');
-      if (!began.confirmed) throw new Error("Unknown: play was pressed once, and Logic hasn't shown that it plays. It still may. Look with logic_session before you try again.");
-
-      const { why, bar, to } = await until(firstBar, lastBar, desk, clock, cancelled);
-      if (why === 'moved') {
-        throw new Error(`Only in part: after bar ${bar} it went on in bar ${to}. Somebody moved it, or Logic did so by itself. It was left alone and plays on; logic_transport with stop ends it. `
-          + "The levels weren't read, because they wouldn't be those of the bars you asked for.");
+      const running = () => (desk.transport.state === 'stopped' ? undefined : 'Logic is running');
+      const { giveBack } = await openPane({ ui, clock }, front, 'Mixer', running).catch((error) => { throw new Error(`The levels can't be read: ${reasonOf(error)}. Nothing was played.`); });
+      let answer: string;
+      try {
+        answer = await listen(firstBar, lastBar, cancelled);
+      } catch (error) {
+        const { message } = error as Error;
+        throw new Error([message, await giveBack()].filter(Boolean).join(message.includes('\n') ? '\n\n' : ' '));
       }
-      if (why === 'recording') throw new Error(`Only in part: somebody began to record in bar ${bar}, and that was left alone. The levels weren't read.`);
-      const open = why === 'stopped' ? undefined : await stop(home);
-      if (open) throw new Error(`Unknown: it got to bar ${bar}, and ${open}. It may still be playing. Look with logic_session, and tell the person.`);
-      if (why === 'cancelled') throw new Error(`Cancelled in bar ${bar}, and stopped.`);
-
-      const { position } = desk.transport;
-      // Stop comes a moment after the bar line, and a first note there may be the loudest of all.
-      const over = position?.startsWith(`${lastBar + 1} `) ? `, so the beginning of bar ${lastBar + 1} counts too` : '';
-      const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now${over}.`;
-      const part = why === 'stopped' ? `Only in part: it was stopped in bar ${bar}, not by this call.` : why === 'still' ? `Only in part: Logic's clock stood still in bar ${bar}, so we stopped it.` : '';
-      const played = `${part || `Played bar${lastBar === firstBar ? ` ${lastBar}` : `s ${firstBar}-${lastBar}`} and stopped.`}${playhead}`;
-      const heard = await levels(home).catch((error) => { throw new Error(`${played} The levels can't be read: ${reasonOf(error)}.`); });
-      const answer = `${played} ${part ? 'Up to there: ' : ''}${report(heard, tracks)}${click ? ' The click was on, and may be part of the output\'s level.' : ''}\n\n${table(heard, tracks)}`;
-      if (part) throw new Error(answer);
-      return answer;
+      return [answer, await giveBack()].filter(Boolean).join('\n\n');
     },
   };
 }
@@ -164,7 +185,12 @@ function table(heard: Peak[], tracks: Track[]): string {
   const of = tracksOf(heard, tracks);
   const names = heard.map(({ name }) => quoted(name, 30));
   const width = Math.max(0, ...names.map((name) => name.length));
-  return ['Peaks in dB, as they stand in the Mixer:', ...heard.map(({ db }, i) => `${String(of[i]?.number ?? '').padStart(3)}  ${names[i]!.padEnd(width)}  ${db === undefined ? 'silent' : signed(db)}`)].join('\n');
+  return [
+    'Peaks in dB, as they stand in the Mixer:',
+    ...heard.map(({ db }, i) => `${String(of[i]?.number ?? '').padStart(3)}  ${names[i]!.padEnd(width)}  ${db === undefined ? 'silent' : signed(db)}`),
+    // Each track has one, and so has the output. What is scrolled out of sight, Logic may not tell of.
+    ...(heard.length > tracks.length ? [] : [`Only ${heard.length === 1 ? 'one strip is' : `${heard.length} strips are`} in sight in the Mixer. The others couldn't be read.`]),
+  ].join('\n');
 }
 
 /** The track behind each strip: by the order, if the Mixer begins with all tracks of the list, and otherwise only where a name stands once in both. */

@@ -77,6 +77,15 @@ test('nothing is touched if another track would record too, or Logic isn\'t at r
   }
 });
 
+test('an armed track may be below the window, so nothing is touched', async () => {
+  const { logic, write, notes } = await setUp();
+  const ui = logic.wires.ui!;
+  const read = ui.tracks.bind(ui);
+  ui.tracks = async (seen) => ({ ...await read(seen), more: true });
+  assert.match(String(await write(BASS)), /^Error: There may be tracks below the last one .*if one of them is armed.*Someone has to scroll the tracks down to their end first.*Nothing was done\.$/);
+  assert.ok(notes().every((count) => count === 0));
+});
+
 test('a closed stack at the end may hide an armed track, so nothing is touched', async () => {
   const { logic, write, notes } = await setUp();
   const ui = logic.wires.ui!;

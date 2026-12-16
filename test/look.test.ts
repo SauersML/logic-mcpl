@@ -46,6 +46,34 @@ test('regions that cannot be seen are never called none', async () => {
   await hangUp();
 });
 
+test('the notes are told if the piano roll shows them, and otherwise why not', async () => {
+  const { ask, hangUp, logic } = await studio(() => WALTZ);
+  const roll = { region: 'nylon', track: 'nylon', notes: [{ at: '5 bars 3 ticks', pitch: 40 }, { at: '12 bars 2 beats', pitch: 64 }, { at: '6 bars', pitch: 47 }] };
+  const ui = logic.wires.ui!;
+  ui.roll = async () => roll;
+  await ask('logic_session');
+  await ask('logic_set_track', { track: 2, name: 'nylon', select: true });
+  assert.equal(await ask('logic_look', { track: 2 }), [
+    'Track 2 "nylon": volume 0.0 dB, pan C',
+    '  regions: "nylon" bars 5-12; "nylon" bars 13-45',
+    '  notes: 3 in bars 5-12, E1 to E3 in "nylon", as far as the piano roll shows them',
+    '  not looked at: sound, effects, lines',
+  ].join('\n'));
+  assert.match(await ask('logic_look', { track: 3 }), /not looked at: sound, effects, notes \(the piano roll shows "nylon" on track "nylon"\), lines$/);
+  const cases: [typeof ui.roll, string][] = [
+    [async () => null, "the piano roll isn't open"],
+    [async () => ({ ...roll, region: 'old take' }), 'the piano roll shows "old take" on track "nylon"'],
+    [async () => ({ ...roll, notes: [] }), 'the piano roll shows none'],
+    [async () => ({ ...roll, notes: [...roll.notes, { at: 'somewhere', pitch: 60 }] }), "the piano roll says their place in a way we don't know"],
+    [async () => { throw new Error('someone began to type.'); }, 'someone began to type'],
+  ];
+  for (const [seen, why] of cases) {
+    ui.roll = seen;
+    assert.ok((await ask('logic_look', { track: 2 })).endsWith(`not looked at: sound, effects, notes (${why}), lines`), why);
+  }
+  await hangUp();
+});
+
 test('what a tool has just confirmed is said in the same words, and a failed look spoils nothing', async () => {
   const known = {
     sound: { instrument: 'Sculpture', setting: 'Bowed Cello' }, effects: [],
