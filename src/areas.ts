@@ -11,7 +11,7 @@ const WINDOWS: [area: string, place: RegExp][] = [
   ['sheet music (Score)', /score/i],
   ['Step Sequencer', /step sequencer/i],
   ['Live Loops', /live loops/i],
-  ['Audio File Editor', /audio file editor|audio track editor|windows showing audio/i],
+  ['Audio File Editor', /audio file editor|windows showing audio/i],
   ['Project Audio browser', /project audio/i],
   ['Sampler and drum machines', /sampler|mapped instrument|drum machine/i],
   ['Event List, Step Editor and MIDI monitor', /event list|step editor|hyper|midi monitor|sysex|step input|musical typing/i],
@@ -24,7 +24,7 @@ const WINDOWS: [area: string, place: RegExp][] = [
 const TOPICS: [area: string, about: RegExp][] = [
   ['play, stop and go to a place', /\b(?:play|stop|pause|rewind|forward|locat|playhead|scrub|go to|shuttle|listen)|^navigation/i],
   ['cycle and locators', /\b(?:cycle|locators?|skip)\b/i],
-  ['recording and punching in', /\b(?:record|punch|count-in|replace mode|capture|input monitoring|overlapping)/i],
+  ['recording and punching in', /\b(?:record|\w*punch|count-in|replace mode|capture|input monitoring|overlapping)/i],
   ['takes and comping', /\b(?:takes?|comps?|quick swipe)\b/i],
   ['click and metronome', /\b(?:metronome|click|count-in)\b/i],
   ['tempo', /\b(?:tempo|bpm|beat map|varispeed|beats?\b.*(?:detect|analy))/i],
@@ -91,9 +91,10 @@ export const AREAS = [...TOPICS.map(([area]) => area), ...WINDOWS.map(([area]) =
 /** The areas a command belongs to: always one at least. */
 export function areasOf({ name, keys, menus }: Command): string[] {
   const places = [...keys, ...menus];
-  const own = WINDOWS.filter(([, place]) => places.every((one) => place.test(one)) || place.test(name)).map(([area]) => area);
+  const own = WINDOWS.filter(([, place]) => places.every((one) => place.test(one))).map(([area]) => area);
   if (own.length) return own;
+  const named = WINDOWS.filter(([, window]) => window.test(name)).map(([area]) => area); // "Open Score Editor" is about both
   const text = [name, ...menus.map((menu) => menu.replace(/^[^:>]+: /, ''))].join(' / ');
-  const about = TOPICS.filter(([, words]) => words.test(text)).map(([area]) => area);
+  const about = [...TOPICS.filter(([, words]) => words.test(text)).map(([area]) => area), ...named];
   return about.length ? about : [REST];
 }

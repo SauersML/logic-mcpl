@@ -5,7 +5,7 @@ import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { serve } from '../src/app.js';
 import { AREAS, areasOf, BESIDE } from '../src/areas.js';
-import { Finder, readCommands } from '../src/commands.js';
+import { Finder, meaning, readCommands } from '../src/commands.js';
 import type { Command } from '../src/commands.js';
 import { elsewhere, TOOLS } from '../src/elsewhere.js';
 import { chosen, readTexts } from '../src/mac/texts.js';
@@ -25,7 +25,7 @@ const STRINGS = String.raw`/* Alert Button
 Key Command (Legacy Kazoo) */
 "Buzz#key" = "Buzz \"Loudly\"…";
 
-/*    Menu item (Kazoo: View) */
+/*    Menu item (always disabled! Kazoo: View) */
 "Tune" = "Tune";
 
 /* Submenu Item (Song) */
@@ -101,7 +101,7 @@ test('says where a command is, puts the same ones together, and sends nobody to 
   assert.equal(lines[2], '1. All Tracks as Audio Files… - menu File > Export');
   assert.equal(lines[3], '   or: Export All Tracks as Audio Files… - key command (Global)');
   assert.match(lines[4]!, /^Nothing was pressed\./);
-  assert.doesNotMatch(ask('toggle track freeze'), /Not sure/);
+  for (const said of ['toggle track freeze', 'all tracks as audio files', 'flatten take']) assert.doesNotMatch(ask(said), /Not sure/, said);
   assert.match(ask('freeze this track'), /1\. Toggle Track Freeze - key command \(Tracks\)[^]*we know no menu that has it\./);
   assert.match(ask('insert a reverb'), /1\. an effect\n {3}Not a command:/);
   assert.match(ask('play the song', 'logic_transport'), /1\. logic_transport\n/);
@@ -115,6 +115,21 @@ test('our own tools come first when they are meant, and only then', () => {
   for (const said of ['play', 'pause the song', 'stop', 'record', 'start recording']) assert.match(answer(said), /\n1\. logic_transport\n/, said);
   for (const said of ['is Logic connected', 'why does nothing work']) assert.match(answer(said), /\n1\. logic_check\n/, said);
   for (const said of ['copy this to another track', 'add a marker here']) assert.doesNotMatch(answer(said), /logic_/, said);
+});
+
+test('two that say the opposite with the same words stay apart', () => {
+  const [a, b] = [{ name: 'Name Track by Region Name' }, { name: 'Name Regions by Track Name' }];
+  assert.notEqual(meaning(a), meaning(b));
+  assert.equal(meaning({ name: 'Export Regions/Cells as Audio Files…' }), meaning({ name: 'Regions as Audio Files…', menus: ['File > Export'] }));
+});
+
+test('a command is where people look for it, and not only in its window', () => {
+  const areas = (name: string, keys: string[], menus: string[] = []) => areasOf({ name, keys, menus });
+  assert.ok(areas('Autopunch Mode', ['Global']).includes('recording and punching in'));
+  assert.deepEqual(areas('Open Score Editor…', ['Global']), ['show, hide and open windows', 'sheet music (Score)']);
+  assert.ok(areas('Create MIDI Track from Flex Pitch Data', [], ['Audio Track Editor: Edit']).includes('pitch and transpose'));
+  assert.deepEqual(areas('Hide Rests', ['Score Window']), ['sheet music (Score)']);
+  assert.deepEqual(areas('Whatever', ['Global']), ['the rest']);
 });
 
 test('an area shows all its commands by menu, and what else belongs there', () => {

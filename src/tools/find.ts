@@ -61,15 +61,20 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
       const found = [...groups.values()].map((same) => same.sort((a, b) => a.name.length - b.name.length));
       const keysOnly = found.some((same) => same.some(({ keys }) => keys?.length) && !same.some(({ menus }) => menus?.length));
       return [
-        `From ${source}:`, ...sure(ranked[0]!) ? [] : [`Not sure. Rather read the area ${nearest(wish, ranked).map((name) => `"${name}"`).join(' or ')}.`], ...missing.length ? [`Only part of it fits: the first one says nothing about "${missing.join('", "')}".`] : [], ...found.map((same, i) => `${i + 1}. ${same.map(line).join('\n   or: ')}${explained(same)}`),
+        `From ${source}:`, ...sure(wish, ranked) ? [] : [`Not sure. Rather read the area ${nearest(wish, ranked).map((name) => `"${name}"`).join(' or ')}.`], ...missing.length ? [`Only part of it fits: the first one says nothing about "${missing.join('", "')}".`] : [], ...found.map((same, i) => `${i + 1}. ${same.map(line).join('\n   or: ')}${explained(same)}`),
         NOT_SEEN, ...translated, ...keysOnly ? [NO_MENU] : [],
       ].join('\n');
     },
   };
 }
 
-/** Every word of the name was said, and nothing was said that isn't in it. */
-const sure = ({ whole, unmet }: Found<Findable>) => whole && !unmet.length;
+/** Either all of its name was said and nothing else, or just this stands in the names of one or two and no more: "tuner". */
+function sure(wish: string, [first, ...others]: Found<Findable>[]): boolean {
+  if (first!.whole && !first!.unmet.length) return true;
+  const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9+-]+/g, ' ').trim();
+  const says = ({ thing }: Found<Findable>) => plain(thing.name).includes(plain(wish));
+  return says(first!) && new Set(others.filter(says).map(({ thing }) => meaning(thing)).filter((one) => one !== meaning(first!.thing))).size < 2;
+}
 
 /** In the names of areas, but they say nothing about where a wish belongs. */
 const COMMON = /^(?:make|copy|play|stop|place|move|open|show|save|time|with|other|names?|look|rest)$/;
