@@ -1,6 +1,8 @@
 import type { Tool } from '../server.js';
 import type { Condition } from '../wires.js';
 
+/** With 142 programs for 18 processors, one look at Logic took over a minute, and ten bars took two [measured]. From where on it hurts is a guess. */
+const CROWDED = 4;
 const SETUP = 'Logic Pro > Control Surfaces > Setup';
 
 /** `look` reads the list of tracks, and says what was in the way or is out of sight. `closed`: what this version can't do in the real Logic yet, a sentence for each. */
@@ -12,7 +14,7 @@ export function checkTool(check: () => Promise<Condition | string>, look: () => 
     run: async () => {
       const now = await check();
       if (typeof now === 'string') return now; // Logic can't be reached at all
-      const { running, greeted, locked, allowed, lowered } = now;
+      const { running, greeted, locked, allowed, lowered, crowd = 0 } = now;
       const lines: string[] = [];
       lines.push(running === 1 ? 'Logic Pro is running.' : running ? `${running} Logic Pros are running. Only one may.` : 'Logic Pro isn\'t running.');
       if (running) {
@@ -26,6 +28,9 @@ export function checkTool(check: () => Promise<Condition | string>, look: () => 
       }
       if (lowered.length) {
         lines.push(`Slow: something on this Mac has put ${list(lowered)} behind all other programs. The sound can drop out, and what we play can come late.`);
+      }
+      if (crowd > CROWDED) {
+        lines.push(`Slow: this Mac has far more to do than it can, about ${Math.round(crowd)} programs for each processor. One look at Logic can take over a minute then, and playback crawls. It is better to wait, or the person can stop something else.`);
       }
       if (closed.length) {
         lines.push("\nStill closed, because nobody has seen these work in the real Logic yet. Until then:", ...closed.map((one) => `- ${one}`));

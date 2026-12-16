@@ -3,6 +3,7 @@
  * helper.py holds them, and we talk to it line by line.
  */
 import { spawn } from 'node:child_process';
+import { availableParallelism, loadavg } from 'node:os';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { photograph } from './camera.js';
@@ -208,7 +209,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     keys: port('keys'),
     ...(canLook && { ui }),
     clock,
-    check: () => ask<Condition>({ do: 'check' }),
+    check: async () => ({ ...await ask<Condition>({ do: 'check' }), crowd: loadavg()[0]! / availableParallelism() }),
     onGone: (listener) => void listeners.push(listener),
     async close() {
       closing = true;
