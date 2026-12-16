@@ -3,13 +3,14 @@ import { LEVELS } from '../news.js';
 import type { NewsStand } from '../news.js';
 import type { Tool } from '../server.js';
 
-/** Only what is really sent: bounces and trouble with Logic belong into all three, once something reports them. */
+const TROUBLE = ", and when Logic can't be reached any more";
+/** Only what is really sent: bounces belong into all three, once something reports them. */
 const HEARS: Record<Listening, string> = {
-  quiet: 'when a take ends',
+  quiet: `when a take ends${TROUBLE}`,
   companion: 'when a take begins or ends, when someone stops what you play, when another project opens, '
-    + 'and when the person changes something (gathered, a few lines at a time)',
+    + `when the person changes something (gathered, a few lines at a time)${TROUBLE}`,
   busy: 'when a take begins or ends, each time playback stops, when another project opens, when another track is selected, '
-    + 'and when the person changes something (gathered, a few lines at a time)',
+    + `when the person changes something (gathered, a few lines at a time)${TROUBLE}`,
 };
 
 export function listenTool(news: NewsStand, canPush: () => boolean): Tool {

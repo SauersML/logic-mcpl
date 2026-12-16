@@ -76,7 +76,7 @@ test('without push the news waits for the next look, once', async () => {
 test('what came as an event is not told twice, and what was held back is told on looking', async () => {
   const { logic, ask, heard } = await together('mcpl');
   await ask('logic_session');
-  assert.match(await ask('logic_listen', { level: 'quiet' }), /^Listening: quiet\. You get an event when a take ends\.$/);
+  assert.match(await ask('logic_listen', { level: 'quiet' }), /^Listening: quiet\. You get an event when a take ends, and when Logic can't be reached any more\.$/);
   logic.record();
   await logic.clock.pass(5000);
   logic.stop();
