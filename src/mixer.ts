@@ -41,6 +41,8 @@ const RESTING_MS = 500;
 const LATE_MS = 10_000;
 /** Guess. How often we look whether a track is selected now, after its header was pressed. */
 const SELECTED_MS = 300;
+/** So long after that press the desk's letters may be another bank's: it follows the selection. The same time as after a press of its own. */
+const FOLLOWS_MS = 2000;
 /** How often we push for one value. */
 const PUSHES = 5;
 /** The most clicks of a knob that fit into one message. */
@@ -97,6 +99,8 @@ export class Mixer {
   private readonly risen = new Set<number>();
   /** When a fader last moved without us, by strip. */
   private readonly moved = new Map<number, number>();
+  /** When we last selected a track by its header. The desk knows nothing of that press. */
+  private headerAt = -Infinity;
   /** Until when Logic may still act on a push that it hasn't answered. */
   private readonly late = new Map<Control | 'select', number>();
   private heights: Height[] = [{ ours: 0, logic: 0 }];
@@ -183,11 +187,12 @@ export class Mixer {
   }
 
   /**
-   * For a moment after we have selected a track, nobody can say which strip is
-   * whose. If it is so now, this waits for the end of that and resolves to true.
+   * For a moment after somebody has selected a track, nobody can say which strip is
+   * whose: the desk moves, and Logic writes "Selected" over the names. If it is so
+   * now, this waits for the end of that and resolves to true.
    */
   async unclear(): Promise<boolean> {
-    const hidden = () => this.desk.transport.state === 'stopped' && this.showsLevels() && this.surface.layout === undefined;
+    const hidden = () => this.desk.transport.state === 'stopped' && this.showsLevels() && (this.moving() || this.surface.covered);
     if (!hidden()) return false;
     for (let look = 1; look < LOOKS && hidden(); look++) await this.desk.until(() => false, LOOK_AGAIN_MS);
     return true;
@@ -233,7 +238,10 @@ export class Mixer {
       if (which.cancelled?.aborted) throw refused('Cancelled');
       const { number, name } = wanted;
       const pressed = name === undefined ? undefined : await this.ui?.track?.(seen, { number, name }).catch(() => undefined);
-      if (pressed) return this.selected(wanted, before, await this.onceSelected(before));
+      if (pressed) {
+        this.headerAt = this.clock.now();
+        return this.selected(wanted, before, await this.onceSelected(before));
+      }
 
       const others = (now: Track[]) => theSelected(now)?.number !== before?.number;
       const { strip, tracks: now } = await this.seek(which, Math.ceil(tracks.at(-1)!.number / STRIPS) + 1, others);
@@ -383,7 +391,12 @@ export class Mixer {
     const whole = last <= STRIPS && !more && !shut.includes(last) && tracks.some((track) => track.selected);
     // The list can know of a click that isn't on the desk yet. They are from the same moment if nothing comes for a while.
     await this.desk.until(() => this.stirs !== stirs, DRAWN_MS);
-    return this.stirs === stirs && this.surface.layout !== undefined ? say(this.strips(), whole) : undefined;
+    return this.stirs === stirs && !this.moving() ? say(this.strips(), whole) : undefined;
+  }
+
+  /** A press of ours, on the desk or in the window, may just be moving the strips on to other tracks. */
+  private moving(): boolean {
+    return this.surface.layout === undefined || this.clock.now() - this.headerAt < FOLLOWS_MS;
   }
 
   private async list(): Promise<List & { seen: Front }> {
