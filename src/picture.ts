@@ -41,10 +41,7 @@ export async function regionsOn(ui: UiWire | undefined, number?: number): Promis
     const front = await ui.front();
     if (front.typing !== false) return front.typing ? 'someone is typing in Logic' : "it can't be seen whether someone is typing in Logic";
     if (front.dialog) return `Logic shows a dialog, ${quoted(front.dialog, 100)}`;
-    const all = await ui.regions(front);
-    if (number === undefined) return all;
-    // One that doesn't say where it belongs could be on this track.
-    return all.some(({ track }) => track === undefined) ? "Logic doesn't say for each region which track it is on" : all.filter(({ track }) => track === number);
+    return await ui.regions(front, number);
   } catch (error) {
     return (error instanceof Error ? error.message : String(error)).replace(/\.$/, '');
   }

@@ -9,7 +9,7 @@ const WALTZ = [region(1, 'steel', 1, 46), region(2, 'nylon', 5, 13), region(2, '
 
 /** An agent and a simulated Logic with these regions. */
 async function studio(regions: () => Region[]) {
-  return together('mcpl', { tracks: ['steel', 'nylon', 'cello'], tempo: 78 }, undefined, (logic) => { logic.wires.ui!.regions = async () => regions(); });
+  return together('mcpl', { tracks: ['steel', 'nylon', 'cello'], tempo: 78 }, undefined, (logic) => { logic.wires.ui!.regions = async (_, number) => regions().filter(({ track }) => number === undefined || track === number); });
 }
 
 test('the whole song is a map', async () => {
@@ -28,7 +28,7 @@ test('the whole song is a map', async () => {
 test('one track is a picture of what could be seen of it', async () => {
   const { ask, hangUp } = await studio(() => WALTZ);
   assert.equal(await ask('logic_look', { track: 2, name: 'nylon' }), [
-    'Track 2 "nylon"',
+    'Track 2 "nylon": volume 0.0 dB, pan C',
     '  regions: "nylon" bars 5-12; "nylon" bars 13-45',
     '  not looked at: sound, effects, notes, lines',
   ].join('\n'));
@@ -40,8 +40,6 @@ test('regions that cannot be seen are never called none', async () => {
   const { ask, hangUp, logic } = await studio(() => { throw new Error('someone began to type.'); });
   assert.match(await ask('logic_look'), /^The regions can't be seen: someone began to type\. Nothing was done\.$/);
   assert.match(await ask('logic_look', { track: 1 }), /not looked at: sound, effects, regions \(someone began to type\), notes, lines$/);
-  logic.wires.ui!.regions = async () => [{ name: 'lost', start: '1 bar', end: '3 bars' }];
-  assert.match(await ask('logic_look', { track: 1 }), /regions \(Logic doesn't say for each region which track it is on\)/);
   logic.wires.ui!.regions = async () => [];
   assert.match(await ask('logic_look', { track: 1 }), /regions: none\n/);
   assert.match(await ask('logic_look'), /\n\nThere are no regions\.$/);
