@@ -76,6 +76,25 @@ export interface Part {
   /** "4/4", "6/8". */
   time: string;
   notes: Note[];
+  /** At most one for each shape. */
+  curves?: Curve[];
+}
+
+/** What can move while the notes sound. */
+export type Shape = 'expression' | 'mod' | 'pedal' | 'bend';
+
+export interface Point {
+  /** Ticks from the start of the part's first bar. */
+  at: number;
+  /** In semitones for a bend, otherwise 0 to 127. */
+  value: number;
+  /** On to the next point in a straight line, instead of staying until then. */
+  glides: boolean;
+}
+
+export interface Curve {
+  shape: Shape;
+  points: Point[];
 }
 
 /** What an edit did. `confirmed` is true only when Logic itself showed the new value. */
