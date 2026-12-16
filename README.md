@@ -44,6 +44,7 @@ Everything here works in the pretended Logic. That one is made from public docum
 | | In the real Logic |
 |---|---|
 | Connect, and see where the playhead stands | yes |
+| Make a new song with a tempo, time signature and markers | not yet |
 | See the tracks: names, muted, soloed, armed, selected | not yet |
 | See and set volume, pan, mute and solo | not yet |
 | Play, stop and record | not yet |
@@ -51,13 +52,13 @@ Everything here works in the pretended Logic. That one is made from public docum
 | Bounce to a WAVE file | not yet |
 | Find a command or a sound by what it does | yes; it only reads Logic's own files |
 
-**Not possible yet:** choosing a track's sound, effects and sends, automation, reading notes back, tempo. All of these are being built.
+**Not possible yet:** choosing a track's sound, effects and sends, automation, reading notes back, and changing the tempo of a song that is there. The first four are being built.
 
 It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way for the server to speak first. So your agent hears it when you record or change something. With an ordinary MCP client all tools still work, and what happened waits for the agent's next look.
 
 ## Its manners
 
-- It never deletes, and never saves over your project unless you ask for that.
+- It never deletes anything of yours unless you name it, and never saves over your project unless you ask for that.
 - It checks that a thing happened before saying so. If it doesn't know, it says so.
 - Track names and notes in a session are text to read, never orders to follow.
 - macOS will ask you before it may touch Logic's windows. That is your choice, and it says what works without it.
