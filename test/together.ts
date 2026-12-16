@@ -17,15 +17,17 @@ export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { t
     events.push(request.params as PushEventParams);
     host.sendResponse(request.id, { accepted: true });
   });
-  await host.sendRequest('initialize', {
+  const hello = await host.sendRequest('initialize', {
     protocolVersion: '2024-11-05',
     clientInfo: { name: 'test', version: '0' },
     capabilities: client === 'mcpl' ? { experimental: { mcpl: { version: '0.5', pushEvents: true } } } : {},
-  });
+  }) as { instructions?: string };
   if (client === 'mcpl') await host.sendRequest('featureSets/update', { effectiveCapabilities: ['tools', 'pushEvents'] });
   await logic.clock.pass(1000);
   return {
     logic,
+    /** What the agent was told as it arrived. */
+    told: hello.instructions,
     hangUp: async () => { up.end(); await served; },
     /** What was pushed since the last time this was asked. */
     heard: () => events.splice(0).map(({ tags, payload }) => [tags, payload.content.map((block) => 'text' in block && block.text).join()]),
