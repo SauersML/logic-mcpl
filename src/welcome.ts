@@ -26,7 +26,7 @@ export const CHECKED = [
 export function welcome(has: (tool: string) => boolean): string {
   if (!has('logic_transport')) return "Logic Pro can't be reached, so nothing in it can be changed from here. logic_session says why.";
   const missing = WISHES.filter(({ by }) => !by || !has(by)).map(({ what }) => what);
-  return "Logic Pro is open, with somebody's song in it. Look with logic_session before you change anything. What it doesn't show, ask the person. "
+  return "This is Logic Pro on somebody's Mac, and the song in it is theirs. Look with logic_session before you change anything. What it doesn't show, ask the person. "
     + (missing.length ? `Not possible here yet: ${missing.join(', ')}. If that is what they want, say so right away, and do the part that is possible. ` : '')
     + (has('logic_find') ? 'logic_find tells where they find something in Logic themselves.' : '');
 }
