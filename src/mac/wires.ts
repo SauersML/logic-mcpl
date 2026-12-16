@@ -166,6 +166,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       // logic_write_part, onto a track that is there. By hand it worked with eight notes [measured].
       ...(untried.has('notes') && { midiFile: pick }),
     },
+    // presets.py, for logic_open_patina_song.
+    ...(untried.has('patina') && { offer: (sound: string, plugIn: { name: string }, song: string) => ask<string[]>({ do: 'offer', sound, plug_in: plugIn.name, inside: ['logic-mcpl', song] }) }),
     // logic_do.
     ...(untried.has('do') && { more: { menus: (seen: Front, only?: string[]) => ask<MenuBar>({ do: 'menus', seen, only }) } }),
   };
