@@ -535,7 +535,7 @@ export function tidy(notes: Note[], near: number, lanes = false): { notes: Note[
     const over = rolled.get(n)?.end ?? n.start + n.length;
     const own = { start: begin(n), end: close(over, near) ?? over };
     if (chord[0] && own.start - chord[0].start > loose) chord = [];
-    const with_ = rolled.has(n) ? undefined : chord.find(({ start, end }) => Math.abs(start - own.start) <= loose && Math.abs(end - own.end) <= loose && start > (begun.get(n.pitch) ?? -1));
+    const with_ = rolled.has(n) || stays.has(n) ? undefined : chord.find(({ start, end }) => Math.abs(start - own.start) <= loose && Math.abs(end - own.end) <= loose && start > (begun.get(n.pitch) ?? -1));
     if (!with_ && !rolled.has(n)) chord.push(own);
     places.set(n, with_ ?? own);
     begun.set(n.pitch, own.start);

@@ -151,6 +151,9 @@ test('what was played as one chord is one, though no two fingers are alike', () 
   // The same pitch twice in one chord would be one note too few.
   const flam = [hand[0]!, { ...hand[1]!, length: 6 }, { ...hand[1]!, start: 11, length: 3672 }];
   assert.equal(parsePart(read(flam, 12).text).notes.length, 3);
+  // A flam stays where it was played, also beside a note that both of its hits could join.
+  const beside = [[230, 720, 28], [232, 718, 48], [238, 712, 48]].map(([start, length, pitch]) => ({ start: start!, length: length!, pitch: pitch!, velocity: 90 }));
+  assert.deepEqual(parsePart(read(beside, 12).text).notes.filter(({ pitch }) => pitch === 48).map(({ start }) => start), [232, 238]);
 });
 
 test('any rolled chords come back exactly', () => {
