@@ -1,5 +1,5 @@
 /** Takes one whole region off its track, and nothing else. What it was is the caller's to know: here nobody looks at its notes. */
-import { editorInTheWay, sameRegion, sameRegions, theOnlyOne } from './regions.js';
+import { dragInTheWay, editorInTheWay, sameRegion, sameRegions, theOnlyOne } from './regions.js';
 import { until } from './songs.js';
 import { sameProject } from './tools/add-track.js';
 import { notNowFor } from './tools/place-part.js';
@@ -13,8 +13,8 @@ const LOGIC = {
 /** Guess. */
 const PATIENCE_MS = 5000;
 
-export type Taking = UiWire & Required<Pick<UiWire, 'regions' | 'choose' | 'panes'>>;
-export const canTakeOut = (ui: UiWire | undefined): ui is Taking => !!(ui?.regions && ui.choose && ui.panes);
+export type Taking = UiWire & Required<Pick<UiWire, 'regions' | 'choose' | 'panes' | 'drag'>>;
+export const canTakeOut = (ui: UiWire | undefined): ui is Taking => !!(ui?.regions && ui.choose && ui.panes && ui.drag);
 
 /**
  * `busy` tells why Logic must be left alone now. Throws if the region isn't
@@ -48,8 +48,9 @@ export async function takeOut(region: Region, { ui, clock }: { ui: Taking; clock
     const one = theOnlyOne(regions);
     return one !== undefined && sameRegion(one, region);
   };
-  const noEditor = async (front: Front) => {
-    const why = await editorInTheWay(ui, front, 'Delete');
+  /** Nothing is open or set that would make Delete take or move another one. */
+  const onlyThis = async (front: Front) => {
+    const why = await editorInTheWay(ui, front, 'Delete') ?? await dragInTheWay(ui, front);
     if (why) throw new Error(why);
   };
 
@@ -59,7 +60,7 @@ export async function takeOut(region: Region, { ui, clock }: { ui: Taking; clock
     const first = await look();
     const twins = first.regions.filter((one) => sameRegion(one, region)).length;
     if (twins !== 1) throw new Error(twins ? `${twins} regions there have the same name and the same bars, and nobody can tell which is which` : `There is no such region any more: ${it}`);
-    await noEditor(first.front);
+    await onlyThis(first.front);
     // One that is scrolled out of the window can be selected without anyone seeing it, and would go with it.
     await ui.menu(LOGIC.deselect, first.front);
     const free = await wait((regions) => regions.every(({ selected }) => selected === false), "Logic was asked to select nothing, and it can't be seen that it did");
@@ -67,7 +68,7 @@ export async function takeOut(region: Region, { ui, clock }: { ui: Taking; clock
     await wait(onlyIt, `Logic was asked to select ${it} and no other, and it can't be seen that it did`);
     // Everything once more, right before the press.
     const last = await look();
-    await noEditor(last.front);
+    await onlyThis(last.front);
     if (!onlyIt(last.regions) || !sameRegions(last.regions, first.regions)) throw new Error('Somebody has changed something meanwhile');
     if (cancelled.aborted) throw new Error('Cancelled');
     left = `Unknown: Edit > Delete was pressed once for ${it}, and it can't be seen what came of it. Look before you try again. Edit > Undo in Logic brings back what is gone`;

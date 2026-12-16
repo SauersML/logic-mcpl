@@ -10,7 +10,7 @@ import { isSetting, whatOf } from '../midi-in.js';
 import { laneOf } from '../midiread.js';
 import { meter, parsePart } from '../notes.js';
 import type { Aside } from '../panes.js';
-import { editorInTheWay, sameRegion } from '../regions.js';
+import { dragInTheWay, editorInTheWay, sameRegion } from '../regions.js';
 import { canTakeOut, takeOut } from '../take-out.js';
 import type { Taking } from '../take-out.js';
 import { findTrack, quoted } from '../view.js';
@@ -58,6 +58,8 @@ export async function replaceBars({ part: text, bars: asked, number, name, their
     const front = await ui.front();
     const editor = await editorInTheWay(ui, front, 'Delete');
     if (editor) throw new Error(`${editor}; logic_show can do that, with shown: false`);
+    const drag = await dragInTheWay(ui, front);
+    if (drag) throw new Error(drag);
     const list = await ui.tracks(front);
     if (!list.all) throw new Error("The track list couldn't be read to its end");
     placing.saw?.(front, list, false);
