@@ -726,20 +726,33 @@ export class SimLogic {
     tick();
   }
 
-  /** A note is as loud as a tone in pretend.ts, and even a short one is seen. The output gets the loudest note; nothing is added up. */
+  /**
+   * A note is as loud as a tone in pretend.ts, fades like one, and even a short
+   * one is seen. What sounds together is added up, so the output is about as
+   * loud as the bounce: one to three dB louder with several notes, because real
+   * waves don't all peak at once. If the output has `sounds` of its own in this bar, those count.
+   */
   private hear(): void {
-    const { position } = this;
-    const now = Math.floor(position / this.bar) + 1;
+    const { position, tempos } = this;
+    const bar = Math.floor(position / this.bar) + 1;
+    const now = secondsAt(tempos, position);
     const soloed = this.tracks.some((track) => track.solo);
-    let loudest = -Infinity;
-    for (const one of [...this.tracks, this.stereoOut]) {
-      if (one.mute || (soloed && !one.solo && this.isTrack(one))) continue;
-      const notes = one.notes.filter(({ at, length }) => at <= position && position < at + Math.max(length, 240));
-      const from = [...one.sounds.filter(({ bar }) => bar === now).map(({ db }) => db), ...notes.map(({ velocity }) => 20 * Math.log10(0.12 * velocity / 127)), ...(one === this.stereoOut ? [loudest] : [])];
-      const db = Math.max(...from) + one.volumeDb;
-      if (this.isTrack(one)) loudest = Math.max(loudest, db);
-      if (db > -Infinity) this.peaks.set(one, Math.max(this.peaks.get(one) ?? -Infinity, db));
+    const times = (db: number) => 10 ** (db / 20);
+    const sum = (all: number[]) => all.reduce((one, other) => one + other, 0);
+    const own = ({ sounds }: Strip) => Math.max(0, ...sounds.filter((sound) => sound.bar === bar).map(({ db }) => times(db))); // each is a peak already
+    const see = (one: Strip, level: number) => {
+      if (level > 0) this.peaks.set(one, Math.max(this.peaks.get(one) ?? -Infinity, 20 * Math.log10(level)));
+    };
+    const sides = [0, 0];
+    for (const track of this.tracks) {
+      if (track.mute || (soloed && !track.solo)) continue;
+      const notes = track.notes.filter(({ at, length }) => at <= position && position < at + Math.max(length, 240));
+      const level = times(track.volumeDb) * sum([own(track), ...notes.map(({ velocity, at }) => (0.12 * velocity / 127) * Math.exp(secondsAt(tempos, at) - now))]);
+      see(track, level);
+      [1 - track.pan / 64, 1 + track.pan / 64].forEach((side, i) => { sides[i]! += level * Math.min(1, side); });
     }
+    const given = own(this.stereoOut);
+    see(this.stereoOut, times(this.stereoOut.volumeDb) * (given || Math.max(...sides)));
   }
 
   private fromKeys(message: Uint8Array): void {
