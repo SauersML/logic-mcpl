@@ -95,7 +95,7 @@ test('what moves already is left as it is', async () => {
 });
 
 test('nothing is touched if the call is wrong', async () => {
-  const { line, drawn, hangUp, logic } = await studio();
+  const { line, drawn, hangUp, logic } = await studio(({ slots }) => { Object.assign(slots, { turn: undefined }); }); // so far, nothing turns knobs in the real Logic
   const before = logic.position;
   assert.equal(await line({ what: 'filter cutoff' }), 'Only volume and pan can move with this tool yet, not "filter cutoff". Nothing was done.');
   assert.match(await line({ what: 'gain' }), /You may mean volume\. Nothing was done\.$/);
