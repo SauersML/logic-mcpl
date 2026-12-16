@@ -19,7 +19,6 @@ import { SimBounce } from './bounce.js';
 import { SimImport } from './import.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
-import { SimKnobs } from './knobs.js';
 import { SimSlots } from './slots.js';
 import { SimSongs } from './songs.js';
 import { plain, squeeze } from './squeeze.js';
@@ -119,8 +118,6 @@ export class SimLogic {
 
   /** The slot of its instrument. */
   readonly slots: SimSlots;
-  /** Turns the knobs of the selected track's plug-ins. Not among the wires, because nothing can do that in the real Logic yet. */
-  readonly knobs = new SimKnobs(this.clock, () => this.selected);
   /** Its automation lines. */
   readonly automation = new SimAutomation<Strip>((db) => toFader(db), (height) => toDb(height));
 

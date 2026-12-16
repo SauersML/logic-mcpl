@@ -1,4 +1,4 @@
-/** A plug-in's knob as a line, in the simulated Logic, whose knobs can be turned. */
+/** A plug-in's knob as a line, in the simulated Logic. Whatever will turn the real knobs is only a stand-in here. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ANY_KNOB, knobScale, lineText, marksOf, parseLine } from '../src/automation.js';
@@ -26,8 +26,27 @@ async function studio(change: (logic: SimLogic, knobs: Knobs) => void = () => {}
     { ...knob('Gain', 0.5, decibels, 'Compressor'), slot: 2 }, { ...knob('Gain', 0.75, decibels, 'Compressor'), slot: 4 },
     { ...knob('Volume', 0.5, (place) => (place ? decibels(place) : '-∞ dB'), 'Compressor'), slot: 2 },
   ] }] });
-  const { clock, wires, knobs } = logic, { turned } = knobs;
-  knobs.places = places;
+  const { clock, wires } = logic;
+  const turned: string[] = [];
+  const knobs: Knobs = {
+    async find(track, name, plugin, slot) {
+      if (logic.selected.name !== track) throw new Error(`Track "${logic.selected.name}" is selected now, not "${track}"`);
+      const found = (logic.selected.knobs ?? []).filter((one) => one.name === name && (plugin === undefined || one.plugin === plugin) && (slot === undefined || one.slot === slot));
+      if (found.length !== 1) throw new Error(found.length ? `Several plug-ins have a knob "${name}": ${found.map((one) => one.plugin).join(', ')}. Say which with plugin` : `No plug-in on this track has a knob "${name}"`);
+      const [one] = found;
+      return { track, name, plugin: one!.plugin, slot: one!.slot, shows: one!.shows(one!.place) };
+    },
+    async set({ name, plugin, slot }, wish) {
+      const one = logic.selected.knobs!.find((each) => each.name === name && each.plugin === plugin && each.slot === slot)!;
+      const goal = read(wish)!.value;
+      turned.push(wish);
+      const off = (place: number) => Math.abs(read(one.shows(place))!.value - goal);
+      const all = Array.from({ length: places + 1 }, (_, i) => i / places);
+      if (off(one.place) > 0) one.place = all.reduce((best, place) => (off(place) < off(best) ? place : best));
+      const shows = one.shows(one.place);
+      return { done: fits(shows, wish), shows };
+    },
+  };
   const surface = new MackieSurface(wires.surface, () => clock.now());
   const desk = new Desk(surface, clock);
   const mixer = new Mixer(surface, desk, wires.ui, clock);
@@ -220,7 +239,7 @@ test('a plug-in\'s words and our numbers', () => {
 
 test('an agent puts an instrument in and draws a line for its knob, where knobs can be turned', async () => {
   for (const turns of [true, false]) {
-    const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', { name: 'Pad', instrument: null }] }, undefined, (one) => { if (turns) one.wires.knobs = one.knobs; });
+    const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', { name: 'Pad', instrument: null }] }, undefined, ({ slots }) => { if (!turns) Object.assign(slots, { turn: undefined }); });
     assert.match(await ask('logic_sound', { track: 2, name: 'Pad', sound: 'AU Instruments > Sauers > Patina Test' }), /Patina Test/);
     const said = await ask('logic_automate', { name: 'Pad', what: 'Filter Cutoff', curve: '1 420 Hz ~ 3 2 kHz' }), line = logic.automation.line(logic.tracks[1]!, 'Patina Test > Filter Cutoff');
     if (turns) {
@@ -232,4 +251,20 @@ test('an agent puts an instrument in and draws a line for its knob, where knobs 
     }
     await hangUp();
   }
+});
+
+test("Retro Synth's volume goes in the whole steps it has, and nothing else moves with it", async () => {
+  const { logic, ask, hangUp } = await together('mcp', { tracks: [{ name: 'Lead', instrument: null, effects: ['Comp'] }] });
+  logic.slots.knobsOf.Comp = { missing: 0, knobs: [{ name: 'Output Volume', kind: 'Slider', value: 10, shows: '10', low: 0, high: 84 }] };
+  await ask('logic_sound', { track: 1, name: 'Lead', sound: 'Synthesizer > Retro Synth' });
+  const line = { name: 'Lead', what: 'Output Volume', curve: '1 -38 dB ~ 3 -11 dB' };
+  assert.match(await ask('logic_automate', line), /^Several plug-ins have a knob called "Output Volume": "RetroSyn", "Comp"\. Nothing was drawn/);
+  assert.match(await ask('logic_automate', { ...line, plugin: 'RetroSyn' }), /^The knob "Output Volume" \("RetroSyn"\) of track 1 "Lead" moves now, .*: 1\.1 -38 dB ~ 3\.1 -11 dB, .* Before, it was -6\.5 dB there\./);
+  const lead = logic.tracks[0]!, volume = lead.knobs!.find(({ name }) => name === 'Output Volume')!;
+  assert.deepEqual(logic.automation.line(lead, 'RetroSyn > Output Volume').map(({ at, value }) => [at, volume.shows(value)]), [[0, '-38.0 dB'], [2 * BAR, '-11.0 dB']]);
+  assert.ok(logic.slots.moves.every(Number.isInteger));
+  const said = await ask('logic_plugin', { track: 1, name: 'Lead', plugin: 'RetroSyn' });
+  assert.match(said, /"Oscillator 1 Shape \(knob 1\)": 0\.000\n"Oscillator 1 Shape \(knob 2\)": 0\.400\n/);
+  assert.match(await ask('logic_plugin', { track: 1, name: 'Lead', plugin: 'Comp' }), /"Output Volume": 10$/m);
+  await hangUp();
 });

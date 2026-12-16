@@ -1,0 +1,76 @@
+/** How a wish finds its place on a knob. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fulfil, type Fulfilled, type Stand } from '../src/wishes.js';
+
+type Words = (place: number) => string;
+const hertz: Words = (place) => { const hz = 20 * 1000 ** place; return hz < 1000 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(2)} kHz`; };
+const row = (...words: string[]): Words => (place) => words[Math.min(words.length - 1, Math.floor(place * words.length))]!;
+
+/** A knob with so many steps, and every place it was turned to. */
+function knob(shows: Words, place: number, steps = 1000) {
+  const turns: number[] = [], stand = (at: number): Stand => ({ place: at, shows: shows(at) });
+  return { turns, wish: (wish: string, turn?: (at: number, turns: number[]) => Stand | undefined, cancelled?: AbortSignal): Promise<Fulfilled<Stand>> => fulfil({
+    now: stand(place), step: 1 / steps,
+    async turn(there) {
+      const at = Math.round(there * steps) / steps;
+      turns.push(at);
+      return turn ? turn(at, turns) : stand(at);
+    },
+  }, wish, cancelled) };
+}
+
+test('a wish is found from the words alone, from where the knob stands and never over the ends', async () => {
+  const level: Words = (place) => (place ? `${(40 * Math.log10(place) + 6).toFixed(1)} dB` : '-∞ dB');
+  const wishes: [Words, from: number, wish: string, shows: string][] = [
+    [hertz, 0.5, '1.2 kHz', '1.20 kHz'], [hertz, 0.5, '80 Hz', '80 Hz'], [hertz, 0.5, '1200 Hz', '1.20 kHz'], [level, 0.7, '-12 dB', '-12.0 dB'], [level, 0.7, '-3', '-3.0 dB'],
+    [(place) => (place * 1000 / 500).toFixed(3), 0.121, '0.484', '0.484'], [(place) => `${((1 - place) * 200).toFixed(1)} ms`, 0.3, '25 ms', '25.0 ms'],
+    [(place) => (place < 0.004 ? 'Off' : `${Math.round(place * 100)} ms`), 0, '40 ms', '40 ms'], [(place) => (place < 0.004 ? 'Off' : `${Math.round(place * 100)} ms`), 0.4, 'off', 'Off'],
+    [row('1/4', '1/8', '1/16', '1/32'), 0, '1/16', '1/16'], [hertz, 0.5, '30 % of its range', '159 Hz'],
+  ];
+  for (const [words, from, wish, shows] of wishes) {
+    const { turns, wish: to } = knob(words, from), { done, after } = await to(wish);
+    assert.deepEqual([done, after?.shows], [true, shows], wish);
+    if (words === level) assert.ok(Math.max(...turns) < 0.98, `${wish}: the volume went up to ${Math.max(...turns)}`);
+    assert.ok(turns.length <= 20, `${wish} took ${turns.length} turns`);
+  }
+  const still = knob(hertz, 0.5);
+  assert.equal((await still.wish('632 Hz')).done, true);
+  assert.deepEqual(still.turns, []);
+});
+
+test('Output Volume as it was measured, with its 84 steps', async () => {
+  const known = [[0, -96], [23, -38], [38, -11], [47, -6.5], [84, 12]] as const;
+  const volume: Words = (place) => {
+    const at = Math.round(place * 84), i = Math.max(1, known.findIndex(([one]) => one >= at)), [from, low] = known[i - 1]!, [until, high] = known[i]!;
+    return `${(low + ((at - from) / (until - from)) * (high - low)).toFixed(1)} dB`;
+  };
+  const down = knob(volume, 47 / 84, 84);
+  assert.deepEqual((await down.wish('-11 dB')).after, { place: 38 / 84, shows: '-11.0 dB' });
+  const near = await knob(volume, 47 / 84, 84).wish('-12 dB'); // there is -11.0 and -12.8
+  assert.deepEqual([near.done, near.back, near.after?.shows], [false, undefined, '-12.8 dB']);
+});
+
+test('what a knob does not have', async () => {
+  const far = await knob(hertz, 0.5).wish('40 kHz');
+  assert.deepEqual([far.done, far.back, far.after?.shows], [false, true, '632 Hz']);
+  const word = await knob(row('Saw', 'Square', 'Noise'), 0).wish('Triangle');
+  assert.deepEqual([word.done, word.back, word.after?.shows, word.saw], [false, true, 'Saw', ['Saw', 'Square', 'Noise']]);
+  const unit = knob(hertz, 0.5);
+  await assert.rejects(unit.wish('-6 dB'), /It shows "632 Hz", and "-6 dB" has another unit\. Nothing was turned/);
+  assert.deepEqual(unit.turns, []);
+});
+
+test('if Logic falls silent on the way, the wish is unknown; before the first move, nothing has happened', async () => {
+  const silent = await knob(hertz, 0.5).wish('4 kHz', (at, turns) => (turns.length < 3 ? { place: at, shows: hertz(at) } : undefined));
+  assert.deepEqual([silent.done, silent.unknown, silent.after], [false, true, undefined]);
+  const shut = await knob(hertz, 0.5).wish('4 kHz', (at, turns) => { if (turns.length === 3) throw new Error('shut'); return { place: at, shows: hertz(at) }; });
+  assert.equal(shut.unknown, true);
+  await assert.rejects(knob(hertz, 0.5).wish('4 kHz', () => { throw new Error('The window is shut'); }), /window is shut/);
+});
+
+test('cancelled on the way, the knob goes back', async () => {
+  const stop = new AbortController(), { wish } = knob(hertz, 0.5);
+  const { back, after } = await wish('4 kHz', (at, turns) => { if (turns.length === 2) stop.abort(); return { place: at, shows: hertz(at) }; }, stop.signal);
+  assert.deepEqual([back, after?.shows], [true, '632 Hz']);
+});

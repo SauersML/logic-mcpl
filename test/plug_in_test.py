@@ -2,6 +2,7 @@
 
 The rows are cut out of a printout of Retro Synth's list in Logic 13.0.1."""
 import sys, unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 from cardboard import song
@@ -46,7 +47,7 @@ def radio(word, on):
 EMPTY = {"AXRole": "AXRow", "AXChildren": [{"AXRole": "AXCell", "AXChildren": []}]}
 
 
-class Knobs(unittest.TestCase):
+class Window(unittest.TestCase):
     def setUp(self):
         self.mac = Paper()
         self.windows = Windows(self.mac, sleep=lambda _: None)
@@ -75,18 +76,20 @@ class Knobs(unittest.TestCase):
     def close(self):
         self.mac.logic["AXWindows"] = [self.song]
 
-    def read(self, **slot):
-        return plug_in.knobs(self.windows, FRONT, {**SLOT, **slot})
+    def read(self, only=None, **slot):
+        return plug_in.knobs(self.windows, FRONT, {**SLOT, **slot}, only)
 
+
+class Knobs(Window):
     def test_every_knob_with_its_name_and_what_logic_shows(self):
         self.assertEqual(self.read(), {"missing": 0, "knobs": [
-            {"name": "Tune", "under": "Global", "kind": "Slider", "value": 50.0, "shows": "0 c", "low": 0.0, "high": 100.0, "enabled": True},
-            {"name": "Mono Mode Bend Range", "under": "Global", "kind": "Slider", "value": 48.0, "shows": "48 semi", "low": 0.0, "high": 9.223372036854776e+18, "enabled": False},
-            {"name": "Filter State", "under": "Filter", "kind": "RadioButton", "value": "Bypass", "shows": "Bypass", "choices": ["Bypass", "Active"], "enabled": True},
-            {"name": "Filter Type", "under": "Filter", "kind": "PopUpButton", "value": "LP 24dB Lush", "shows": "LP 24dB Lush", "enabled": True},
-            {"name": "Cutoff", "under": "Filter", "kind": "Slider", "value": 242.0, "shows": "0.484", "low": 0.0, "high": 500.0, "enabled": True},
-            {"name": "LFO Sync", "under": "ADSR - Filter", "kind": "CheckBox", "value": False, "enabled": True},
-            {"name": "Wavetable Action", "under": "ADSR - Filter", "kind": "PopUpButton", "enabled": True}]})
+            {"name": "Tune", "row": 1, "under": "Global", "kind": "Slider", "value": 50.0, "shows": "0 c", "low": 0.0, "high": 100.0, "enabled": True},
+            {"name": "Mono Mode Bend Range", "row": 2, "under": "Global", "kind": "Slider", "value": 48.0, "shows": "48 semi", "low": 0.0, "high": 9.223372036854776e+18, "enabled": False},
+            {"name": "Filter State", "row": 5, "under": "Filter", "kind": "RadioButton", "value": "Bypass", "shows": "Bypass", "choices": ["Bypass", "Active"], "enabled": True},
+            {"name": "Filter Type", "row": 6, "under": "Filter", "kind": "PopUpButton", "value": "LP 24dB Lush", "shows": "LP 24dB Lush", "enabled": True},
+            {"name": "Cutoff", "row": 7, "under": "Filter", "kind": "Slider", "value": 242.0, "shows": "0.484", "low": 0.0, "high": 500.0, "enabled": True},
+            {"name": "LFO Sync", "row": 10, "under": "ADSR - Filter", "kind": "CheckBox", "value": False, "enabled": True},
+            {"name": "Wavetable Action", "row": 11, "under": "ADSR - Filter", "kind": "PopUpButton", "enabled": True}]})
 
     def test_the_window_is_opened_and_everything_put_back(self):
         self.read()
@@ -110,7 +113,7 @@ class Knobs(unittest.TestCase):
         self.rows[:] = [row("Cutoff:", number(242.0, "0.484", 500.0, AXMinValue=failed)), row(failed, slider(0, "0")), row("", slider(0, "0")), {"AXRole": "AXRow", "AXChildren": failed}]
         found = self.read()
         self.assertEqual(found["missing"], 3)
-        self.assertEqual(found["knobs"], [{"name": "Cutoff", "kind": "Slider", "value": 242.0, "shows": "0.484", "high": 500.0, "enabled": True}])
+        self.assertEqual(found["knobs"], [{"name": "Cutoff", "row": 0, "kind": "Slider", "value": 242.0, "shows": "0.484", "high": 500.0, "enabled": True}])
 
     def test_two_controls_that_are_not_clearly_one_knob(self):
         one, other = number(242.0, "0.484", 500.0), slider(242.0, None, 500.0)
@@ -131,6 +134,27 @@ class Knobs(unittest.TestCase):
         self.assertEqual(len(self.read()["knobs"]), 117)
         self.assertLess(self.mac.questions + len(self.mac.asked), 117 * 8)  # six parts in each row
 
+    def test_one_knob_by_name(self):
+        self.rows.append(row("Cutoff:", *dial(3.0, "0.03")))
+        self.assertEqual([(knob["row"], knob["shows"]) for knob in self.read({"name": "Cutoff"})["knobs"]], [(7, "0.484"), (12, "0.03")])
+        self.assertEqual(self.read({"name": "Cut"}), {"knobs": [], "missing": 0})
+
+    def test_a_knob_that_was_read_before_takes_only_its_row(self):
+        self.rows[:] = [row(f"Knob {i}:", *dial(float(i), f"{i} %", 200.0)) for i in range(117)]
+        self.show(True)
+        questions = {}
+        for only in (None, {"name": "Knob 90", "row": 90}):
+            self.mac.asked.clear()
+            before = self.mac.questions
+            found = self.read(only)
+            questions[bool(only)] = self.mac.questions - before + len(self.mac.asked)
+        self.assertEqual([(knob["name"], knob["shows"]) for knob in found["knobs"]], [("Knob 90", "90 %")])
+        self.assertLess(questions[True] + 400, questions[False])
+
+    def test_a_knob_that_has_moved_to_another_row(self):
+        for at in (0, 3, 5, 99):
+            self.assertEqual([knob["row"] for knob in self.read({"name": "LFO Sync", "row": at})["knobs"]], [10])
+
     def test_someone_types_when_the_window_is_open(self):
         def open_and_type():
             self.open()
@@ -141,7 +165,7 @@ class Knobs(unittest.TestCase):
         self.assertNotIn("100%", self.mac.pressed)
 
     def test_someone_begins_to_type_while_we_read(self):
-        """Then the View menu stays shut."""
+        """Then the questions stop, and the View menu stays shut."""
         cell = self.rows[1]["AXChildren"]
 
         def read_and_type():
@@ -149,7 +173,8 @@ class Knobs(unittest.TestCase):
                 self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField"}
             return cell
         self.rows[1]["AXChildren"] = read_and_type
-        self.assertEqual(len(self.read()["knobs"]), 7)
+        with self.assertRaisesRegex(Unread, "began to type"):
+            self.read()
         self.assertEqual(self.mac.pressed, ["open", "100%", "Controls", "close"])
         self.assertTrue(self.listed)
 
@@ -171,6 +196,16 @@ class Knobs(unittest.TestCase):
         found = self.read()
         self.assertEqual(([knob["name"] for knob in found["knobs"]], found["missing"]), (["Cutoff"], 1))
 
+    def test_a_list_that_goes_away_before_it_is_read(self):
+        looks = []
+
+        def once(mac, window, the_list=plug_in.the_list):
+            looks.append(the_list(mac, window))
+            return looks[-1] if len(looks) < 3 else None  # there after the menu, gone right after
+        with mock.patch.object(plug_in, "the_list", once), self.assertRaisesRegex(Unread, "went away"):
+            self.read()
+        self.assertEqual(self.mac.pressed, ["open", "100%", "Controls", "100%", "Editor", "close"])
+
     def test_a_list_that_never_comes(self):
         self.view["AXChildren"], self.show = [], lambda as_list: None
         with self.assertRaisesRegex(Unread, "doesn't show its list"):
@@ -181,6 +216,95 @@ class Knobs(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "shows 'RetroSyn', not 'Alchemy'"):
             self.read(holds="Alchemy")
         self.assertEqual(self.mac.pressed, [])
+
+
+class Turning(Window):
+    """What the window does when a knob is moved is measured, except for the menu: nobody has chosen from one yet."""
+    def setUp(self):
+        super().setUp()
+        self.worded, self.plain = self.rows[7]["AXChildren"][0]["AXChildren"][1]["AXChildren"][0], self.rows[7]["AXChildren"][0]["AXChildren"][2]
+        self.plain["takes"] = lambda value: self.cutoff(value)
+
+    def cutoff(self, value):
+        self.plain["AXValue"] = self.worded["AXValue"] = float(value)
+        self.worded["AXValueDescription"] = f"{value / 500:.3f}"
+
+    def turn(self, name, row, to, track="Lead"):
+        return plug_in.turn(self.windows, FRONT, track, {"name": name, "row": row}, to)
+
+    def keep(self):
+        what = plug_in.knobs(self.windows, FRONT, SLOT, keep=True)
+        self.mac.pressed.clear()
+        return what
+
+    def test_a_number(self):
+        self.assertEqual((len((what := self.keep())["knobs"]), what["drawn"]), (7, True))
+        self.assertEqual(self.turn("Cutoff", 7, 100.0)["knob"], {"name": "Cutoff", "row": 7, "kind": "Slider", "value": 100.0, "shows": "0.200", "low": 0.0, "high": 500.0, "enabled": True})
+        self.assertEqual(self.mac.pressed, ["AXValue = 100"])
+        plug_in.shut(self.windows, FRONT, "Lead", what["drawn"])
+        self.assertEqual(self.mac.pressed[1:], ["100%", "Editor", "close"])
+
+    def test_it_waits_for_the_words(self):
+        """Until both sliders say the same, nobody knows how the knob stands."""
+        self.keep()
+        self.plain["takes"] = lambda value: self.plain.update(AXValue=value)
+        naps = []
+        self.windows.sleep = lambda _: (naps.append(1), self.cutoff(100.0) if len(naps) == 5 else None)
+        self.assertEqual((self.turn("Cutoff", 7, 100.0)["knob"]["shows"], len(naps)), ("0.200", 5))
+        self.windows.sleep = lambda _: None
+        self.assertEqual(self.turn("Cutoff", 7, 300.0), {})
+
+    def test_a_knob_that_stops_elsewhere(self):
+        self.keep()
+        self.plain["takes"] = lambda value: self.cutoff(240.0)
+        self.assertEqual(self.turn("Cutoff", 7, 100.0)["knob"]["value"], 240.0)
+
+    def test_a_plug_in_that_rounds(self):
+        self.keep()
+        self.plain["takes"], naps = lambda value: self.cutoff(value + 0.0001), []
+        self.windows.sleep = naps.append
+        self.assertEqual((self.turn("Cutoff", 7, 100.0)["knob"]["value"], len(naps)), (100.0001, 1))
+
+    def test_a_switch_and_a_choice(self):
+        self.keep()
+        switch, (_, bypass, active) = self.rows[10]["AXChildren"][0]["AXChildren"][1], self.rows[5]["AXChildren"][0]["AXChildren"]
+        switch["does"] = lambda: switch.update(AXValue=1.0)
+        active["does"] = lambda: (active.update(AXValue=1.0), bypass.update(AXValue=0.0))
+        for _ in range(2):  # the second time it is so already
+            self.assertIs(self.turn("LFO Sync", 10, True)["knob"]["value"], True)
+            self.assertEqual(self.turn("Filter State", 5, "Active")["knob"]["shows"], "Active")
+        self.assertEqual(self.mac.pressed, [None, "Active"])
+        with self.assertRaisesRegex(Refused, "one of Bypass, Active, not 'On'"):
+            self.turn("Filter State", 5, "On")
+
+    def test_a_menu(self):
+        self.keep()
+        pop_up = self.rows[6]["AXChildren"][0]["AXChildren"][1]
+        with_menu(pop_up, item("LP 24dB Lush"), item("HP 12dB", does=lambda: pop_up.update(AXValue="HP 12dB")))
+        self.assertEqual(self.turn("Filter Type", 6, "HP 12dB")["knob"]["shows"], "HP 12dB")
+        with self.assertRaisesRegex(Refused, "offers no 'Comb'"):
+            self.turn("Filter Type", 6, "Comb")
+
+    def test_what_is_not_turned(self):
+        self.keep()
+        for name, row, to, why in (("Cutoff", 6, 1, "isn't in its row"), ("Cutoff", 99, 1, "isn't in its row"), ("Mono Mode Bend Range", 2, 12, "greyed out"), ("Cutoff", 7, 501, "only from 0.0 to 500.0"),
+                                   ("Cutoff", 7, "loud", "doesn't go to"), ("LFO Sync", 10, 1, "on or off")):
+            with self.assertRaisesRegex(Refused, why):
+                self.turn(name, row, to)
+        self.rows[7]["AXChildren"][0]["AXChildren"].pop()
+        with self.assertRaisesRegex(Refused, "step by step"):
+            self.turn("Cutoff", 7, 100)
+        with self.assertRaisesRegex(Refused, "isn't open any more"):
+            self.turn("Cutoff", 7, 100, track="Bass")
+        self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField"}
+        with self.assertRaisesRegex(Refused, "typing"):
+            self.turn("Cutoff", 7, 100)
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_nothing_stays_open_if_reading_fails(self):
+        with mock.patch.object(plug_in, "read", side_effect=Unread("no")), self.assertRaises(Unread):
+            plug_in.knobs(self.windows, FRONT, SLOT, keep=True)
+        self.assertEqual(self.mac.pressed, ["open", "100%", "Controls", "100%", "Editor", "close"])
 
 
 if __name__ == "__main__":

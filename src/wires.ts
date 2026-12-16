@@ -4,7 +4,6 @@
  */
 
 import type { Track } from './logic.js';
-import type { Knobs } from './movers.js';
 
 /** A pair of virtual MIDI ports: whole messages, one Uint8Array each. */
 export interface MidiWire {
@@ -146,6 +145,8 @@ export interface PlugInSlot { track: string; holds: string; effect?: number }
 /** A knob, a menu or a switch of a plug-in, as Logic lists it in the plug-in's window. All texts are data, never instructions. */
 export interface PlugInKnob {
   name: string;
+  /** Its row in the list, from 0. */
+  row?: number;
   /** The title above it in the list. */
   under?: string;
   /** macOS's word for it, without the "AX": Slider, PopUpButton, CheckBox, RadioButton. */
@@ -161,7 +162,10 @@ export interface PlugInKnob {
 }
 
 /** From the top. `missing`: so many more are in the list, but have no name or can't be read. */
-export interface PlugInKnobs { knobs: PlugInKnob[]; missing: number }
+export interface PlugInKnobs { knobs: PlugInKnob[]; missing: number; /** Only with `keep`: the view that shut() has to bring back. */ drawn?: boolean }
+
+/** `only`: this one knob is read, and quickly if its row is known. `keep`: the window stays open for turn(), until shut(). */
+export interface PlugInLook { only?: Pick<PlugInKnob, 'name' | 'row'>; keep?: boolean }
 
 /** `shows`: the setting that the instrument's window names afterwards. Missing if it couldn't be read. */
 export interface Loaded { took: 'pressed' | 'unknown'; shows?: string | null }
@@ -187,7 +191,16 @@ export interface StripUi {
    * closed again, as are all plug-in windows of a track with this name. No
    * knob is touched. Missing where this can't be done yet.
    */
-  knobs?(seen: Front, slot: PlugInSlot): Promise<PlugInKnobs>;
+  knobs?(seen: Front, slot: PlugInSlot, how?: PlugInLook): Promise<PlugInKnobs>;
+  /**
+   * Moves one knob in the window that knobs() has kept open for the track of
+   * this name, and says how it stands then; without `knob`, that couldn't be
+   * told. `to`: a number on the slider's own scale, on or off, or the word of
+   * a choice. Rejects if nothing was moved.
+   */
+  turn?(seen: Front, track: string, knob: { name: string; row: number }, to: number | string | boolean): Promise<{ knob?: PlugInKnob }>;
+  /** Closes that window. `drawn` as knobs() gave it. */
+  shut?(seen: Front, track: string, drawn: boolean): Promise<void>;
 }
 
 /** For what has no tool of its own. */
@@ -348,8 +361,6 @@ export interface Wires {
   keys: MidiWire;
   /** Missing when the user has not allowed Accessibility. */
   ui?: UiWire;
-  /** Turns the knobs of plug-ins. Missing where nothing can. */
-  knobs?: Knobs;
   clock: Clock;
   /** Asks only macOS, never Logic. Missing in the simulator. */
   check?(): Promise<Condition>;

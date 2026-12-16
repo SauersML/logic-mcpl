@@ -24,7 +24,6 @@ async function visit(options?: SimOptions, prepare?: (logic: SimLogic) => void) 
     logic = one;
     Object.assign(logic.songs, { midi, patina: async (folder: string) => (folder === path ? patina : Promise.reject(new Error("song.json can't be read: there is no such file"))) });
     logic.wires.ui!.understudy = understudyIn(logic, midi);
-    logic.wires.knobs = logic.knobs;
     Object.assign(logic.imports, { folder: join(path, 'audio'), bars: 4, disk: { [join(path, 'audio')]: ['rain.wav'] } });
     prepare?.(logic);
   }, { listen });
@@ -184,10 +183,10 @@ test('a knob that the plug-in does not have, or that nothing can turn, costs onl
   const [pad, ...others] = patina.tracks;
   assert.ok(isPlayed(pad!));
   const warm = { ...patina, tracks: [{ ...pad, lanes: [{ knob: 'Volume', id: 'warm', points: [[0, 0.2], [6720, 0.7]] as [number, number][] }, ...pad.lanes] }, ...others] };
-  for (const [turns, why, lines] of [[true, "how 'Volume' moves \\(No plug-in on this track has a knob 'Volume'\\.", 1], [false, "how 'Volume' moves \\(nothing here can turn a plug-in's knob yet\\)\", \"how 'Filter Cutoff' moves \\(nothing", 0]] as const) {
+  for (const [turns, why, lines] of [[true, "how 'Volume' moves \\(No knob is called 'Volume' in 'Patina Test'\\.", 1], [false, "how 'Volume' moves \\(nothing here can turn a plug-in's knob yet\\)\", \"how 'Filter Cutoff' moves \\(nothing", 0]] as const) {
     const { open, song, hangUp } = await visit(undefined, (logic) => {
       Object.assign(logic.songs, { patina: async () => warm });
-      if (!turns) delete logic.wires.knobs;
+      if (!turns) Object.assign(logic.slots, { turn: undefined });
     });
     assert.match(await open(), new RegExp(`All 3 tracks[^]*  left out: [^\\n]*"${why}`));
     assert.deepEqual((await song()).map(({ notes, lines }) => [notes, lines.length]), [[0, 0], [12, lines], [8, 0], [0, 0]]);
@@ -247,7 +246,7 @@ test('a song that was begun before this server started needs a word for it', asy
   });
   assert.match(await open(), /^"Pad and Sub" is open in Logic, and it wasn't made since this server started\. .* call again with goOn: true\..*Nothing was done\.$/);
   assert.equal(logic.tracks.length, 2);
-  assert.match(await open({ goOn: true }), /not as in Patina: it has "Patina Test" there\n  left out: [^\n]*"how 'Filter Cutoff' moves \(No plug-in on this track has a knob 'Filter Cutoff'\./);
+  assert.match(await open({ goOn: true }), /not as in Patina: it has "Patina Test" there\n  left out: [^\n]*"how 'Filter Cutoff' moves \(It has no 'Patina Test'\./);
   assert.deepEqual((await song()).map(({ name, notes, lines }) => [name, notes, lines.length]), [['GM Device 1', 0, 0], ['pad', 12, 0], ['Pad and Sub sub', 8, 0], ['Audio 1', 0, 0]]);
   await hangUp();
 });
