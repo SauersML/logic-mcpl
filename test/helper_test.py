@@ -1,5 +1,5 @@
 """What helper.py works out by itself. mac.test.ts runs this; it needs no Mac."""
-import ctypes, struct, sys, threading, unittest
+import ctypes, os, struct, sys, threading, unittest
 
 sys.dont_write_bytecode = True
 from cardboard import CardboardMac, header, helper, rail, song
@@ -79,6 +79,21 @@ class Knocking(unittest.TestCase):
 
     def test_a_greeting_that_comes_as_we_close_does_not_count(self):
         self.assertEqual(self.knock(greets_at=2, late=True)[-1], "greeted")
+
+
+class Condition(unittest.TestCase):
+    def test_it_asks_only_macos_and_names_who_is_slow(self):
+        mac = CardboardMac()
+        self.assertEqual(helper.condition(mac, []), {"running": 1, "greeted": False, "locked": False, "allowed": True, "lowered": ["Logic Pro"]})
+        mac.slow, mac.locked = [os.getpid()], True
+        self.assertEqual(helper.condition(mac, [77]), {"running": 1, "greeted": True, "locked": True, "allowed": True, "lowered": ["logic-mcpl's helper"]})
+        self.assertEqual(mac.asked, [])
+
+    def test_a_greeting_counts_only_while_that_logic_runs(self):
+        mac = CardboardMac()
+        for running in ([], [78]):
+            mac.pids = running
+            self.assertIs(helper.condition(mac, [77])["greeted"], False)
 
 
 HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog": None}

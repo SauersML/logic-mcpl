@@ -3,6 +3,7 @@
 CARDBOARD=silent: they say nothing. CARDBOARD=taken: another program has them. The SysEx f0 7d f7 kills the helper,
 and f0 7c f7 is a Ctrl-C and a closed terminal.
 The windows are of cardboard too: one unsaved song, and a File menu. CARDBOARD=blind: Accessibility isn't allowed.
+The cardboard Logic is a slow one: something has put it behind all other programs.
 """
 import os, signal, sys, time
 from contextlib import contextmanager
@@ -64,7 +65,7 @@ def menu(title, *items):
 class CardboardMac:
     """Elements are dicts. Whatever is an exception in them is raised when it is read."""
     def __init__(self):
-        self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked = [], 0, [1], [77], False, []
+        self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow = [], 0, [1], [77], False, [], [77]
         self.logic = {
             "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [rail(header(1, "Drums"), header(2, "Bass", armed=1))]}],
             "AXMenuBar": {"AXChildren": [menu("File", {"AXTitle": "New", "AXEnabled": True}, {"AXTitle": "Save", "AXEnabled": False},
@@ -99,6 +100,9 @@ class CardboardMac:
 
     def logics(self):
         return self.pids
+
+    def lowered(self, pid):
+        return pid in self.slow
 
     def app(self, pid):
         return self.logic

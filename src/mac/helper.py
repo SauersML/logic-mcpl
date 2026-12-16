@@ -9,6 +9,7 @@ One JSON object on each line.
           {"id": 1, "do": "front"}
           {"id": 2, "do": "menu", "path": ["File", "New"], "seen": {what front answered}}
           {"id": 3, "do": "tracks", "seen": {what front answered}}
+          {"id": 4, "do": "check"}
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
           {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
@@ -181,9 +182,22 @@ class Ports:
         self.midi.MIDIClientDispose(self.client)
 
 
-def answer(windows, order):
+def condition(mac, greeters):
+    """What may stand between us and Logic. This asks only macOS, never Logic. `greeters`: which Logics ran when we were
+    greeted. One that was started later, without a Mackie Control, hasn't greeted us."""
+    with mac.asking():
+        logics = mac.logics()
+        programs = [("Logic Pro", pid) for pid in logics] + [("logic-mcpl", os.getppid()), ("logic-mcpl's helper", os.getpid())]
+        return {"running": len(logics), "greeted": any(pid in greeters for pid in logics),
+                "locked": mac.screen_locked(), "allowed": bool(mac.allowed()),
+                "lowered": [name for name, pid in programs if mac.lowered(pid)]}
+
+
+def answer(windows, order, greeters):
     """What to say to one order about Logic's windows."""
     try:
+        if order["do"] == "check":
+            return {"result": condition(windows.mac, greeters)}
         if order["do"] == "front":
             return {"result": windows.front()}
         if order["do"] == "tracks":
@@ -223,10 +237,11 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
 
-    mac, greeted = make_mac(), threading.Event()
+    mac, greeted, greeters = make_mac(), threading.Event(), []
 
     def heard(port, message, at):
         if port == "surface" and message == WHO_ARE_YOU:
+            greeters[:] = mac.logics()
             greeted.set()
         tell(**{"from": port, "bytes": message.hex(), "at": at})
 
@@ -243,7 +258,7 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
         windows = Windows(mac, leaving.is_set)
         while not leaving.is_set():
             order = orders.get()
-            tell(id=order["id"], **answer(windows, order))
+            tell(id=order["id"], **answer(windows, order, greeters))
 
     threading.Thread(target=look, daemon=True).start()
     try:
