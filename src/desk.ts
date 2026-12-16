@@ -41,7 +41,7 @@ export class Desk {
   /** Pressed, and Logic has not changed the button's light since. The press may still take effect. */
   private readonly unanswered = new Set<Button>();
 
-  private readonly listeners: ((seen: Partial<Transport>, ours: boolean) => void)[] = [];
+  private readonly listeners = new Set<(seen: Partial<Transport>, ours: boolean) => void>();
   private readonly timers = new Set<(shown: Time, at: number) => void>();
   private lastTime?: string;
   /** Logic has shown nothing but the take that `record` began, or a dialog over it. */
@@ -82,10 +82,11 @@ export class Desk {
    * still for a moment: Logic sends its lights one by one. `undefined` means
    * that we no longer know. The position is unknown while it moves; ask
    * `transport` for it then. `ours` means that this is what we pressed for. If
-   * not, it need not be a person: a song also stops at its end.
+   * not, it need not be a person: a song also stops at its end. Returns how to end it.
    */
-  onTransport(listener: (seen: Partial<Transport>, ours: boolean) => void): void {
-    this.listeners.push(listener);
+  onTransport(listener: (seen: Partial<Transport>, ours: boolean) => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
   }
 
   /**
@@ -295,7 +296,7 @@ export class Desk {
     this.told = { ...this.told, ...seen };
     const ours = asked !== undefined && (asked.value === value || onTheWay) && this.clock.now() <= asked.until;
     if (value !== undefined && !onTheWay) this.asked.delete(field);
-    for (const listener of this.listeners) listener(seen, ours);
+    for (const listener of [...this.listeners]) listener(seen, ours);
   }
 
   /** Tool calls can overlap; the desk has one pair of hands. */

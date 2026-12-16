@@ -500,6 +500,76 @@ function atThatMoment(logic: SimLogic, item: string, does: () => void): string[]
   return chosen;
 }
 
+test('somebody who plays the song meanwhile hears it to their end: the notes wait, and land where they belong', async () => {
+  // As on 16 Dec 2026: they pressed play between our Cut and our Paste, and the notes stayed on the clipboard.
+  for (const bar of [1, 5]) {
+    for (let wait = 100; wait <= 4500; wait += 400) {
+      const { write, hangUp, logic, names, scores } = await studio(), { clock } = logic;
+      let [stops, pasted] = [0, 0];
+      atThatMoment(logic, 'Cut', () => {
+        clock.after(wait, () => logic.play());
+        clock.after(wait + 15_000, () => { logic.stop(); stops = clock.now(); });
+      });
+      atThatMoment(logic, 'Paste', () => { pasted = clock.now(); });
+      assert.match(await write({ bar, track: 1, name: 'Strings' }), new RegExp(`^6 notes, with pedal, are on track 1 "Strings", bars ${bar}-${bar + 1}: `), `${wait} ms`);
+      assert.deepEqual([names(), scores()[1]], [['Strings', 'Piano', 'Bass'], `Strings: bars ${bar}-${bar + 1} on Strings, 6 notes`]);
+      assert.ok(pasted > stops || pasted < stops - 14_000, `pasted while it played, ${wait} ms`); // Logic shows it a moment after they have pressed
+      await hangUp();
+    }
+  }
+});
+
+test('nor are the notes left behind if somebody plays only for a moment, while the playhead is on its way', async () => {
+  const { write, hangUp, logic, scores } = await studio(), { clock } = logic, { playhead } = logic.wires.ui!;
+  let cut = false;
+  const times: number[] = [];
+  atThatMoment(logic, 'Cut', () => {
+    cut = true;
+    clock.after(100, () => logic.play()); // so that the playhead has to be put back
+    clock.after(3000, () => logic.stop());
+  });
+  logic.wires.ui!.playhead = async (...place) => {
+    const said = await playhead!(...place);
+    if (cut && times.push(clock.now()) === 1) {
+      clock.after(50, () => logic.play());
+      clock.after(380, () => logic.stop());
+    }
+    return said;
+  };
+  assert.match(await write(), /^6 notes, with pedal, are on track 2 "Piano", bars 5-6: /);
+  assert.deepEqual([times.length, scores()[1]], [2, 'Piano: bars 5-6 on Piano, 6 notes']);
+  await hangUp();
+});
+
+test('while somebody plays the song nothing is cut', async () => {
+  const { write, hangUp, logic, names, scores } = await studio(), { clock } = logic, { regions } = logic.wires.ui!;
+  let [stops, cut] = [0, 0];
+  logic.wires.ui!.regions = async (seen, track) => {
+    if (logic.tracks.length === 4 && !stops) {
+      stops = clock.now() + 15_000;
+      logic.play();
+      clock.after(15_000, () => logic.stop());
+      throw new Error('Logic is busy');
+    }
+    return regions!(seen, track);
+  };
+  atThatMoment(logic, 'Cut', () => { cut = clock.now(); });
+  assert.match(await write(), /^6 notes, with pedal, are on track 2 "Piano", bars 5-6: /);
+  assert.ok(cut > stops);
+  assert.deepEqual([names().length, scores().length], [3, 2]);
+  await hangUp();
+});
+
+test('a song that is played on and on isn\'t stopped, and after five minutes the answer says where the notes are', async () => {
+  const { write, hangUp, logic, names } = await studio();
+  const chosen = atThatMoment(logic, 'Cut', () => logic.clock.after(1500, () => logic.play()));
+  const said = await write();
+  assert.match(said, /^Somebody has been playing the song for 5 minutes, and the notes can't go on to their track before it stops\. /);
+  assert.ok(said.includes(CUT.slice(0, -1)), said);
+  assert.deepEqual([names().length >= 3, chosen.includes('Paste'), logic.state], [true, false, 'playing']);
+  await hangUp();
+});
+
 test('if anything about the tracks is different once the notes are cut, no track is deleted, and it says where the empty one is', async () => {
   const LIST = "the track list isn't as it was when the notes came in";
   const cases: [string, (logic: SimLogic) => void, string, string, string[]][] = [

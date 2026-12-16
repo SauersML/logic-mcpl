@@ -43,6 +43,13 @@ const TEMPO = { asks: 'Also import tempo information?', no: { kind: 'Button', na
 /** How often we look for what a press should do, and for how long. Guess. */
 const LOOK_EVERY_MS = 400;
 const PATIENCE_MS = 10_000;
+/** On a busy Mac a single look took over a minute [measured], and then the patience is over before Logic could show anything. */
+const LOOKS = 3;
+/** If somebody plays the song while our notes are on their way: how long we wait for that in all, and how long it has to stand still then. Guess. */
+const LISTENS_MS = 5 * 60_000;
+const STANDS_MS = 2000;
+/** How often the playhead is put to its bar, if somebody moves it away in between. */
+const TIMES = 5;
 
 type PlaceUi = FilesUi<'midiFile'> & Required<Pick<UiWire, 'regions' | 'panes'>>;
 export const canPlace = (ui: UiWire | undefined): ui is PlaceUi => ui?.regions !== undefined && ui.panes !== undefined && ui.dialog?.midiFile !== undefined;
@@ -188,10 +195,25 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     return { front, list, tracks: list.tracks, regions };
   };
 
+  const plays = () => desk.transport.state === 'playing' || desk.transport.state === 'recording';
+  let listens = LISTENS_MS;
+  /** Waits while somebody plays the song. Nothing of ours stops it. Returns whether we had to wait: then anything can be different. */
+  const stopped = async (): Promise<boolean> => {
+    if (!plays()) return false;
+    const began = clock.now();
+    while (plays() || await desk.until(plays, STANDS_MS)) {
+      if (cancelled.aborted) throw new Error('Cancelled');
+      if (clock.now() - began > listens) throw new Error(`Somebody has been playing the song for ${Math.round(LISTENS_MS / 60_000)} minutes, and the notes can't go on to their track before it stops`);
+      await desk.until(() => !plays(), LOOK_EVERY_MS);
+    }
+    listens -= clock.now() - began;
+    return true;
+  };
+
   /** Looks until `is` finds what it waits for. Throws with the last reason if it never comes. `held`: what to do each time the song can't be read. `did`: what we have done to the tracks then. */
   const wait = async <T>(home: Front, is: (now: Song) => T | string, held = async () => {}, did: (found: T) => Did | undefined = () => undefined): Promise<T> => {
     let why = 'Logic shows no change';
-    for (const end = clock.now() + PATIENCE_MS; clock.now() < end;) {
+    for (let end = clock.now() + PATIENCE_MS, looks = 0; looks < LOOKS || clock.now() < end; looks++) {
       await pause(LOOK_EVERY_MS);
       try {
         const now = await look(home);
@@ -203,7 +225,8 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
         why = found;
       } catch (error) {
         why = reasonOf(error);
-        await held();
+        if (await stopped()) end = clock.now() + PATIENCE_MS;
+        else await held();
       }
     }
     throw new Error(why);
@@ -260,18 +283,34 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
   const { file, hand } = await keep(`${load.name} ${bars}`, load.bytes).catch((error) => { throw new Error(`The MIDI file for Logic can't be written: ${reasonOf(error)}. Nothing was done.`); });
 
-  /** The playhead at the first bar, and the track selected. Returns the song as it is then. */
-  const ready = async (): Promise<Song> => {
-    if (from === 1) await desk.toStart();
-    else if (!isAt(desk, from)) {
-      await ui.playhead?.((await look(home)).front, from);
-      await pause(LOOK_EVERY_MS);
+  /**
+   * The playhead at the first bar, and the track selected. Returns the song as it is then. Once the notes are `cut`, they are only on
+   * the clipboard: if somebody plays the song then or moves the playhead, this waits until it stands still, and begins again.
+   */
+  const ready = async (cut: boolean): Promise<Song> => {
+    for (let times = 1; ; times++) {
+      let [there, played] = [false, false];
+      const forget = desk.onTransport(({ state }) => { played ||= state === 'playing' || state === 'recording'; });
+      try {
+        if (from === 1) await desk.toStart();
+        else if (!isAt(desk, from)) {
+          await ui.playhead?.((await look(home)).front, from);
+          await pause(LOOK_EVERY_MS);
+        }
+        there = isAt(desk, from);
+        await pick(mixer, number, name, cancelled);
+        const now = await look(home);
+        if (theSelected(now)?.number !== number) throw new Error('Someone has selected another track');
+        if (!isAt(desk, from)) throw new Error(`The notes would go to the playhead, and that is at ${desk.transport.position ?? "a place we can't read"}, not at the beginning of bar ${from}`);
+        return now;
+      } catch (error) {
+        const moved = played || plays() || (there && !isAt(desk, from));
+        if (!cut || !moved || times === TIMES) throw error;
+        await stopped();
+      } finally {
+        forget();
+      }
     }
-    await pick(mixer, number, name, cancelled);
-    const now = await look(home);
-    if (theSelected(now)?.number !== number) throw new Error('Someone has selected another track');
-    if (!isAt(desk, from)) throw new Error(`The notes would go to the playhead, and that is at ${desk.transport.position ?? "a place we can't read"}, not at the beginning of bar ${from}`);
-    return now;
   };
 
   /** Where the notes are, for whoever has to clean up after us. Changes with every step. */
@@ -279,7 +318,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   try {
     // In. If the playhead or the track can't be had, that shows here, before anything is in the song.
     const files = fileWindow(ui, clock, (...what) => ui.dialog.midiFile(...what));
-    await ui.menu(LOGIC.import, (await ready()).front);
+    await ui.menu(LOGIC.import, (await ready(false)).front);
     left = "It isn't clear whether anything has changed in the song";
     const shown = await files.opened();
     if (!shown) throw new Error("Logic's import window was asked for once, and it can't be seen");
@@ -301,6 +340,8 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
         const open = await inTheWay(ui, front);
         if (open) throw new Error(open);
       };
+      const asTheyCame = (now: Song) => (sameNames(came.now.tracks, now.tracks) && sameRegions(came.now.regions, now.regions) ? now : 'something in the song has changed since the notes came in');
+      if (await stopped()) last = await wait(home, asTheyCame);
       if (!ours(last)) {
         await noEditor(last.front);
         await ui.menu(LOGIC.deselect, last.front);
@@ -311,9 +352,11 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
         last = await wait(home, (now) => (ours(now) ? now : 'other regions than ours are selected, or Logic doesn\'t say which'));
       }
       await noEditor(last.front);
+      if (await stopped()) last = await wait(home, (now) => (ours(now) ? asTheyCame(now) : 'other regions than ours are selected, or Logic doesn\'t say which'));
       await ui.menu(LOGIC.cut, last.front);
       left = `It isn't clear where the notes are. They are also in the file ${quoted(file, 300)}`;
-      last = await wait(home, (now) => (sameRegions(shifted(first, own.number), now.regions) ? now : 'the notes are still where they came in, or something else has changed'));
+      const cutOut = (now: Song) => (sameRegions(shifted(first, own.number), now.regions) ? now : 'the notes are still where they came in, or something else has changed');
+      last = await wait(home, cutOut);
       tracks?.wrote(own.number, undefined, []);
       const cut = `Cut, not pasted: the notes are only on Logic's clipboard and in the file ${quoted(file, 300)}. Edit > Undo in Logic brings them back, step by step, onto the track where they came in`;
       const it = `track ${own.number} ${quoted(own.name ?? '?', 60)}`;
@@ -321,6 +364,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
 
       // The track that Logic made for them goes again. Only if all numbers and names are as they were when it came, if it is the one
       // selected track, and if nothing is on it. The list is read once more for that, because reading the regions takes a while.
+      if (await stopped()) last = await wait(home, cutOut);
       const emptied = last, list = await ui.tracks(last.front);
       const otherwise = !list.all ? "the track list can't be read to its end"
         : !sameNames(came.now.tracks, list.tracks) || !sameNames(came.now.tracks, last.tracks) ? "the track list isn't as it was when the notes came in"
@@ -348,7 +392,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
 
       // And where they belong.
       if (cancelled.aborted) throw new Error('Cancelled');
-      last = await ready().catch(async (error) => {
+      last = await ready(true).catch(async (error) => {
         const { tracks } = await ui.front().then((front) => ui.tracks(front)).catch(() => ({ tracks: undefined }));
         const selected = tracks?.filter((track) => track.selected).map((track) => `${track.number} ${quoted(track.name ?? '?', 60)}`).join(', ');
         throw new Error(`${reasonOf(error)}. ${selected ? `Selected now: track ${selected}` : "Which track is selected now can't be seen"}`);
