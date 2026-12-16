@@ -299,8 +299,8 @@ test('notes from a file come as they are, and its tempo and markers stay behind'
     { at: 320, bytes: [0xe0, 5, 70] }, { at: 320, bytes: [0xb0, 11, 50] }, { at: 3920, bytes: [0xb0, 64, 127] }, { at: 7679, bytes: [0xb0, 64, 0] }, // still in bar 10
   ]);
   assert.equal(held!.aboutTheSong, false);
-  assert.match(await ask('logic_write_part', { from: '/Users/someone/waltz.mid', part: 'Flute', bar: 20 }), /^1 note is on track 4 "Inst 4", bar 20: one region, "Flute", /);
-  assert.equal(scores().at(-1), 'Flute: bars 20-20 on Inst 4, 1 notes');
+  assert.match(await ask('logic_write_part', { from: '/Users/someone/waltz.mid', part: 'Flute', bar: 20 }), /^1 note is on track 4 "Flute", bar 20: one region, which opens /);
+  assert.equal(scores().at(-1), 'Flute: bars 20-20 on Flute, 1 notes');
   files.set('/loud.mid', midiFile(960, [[[0, 0xff, 0x03, 4, ...chars('Loud')], [0, 0xb0, 7, 100], [0, 0xb0, 10, 20], [0, 0x90, 60, 70], [960, 0x80, 60, 0]]]));
   assert.match(await write({ from: '/loud.mid', part: 'Loud', bar: 30 }), /with volume and pan, .* It brings its own volume and pan: while Logic plays it, that moves the track's fader and pan knob\./);
   await hangUp();
@@ -371,10 +371,29 @@ test('a file that is wrong changes nothing, and the answer says what it has', as
   await hangUp();
 });
 
-test('a new part is called as the agent says', async () => {
-  const { ask, hangUp, scores } = await studio();
-  assert.match(await ask('logic_write_part', { part: PART, name: 'Felt Piano' }), /^6 notes, with pedal, are on track 2 "Inst 4", bars 5-6: one region, "Felt Piano", /);
-  assert.equal(scores().at(-1), 'Felt Piano: bars 5-6 on Inst 4, 6 notes');
+test('a new part is called as the agent says, and so is its track', async () => {
+  const { ask, hangUp, scores, names } = await studio();
+  assert.match(await ask('logic_write_part', { part: PART, name: 'Felt Piano' }), /^6 notes, with pedal, are on track 2 "Felt Piano", bars 5-6: one region, which opens in the Piano Roll\. They were not played\.\n\nTrack 2 "Felt Piano"/);
+  assert.deepEqual([scores().at(-1), names()], ['Felt Piano: bars 5-6 on Felt Piano, 6 notes', ['Strings', 'Felt Piano', 'Piano', 'Bass']]);
+  // It is still ours: it can go again.
+  assert.match(await ask('logic_remove_part', { track: 2, name: 'Felt Piano' }), /^Took back track 2 "Felt Piano"/);
+  assert.deepEqual(names(), ['Strings', 'Piano', 'Bass']);
+  for (const name of ['  ', 'two\nlines']) assert.equal(await ask('logic_write_part', { part: PART, name }), 'name has to be one line with something in it, 100 characters at most. Nothing was done.');
+  assert.deepEqual(names(), ['Strings', 'Piano', 'Bass']);
+  await hangUp();
+});
+
+test('if its track can\'t get that name, the notes are there all the same, and the answer says what it is called', async () => {
+  const deaf = await studio(undefined, (logic) => { logic.deaf.add('rename'); });
+  assert.match(await deaf.ask('logic_write_part', { part: PART, name: 'Felt Piano' }), /^6 notes, with pedal, are on track 2 "Inst 4", bars 5-6: one region, "Felt Piano", .* Unknown: the track was given the name "Felt Piano" once, and the track list says "Inst 4"\. It may still come\.\n/);
+  assert.equal(deaf.scores().at(-1), 'Felt Piano: bars 5-6 on Inst 4, 6 notes');
+  await deaf.hangUp();
+
+  // As on the Mac today.
+  const { logic, ask, hangUp } = await together('mcpl', undefined, undefined, ({ wires }) => { delete wires.ui!.rename; });
+  logic.show(); await logic.clock.pass(5000);
+  assert.match(await ask('logic_write_part', { part: PART, name: 'Felt Piano' }), /: one region, "Felt Piano", .* The track itself is still called "Inst \d": nothing here can rename it yet\.\n/);
+  assert.equal(logic.scores.at(-1)!.name, 'Felt Piano');
   await hangUp();
 });
 
