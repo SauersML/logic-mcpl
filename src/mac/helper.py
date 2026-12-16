@@ -12,6 +12,7 @@ One JSON object on each line.
           {"id": 20, "do": "playhead", "place": [5, 1, 1, 1], "seen": {what front answered}}
           {"id": 3, "do": "tracks", "seen": {what front answered}}
           {"id": 22, "do": "track", "track": {"number": 3, "name": "Bass"}, "seen": {what front answered}}
+          {"id": 23, "do": "flip", "track": {"number": 3, "name": "Bass"}, "switch": "armed", "on": true, "seen": {what front answered}}
           {"id": 4, "do": "check"}
           {"id": 5, "do": "tempo", "seen": {what front answered}}
           {"id": 6, "do": "regions", "seen": {what front answered}, "track": 3}; without a track, those of all tracks
@@ -231,7 +232,7 @@ def condition(mac, greeters):
         return now
 
 
-PRESSES = ("menu", "bounce", "track", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
+PRESSES = ("menu", "bounce", "track", "flip", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
 
 
 NOT_LOGIC = ("check", "offer")  # these never ask Logic
@@ -244,7 +245,7 @@ def answer(windows, order, greeters, front=None, uninvited=None):
     if do == "back":
         return {"result": " ".join(filter(None, [beside(guard.back) for guard in (front, uninvited) if guard])) or None}
     if do == "person":
-        return {"result": bool(beside(front.person)) if front else False}
+        return {"result": bool(beside(lambda: front.person(order.get("within")))) if front else False}
     if not front or do in NOT_LOGIC:
         return done(windows, order, greeters)
     name = (" > ".join(order["path"]) if do == "menu" else BUTTON if do == "bounce" else order.get("name") or do) if do in PRESSES else None
@@ -288,6 +289,8 @@ def done(windows, order, greeters):
             return {"result": windows.tracks(order["seen"], order.get("behind", False))}
         if order["do"] == "track":
             return {"result": windows.track(order["seen"], order["track"])}
+        if order["do"] == "flip":
+            return {"result": windows.flip(order["seen"], order["track"], order["switch"], order["on"])}
         if order["do"] in ("tempo", "peaks", "photo", "panes", "views", "drag", "roll"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
         if order["do"] == "events":

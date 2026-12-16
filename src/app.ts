@@ -31,6 +31,7 @@ import { OurSongs } from './songs.js';
 import type { Patina } from './patina.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
+import { Somebody } from './somebody.js';
 import { stopStrays } from './stray.js';
 import { addTrackTool, notNow } from './tools/add-track.js';
 import { automateElsewhere, automateTool, canDraw } from './tools/automate.js';
@@ -161,12 +162,14 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const clips = canHearClips(wires.ui) ? new Clips(wires.ui, clock, desk, state, (look) => server.between(look, () => undefined)) : undefined;
   const flush = gather(state, clock, (item) => news.tell(item), (where) => void clips?.ended(where).then((item) => item && news.tell(item)));
   let silent = true;
-  wires.surface.onMessage(() => { silent = false; });
+  const somebody = new Somebody(clock, () => server.isBusy, wires.ui);
+  wires.surface.onMessage((message) => { silent = false; somebody.heard(message); });
   wires.onGone?.((why) => {
     gone = why;
     news.tell({ text: why, tags: ['logic:trouble'], level: 'quiet' });
   });
   const lookOnce = async () => {
+    await mixer.goHome(); // usually it is there
     const levels = mixer.levels();
     const problem = await list.read();
     // As ours, so that it is no news: automation moves faders too, and so does our own scale when it learns.
@@ -201,7 +204,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
     sessionTool(session, refresh), eventsTool(news, () => server.mayPush),
-    transportTool(desk, list, session), addTrackTool(wires, saw, mixer, rename),
+    transportTool(desk, list, session, mixer.canArm), addTrackTool(wires, saw, mixer, rename),
     canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(OURS), read: parts.read ?? ((path) => readFile(path)), lookAt, saw, ours: tracks, rename, time: () => session().timeSignature }) : writePartTool(wires, desk, session, saw, timed, mixer, tracks),
     findTool(texts, server, sounds, pluginWindows),
   );
@@ -265,7 +268,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   server.add(inCopies ? inCopy(setTrack, inCopies, plans.logic_set_track, { more: NEW_NAME }) : setTrack);
   if (inCopies) {
     server.add(togetherTool(inCopies, plans, (tool, args) => server.wrong(tool, args), wires.ui?.dialog && wires.ui.open && songs.shelf
-      ? { stage: { ui: wires.ui, clock, disk: songs.shelf }, desk, ours, forget: () => lines.maybeGone() } : undefined));
+      ? { stage: { ui: wires.ui, clock, disk: songs.shelf }, desk, ours, forget: () => lines.maybeGone(), somebody: () => somebody.here() } : undefined));
   }
   if (canRemove(wires.ui)) server.add(removeTrackTool(wires.ui, clock, desk, mixer, tracks, saw));
   if (hasStrip(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));

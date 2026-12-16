@@ -25,6 +25,7 @@ function slowList(logic: SimLogic, ms: number, onRead = () => {}): void {
 
 async function studio(tracks: SimOptions['tracks'] = BAND, wire = (surface: MidiWire) => surface) {
   const logic = new SimLogic({ tracks });
+  delete logic.wires.ui!.flip; // here the desk has to press mute and solo, too: beside-you.test.ts has the headers
   const { clock } = logic;
   const pushed: string[] = [];
   const inner = wire(logic.wires.surface);
@@ -346,16 +347,16 @@ test('a drum kit brings a stack of tracks, and the eight before them can still b
   }
 });
 
-test('in a long song the desk goes where the selection goes, and only what is near it can be set', async () => {
+test('in a long song the desk goes where the selection goes, and to other banks and back for what is set there', async () => {
   const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES, ...PORCH]);
-  await assert.rejects(clock.finish(set(18, { mute: true })), /Ask again with select: true in logic_set_track\. If that doesn't settle it, the person can select the track in Logic\. Nothing was done/);
+  assert.equal(await clock.finish(set(18, { mute: true })), 'Track 18 "Nylon Plucked Bass": muted.');
+  assert.deepEqual(pushed.splice(0), [RIGHT, RIGHT, '90117f', LEFT, LEFT]);
+  assert.equal(logic.selected, logic.tracks[0]);
   logic.select(logic.tracks[17]!);
   await clock.pass(3000);
-  assert.equal(await clock.finish(set(18, { mute: true })), 'Track 18 "Nylon Plucked Bass": muted.');
-  const before = pushed.length;
-  await assert.rejects(clock.finish(set(2, { mute: true })), /Ask again with select: true in logic_set_track\. If that doesn't settle it, the person can select the track in Logic\. Nothing was done/, 'its double is in view');
-  assert.equal(pushed.length, before);
-  assert.deepEqual(logic.tracks.flatMap((track, i) => (track.mute ? [i + 1] : [])), [18]);
+  assert.equal(await clock.finish(set(2, { mute: true })), 'Track 2 "Nylon Plucked Bass": muted.', 'its double is in view');
+  assert.deepEqual(pushed, [LEFT, LEFT, '90117f', RIGHT, RIGHT]);
+  assert.deepEqual(logic.tracks.flatMap((track, i) => (track.mute ? [i + 1] : [])), [2, 18]);
 });
 
 test('tracks that the list does not have are never taken for those of the same name that it has', async () => {
@@ -397,8 +398,10 @@ test('if the kit takes the selection to a drum of its own, the desk is at anothe
     if (closed) closedStacks(logic, [8]);
     logic.select(logic.tracks[9]!);
     await clock.pass(3000);
-    await assert.rejects(clock.finish(set(8, { volumeDb: -16 })), /Nothing was done/);
-    assert.deepEqual(pushed, []);
+    if (closed) await assert.rejects(clock.finish(set(8, { volumeDb: -16 })), /Nothing was done/);
+    else assert.match(String(await clock.finish(set(8, { volumeDb: -5 }))), /^Track 8 "Drum Synth Kit": volume -5\.0 dB/); // then the list has them all, and the desk can count
+    assert.equal(logic.selected, logic.tracks[9]);
+    assert.equal(pushed.splice(0).length, closed ? 0 : 4); // there, touch, move, and back
     const said = String(await clock.finish(set(8, { volumeDb: -16, select: true })));
     assert.match(said, /^Track 8 "Drum Synth Kit": selected, volume -16\.0 dB/);
     assert.equal(logic.selected, logic.tracks[7]);

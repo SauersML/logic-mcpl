@@ -22,7 +22,7 @@ async function studio() {
     const files = {
       read: async () => ({ file: 'as it was', savedBy: 'an older Logic', tracks: [{ track: 1, name: 'Keys', faderDb: -1, pan: 0, muted: false }], others: [], unknown: [], absent: [], wrong: null }),
       rehearse: async () => { say('rehearse'); if (now.refuses === 'rehearse') throw new Error("Track 1 is called 'Organ', not 'Keys'"); },
-      copy: async (_: string, name: string) => { say('copy'); songs.put(`/Music/Logic/${name}.logicx`, { song: SONG }); return { copy: `/Music/Logic/${name}.logicx` }; },
+      copy: async (_: string, name = 'Try copy') => { say('copy'); songs.put(`/Music/Logic/${name}.logicx`, { song: SONG }); return { copy: `/Music/Logic/${name}.logicx` }; },
       change: async (_: string, changes: AnyChange[], file: string) => {
         say('change');
         assert.equal(file, 'as it was');
@@ -38,6 +38,7 @@ async function studio() {
   songs.show(SONG, TRY);
   await clock.pass(1000);
   assert.equal(await ask('logic_playhead', { at: '9' }), 'The playhead is at 9 1 1 1.');
+  await clock.pass(200_000); // whoever has opened the song does something else by now
   return { ...all, songs, did, made, now, go: (args: object = {}) => ask('logic_together', { song: 'Try', steps: STEPS, ...args }), inFront: () => logic.front.project, bar: () => Math.round(logic.position / 3840) + 1 };
 }
 
@@ -82,10 +83,32 @@ test('what can\'t be done is known before anything is closed', async () => {
   await refused(/tool/, { steps: [{ tool: 'logic_bounce', arguments: {} }] });
   songs.edited = true;
   await refused(/^"Try" is still open, because Logic asked: /);
-  songs.edited = false;
-  await ask('logic_transport', { action: 'play' });
-  await refused(/^Logic is playing; stop it with logic_transport first\./);
   await hangUp();
+});
+
+test('a song that a person is in is never closed: the changes go into a new copy', async () => {
+  type Logic = Awaited<ReturnType<typeof studio>>['logic'];
+  const there: [string, (logic: Logic) => void, RegExp][] = [
+    ['at the Mac, with Logic in front', (logic) => { logic.person = true; }, /somebody is at work in Logic/],
+    ['selected another track a while ago', (logic) => logic.select(logic.tracks[1]!), /somebody did something in it \d+ s ago/],
+    ['listens', (logic) => logic.play(), /Logic is playing/],
+  ];
+  for (const [what, does, why] of there) {
+    const { go, hangUp, logic, did, made, inFront } = await studio();
+    does(logic);
+    await logic.clock.pass(20_000);
+    const before = [logic.state, logic.selected];
+    const said = await go();
+    assert.match(said, /^"Try copy" is a new copy of "Try"\. In "Try copy", all 2 steps are done:\n1\. /, what);
+    assert.match(said, /\n"Try" is open in Logic and was left alone: .*\. What isn't saved there isn't in the copy\. logic_open_song opens "Try copy" once they have finished\.$/, what);
+    assert.match(said, why, what);
+    assert.deepEqual(did, ['rehearse, open', 'copy, open', 'change, open'], what);
+    assert.deepEqual([logic.state, logic.selected], before, what);
+    assert.deepEqual([made.length, inFront()], [1, `${TRY}/`], what);
+    assert.match(await go({ as: 'Try 2' }), /^"Try 2" is a new copy of "Try"\..*\n"Try" is open in Logic and was left alone: /s, what);
+    assert.equal(inFront(), `${TRY}/`, what);
+    await hangUp();
+  }
 });
 
 test('if the change fails after all, the song is opened again as it was', async () => {

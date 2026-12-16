@@ -7,7 +7,7 @@ import { availableParallelism, loadavg } from 'node:os';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { photograph } from './camera.js';
-import type { Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, UiWire, Wires } from '../wires.js';
+import type { Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, Switch, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -139,10 +139,12 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     // A script has pressed this button in the real Logic, and the window opened. This code itself hasn't been run there yet.
     bounce: (seen) => ask<'pressed' | 'unknown' | 'none'>({ do: 'bounce', seen }, 'unknown'),
     back: async () => (await ask<string | null>({ do: 'back' })) ?? undefined,
-    person: () => ask<boolean>({ do: 'person' }),
+    person: (within) => ask<boolean>({ do: 'person', within }),
     tracks: (seen) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen }),
     // Tried by hand in the real Logic, there also for one of two tracks with the same name [measured].
     track: (seen, track) => ask<'pressed' | 'unknown'>({ do: 'track', seen, track }, 'unknown'),
+    // logic_set_track's arm and monitor, and its mute and solo without the desk. A script has read these switches at 80 tracks in the real Logic. Nobody has written down yet whether a press leaves the selection alone.
+    ...(untried.has('flip') && { flip: (seen: Front, track: { number: number; name: string }, which: Switch, on: boolean) => ask<'pressed' | 'unknown' | 'already' | 'none'>({ do: 'flip', seen, track, switch: which, on }, 'unknown') }),
     tempo: (seen) => ask<number>({ do: 'tempo', seen }),
     regions: (seen, track) => ask<Region[]>({ do: 'regions', seen, track }),
     open: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'open', path, seen }, 'unknown'),

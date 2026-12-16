@@ -38,6 +38,9 @@ export interface Front {
   background?: boolean;
 }
 
+/** The switches in a track's header: M, S, R and I. */
+export type Switch = 'mute' | 'solo' | 'armed' | 'monitor';
+
 /** Logic's menus and windows, through macOS Accessibility. */
 export interface UiWire {
   /**
@@ -76,9 +79,10 @@ export interface UiWire {
   /**
    * Whether a person is at work in Logic right now: it is in front, not just
    * by itself, and somebody has touched a key or the mouse in the last
-   * seconds. Logic isn't asked, and nothing that Logic is slow with delays it.
+   * seconds, or in the last `within` seconds. Logic isn't asked, and nothing
+   * that Logic is slow with delays it.
    */
-  person?(): Promise<boolean>;
+  person?(within?: number): Promise<boolean>;
   /**
    * The track headers in Logic's window, read once from the top: number, full
    * name, and which are selected, armed, muted and soloed. With the same care
@@ -103,6 +107,12 @@ export interface UiWire {
    * The track list tells afterwards which one is selected.
    */
   track?(seen: Front, track: { number: number; name: string }): Promise<'pressed' | 'unknown'>;
+  /**
+   * Sets one switch in a track's own header, on the terms of menu(). The header says number and name, so the track needn't be
+   * selected, and twins are told apart. It waits while somebody holds a button of the mouse or a key. "already": it stood so,
+   * and "none": Logic shows no such switch now; then nothing was pressed. tracks() tells afterwards what it says.
+   */
+  flip?(seen: Front, track: { number: number; name: string }, which: Switch, on: boolean): Promise<'pressed' | 'unknown' | 'already' | 'none'>;
   /**
    * Gives a track another name, on the terms of menu(). It has to be the one
    * selected track, and still to have this number and name. The track list

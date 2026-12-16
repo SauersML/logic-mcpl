@@ -52,7 +52,7 @@ test('the person ends the take the agent began, and the agent hears it', async (
 test('no take if one track too many would be recorded, even far out of the desk\'s view, or if nobody can tell', async () => {
   const { logic, ask } = await together('mcp', { tracks: Array.from({ length: 12 }, (_, i) => `Take ${i + 1}`) });
   logic.arm(logic.tracks[11]!, true);
-  assert.match(await ask('logic_transport', { action: 'record' }), /would be recorded too: 12 "Take 12"\. No tool here disarms a track: .* Nothing was done/);
+  assert.match(await ask('logic_transport', { action: 'record' }), /would be recorded too: 12 "Take 12"\. logic_set_track with arm: false disarms one; .* Nothing was done/);
   logic.arm(logic.tracks[11]!, false);
   logic.front.typing = true;
   assert.match(await ask('logic_transport', { action: 'record' }), /Someone is typing in Logic.*Another track may be armed.*Nothing was done/);
