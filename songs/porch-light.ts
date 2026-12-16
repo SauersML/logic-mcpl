@@ -231,11 +231,9 @@ export interface Call {
  * minutes before you call it lost.
  *
  * Still by hand, until there are tools for it: the sounds between the two
- * halves, all but the drum kit. Then select the last track, the drums: of
- * exactly eight tracks, the desk only knows the last one for certain while it
- * is selected. After `mix` comes the drum kit, with a look whether its fader
- * is still where it was, and then the bounce. If no sounds can be chosen, leave
- * the drums out: the other six also work on the electric piano.
+ * halves, all but the drum kit. That comes after `mix`, with a look whether the
+ * drums' fader is still where it was, and then the bounce. If no sounds can be
+ * chosen, leave the drums out: the other six also work on the electric piano.
  */
 export function* porchLight(voices = PORCH_LIGHT): Generator<Call, void, string> {
   yield* mix(voices, yield* write(voices));
