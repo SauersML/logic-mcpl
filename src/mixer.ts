@@ -343,7 +343,8 @@ export class Mixer {
       const { tracks } = list;
       const { number } = findTrack({ transport: {}, tracks, allTracksSeen: true }, which);
       const strip = await this.compare(list, stirs, (strips, whole) => choose(strips, tracks, whole, number)) ?? -1;
-      if (strip >= 0 || look === times) return { strip, tracks };
+      // What is left of a name under a message can look like another one, and what we saw there has changed as soon as the message goes.
+      if ((strip >= 0 && !this.surface.covered) || look === times) return { strip, tracks };
       await this.desk.until(() => false, LOOK_AGAIN_MS);
     }
   }
