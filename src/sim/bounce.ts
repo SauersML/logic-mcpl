@@ -9,7 +9,6 @@ import type { Clock, Control, DialogUi } from '../wires.js';
 
 export interface SimBounced { name: string; where: string; settings: Record<string, string | boolean>; at: number }
 
-const FOLDERS = ['Bounces', 'Desktop'];
 const ITEMS: Record<string, string[]> = {
   'File Type:': ['AIFF', 'WAVE', 'CAF'],
   'Bit Depth:': ['16-bit', '24-bit', '32-bit float'],
@@ -17,7 +16,6 @@ const ITEMS: Record<string, string[]> = {
   'Format:': ['Split', 'Interleaved'],
   'Dithering:': ['None', 'POW-r #1 (Dithering)'],
   'Normalize:': ['On', 'Overload Protection Only', 'Off'],
-  'where popup': FOLDERS,
 };
 
 export class SimBounce implements DialogUi {
@@ -27,7 +25,10 @@ export class SimBounce implements DialogUi {
     'File Type:': 'AIFF', 'Bit Depth:': '24-bit', 'Sample Rate:': '44.1 kHz', 'Format:': 'Interleaved', 'Dithering:': 'None', 'Add to Project': true,
     'Start:': '1 1 1 1', 'End:': '35 1 1 1', 'Include Audio Tail': true, 'Normalize:': 'Overload Protection Only',
   };
+  /** Where the second window stands. It may be another folder than last time [measured]. */
   where = 'Bounces';
+  /** What its pop-up offers. */
+  folders = ['Bounces', 'Desktop'];
   /** Each bounce that was started. */
   readonly made: SimBounced[] = [];
   /** How long Logic works on one. */
@@ -63,7 +64,8 @@ export class SimBounce implements DialogUi {
   async set(seen: Control[], which: number, to: string | boolean): Promise<'pressed'> {
     const { kind, name, id } = await this.found(seen, which);
     const called = name ?? id ?? '';
-    if (kind === 'PopUpButton' && !ITEMS[called]!.includes(String(to))) throw new Error(`"${called}" has no "${to}". Nothing was changed.`);
+    const items = called === 'where popup' ? this.folders : ITEMS[called];
+    if (kind === 'PopUpButton' && !items!.includes(String(to))) throw new Error(`"${called}" has no "${to}". Nothing was changed.`);
     this.clock.after(100, () => {
       if (called === this.stubborn) return;
       if (called === 'saveAsNameTextField') this.name = String(to);

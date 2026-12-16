@@ -41,6 +41,7 @@ class Mac:
             (cf, "CFStringGetCString", c_bool, c_void_p, c_void_p, c_long, c_uint32),
             (cf, "CFStringGetLength", c_long, c_void_p), (cf, "CFGetTypeID", c_long, c_void_p),
             (cf, "CFBooleanGetValue", c_bool, c_void_p), (cf, "CFArrayGetCount", c_long, c_void_p),
+            (cf, "CFArrayCreate", c_void_p, c_void_p, c_void_p, c_long, c_void_p),
             (cf, "CFArrayGetValueAtIndex", c_void_p, c_void_p, c_long),
             (cf, "CFNumberGetValue", c_bool, c_void_p, c_long, c_void_p),
             (cf, "CFDictionaryGetValue", c_void_p, c_void_p, c_void_p), (cf, "CFRelease", None, c_void_p),
@@ -48,6 +49,7 @@ class Mac:
             (ax, "AXIsProcessTrusted", c_bool), (ax, "AXUIElementCreateApplication", c_void_p, c_int32),
             (ax, "AXUIElementCopyAttributeValue", c_int32, c_void_p, c_void_p, POINTER(c_void_p)),
             (ax, "AXUIElementPerformAction", c_int32, c_void_p, c_void_p),
+            (ax, "AXUIElementSetAttributeValue", c_int32, c_void_p, c_void_p, c_void_p),
             (ax, "AXUIElementSetMessagingTimeout", c_int32, c_void_p, c_float),
             (ax, "CGSessionCopyCurrentDictionary", c_void_p),
             (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32),
@@ -114,7 +116,20 @@ class Mac:
 
     def press(self, element):
         """The error, 0 for none. Never call it twice for one wish."""
-        return self.ax.AXUIElementPerformAction(element, self.name("AXPress"))
+        return self.perform(element, "AXPress")
+
+    def perform(self, element, action):
+        return self.ax.AXUIElementPerformAction(element, self.name(action))
+
+    def put(self, element, attribute, text):
+        """Writes a text into an attribute, without the keyboard. The error, 0 for none."""
+        return self.ax.AXUIElementSetAttributeValue(element, self.name(attribute), self.own(self.cf.CFStringCreateWithCString(None, text.encode(), 0x08000100)))
+
+    def select(self, table, rows):
+        """Makes these the selected rows of a list. The error, 0 for none; whether it is so has to be read."""
+        keeping = ctypes.addressof(c_void_p.in_dll(self.cf, "kCFTypeArrayCallBacks"))
+        these = self.own(self.cf.CFArrayCreate(None, (c_void_p * len(rows))(*rows), len(rows), keeping))
+        return self.ax.AXUIElementSetAttributeValue(table, self.name("AXSelectedRows"), these)
 
     def allowed(self):
         """Whether the person allows Accessibility for the app that started us. This never makes macOS ask them."""

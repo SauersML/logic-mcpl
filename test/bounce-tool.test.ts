@@ -68,7 +68,8 @@ test('a window that is not as it should be is left to a person, and then we hear
     ['the start is written in another way', ({ bounce }) => { bounce.settings['Start:'] = '01:00:00:00.00'; }, /where the bounce begins can't be read/],
     ['the end is gone', ({ bounce }) => { delete bounce.settings['End:']; }, /where the bounce ends can't be read/],
     ['a setting does not change', ({ bounce }) => { bounce.stubborn = 'Normalize:'; }, /"Normalize:" should be "Off", but it shows "Overload Protection Only"/],
-    ['another folder', ({ bounce }) => { bounce.where = 'Desktop'; }, /the file would go to "Desktop", and not to "\/Music\/Logic\/Bounces"/],
+    ['another folder, and ours is not offered', ({ bounce }) => { bounce.where = 'Desktop'; bounce.folders = ['Desktop']; }, /the folder can't be set to "Bounces": "where popup" has no "Bounces"/],
+    ['another folder, and it stays', ({ bounce }) => { bounce.where = 'Desktop'; bounce.stubborn = 'where popup'; }, /the file would go to "Desktop", and not to "\/Music\/Logic\/Bounces"/],
     ['the name is not taken', ({ bounce }) => { bounce.stubborn = 'saveAsNameTextField'; }, /the name should be "Porch Light", but it shows "Porch"/],
     ['a setting is gone', ({ bounce }) => { delete bounce.settings['Normalize:']; }, /there is no single "Normalize:" in the Bounce window/],
     ['it is another window', ({ bounce }) => { delete bounce.settings['Add to Project']; }, /the Bounce window can't be seen: another one is in front/],
@@ -93,6 +94,15 @@ test('a window that is not as it should be is left to a person, and then we hear
     assert.match(text, /^Bounced to "\/Music\/Logic\/Bounces\/Porch Light\.wav": 1 min 10 s/, what);
     await hangUp();
   }
+});
+
+test('a window for the name that stands in another folder is set to ours first', async () => {
+  const { ask, hangUp, bounce } = await studio();
+  bounce.where = 'Desktop';
+  const answer = await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 });
+  assert.match(answer, /^Bounced to "\/Music\/Logic\/Bounces\/Porch Light\.wav"[^]*The window for the name was at the folder "Desktop", and we chose "Bounces"\. Logic may keep that/);
+  assert.deepEqual(bounce.made.map(({ name, where }) => [name, where]), [['Porch Light', 'Bounces']]);
+  await hangUp();
 });
 
 test('a part of the song only if it was asked for, and a song may begin before bar 1', async () => {

@@ -21,6 +21,7 @@ import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, 
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
 sys.dont_write_bytecode = True  # this program writes no files, not even beside itself
+import dialog
 from windows import Mac, Refused, Unread, Windows
 
 # Logic asks on both who we are. Only the surface may answer: from the keys, it could make Logic add a second one.
@@ -193,6 +194,9 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
+PRESSES = ("menu", "change", "push", "pick")  # the orders after which something may have happened
+
+
 def answer(windows, order, greeters):
     """What to say to one order about Logic's windows."""
     try:
@@ -202,12 +206,20 @@ def answer(windows, order, greeters):
             return {"result": windows.front()}
         if order["do"] == "tracks":
             return {"result": windows.tracks(order["seen"])}
+        if order["do"] == "controls":
+            return {"result": dialog.controls(windows)}
+        if order["do"] == "change":
+            return {"result": dialog.change(windows, order["seen"], order["which"], order["to"])}
+        if order["do"] == "push":
+            return {"result": dialog.push(windows, order["seen"], order["which"])}
+        if order["do"] == "pick":
+            return {"result": dialog.pick(windows, order["seen"], order["path"])}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
-        return {"error": f"{why}. Nothing was pressed." if order["do"] == "menu" else str(why)}
+        return {"error": f"{why}. Nothing was {'changed' if order['do'] == 'change' else 'pressed'}." if order["do"] in PRESSES else str(why)}
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()
-        return {"result": "unknown"} if order["do"] == "menu" else {"error": "the helper program made a mistake"}
+        return {"result": "unknown"} if order["do"] in PRESSES else {"error": "the helper program made a mistake"}
 
 
 def knock(ports, logic_runs, greeted, patience=1.0, sleep=time.sleep):

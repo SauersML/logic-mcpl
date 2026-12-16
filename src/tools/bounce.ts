@@ -96,8 +96,14 @@ async function press(goal: Target, { firstBar = 1, lastBar }: Bars, on: Pressing
   await confirm(on, seen, one(seen, LOGIC.ok), '"OK" in the Bounce window');
   seen = await opened(on, (list) => one(list, LOGIC.nameField) !== undefined, 'the window for the name');
 
+  // It may open in another folder [measured].
+  const folder = basename(goal.folder);
+  const popUp = one(seen, LOGIC.where);
+  const was = seen[popUp ?? -1]?.value;
+  if (popUp !== undefined && was !== folder) seen = await change(on, seen, popUp, folder, 'the folder');
   const where = seen[one(seen, LOGIC.where) ?? -1]?.value;
-  if (where !== basename(goal.folder)) throw new YourTurn(`the file would go to ${said(where)}, and not to ${quoted(goal.folder, 300)}`);
+  if (where !== folder) throw new YourTurn(`the file would go to ${said(where)}, and not to ${quoted(goal.folder, 300)}`);
+  if (was !== where) notes.push(`The window for the name was at the folder ${said(was)}, and we chose ${said(where)}. Logic may keep that for the next bounce.`);
   seen = await change(on, seen, one(seen, LOGIC.nameField)!, goal.name);
   const name = seen[one(seen, LOGIC.nameField) ?? -1]?.value;
   if (name !== goal.name && name !== `${goal.name}.wav`) throw new YourTurn(`the name should be ${said(goal.name)}, but it shows ${said(name)}`);
@@ -126,9 +132,10 @@ async function opened({ dialog, clock, cancelled }: Pressing, isIt: (list: Contr
 }
 
 /** Changes one thing once, and reads the window again. */
-async function change({ dialog, clock, cancelled }: Pressing, seen: Control[], which: number, to: string | boolean): Promise<Control[]> {
+async function change(
+  { dialog, clock, cancelled }: Pressing, seen: Control[], which: number, to: string | boolean, called = said(seen[which]!.name ?? 'the name'),
+): Promise<Control[]> {
   if (cancelled.aborted) throw new YourTurn('the call was cancelled');
-  const called = said(seen[which]!.name ?? 'the name');
   const failed = (error: unknown): never => { throw new YourTurn(`${called} can't be set to ${said(to)}: ${reasonOf(error)}`); };
   await dialog.set(seen, which, to).catch(failed);
   await pause(clock, SETTLE_MS);
