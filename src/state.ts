@@ -34,6 +34,7 @@ export class State {
   /** `last` outlives a time of not knowing, as while a dialog covers the lights. */
   private readonly told = new Map<string, { from: Source; at: number; last: unknown }>();
   private readonly listeners: ((change: Change) => void)[] = [];
+  private readonly forgetting: ((track?: number) => void)[] = [];
 
   constructor(private readonly clock: Clock) {}
 
@@ -61,8 +62,9 @@ export class State {
     return told && { from: told.from, age: this.clock.now() - told.at };
   }
 
-  /** Forget one track that is gone, or everything, as when another project opens. Nobody is told of a change. */
+  /** Forget one track that is gone, or everything, as when another project opens. This is not reported as changes. */
   forget(track?: number): void {
+    for (const listener of this.forgetting) listener(track);
     const { session, told } = this;
     session.tracks = session.tracks.filter((t) => track !== undefined && t.number !== track);
     for (const key of told.keys()) if (track === undefined || key.startsWith(`${track} `)) told.delete(key);
@@ -73,6 +75,11 @@ export class State {
 
   onChange(listener: (change: Change) => void): void {
     this.listeners.push(listener);
+  }
+
+  /** Called just before a track, or everything, is forgotten: the last moment to read it. */
+  onForget(listener: (track?: number) => void): void {
+    this.forgetting.push(listener);
   }
 
   private at(place: Place): Record<string, unknown> {
