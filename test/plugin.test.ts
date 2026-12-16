@@ -1,6 +1,7 @@
 /** logic_plugin against the simulated Logic. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { canBeOne } from '../src/instruments.js';
 import { knobsInWindows, type Turnable } from '../src/plug-in.js';
 import { together } from './together.js';
 
@@ -25,13 +26,33 @@ test('an effect, by name or by its place', async () => {
   const { ask, logic } = await together('mcp', { tracks: TRACKS });
   logic.slots.knobsOf.Comp = { missing: 2, knobs: [{ name: 'Ratio', kind: 'Slider', value: 18, shows: '2.1:1' }] };
   assert.equal(await ask('logic_plugin', { ...LEAD, plugin: 'Comp', slot: 3 }), '"Comp" in slot 3 on track 1 "Lead", 1 knob. 2 more are in Logic\'s list, but can\'t be read or have no name.\n"Ratio": 2.1:1');
-  assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Comp' }), /^There are several of that name: say which with `slot`/);
+  assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Comp' }), /^"Comp" can be "Comp" in slot 1 or "Comp" in slot 3: say which with `slot`\. Track 1/);
   assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Comp', slot: 2 }), /^Slot 2 has "Chroma", not "Comp"\./);
   assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Echo' }), /^It has no "Echo"\. Track 1 "Lead"\. Instrument/);
   assert.equal(await ask('logic_plugin', { ...LEAD, plugin: 'Chroma' }), 'Which knobs "Chroma" in slot 2 on track 1 "Lead" has, nobody can say here. '
     + `This pretended Logic knows only the knobs of ${Object.keys(logic.slots.knobsOf).join(', ')}. That says nothing about the real Logic. Nothing was read.`);
   logic.slots.knobsOf.Chroma = { missing: 3, knobs: [] };
   assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Chroma' }), /^Logic lists no knob that can be read for "Chroma" in slot 2 on track 1 "Lead"\. 3 more are in Logic's list/);
+});
+
+test('a plug-in is found by its name in the menu and by what its slot says, and if two can be meant, both are named', async () => {
+  const { ask } = await together('mcp', { tracks: [{ name: 'Lead', kind: 'instrument', instrument: 'E-Piano', effects: ['Tape Dly', 'ChromaVerb', 'ChromaGlow', 'Distortion'] }] });
+  const delay = await ask('logic_plugin', { ...LEAD, plugin: 'Tape Dly' }), room = await ask('logic_plugin', { ...LEAD, plugin: 'ChromaVerb' });
+  assert.match(delay, /^"Tape Dly" in slot 1 on track 1 "Lead", 6 knobs\./);
+  for (const plugin of ['Tape Delay', 'tape delay', 'TapeDelay']) assert.equal(await ask('logic_plugin', { ...LEAD, plugin }), delay);
+  assert.equal(await ask('logic_plugin', { ...LEAD, plugin: 'Tape Delay', slot: 1 }), delay);
+  assert.equal(await ask('logic_plugin', { ...LEAD, plugin: 'Chroma', slot: 2 }), room);
+  assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Chroma' }), /^"Chroma" can be "ChromaVerb" in slot 2 or "ChromaGlow" in slot 3: say which with `slot`\. Track 1 "Lead"\./);
+  assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Distortion II' }), /^It has no "Distortion II"\. Track 1 "Lead"\./, 'that is another one');
+});
+
+test('which names can mean one plug-in', () => {
+  for (const [one, other] of [['Tape Delay', 'Tape Dly'], ['Vintage Electric Piano', 'E-Piano'], ['Retro Synth', 'RetroSyn'], ['Compressor', 'Comp'], ['Patina Test', 'Patina Te'], ['Vintage B3 Organ', 'Vintage B3']] as const) {
+    assert.ok(canBeOne(one, other) && canBeOne(other, one), `${one}, ${other}`);
+  }
+  for (const [one, other] of [['Distortion', 'Distortion II'], ['Patina', 'Patina Test'], ['Echo', 'EnVerb'], ['ES1', 'ES2'], ['Pro-Q 3', 'Pro-Q 4'], ['Channel EQ', 'C'], ['音', '声']] as const) {
+    assert.ok(!canBeOne(one, other) && !canBeOne(other, one), `${one}, ${other}`);
+  }
 });
 
 const SYNTH = { ...LEAD, plugin: 'instrument' };
@@ -80,7 +101,7 @@ test('find and set, as logic_automate needs them', async () => {
   assert.equal((await knobs.find('Lead', 'Cutoff', 'RetroSyn')).shows, '0.900');
   assert.deepEqual(looks, ['RetroSyn', 'RetroSyn Cutoff', 'RetroSyn Cutoff'], 'all of them are read only once');
   await assert.rejects(knobs.find('Lead', 'Mix'), /Several plug-ins have a knob called "Mix": "Comp" in slot 1, "Comp" in slot 3/);
-  await assert.rejects(knobs.find('Lead', 'Mix', 'Comp'), /several of that name: say which with `slot`/);
+  await assert.rejects(knobs.find('Lead', 'Mix', 'Comp'), /^Error: "Comp" can be "Comp" in slot 1 or "Comp" in slot 3: say which with `slot`$/);
   const mix = await knobs.find('Lead', 'Mix', 'Comp', 3);
   assert.deepEqual([mix.slot, mix.shows], [3, '50']);
   assert.deepEqual(await knobs.set(mix, '20'), { done: true, shows: '20' });
