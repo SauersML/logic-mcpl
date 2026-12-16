@@ -52,6 +52,22 @@ test('a change is ours only if the driver says so', () => {
   assert.deepEqual(changes.map((change) => change.ours), [true, false]);
 });
 
+test('another track at an old number: only the name has changed, nobody unmuted anything', () => {
+  const { state, changes } = listen();
+  state.heard('surface', { track: { number: 3, name: 'Vocals', mute: true, volumeDb: -6 } });
+  state.replaced('window', { number: 3, name: 'Bass' });
+  assert.deepEqual(state.session.tracks, [{ number: 3, name: 'Bass' }]);
+  state.heard('surface', { track: { number: 3, mute: false, volumeDb: 0 } });
+  assert.deepEqual(changes, [{ place: 3, field: 'name', before: 'Vocals', after: 'Bass', ours: false }]);
+
+  state.replaced('window', { number: 3, name: 'Bass' }); // two tracks can share a name
+  assert.deepEqual(state.session.tracks, [{ number: 3, name: 'Bass' }]);
+  state.heard('surface', { track: { number: 3, mute: true } });
+  state.replaced('surface', { number: 3, mute: false }); // its name isn't known yet
+  state.heard('window', { track: { number: 3, name: 'Kick' } });
+  assert.equal(changes.length, 1);
+});
+
 test('every fact remembers who told us and when', () => {
   const { state, wait } = listen();
   state.heard('window', { track: { number: 1, name: 'Kick' } });

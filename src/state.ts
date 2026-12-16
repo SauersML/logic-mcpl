@@ -12,7 +12,7 @@ export type Source = 'surface' | 'window' | 'file';
 /** A track by its number, or what belongs to the whole song. */
 export type Place = number | 'song' | 'transport';
 
-/** Leave out what wasn't shown. `undefined` means that we no longer know it. */
+/** Leave out what wasn't shown. `undefined` means that we can't see it now. */
 export interface Facts {
   song?: Partial<Omit<Session, 'transport' | 'tracks'>>;
   transport?: Partial<Transport>;
@@ -53,6 +53,19 @@ export class State {
       if (before !== undefined && value !== undefined && !Object.is(before, value)) changes.push({ place, field, before, after: value, ours });
     }
     for (const change of changes) for (const listener of this.listeners) listener(change);
+  }
+
+  /**
+   * Another track has this number now, because tracks were moved, added or
+   * deleted. Nothing we knew about the number holds any more, so its name is
+   * the only thing that counts as changed.
+   */
+  replaced(from: Source, track: Partial<Track> & { number: number }): void {
+    const key = `${track.number} name`;
+    const last = this.told.get(key)?.last;
+    this.forget(track.number);
+    if (track.name !== undefined) this.told.set(key, { from, at: this.clock.now(), last });
+    this.heard(from, { track });
   }
 
   /** Who told us, and how many milliseconds ago. */
