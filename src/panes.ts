@@ -8,6 +8,9 @@ import { notNow, sameProject } from './tools/add-track.js';
 import { quoted } from './view.js';
 import type { Clock, Front, Pane, UiWire } from './wires.js';
 
+/** How giveBack() ends if nobody needs to know about it. */
+export const AS_BEFORE = 'and the window is as it was before.';
+
 /** Guess. How long a part takes to come or go. */
 export const MOVES_MS = 5000;
 
@@ -22,6 +25,7 @@ export interface Lent {
  */
 export async function openPane({ ui, clock }: { ui: UiWire; clock: Clock }, home: Front, which: Pane, busy: () => string | undefined): Promise<Lent> {
   const nothing: Lent = { giveBack: async () => '' };
+  const [was, is] = which.endsWith('s') ? ['were', 'are'] : ['was', 'is'];
   const { panes, pane } = ui;
   if (!panes || !pane) return nothing;
   const before = await panes(home);
@@ -40,12 +44,12 @@ export async function openPane({ ui, clock }: { ui: UiWire; clock: Clock }, home
 
   return {
     giveBack: async () => {
-      const left = (why: string) => `The ${which} was opened for this, and is still open: ${why.replace(/\.$/, '')}.`;
+      const left = (why: string) => `The ${which} ${was} opened for this, and ${is} still open: ${why.replace(/\.$/, '')}.`;
       try {
         const now = await ui.front();
         const why = busy() ?? notNow(now) ?? (sameProject(now, home) ? undefined : 'another project is in front now');
         if (why) return left(why);
-        if (!(await panes(now))[which]) return `The ${which} was opened for this, and somebody has closed it since.`;
+        if (!(await panes(now))[which]) return `The ${which} ${was} opened for this, and somebody has closed ${is === 'are' ? 'them' : 'it'} since.`;
         await pane(now, which, false);
         if (!await seen((after) => after[which] === false)) return left("Logic was asked once to close it, and it can't be seen that it did");
         const missing: Pane[] = [];
@@ -54,8 +58,8 @@ export async function openPane({ ui, clock }: { ui: UiWire; clock: Clock }, home
           if (!(await panes(after))[other]) await pane(after, other, true);
           if (!await seen((then) => then[other] === true)) missing.push(other);
         }
-        return missing.length ? `The ${which} was opened for this and is closed again, but ${missing.map((other) => quoted(other)).join(' and ')} went away for it and didn't come back.`
-          : `The ${which} was opened for this, and the window is as it was before.`;
+        return missing.length ? `The ${which} ${was} opened for this and ${is} closed again, but ${missing.map((other) => quoted(other)).join(' and ')} went away for it and didn't come back.`
+          : `The ${which} ${was} opened for this, ${AS_BEFORE}`;
       } catch (error) {
         return left(error instanceof Error ? error.message : String(error));
       }

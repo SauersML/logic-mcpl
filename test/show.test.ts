@@ -4,7 +4,7 @@ import type { SimLogic } from '../src/sim/logic.js';
 import { canShow } from '../src/tools/show.js';
 import { together } from './together.js';
 
-const SHUT = { Mixer: false, Editors: false, 'Smart Controls': false };
+const SHUT = { Mixer: false, Editors: false, 'List Editors': false, 'Smart Controls': false };
 
 async function studio() {
   const all = await together('mcpl', { tracks: ['nylon', { name: 'voice', kind: 'audio' }], tempo: 78 });

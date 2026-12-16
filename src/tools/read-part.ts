@@ -1,12 +1,11 @@
-import type { Session, Track } from '../logic.js';
-import { songAsMidi } from '../midi-out.js';
-import type { Exports } from '../midi-out.js';
-import type { MidiSong, MidiTrack } from '../midiread.js';
+import { canList, lyingOn, notesOn } from '../event-list.js';
+import type { Listing } from '../event-list.js';
+import type { Session } from '../logic.js';
 import { meter } from '../notes.js';
 import { heardIn, textOf } from '../print.js';
 import type { Tool } from '../server.js';
 import { findTrack, quoted } from '../view.js';
-import type { Clock, DialogUi, UiWire } from '../wires.js';
+import type { Clock } from '../wires.js';
 import { notNow } from './add-track.js';
 import type { Saw } from './add-track.js';
 
@@ -15,32 +14,38 @@ const JITTER = 12;
 /** More bars than this are too much to read at once. */
 const MANY = 64;
 
-interface Args { track: number; name: string; bars?: string; round?: number; drums?: boolean }
+interface Args { track: number; name: string; bars?: string; round?: number; drums?: boolean; time?: string }
 
-export const canRead = (ui: UiWire | undefined): ui is UiWire & { dialog: DialogUi } => ui?.dialog !== undefined;
+export { canList as canRead };
 
-export function readPartTool(ui: UiWire & { dialog: DialogUi }, clock: Clock, session: () => Session, exports: Exports, saw: Saw): Tool {
+export function readPartTool(ui: Listing, clock: Clock, session: () => Session, saw: Saw): Tool {
   return {
     name: 'logic_read_part',
     description: "Read the notes on a track, as the text that logic_write_part takes: pitches, lengths, velocities, pedal, bends and swells. So you can see what is there, change some of it, and write it again. "
-      + 'Only what the text can say comes back; the answer names the rest. Logic must be stopped. Its window for exporting MIDI opens for a moment, and nothing in the song changes.',
+      + "Only what the text can say comes back; the answer names the rest. Logic must be stopped. The regions on the track get selected one after the other, and Logic's Event List opens for that long. Nothing in the song changes.",
     effect: 'edits', // it works Logic's windows, so it waits for its turn
-    busy: 'Logic is writing out its notes',
+    busy: "Logic's Event List is being read",
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
-      bars: { type: 'string', pattern: '^[0-9]+( *- *[0-9]+)?$', description: `"9-16", or "9" for one. All bars with notes if left out, up to ${MANY}` },
+      bars: { type: 'string', minLength: 1, description: `"9-16", or "9" for one. All bars with notes if left out, up to ${MANY}` },
       round: {
         type: 'integer', minimum: 0, maximum: 240,
         description: `A note that is so many ticks or less off its cell is shown on it (960 to a quarter). ${JITTER} if left out, which hides only the jitter of a live take. 150 gives a clean score to look at, but the feel is gone if you write that back. 0 shows every tick`,
       },
       drums: { type: 'boolean', description: 'A line for each drum or pitch. If left out, that is so for a track with a kick and a snare or a hat' },
+      // The Event List counts in bars and beats, and doesn't say how long a bar is.
+      time: { type: 'string', description: "The song's time signature, like 3/4. Only needed if the answer asks for it" },
     },
     required: ['track', 'name'],
-    run: async ({ track: number, name, bars, round = JITTER, drums }: Args, cancelled) => {
+    run: async ({ track: number, name, bars, round = JITTER, drums, time: told }: Args, cancelled) => {
       const nothing = (error: unknown): never => { throw new Error(`${(error as Error).message.replace(/\.?( Nothing was \w+)?\.?$/, '')}. Nothing in the song was changed.`); };
-      const { transport: { state }, timeSignature } = session();
-      if (state !== 'stopped') nothing(new Error(state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first'));
+      const running = () => {
+        const { state } = session().transport;
+        return state === 'stopped' ? undefined : state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first';
+      };
+      const now = running();
+      if (now) nothing(new Error(now));
       const asked = bars === undefined ? undefined : rangeOf(bars);
       const front = await ui.front().catch(nothing);
       const why = notNow(front);
@@ -50,79 +55,53 @@ export function readPartTool(ui: UiWire & { dialog: DialogUi }, clock: Clock, se
       saw(front, list, false);
       const meant = await (async () => findTrack({ transport: {}, tracks: list.tracks, allTracksSeen: true }, { number, name }))().catch(nothing);
       const called = `Track ${number} ${quoted(meant.name!, 60)}`;
-      const song = await songAsMidi(ui, clock, exports, cancelled).catch(nothing);
-      const track = trackIn(song, list.tracks, meant);
-      if (typeof track === 'string') return nothing(new Error(`${called}: ${track}`));
-      if (!track.notes.length) return `${called} has no notes.`;
+      const { timeSignature } = session();
+      if (timeSignature && told && told !== timeSignature) nothing(new Error(`The song is in ${timeSignature}, not in ${told}`));
+      const time = timeSignature ?? told ?? nothing(new Error("Logic hasn't told which time signature the song has, and without it the bars can't be read right. Ask again with time, like \"4/4\" or \"3/4\". If you don't know it, ask the person"));
+      const { bar } = await (async () => meter(time))().catch(nothing);
+      const lying = await lyingOn(ui, front, number, time).catch(nothing);
+      if (!lying.length) return `${called} has no notes: nothing lies on it.`;
+      const [begins, ends] = [Math.floor(lying[0]!.from / bar) + 1, Math.ceil(Math.max(...lying.map(({ to }) => to)) / bar)];
+      if (asked && asked.to - asked.from + 1 > MANY) nothing(new Error(`That is ${asked.to - asked.from + 1} bars, and ${MANY} is the most at once`));
+      const wanted = asked ?? { from: begins, to: begins + MANY - 1 };
+      const meantRegions = lying.filter(({ from, to }) => to > (wanted.from - 1) * bar && from < wanted.to * bar);
+      if (!meantRegions.length) return `${called} has no notes in ${barsOf(wanted.from, wanted.to)}. What lies on it is in ${barsOf(begins, ends)}.`;
+      const { track, left: unread, says } = await notesOn({ ui, clock }, front, meantRegions, time, running, cancelled).catch((error: Error) => nothing(new Error(`${called}: ${error.message}`)));
+      const whole = meantRegions.length === lying.length;
+      const beside = [...unread.map(missing), ...says];
+      if (!track.notes.length) return [`${called} has no notes${whole ? '' : ` in ${barsOf(wanted.from, wanted.to)}`}.`, ...beside].join('\n- ');
 
-      const metres = metresOf(song, timeSignature);
-      const [first, last] = [track.notes[0]!, track.notes.at(-1)!].map(({ start }) => barAt(metres, start)) as [number, number];
+      const [first, last] = [track.notes[0]!, track.notes.at(-1)!].map(({ start }) => barAt(start, bar)) as [number, number];
       const from = asked?.from ?? first;
       const to = asked?.to ?? Math.min(last, first + MANY - 1);
-      if (to - from + 1 > MANY) nothing(new Error(`That is ${to - from + 1} bars, and ${MANY} is the most at once`));
-      const { time, start, until } = metreIn(metres, from);
-      if (to >= until) nothing(new Error(`The time signature changes in bar ${until}. Ask for ${barsOf(from, until - 1)} and for the rest one after the other`));
-
-      const heard = heardIn(track, start, { from, bars: to - from + 1, time });
-      if (!heard.notes.length) return `${called} has no notes in ${barsOf(from, to)}. Its notes are in ${barsOf(first, last)}.`;
-      const { text, about, left, moved, cut } = textOf(heard, { lanes: drums, flats: song.flats }, round);
-      const [more] = heard.notes.length === track.notes.length ? [''] : [` of ${track.notes.length}`];
+      const heard = heardIn(track, (from - 1) * bar, { from, bars: to - from + 1, time });
+      if (!heard.notes.length) return [`${called} has no notes in ${barsOf(from, to)}.${whole ? ` Its notes are in ${barsOf(first, last)}.` : ''}`, ...beside].join('\n- ');
+      const { text, about, left, moved, cut } = textOf(heard, { lanes: drums }, round);
+      const more = whole && heard.notes.length < track.notes.length ? ` of ${track.notes.length}` : '';
       const said = [
         heard.from < from ? `A note begins just before bar ${from}, so the text starts with a silent bar ${from - 1} that gives it room.` : '',
         about.length ? `${listed(about)} ${about.length > 1 ? 'come' : 'comes'} close, but not exactly: what is played or drawn by hand is finer than text. Written back, it would be as it stands here.` : '',
-        ...left.map((what) => `Not in the text: ${what}. Written back, that would be missing.`),
+        ...left.map(missing),
+        ...beside,
         moved ? `${moved === 1 ? '1 note is' : `${moved} notes are`} shown on the beat and ${moved === 1 ? 'is' : 'are'} up to ${round} ticks off it. round: 0 shows how much.` : '',
         cut ? `${cut === 1 ? '1 note sounds' : `${cut} notes sound`} into the next one of the same pitch. In the text ${cut === 1 ? 'it ends' : 'they end'} where that begins.` : '',
         track.channels.length > 1 ? `The notes are on ${track.channels.length} MIDI channels, and the text has only one.` : '',
-        song.times.length || timeSignature ? '' : "Logic didn't say which time signature the song has, so the bars are counted in 4/4.",
       ].filter(Boolean);
-      return [`${called}, ${barsOf(from, to)}: ${heard.notes.length}${more} ${track.notes.length === 1 ? 'note' : 'notes'}.${!asked && last > to ? ` There are more up to bar ${last}.` : ''}`, '', text, ...(said.length ? ['', ...said.map((line) => `- ${line}`)] : [])].join('\n');
+      return [`${called}, ${barsOf(from, to)}: ${heard.notes.length}${more} ${(more ? track : heard).notes.length === 1 ? 'note' : 'notes'}.${!asked && (last > to || !whole) ? ` There is more up to bar ${ends}.` : ''}`, '', text, ...(said.length ? ['', ...said.map((line) => `- ${line}`)] : [])].join('\n');
     },
   };
 }
 
 function rangeOf(bars: string): { from: number; to: number } {
-  const [from = 0, to = from] = bars.split('-').map(Number);
-  if (from < 1 || to < from) throw new Error(`Bars ${bars} make no sense; the first bar is 1. Nothing was done.`);
+  const said = /^\s*(?:bars?\s*)?(\d+)(?:\s*(?:-|–|to)\s*(\d+))?\s*$/i.exec(bars);
+  if (!said) throw new Error(`bars: ${quoted(bars, 40)} can't be read. Write it like "9-16", or "9" for one bar. Nothing was done.`);
+  const [from, to] = [Number(said[1]), Number(said[2] ?? said[1])];
+  if (from < 1 || to < from) throw new Error(`Bars ${from}-${to} make no sense; the first bar is 1. Nothing was done.`);
   return { from, to };
 }
 
-/**
- * The file's track for one in Logic's list. That they have the same names and
- * the same order is a [guess]. Of several with one name it is the one at the
- * same place among them, but only if none of them is missing.
- */
-function trackIn({ tracks }: MidiSong, list: Track[], { number, name }: Track): MidiTrack | string {
-  const same = tracks.filter((track) => track.name === name);
-  const alike = list.filter((track) => track.name === name);
-  if (!same.length) return "it isn't among the tracks with notes that Logic wrote out. Perhaps it is an audio track, or it is empty";
-  if (same.length !== alike.length) return `${alike.length} tracks have this name, and Logic wrote out ${same.length} of them, so nobody can tell which notes are whose. The person can give each a name of its own`;
-  return same[alike.findIndex((track) => track.number === number)]!;
-}
-
-interface Metre { bar: number; at: number; time: string }
-
-/** From which bar and tick on each time signature counts. */
-function metresOf({ times }: MidiSong, otherwise = '4/4'): Metre[] {
-  const all: Metre[] = [{ bar: 1, at: 0, time: times[0]?.at === 0 ? times[0].time : otherwise }];
-  for (const { at, time } of times) {
-    const last = all.at(-1)!;
-    if (at > 0 && time !== last.time) all.push({ bar: last.bar + Math.round((at - last.at) / meter(last.time).bar), at, time });
-  }
-  return all;
-}
-
-function barAt(metres: Metre[], tick: number): number {
-  const { bar, at, time } = metres.filter((one) => one.at <= tick).at(-1) ?? metres[0]!;
-  return bar + Math.floor((tick + 60 - at) / meter(time).bar); // a note just before the bar line is the next bar's
-}
-
-/** The time signature of a bar, the tick where the bar begins, and the bar where another one follows. */
-function metreIn(metres: Metre[], bar: number): { time: string; start: number; until: number } {
-  const i = metres.filter((one) => one.bar <= bar).length - 1;
-  const { at, time, bar: since } = metres[i]!;
-  return { time, start: at + (bar - since) * meter(time).bar, until: metres[i + 1]?.bar ?? Infinity };
-}
-
+/** A note just before the bar line is the next bar's. */
+const barAt = (tick: number, bar: number) => Math.floor((tick + 60) / bar) + 1;
+const missing = (what: string) => `Not in the text: ${what}. Written back, that would be missing.`;
 const barsOf = (from: number, to: number) => (from === to ? `bar ${from}` : `bars ${from}-${to}`);
 const listed = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join());

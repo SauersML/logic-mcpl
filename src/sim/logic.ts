@@ -14,9 +14,10 @@
 import type { Track } from '../logic.js';
 import type { Front, MenuBar, MenuItem, Pane, Peak, Wires } from '../wires.js';
 import { SimBounce } from './bounce.js';
-import { SimExport } from './export.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
+import { SimList, listWires } from './list.js';
+import type { SimRegion } from './list.js';
 import { SimSongs } from './songs.js';
 import { plain, squeeze } from './squeeze.js';
 
@@ -43,6 +44,8 @@ export interface Strip {
   notes: SimNote[];
   /** Controllers and bends that were recorded, in the order they came. That they are kept as notes are is a [guess]. */
   controls: { at: number; bytes: number[] }[];
+  /** What lies on it, if that isn't one region with all of its notes. */
+  regions?: SimRegion[];
   /** How loud it gets in which bar, with its fader at 0, besides its notes. The output has its own. */
   sounds: { bar: number; db: number }[];
 }
@@ -98,7 +101,8 @@ export class SimLogic {
   /** Its bounce windows. */
   readonly bounce: SimBounce;
   /** Its window for writing out all notes, and the files from it. */
-  readonly exports: SimExport;
+  /** The regions, and the List Editors that show what is in one. */
+  readonly regions: SimList;
   /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
   readonly songs: SimSongs;
 
@@ -109,7 +113,7 @@ export class SimLogic {
   readonly grey = new Set<string>();
 
   /** Which parts of the window are open. Only one of them at a time [guess]. */
-  readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'Smart Controls': false };
+  readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'List Editors': false, 'Smart Controls': false };
   /** What the editor shows if a track with notes is selected, and whether the tracks show their automation. */
   tab: 'Piano Roll' | 'Score' = 'Piano Roll';
   automation = false;
@@ -166,11 +170,8 @@ export class SimLogic {
       this.place = 0;
       this.show();
     });
-    this.exports = new SimExport(this.clock, () => ({ tracks: this.tracks.filter(({ notes, controls }) => notes.length + controls.length), time: `${this.bar / QUARTER}/4` }), () => {
-      this.front.dialog = this.exports.open ? 'Save MIDI File as:' : null;
-      this.front.typing = this.exports.open; // the cursor stands in the name [guess]
-    });
-    const window = () => (this.songs.open ? this.songs : this.exports.open ? this.exports : this.bounce);
+    this.regions = new SimList(this.clock, () => this.tracks, () => ({ bar: this.bar, division: (QUARTER * 4) / this.division }));
+    const window = () => (this.songs.open ? this.songs : this.bounce);
     this.wires = {
       surface: {
         send: (message) => this.carry(message, 'logic', () => this.fromSurface(message)),
@@ -182,6 +183,7 @@ export class SimLogic {
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
       ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen),
         peaks: async (seen) => this.levels(seen),
+        ...listWires(this.regions, () => this.panes['List Editors'], (seen) => this.mustBeInFront(seen), this.clock),
         panes: async (seen) => {
           this.mustBeInFront(seen);
           return { ...this.panes };
@@ -285,6 +287,7 @@ export class SimLogic {
 
   /** The surface follows to the bank that has the track [measured]. */
   select(target: Strip): void {
+    this.regions.withTrack(target);
     if (target === this.selected) return; // no message for the same track again [measured]
     this.selected = target;
     const index = this.strips.indexOf(target);
@@ -651,7 +654,7 @@ export class SimLogic {
     const does: Record<string, () => void> = {
       'Track > New Software Instrument Track': () => this.addTrack(),
       'File > Bounce > Project or Section…': () => this.bounce.start(),
-      'File > Export > All MIDI Tracks as MIDI File…': () => this.exports.start(),
+      'Edit > Select > Deselect All': () => this.regions.pick([]),
       'File > Close Project': () => this.songs.close(),
       'File > Save': () => this.songs.save(),
       'File > Save As…': () => this.songs.saveAs(),
@@ -662,7 +665,7 @@ export class SimLogic {
 
   /** Opens or closes a part of the window, as a person does with its switch. */
   pane(which: Pane, shown: boolean): void {
-    if (shown) Object.assign(this.panes, { Mixer: false, Editors: false, 'Smart Controls': false });
+    if (shown && which !== 'List Editors') Object.assign(this.panes, { Mixer: false, Editors: false, 'Smart Controls': false }); // those are below the tracks, the lists beside them
     this.panes[which] = shown;
   }
 
@@ -710,6 +713,7 @@ const MENUS: MenuItem[] = [
   { path: ['File', 'Save'], on: true, keys: '⌘S' },
   { path: ['File', 'Save As…'], on: true, keys: '⇧⌘S' },
   { path: ['Edit', 'Undo'], on: false, keys: '⌘Z' },
+  { path: ['Edit', 'Select', 'Deselect All'], on: true, keys: '⇧D' },
 ];
 const label = (one: Strip) => (one.kind === 'stereo-out' ? 'St Out' : squeeze(one.name)); // "St Out" [measured]
 const over = (row: string, from: number, text: string) => row.slice(0, from) + text + row.slice(from + text.length);

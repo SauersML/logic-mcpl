@@ -1,0 +1,172 @@
+/**
+ * The notes of a track out of Logic's Event List. It says everything about
+ * each event, but only for the one region that is selected, so the regions
+ * are selected one after the other. Nothing in the song changes.
+ */
+import { AS_BEFORE, openPane } from './panes.js';
+import type { MidiTrack } from './midiread.js';
+import { meter } from './notes.js';
+import { until } from './songs.js';
+import { notNow, sameProject } from './tools/add-track.js';
+import { quoted } from './view.js';
+import type { Clock, EventList, Front, Region, UiWire } from './wires.js';
+
+/**
+ * Between beats and ticks Logic counts divisions. In a new song these are
+ * sixteenths [manual]. Nothing in the window says whether a person has chosen
+ * others [measured]: that shows only when a number is too high for sixteenths.
+ * Until then a place between two beats would be read wrong.
+ */
+const DIVISION = 240;
+/** Guess. How long Logic takes to show that a region is selected, and then its events, in ms. */
+const SELECTS_MS = 5000;
+const LISTS = [300, 700, 1500, 3000];
+
+export type Listing = UiWire & Required<Pick<UiWire, 'regions' | 'events' | 'tab' | 'choose' | 'panes' | 'pane'>>;
+export const canList = (ui: UiWire | undefined): ui is Listing => !!(ui?.regions && ui.events && ui.tab && ui.choose && ui.panes && ui.pane);
+
+/** A region, and the ticks of the song where it begins and ends. */
+export interface Lying extends Region { from: number; to: number }
+
+export interface Listed {
+  track: MidiTrack;
+  /** Events of kinds that we can't read yet, in words. */
+  left: string[];
+  /** Whatever else nobody should overlook, in sentences. */
+  says: string[];
+}
+
+/** What lies on a track, from the first to the last. */
+export async function lyingOn(ui: Listing, seen: Front, track: number, time: string): Promise<Lying[]> {
+  const found = (await ui.regions(seen, track)).map((one) => ({ ...one, from: tickOf(placeOf(one.start), time), to: tickOf(placeOf(one.end), time) }));
+  return found.sort((a, b) => a.from - b.from);
+}
+
+/** Reads these regions. `busy` tells why Logic must be left alone now. Throws rather than leave out a note. */
+export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home: Front, regions: Lying[], time: string, busy: () => string | undefined, cancelled: AbortSignal): Promise<Listed> {
+  /** What is in front, if we may go on. */
+  const here = async (): Promise<Front> => {
+    if (cancelled.aborted) throw new Error('The client has cancelled');
+    const now = await ui.front();
+    const why = busy() ?? notNow(now) ?? (sameProject(now, home) ? undefined : 'Another project is in front now');
+    if (why) throw new Error(why);
+    return now;
+  };
+  const picked = async () => (await ui.regions(await here())).filter(({ selected }) => selected);
+
+  const select = async (region: Lying): Promise<void> => {
+    const only = (some: Region[]) => some.length === 1 && sameRegion(some[0]!, region);
+    const now = await picked();
+    if (only(now)) return;
+    if (now.length) {
+      await ui.menu(['Edit', 'Select', 'Deselect All'], await here());
+      await until(clock, SELECTS_MS, cancelled, async () => ((await picked()).length ? undefined : true));
+    }
+    await ui.choose(await here(), region);
+    if (!await until(clock, SELECTS_MS, cancelled, async () => (only(await picked()) ? true : undefined))) {
+      throw new Error(`Logic was asked to select the region ${quoted(region.name, 60)} and no other, and it can't be seen that it did`);
+    }
+  };
+
+  const listOf = async (region: Lying, before?: EventList): Promise<EventList> => {
+    let why = '';
+    for (const ms of LISTS) {
+      await new Promise<void>((resolve) => clock.after(ms, resolve));
+      const front = await here();
+      const list = await ui.events(front).catch((error: Error) => error);
+      if (list instanceof Error) why = list.message;
+      else if (list?.hidden.includes('Notes')) throw new Error('Somebody has hidden the notes in Logic\'s Event List. The button "Notes" above the list shows them again');
+      else {
+        why = faultOf(list, region, time, before);
+        if (!why) return list!;
+      }
+    }
+    throw new Error(`The Event List doesn't show the region ${quoted(region.name, 60)} as it should: ${why}`);
+  };
+
+  const { giveBack } = await openPane({ ui, clock }, home, 'List Editors', busy);
+  const read: { region: Lying; list: EventList }[] = [];
+  let failed: Error | undefined;
+  let first: EventList | undefined;
+  try {
+    first = await until(clock, SELECTS_MS, cancelled, async () => (await ui.events(await here())) ?? undefined);
+    if (first && first.list !== 'Event') await ui.tab(await here(), 'Event');
+    for (const region of regions) {
+      await select(region);
+      read.push({ region, list: await listOf(region, read.at(-1)?.list) });
+    }
+  } catch (error) {
+    failed = error as Error;
+  }
+  if (first?.list && first.list !== 'Event') await here().then((front) => ui.tab(front, first!.list)).catch(() => {}); // giveBack() tells if we may not
+  const back = await giveBack();
+  const problem = !back || back.endsWith(AS_BEFORE) ? '' : back;
+  if (failed) throw new Error([failed.message.replace(/\.?$/, '.'), problem].filter(Boolean).join(' '));
+  const listed = gathered(read, time);
+  return { ...listed, says: [...listed.says, problem].filter(Boolean) };
+}
+
+const sameRegion = (one: Region, other: Region) => one.name === other.name && one.track === other.track && one.start === other.start && one.end === other.end;
+
+/** Why this can't be the whole region. `before` is what the list showed last: it may lag behind. */
+function faultOf(list: EventList | null, { name, from, to }: Lying, time: string, before?: EventList): string {
+  if (!list) return "it isn't open any more";
+  if (list.list !== 'Event') return `the list ${quoted(list.list, 30)} is in front of it`;
+  if (list.region !== name) return `it shows ${quoted(list.region, 60)}`;
+  if (list.rows.length !== list.count) return `Logic counts ${list.count} events, and ${list.rows.length} of them can be seen`;
+  if (!list.rows.length) return '';
+  if (before && JSON.stringify(before.rows) === JSON.stringify(list.rows)) return 'it still shows the region before';
+  return list.rows.some(({ at }) => within(tickOf(at, time), from, to)) ? '' : 'none of its events lies within the region';
+}
+
+const within = (tick: number, from: number, to: number) => tick >= from && tick < to;
+
+function gathered(read: { region: Lying; list: EventList }[], time: string): Listed {
+  const track: MidiTrack = { notes: [], messages: [], channels: [] };
+  const others = new Map<string, number>();
+  const hidden = new Set<string>();
+  let beyond = 0;
+  for (const { region: { from, to }, list } of read) {
+    for (const kind of list.hidden) hidden.add(kind);
+    for (const { kind, at, channel = 1, number = 0, value = 0, length } of list.rows) {
+      const start = tickOf(at, time);
+      if (!within(start, from, to)) beyond++; // a border was drawn in over it: it is still there, and silent [manual]
+      else if (kind === 'Note') track.notes.push({ start, length: ticksIn(length!, time), pitch: number, velocity: value });
+      else if (kind === 'Control') track.messages.push({ at: start, bytes: [0xb0, number, value] });
+      else others.set(kind, (others.get(kind) ?? 0) + 1);
+      if (kind === 'Note' && !track.channels.includes(channel)) track.channels.push(channel);
+    }
+  }
+  track.notes.sort((a, b) => a.start - b.start);
+  track.messages.sort((a, b) => a.at - b.at);
+  return {
+    track,
+    left: [...others].map(([kind, count]) => `${count} ${count === 1 ? 'event' : 'events'} of the kind ${quoted(kind, 40)}`),
+    says: [
+      hidden.size ? `Somebody has hidden ${[...hidden].map((kind) => quoted(kind)).join(', ')} in Logic's Event List, so it can't be told whether there are any.` : '',
+      beyond ? `${beyond === 1 ? '1 event lies' : `${beyond} events lie`} beyond the borders of the region, where Logic doesn't play ${beyond === 1 ? 'it' : 'them'}. Not in the text.` : '',
+    ].filter(Boolean),
+  };
+}
+
+/** Bar, beat, division and tick, each from 1, out of "1 bar" or "3 bars 2 beats". What is 1 is left out there [measured]. */
+function placeOf(words: string): number[] {
+  const units = ['bar', 'beat', 'division', 'tick'];
+  const at = [NaN, 1, 1, 1];
+  for (const [, count, unit] of words.matchAll(/(-?\d+) (bar|beat|division|tick)s?\b/g)) at[units.indexOf(unit!)] = Number(count);
+  if (Number.isNaN(at[0])) throw new Error(`Logic says that a region begins or ends at ${quoted(words, 40)}, and I can't read that`);
+  return at;
+}
+
+function tickOf([bar = 1, beat = 1, division = 1, tick = 1]: number[], time: string): number {
+  return ticksIn([bar - 1, beat - 1, division - 1, tick - 1], time);
+}
+
+/** From bars, beats, divisions and ticks, each from 0. A number that is too high shows that Logic counts otherwise than we think. */
+function ticksIn([bars = 0, beats = 0, divisions = 0, ticks = 0]: number[], time: string): number {
+  const whole = meter(time);
+  const beat = whole.bar / whole.beats;
+  if (beats >= whole.beats) throw new Error(`Logic counts ${beats + 1} beats or more in a bar, and as far as I know the song is in ${time}`);
+  if (divisions * DIVISION >= beat || ticks >= DIVISION) throw new Error("Logic's window doesn't count in sixteenths here, as it does in a new song, and nothing in it says in what");
+  return bars * whole.bar + beats * beat + divisions * DIVISION + ticks;
+}
