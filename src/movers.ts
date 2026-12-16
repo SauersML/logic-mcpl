@@ -35,8 +35,8 @@ export interface Mover {
 export interface Knobs {
   /** The knob with this name, and what it shows now, read again each time. `track` is the selected track's name, as a check. `slot` is the plug-in's place from the top, from 1, if the track has two of that name. Rejects if there is no such knob, or more than one. */
   find(track: string, name: string, plugin?: string, slot?: number): Promise<FoundKnob>;
-  /** Turns it until it shows this. If it never does (`done` is false), it stays at the nearest value or goes back. `shows` is missing if Logic didn't answer, and then where the knob is now is unknown. */
-  set(knob: FoundKnob, wish: string, cancelled?: AbortSignal): Promise<{ done: boolean; shows?: string }>;
+  /** Turns it until it shows this. If it never does (`done` is false), it stays at the nearest value or goes back. `nearest`: the wish lies between two of its steps, and it stands at the closer one. `shows` is missing if Logic didn't answer, and then where the knob is now is unknown. */
+  set(knob: FoundKnob, wish: string, cancelled?: AbortSignal): Promise<{ done: boolean; shows?: string; nearest?: boolean }>;
 }
 
 export interface FoundKnob {
@@ -100,16 +100,17 @@ export async function theKnob(knobs: Knobs, track: string, called: string, plugi
     },
     async put({ cancelled }, value, span = 0) {
       const before = last;
-      const { done, shows } = await knobs.set(knob, scale.say(value), cancelled);
+      const { done, shows, nearest } = await knobs.set(knob, scale.say(value), cancelled);
       if (shows === undefined) throw new Error(`Logic didn't answer when the ${what} was turned to ${scale.say(value)}, so where it stands is unknown`);
       const now = read(shows);
       last = shows;
       if (now && done) return { value, within: now.within }; // as exactly as its words can tell
+      if (now && nearest) return now; // it can't come any closer, and the answer says where it stands
       if (now && near(now.value, value, Number.isFinite(value) ? Math.max(Math.abs(value), straight ? span : 0) * CLOSE : 0)) return now;
       if (shows !== before) last = (await knobs.set(knob, before).catch(() => undefined))?.shows ?? before;
       if (cancelled?.aborted) throw new Error('Cancelled');
       throw new Error(shows === before
-        ? `The ${what} was turned to ${scale.say(value)} and didn't move: it still shows ${quoted(shows, 60)}`
+        ? `The ${what} didn't get to ${scale.say(value)}: it shows ${quoted(shows, 60)}, as before`
         : `The ${what} doesn't go to ${scale.say(value)}. The nearest it shows is ${quoted(shows, 60)}`);
     },
   };

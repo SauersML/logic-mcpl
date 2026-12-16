@@ -11,15 +11,21 @@
  * catch us contradicting what we already know.
  */
 
+import { basename } from 'node:path';
 import { GIVEN } from '../instruments.js';
 import type { Track } from '../logic.js';
 import type { Control, DialogUi, Front, MenuBar, MenuItem, Pane, Peak, Wires } from '../wires.js';
 import { laneOf, SimAutomation, type SimKnob } from './automation.js';
 import { SimBounce } from './bounce.js';
-import { SimImport } from './import.js';
+import { SimImport, TEMPO } from './import.js';
+import { readMidi, type HeldMidi } from './midi.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
+import { SimList, listWires } from './list.js';
+import type { SimRegion } from './list.js';
 import { SimSlots } from './slots.js';
+import { onwards, secondsAt, tempoAt } from './tempos.js';
+import type { Tempo } from './tempos.js';
 import { SimSongs } from './songs.js';
 import { plain, squeeze } from './squeeze.js';
 
@@ -54,13 +60,23 @@ export interface Strip {
   knobs?: SimKnob[];
   /** Controllers and bends that were recorded, in the order they came. That they are kept as notes are is a [guess]. */
   controls: { at: number; bytes: number[] }[];
+  /** What lies on it, if that isn't one region with all of its notes. */
+  regions?: SimRegion[];
   /** How loud it gets in which bar, with its fader at 0, besides its notes. The output has its own. */
   sounds: { bar: number; db: number }[];
 }
 
+/** A region with notes. Where it ends is counted in bars of the song. */
+export interface Score { name: string; bar: number; bars: number; on: Strip; held?: HeldMidi; laid?: object[] }
+
 export interface SimOptions {
   /** Tracks from the top. A bare name is a software instrument. */
   tracks?: (string | (Partial<Strip> & { name: string }))[];
+  /**
+   * What Logic calls each new software instrument track. Without it: "Inst 1", "Inst 2" and so on, which tests can tell apart. Logic 13.0.1
+   * calls one "Deluxe Classic", after the setting of the instrument that comes with it [measured]; that the next is called the same is a [guess].
+   */
+  newInstrument?: string;
   tempo?: number;
   /** What the third number of the time display counts in, 16 for sixteenths. A person can change it in the LCD [manual]. */
   division?: number;
@@ -72,6 +88,8 @@ export interface SimOptions {
   /** How long Logic takes to answer, and how much later the second half of the answer comes. [guess] */
   answerMs?: number;
   apartMs?: number;
+  /** False where the helper on the Mac can't bring files in. Then parts are played live. */
+  files?: boolean;
 }
 
 /** What becomes of a message on its way. `late`: so many ms, and whatever comes after it waits too, because a MIDI port keeps the order. */
@@ -92,7 +110,8 @@ export class SimLogic {
   readonly stereoOut = strip({ name: 'Stereo Out', kind: 'stereo-out' });
   readonly master = strip({ name: 'Master', kind: 'master' });
   selected: Strip;
-  tempo: number;
+  /** All tempos of the song. */
+  private tempos: Tempo[] = [];
   private readonly division: number;
   click = false;
   /** In ticks. Bars 1 to 4 are a [guess] at a new song's own setting. */
@@ -109,10 +128,20 @@ export class SimLogic {
 
   /** Its bounce windows. */
   readonly bounce: SimBounce;
+  /** The regions, and the List Editors that show what is in one. */
+  readonly regions: SimList;
   /** Its import window for audio files. */
   readonly imports: SimImport;
   /** The audio that was brought in. */
   readonly audio: { name: string; bar: number; bars: number; on: Strip }[] = [];
+  /** The regions with notes that were brought in, or that a test puts there. */
+  scores: Score[] = [];
+  /** What was cut last. */
+  private cutOut: Score[] = [];
+  /** Regions that stay selected beside the new one after an import. */
+  alsoPicked: Score[] = [];
+  /** Where a MIDI file goes: onto a track that Logic makes for it [measured], or onto the selected one, which nobody has seen. */
+  midiGoes: 'a track of its own' | 'the selected track' = 'a track of its own';
   /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
   readonly songs: SimSongs;
 
@@ -128,7 +157,7 @@ export class SimLogic {
   readonly grey = new Set<string>();
 
   /** Which parts of the window are open. Only one of them at a time [guess]. */
-  readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'Smart Controls': false };
+  readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'List Editors': false, 'Smart Controls': false };
   /** What the editor shows if a track with notes is selected. */
   tab: 'Piano Roll' | 'Score' = 'Piano Roll';
 
@@ -153,9 +182,11 @@ export class SimLogic {
   tempoTrack = false;
   /** The Edit menu says only "Undo", and not what. When Logic does that, nobody knows; it does it often [measured]. */
   vague = false;
+  /** A plug-in's window is in front. Then the Edit menu is short [measured]. */
+  plugInFront = false;
   /** What Undo in the Edit menu would take back. */
   private step?: { name: string; back(): void };
-  /** Menu items that do nothing although they were pressed, by their path. */
+  /** Menu items that do nothing although they were pressed, by their path. With "rename", a new name doesn't come either. */
   readonly deaf = new Set<string>();
   private closed = false;
   private gone = false;
@@ -168,7 +199,10 @@ export class SimLogic {
   private beats = true;
   private message?: { from: number; upper: string; lower: string; forget: () => void };
 
+  private readonly newInstrument?: string;
+
   constructor(options: SimOptions = {}) {
+    this.newInstrument = options.newInstrument;
     this.tracks = (options.tracks ?? []).map((track) => strip(typeof track === 'string' ? { name: track } : track));
     this.selected = this.tracks[0] ?? this.stereoOut;
     this.tempo = options.tempo ?? 120;
@@ -187,16 +221,19 @@ export class SimLogic {
       this.tracks.splice(0, Infinity, ...Array.from({ length: song?.tracks ?? 0 }, (_, i) => strip({ name: `GM Device ${i + 1}`, kind: 'external' })));
       // No track is selected in a song that Logic has just made of a MIDI file [measured]. That it is the output then is a [guess].
       this.selected = (fresh ? undefined : this.tracks[0]) ?? this.stereoOut;
-      if (song) [this.tempo, this.bar] = [song.tempo, song.beats * 4 * QUARTER / song.unit];
-      this.audio.length = 0;
+      if (song) [this.tempos, this.bar] = [song.tempos?.length ? song.tempos : [{ at: 0, bpm: song.tempo }], song.beats * 4 * QUARTER / song.unit];
+      // Each has a region: the one of our own file is "Notes", from bar 1 to 2 [measured]. In a file from elsewhere it is another name [guess].
+      this.audio.splice(0, Infinity, ...song ? this.tracks.map((on) => ({ name: 'Notes', bar: 1, bars: 1, on })) : []);
+      this.scores = [];
       this.place = 0;
       this.show();
     });
+    this.regions = new SimList(this.clock, () => this.tracks, () => ({ bar: this.bar, division: (QUARTER * 4) / this.division }), () => this.audio, () => this.scores);
     this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show());
     this.imports = new SimImport(this.clock, () => {
       const { open } = this.imports;
-      this.front.dialog = open ? { files: 'Open File', question: 'Change Project Sample Rate?', working: 'Importing…' }[open] : null;
-    }, (name) => this.addAudio(name));
+      this.front.dialog = open ? { files: this.imports.title, question: 'Change Project Sample Rate?', tempo: TEMPO.join(' '), working: 'Importing…' }[open] : null;
+    }, (name, midi) => (midi ? this.addScore(midi) : this.addAudio(name)), () => this.scores.length + this.audio.length === 0);
     const simple: DialogUi = {
       controls: () => this.controls(),
       set: async () => { throw new Error('There is nothing in it that can be set. Nothing was changed.'); },
@@ -218,20 +255,19 @@ export class SimLogic {
           this.mustBeInFront(seen);
           return this.tempo;
         },
-        regions: async (seen, number) => {
+        rename: async (seen, { number, name }, to) => {
           this.mustBeInFront(seen);
-          const place = (bar: number) => `${bar} ${bar === 1 ? 'bar' : 'bars'}`;
-          if (number !== undefined && !this.tracks[number - 1]) throw new Error(`the tracks area shows no row for track ${number}`);
-          // What was recorded on a track is one region with the track's name, in whole bars; a note may be a little early or late [guess].
-          const recorded = this.tracks.filter(({ notes }) => notes.length).map((on) => {
-            const [from, to] = [Math.min(...on.notes.map(({ at }) => at)), Math.max(...on.notes.map(({ at, length }) => at + length))].map((at) => at / this.bar) as [number, number];
-            const start = Math.floor(from + 0.1);
-            return { name: on.name, bar: start + 1, bars: Math.max(1, Math.ceil(to - 0.1) - start), on };
+          const track = this.selected, { name: old, unnamed } = track;
+          if (this.tracks.indexOf(track) + 1 !== number || old !== name) throw new Error(`Track ${number} "${name}" isn't the selected one. Nothing was changed.`);
+          this.clock.after(200, () => {
+            if (this.deaf.has('rename')) return;
+            Object.assign(track, { name: to, unnamed: false }); // that a sound leaves such a name alone is a [guess]
+            this.did('Rename Track', () => Object.assign(track, { name: old, unnamed }));
           });
-          return [...this.audio, ...recorded].map(({ name, bar, bars, on }) => ({ name, start: place(bar), end: place(bar + bars), track: this.tracks.indexOf(on) + 1 }))
-            .filter(({ track }) => number === undefined || track === number);
+          return 'pressed';
         },
         peaks: async (seen) => this.levels(seen),
+        ...listWires(this.regions, () => this.panes['List Editors'], (seen) => this.mustBeInFront(seen), this.clock),
         panes: async (seen) => {
           this.mustBeInFront(seen);
           return { ...this.panes };
@@ -264,6 +300,11 @@ export class SimLogic {
           return 'pressed';
         },
         strip: this.slots,
+        offer: async (sound, { name }, song) => {
+          const place = ['logic-mcpl', song, basename(sound, '.aupreset')];
+          this.slots.offer(name, place.join(' > '));
+          return place;
+        },
         open: async (path, seen) => {
           this.mustBeInFront(seen);
           this.clock.after(200, () => this.songs.take(path));
@@ -271,7 +312,7 @@ export class SimLogic {
         },
         dialog: {
           controls: () => dialog().controls(), set: (...change) => dialog().set(...change), press: (...press) => dialog().press(...press),
-          file: (seen, path) => this.imports.file(seen, path),
+          ...(options.files !== false && { file: (seen, path) => this.imports.file(seen, path), midiFile: (seen, path) => this.imports.file(seen, path) }),
         },
         more: { menus: async (seen, only) => this.menus(seen, only) },
       },
@@ -283,6 +324,15 @@ export class SimLogic {
   }
 
   // --- What a person does in Logic's window -------------------------------
+
+  /** The tempo at the playhead. A new one is for the whole song. */
+  get tempo(): number {
+    return tempoAt(this.tempos, this.position);
+  }
+
+  set tempo(bpm: number) {
+    this.tempos = [{ at: 0, bpm }];
+  }
 
   /** The song goes on at another tempo from here, as its tempo track may have it. */
   changeTempo(tempo: number): void {
@@ -301,9 +351,12 @@ export class SimLogic {
   /** Where the playhead is, in ticks from bar 1. */
   get position(): number {
     if (this.running === 'stopped') return this.place;
-    const there = this.place + ((this.clock.now() - this.since) * this.tempo * QUARTER) / 60_000;
+    const { tempos, place } = this, ran = this.clock.now() - this.since;
+    const there = onwards(tempos, place, ran);
     const { on, from, to } = this.cycle;
-    return on && this.place < to && there >= to ? from + ((there - to) % (to - from)) : there;
+    if (!on || place >= to || there < to) return there;
+    const [begin, end] = [secondsAt(tempos, from), secondsAt(tempos, to)];
+    return onwards(tempos, from, ((secondsAt(tempos, place) + ran / 1000 - end) % (end - begin)) * 1000);
   }
 
   get state(): 'stopped' | 'playing' | 'recording' {
@@ -349,6 +402,7 @@ export class SimLogic {
 
   /** The surface follows to the bank that has the track [measured]. */
   select(target: Strip): void {
+    this.regions.withTrack(target);
     if (target === this.selected) return; // no message for the same track again [measured]
     this.selected = target;
     const index = this.strips.indexOf(target);
@@ -565,7 +619,7 @@ export class SimLogic {
       text = bar + two(Math.floor(inBar / QUARTER) + 1) + two(Math.floor((inBar % QUARTER) / step) + 1) + String((inBar % step) + 1).padStart(3, '0');
     } else {
       // Bar 1 at one hour, 25 frames: [guess].
-      const seconds = 3600 + (ticks * 60) / (this.tempo * QUARTER);
+      const seconds = 3600 + secondsAt(this.tempos, ticks);
       const whole = Math.floor(seconds);
       text = String(Math.floor(whole / 3600)).padStart(3) + two(Math.floor(whole / 60) % 60) + two(whole % 60) + String(Math.floor((seconds - whole) * 25)).padStart(3, '0');
     }
@@ -660,20 +714,33 @@ export class SimLogic {
     tick();
   }
 
-  /** A note is as loud as a tone in pretend.ts, and even a short one is seen. The output gets the loudest note; nothing is added up. */
+  /**
+   * A note is as loud as a tone in pretend.ts, fades like one, and even a short
+   * one is seen. What sounds together is added up, so the output is about as
+   * loud as the bounce: one to three dB louder with several notes, because real
+   * waves don't all peak at once. If the output has `sounds` of its own in this bar, those count.
+   */
   private hear(): void {
-    const { position } = this;
-    const now = Math.floor(position / this.bar) + 1;
+    const { position, tempos } = this;
+    const bar = Math.floor(position / this.bar) + 1;
+    const now = secondsAt(tempos, position);
     const soloed = this.tracks.some((track) => track.solo);
-    let loudest = -Infinity;
-    for (const one of [...this.tracks, this.stereoOut]) {
-      if (one.mute || (soloed && !one.solo && this.isTrack(one))) continue;
-      const notes = one.notes.filter(({ at, length }) => at <= position && position < at + Math.max(length, 240));
-      const from = [...one.sounds.filter(({ bar }) => bar === now).map(({ db }) => db), ...notes.map(({ velocity }) => 20 * Math.log10(0.12 * velocity / 127)), ...(one === this.stereoOut ? [loudest] : [])];
-      const db = Math.max(...from) + one.volumeDb;
-      if (this.isTrack(one)) loudest = Math.max(loudest, db);
-      if (db > -Infinity) this.peaks.set(one, Math.max(this.peaks.get(one) ?? -Infinity, db));
+    const times = (db: number) => 10 ** (db / 20);
+    const sum = (all: number[]) => all.reduce((one, other) => one + other, 0);
+    const own = ({ sounds }: Strip) => Math.max(0, ...sounds.filter((sound) => sound.bar === bar).map(({ db }) => times(db))); // each is a peak already
+    const see = (one: Strip, level: number) => {
+      if (level > 0) this.peaks.set(one, Math.max(this.peaks.get(one) ?? -Infinity, 20 * Math.log10(level)));
+    };
+    const sides = [0, 0];
+    for (const track of this.tracks) {
+      if (track.mute || (soloed && !track.solo)) continue;
+      const notes = track.notes.filter(({ at, length }) => at <= position && position < at + Math.max(length, 240));
+      const level = times(track.volumeDb) * sum([own(track), ...notes.map(({ velocity, at }) => (0.12 * velocity / 127) * Math.exp(secondsAt(tempos, at) - now))]);
+      see(track, level);
+      [1 - track.pan / 64, 1 + track.pan / 64].forEach((side, i) => { sides[i]! += level * Math.min(1, side); });
     }
+    const given = own(this.stereoOut);
+    see(this.stereoOut, times(this.stereoOut.volumeDb) * (given || Math.max(...sides)));
   }
 
   private fromKeys(message: Uint8Array): void {
@@ -730,15 +797,18 @@ export class SimLogic {
       'Track > New Software Instrument Track': () => this.addTrack(),
       'Track > New Audio Track': () => this.addTrack('audio'),
       'File > Bounce > Project or Section…': () => this.bounce.start(),
+      'Edit > Select > Deselect All': () => this.regions.pick([]),
       'File > Close Project': () => this.songs.close(),
       'File > Save': () => this.songs.save(),
       'File > Save As…': () => this.songs.saveAs(),
       'Track > Delete Track': () => this.deleteTrack(),
       'Track > Create Track Stack…': () => this.openDialog('Create a Track Stack:', ['Cancel', 'Create'], 'Alert', (button) => button === 'Create' && this.stack()),
       'Edit > Transpose > +1 Semitone': () => this.transpose(),
+      'Edit > Undo …': () => {},
       'Edit > Delete': () => {}, // it acts on regions, and which ones are selected here nobody has said
       'Edit > Select > All': () => {}, // which regions are selected, nobody sees from outside
       'Navigate > Go To > Position…': () => this.openDialog('Go to Position', ['Cancel', 'OK']),
+      'Window > Hide All Plug-in Windows': () => { this.plugInFront = false; }, // that the song's window is in front then is a [guess]
       'Track > Global Tracks > Show Tempo Track': () => { this.tempoTrack = true; },
       'Track > Global Tracks > Hide Tempo Track': () => { this.tempoTrack = false; },
       ...this.step && { [`Edit > Undo ${this.step.name}`]: () => {
@@ -746,7 +816,10 @@ export class SimLogic {
         this.step = undefined;
         this.show();
       } },
-      'File > Import > Audio File…': () => this.imports.start(),
+      'File > Import > Audio File…': () => this.imports.start('audio'),
+      'File > Import > MIDI File…': () => this.imports.start('midi'),
+      'Edit > Cut': () => this.cut(),
+      'Edit > Paste': () => this.paste(),
       'Mix > Create Track Automation > Create 1 Automation Point for Visible Parameter': () => this.automation.point(this.selected, this.place),
     };
     if (!does[name] && !this.deaf.has(name)) throw new Error(`Nobody has said what ${name} does here.`);
@@ -756,7 +829,7 @@ export class SimLogic {
 
   /** Opens or closes a part of the window, as a person does with its switch. */
   pane(which: Pane, shown: boolean): void {
-    if (shown) Object.assign(this.panes, { Mixer: false, Editors: false, 'Smart Controls': false });
+    if (shown && which !== 'List Editors') Object.assign(this.panes, { Mixer: false, Editors: false, 'Smart Controls': false }); // those are below the tracks, the lists beside them
     this.panes[which] = shown;
   }
 
@@ -766,17 +839,22 @@ export class SimLogic {
    */
   private items(): MenuItem[] {
     const track = this.isTrack(this.selected);
-    return [
+    const all: MenuItem[] = [
       { path: ['Logic Pro', 'Quit Logic Pro'], on: true, keys: '⌘Q' },
       { path: ['File', 'Close Project'], on: true },
       { path: ['File', 'Save'], on: true, keys: '⌘S' },
       { path: ['File', 'Save As…'], on: true, keys: '⇧⌘S' },
       { path: ['File', 'Import', 'Audio File…'], on: true },
+      { path: ['File', 'Import', 'MIDI File…'], on: true },
       { path: ['File', 'Bounce', 'Project or Section…'], on: true, keys: '⌘B' },
       { path: ['File', 'Share', 'Mail…'], on: true },
       { path: ['Edit', this.vague ? 'Undo' : this.step ? `Undo ${this.step.name}` : 'Can’t Undo'], on: this.vague || this.step !== undefined, keys: '⌘Z' },
+      { path: ['Edit', 'Cut'], on: true, keys: '⌘X' },
+      { path: ['Edit', 'Paste'], on: true, keys: '⌘V' },
+      { path: ['Edit', 'Undo …'], on: true, keys: '⌃⌥⌘Z' }, // so in Logic 13.0.1 [measured]; what it does, nobody knows
       { path: ['Edit', 'Delete'], on: true, keys: '⌫' },
       { path: ['Edit', 'Select', 'All'], on: true, keys: '⌘A' },
+      { path: ['Edit', 'Select', 'Deselect All'], on: true, keys: '⇧D' },
       { path: ['Edit', 'Transpose', '+1 Semitone'], on: track },
       { path: ['Track', 'New Software Instrument Track'], on: true, keys: '⌥⌘S' },
       { path: ['Track', 'New Audio Track'], on: true },
@@ -787,6 +865,8 @@ export class SimLogic {
       { path: ['Navigate', 'Go To', 'Next Marker'], on: false },
       { path: ['Mix', 'Create Track Automation', 'Create 1 Automation Point for Visible Parameter'], on: true },
     ];
+    if (!this.plugInFront) return all;
+    return [...all.filter(({ path }) => path[0] !== 'Edit' || path.length === 2), { path: ['Window', 'Hide All Plug-in Windows'], on: true, keys: 'V' }];
   }
 
   private did(name: string, back: () => void): void {
@@ -803,7 +883,7 @@ export class SimLogic {
       this.selected = this.tracks[at] ?? this.tracks.at(-1) ?? this.stereoOut;
       this.did('Delete Track', () => { this.tracks.splice(at, 0, track); this.selected = track; });
     };
-    if (track.notes.length) this.openDialog('There are regions on the track. Do you want to delete it?', ['Cancel', 'Delete'], 'Alert', (button) => button === 'Delete' && go());
+    if (track.notes.length || [...this.scores, ...this.audio].some(({ on }) => on === track)) this.openDialog('There are regions on the track. Do you want to delete it?', ['Cancel', 'Delete'], 'Alert', (button) => button === 'Delete' && go());
     else go();
   }
 
@@ -849,9 +929,10 @@ export class SimLogic {
     return [...this.tracks, this.stereoOut].map((one) => ({ name: one.name, db: this.peaks.get(one), clipped: (this.peaks.get(one) ?? 0) > 0 }));
   }
 
-  /** Below the selected track [manual], and then selected. "Audio 3" is the third audio track [measured], "Inst 3" a [guess]. */
+  /** Below the selected track [manual], and then selected. "Audio 3" is the third audio track [measured]; for the others see `newInstrument`. */
   addTrack(kind: 'instrument' | 'audio' = 'instrument'): void {
-    const track = strip({ name: `${kind === 'audio' ? 'Audio' : 'Inst'} ${this.tracks.filter((one) => one.kind === kind).length + 1}`, kind, unnamed: true });
+    const counted = `${kind === 'audio' ? 'Audio' : 'Inst'} ${this.tracks.filter((one) => one.kind === kind).length + 1}`;
+    const track = strip({ name: (kind === 'instrument' ? this.newInstrument : undefined) ?? counted, kind, unnamed: true });
     const above = this.tracks.indexOf(this.selected);
     this.tracks.splice(above < 0 ? this.tracks.length : above + 1, 0, track);
     this.select(track);
@@ -859,7 +940,52 @@ export class SimLogic {
 
   /** At the playhead, on the selected audio track, called like its file [measured]. */
   private addAudio(file: string): void {
+    this.songs.edited = true;
     if (this.selected.kind === 'audio') this.audio.push({ name: file.replace(/\.[^.]*$/, ''), bar: this.place / this.bar + 1, bars: this.imports.bars, on: this.selected });
+  }
+
+  /** Logic makes a track "GM Device 1" without an instrument for it, at the end. The new region is selected, and still the track from before [all measured]. */
+  private addScore(midi: Uint8Array): void {
+    const held = readMidi(midi);
+    let on = this.selected;
+    if (this.midiGoes === 'a track of its own') this.tracks.push(on = strip({ name: 'GM Device 1' })); // a second one is called the same [measured]
+    this.show();
+    this.place = Math.round(this.place / this.bar) * this.bar; // [manual]
+    const score: Score = { name: held.name, bar: this.place / this.bar + 1, bars: Math.floor(held.last / this.bar) + 1, on, held };
+    this.lay(score);
+    this.regions.pickOnly([score, ...this.alsoPicked]);
+  }
+
+  private cut(): void {
+    this.songs.edited = true;
+    this.cutOut = this.scores.filter((one) => this.regions.isPicked(one)); // audio, and what was played live, stays: no test cuts that
+    for (const { on, laid } of this.cutOut) {
+      on.notes = on.notes.filter((one) => !laid?.includes(one));
+      on.controls = on.controls.filter((one) => !laid?.includes(one));
+    }
+    this.scores = this.scores.filter((one) => !this.cutOut.includes(one));
+    this.regions.pick([]);
+  }
+
+  /** One region goes to the selected track, at the playhead. Several go back to their old tracks [both measured]. */
+  private paste(): void {
+    const from = Math.min(...this.cutOut.map(({ bar }) => bar));
+    const alone = this.cutOut.length === 1;
+    const back = this.cutOut.map((one) => ({ ...one, on: alone ? this.selected : one.on, bar: this.place / this.bar + 1 + one.bar - from }));
+    back.forEach((one) => this.lay(one));
+    this.regions.pickOnly(back);
+  }
+
+  /** The track then has the notes, just as if they had been played. */
+  private lay(score: Score): void {
+    const { on, held, bar } = score;
+    const later = <T extends { at: number }>(list: T[] = []) => list.map((one) => ({ ...one, at: one.at + Math.round((bar - 1) * this.bar) }));
+    const [notes, controls] = [later(held?.notes), later(held?.controls.filter(({ bytes }) => bytes[1] !== 110))]; // 110 only holds the place
+    on.notes.push(...notes);
+    on.controls.push(...controls);
+    score.laid = [...notes, ...controls];
+    this.songs.edited = true;
+    this.scores.push(score);
   }
 
   private isTrack(one: Strip): boolean {

@@ -127,6 +127,16 @@ def write_list(place, ours):
     os.replace(fresh, place / LIST)
 
 
+def offer(sound, plug_in, inside, place):
+    """One sound for a plug-in, asked for by our server. Only the plug-in of this folder has a place where we may put any."""
+    if plug_in != place.name:
+        raise Refused(f"Sounds may only be put there for {place.name}, not for {plug_in}")
+    try:
+        return put([sound], inside, place)[0]
+    except OSError as error:
+        raise Refused(f"{Path(sound).name} can't be put into {place} ({error.strerror})")
+
+
 def main(step=""):
     if step == "list":
         print("\n".join(read_list(PLACE)["files"]) or "Nothing of ours is there.")

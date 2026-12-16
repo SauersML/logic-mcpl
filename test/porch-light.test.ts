@@ -10,7 +10,7 @@ import { together } from './together.js';
  * very ones for real Logic, and the agent has nothing else.
  */
 test('Porch Light, from the first call to the last', async () => {
-  const { logic, ask, heard, hangUp } = await together('mcpl', { tracks: ['Deluxe Classic'], tempo: 120 });
+  const { logic, ask, heard, hangUp } = await together('mcpl', { tracks: ['Deluxe Classic'], tempo: 120, files: false }); // played live, the way back
   const add = logic.addTrack.bind(logic);
   logic.addTrack = () => { // Logic names a new track after its sound, so here they all have the same name
     add();

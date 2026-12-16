@@ -1,6 +1,7 @@
 /** logic_plugin against the simulated Logic. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { knobsInWindows, type Turnable } from '../src/plug-in.js';
 import { together } from './together.js';
 
 const LEAD = { track: 1, name: 'Lead' };
@@ -14,8 +15,8 @@ test('what is on a track', async () => {
 
 test('every knob by name, in the words of Logic', async () => {
   const { ask } = await together('mcp', { tracks: TRACKS });
-  const said = ['"RetroSyn" on track 1 "Lead", 7 knobs.', '"Oscillator 1 Shape (knob 1)": 0 %', '"Oscillator 1 Shape (knob 2)": 40 %', 'Filter:', '"Cutoff": 640 Hz', '"Filter Type": LP 24dB Lush',
-    '"Mono": on', '"Width": at 25 % of its range', '"Bend": Logic doesn\'t say (Slider) (greyed out)'].join('\n');
+  const said = ['"RetroSyn" on track 1 "Lead", 9 knobs.', '"Oscillator 1 Shape (knob 1)": 0.000', '"Oscillator 1 Shape (knob 2)": 0.400', 'Global:', '"Output Volume": -6.5 dB', 'Filter:', '"Cutoff": 0.484', '"Filter Type": LP 24dB Lush',
+    '"Mono": on', '"Filter State": Active (of Bypass, Active)', '"Width": at 25 % of its range', '"Bend": Logic doesn\'t say (Slider) (greyed out)'].join('\n');
   assert.equal(await ask('logic_plugin', { ...LEAD, plugin: 'instrument' }), said);
   assert.equal(await ask('logic_plugin', { ...LEAD, plugin: 'retrosyn' }), said);
 });
@@ -28,4 +29,66 @@ test('an effect, by name or by its place', async () => {
   assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Comp', slot: 2 }), /^Slot 2 has "Chroma", not "Comp"\./);
   assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Echo' }), /^It has no "Echo"\. Track 1 "Lead"\. Instrument/);
   assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Chroma' }), /^Logic lists no knob that can be read for "Chroma" in slot 2/);
+});
+
+const SYNTH = { ...LEAD, plugin: 'instrument' };
+const set = (...wishes: [knob: string, to: string][]) => ({ set: wishes.map(([knob, to]) => ({ knob, to })) });
+
+test('knobs are turned until Logic shows what was asked for, and the window is closed again', async () => {
+  const { ask, logic } = await together('mcp', { tracks: TRACKS });
+  assert.equal(await ask('logic_plugin', { ...SYNTH, ...set(['output volume', '-11 dB'], ['Oscillator 1 Shape (knob 2)', '0.75'], ['Filter Type', 'HP 12dB'], ['Mono', 'off'], ['Filter State', 'bypass'], ['Cutoff', '0.484']) }),
+    '"RetroSyn" on track 1 "Lead": "Output Volume" -11.0 dB (was -6.5 dB), "Oscillator 1 Shape (knob 2)" 0.750 (was 0.400), "Filter Type" HP 12dB (was LP 24dB Lush), "Mono" off (was on), "Filter State" Bypass (was Active), "Cutoff" 0.484 already.');
+  const { knobs } = logic.slots.knobsOf.RetroSyn!;
+  assert.deepEqual([knobs[0]!.value, knobs[1]!.value, knobs[2]!.value], [0, 750, 38]);
+  assert.ok(logic.slots.moves.every((to) => typeof to !== 'number' || Number.isInteger(to)), 'Logic counts in whole steps');
+  assert.equal(logic.slots.window, undefined);
+});
+
+test('what is not clear turns nothing, not even the knobs before it', async () => {
+  const { ask, logic } = await together('mcp', { tracks: TRACKS });
+  const wrong = (...wishes: [string, string][]) => ask('logic_plugin', { ...SYNTH, ...set(['Cutoff', '0.1'], ...wishes) });
+  assert.match(await wrong(['Oscillator 1 Shape', '0.5']), /has 2 knobs of that name: "Oscillator 1 Shape \(knob 1\)" \(0\.000\), "Oscillator 1 Shape \(knob 2\)" \(0\.400\)\. Nothing was changed/);
+  assert.match(await wrong(['Volume', '-3 dB']), /has no knob "Volume"\. It has "Output Volume"\. Nothing was changed/);
+  assert.match(await ask('logic_plugin', { ...LEAD, ...set(['Cutoff', '0.1']) }), /Say with `plugin` whose knobs these are\. Nothing was changed/);
+  assert.deepEqual(logic.slots.moves, []);
+  assert.equal(logic.slots.window, undefined);
+});
+
+test('a wish that is not granted says where the knob is, and what was not tried', async () => {
+  const { ask, logic } = await together('mcp', { tracks: TRACKS });
+  assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Output Volume', '-12 dB'], ['Cutoff', '0.1']) }), /"Output Volume" never showed "-12 dB"\. It is at -12\.3 dB, the nearest it has \(was -6\.5 dB\)\. Not tried: "Cutoff"\.$/);
+  assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Cutoff', '7']) }), /"Cutoff" never showed "7"\. It is back at 0\.484\./);
+  assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Mono', 'Square']) }), /This is a switch: "on" or "off", not "Square"\. Nothing was turned/);
+  assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Bend', '1']) }), /Logic doesn't say how far "Bend" goes\. Nothing was turned/);
+  logic.slots.stubborn = 'turn';
+  assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Cutoff', '0.1']) }), /^Unknown: "Cutoff" was being turned, and Logic hasn't said where it is now\. Before, it was at 0\.484\./);
+  assert.equal(logic.slots.window, undefined);
+});
+
+test('find and set, as logic_automate needs them', async () => {
+  const { logic } = await together('mcp', { tracks: TRACKS });
+  logic.slots.knobsOf.Comp = { missing: 0, knobs: [{ name: 'Mix', kind: 'Slider', value: 50, shows: '50', low: 0, high: 100 }] };
+  const ui = logic.wires.ui as Turnable, looks: (string | undefined)[] = [], knobs = knobsInWindows(ui, () => ui.front());
+  const look = ui.strip.knobs.bind(ui.strip);
+  ui.strip.knobs = (seen, slot, how) => { looks.push(`${slot.holds}${how?.only ? ` ${how.only.name}` : ''}`); return look(seen, slot, how); };
+  const cutoff = await knobs.find('Lead', 'cutoff', 'RetroSyn');
+  assert.deepEqual(cutoff, { track: 'Lead', plugin: 'RetroSyn', name: 'Cutoff', shows: '0.484' });
+  assert.deepEqual(await knobs.set(cutoff, '0.9'), { done: true, shows: '0.900' });
+  assert.equal((await knobs.find('Lead', 'Cutoff', 'RetroSyn')).shows, '0.900');
+  assert.deepEqual(looks, ['RetroSyn', 'RetroSyn Cutoff', 'RetroSyn Cutoff'], 'all of them are read only once');
+  await assert.rejects(knobs.find('Lead', 'Mix'), /Several plug-ins have a knob called "Mix": "Comp" in slot 1, "Comp" in slot 3/);
+  await assert.rejects(knobs.find('Lead', 'Mix', 'Comp'), /several of that name: say which with `slot`/);
+  const mix = await knobs.find('Lead', 'Mix', 'Comp', 3);
+  assert.deepEqual([mix.slot, mix.shows], [3, '50']);
+  assert.deepEqual(await knobs.set(mix, '20'), { done: true, shows: '20' });
+  const volume = await knobs.find('Lead', 'Output Volume');
+  assert.deepEqual(await knobs.set(volume, '-37 dB'), { done: false, shows: '-38.0 dB', nearest: true }, 'between two steps');
+  assert.deepEqual(await knobs.set(volume, '-6.5 dB'), { done: true, shows: '-6.5 dB' });
+  assert.deepEqual(await knobs.set(volume, '40 dB'), { done: false, shows: '-6.5 dB' }, 'out of reach');
+  assert.equal((await knobs.find('Lead', 'Oscillator 1 Shape (knob 2)')).shows, '0.400');
+  await assert.rejects(knobs.find('Lead', 'Oscillator 1 Shape'), /several knobs called "Oscillator 1 Shape": "Oscillator 1 Shape \(knob 1\)"/);
+  await assert.rejects(knobs.find('Lead', 'Wobble'), /No knob is called "Wobble" on this track\. logic_plugin lists them/);
+  await assert.rejects(knobs.find('Lead', 'Filter Cutoff'), /No knob is called "Filter Cutoff" on this track\. There is "Cutoff", "Filter Type", "Filter State"$/);
+  await assert.rejects(knobs.find('Bass', 'Cutoff'), /inspector shows "Lead", not "Bass"/);
+  assert.equal(logic.slots.window, undefined);
 });

@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { photograph } from './camera.js';
-import type { Clock, Condition, Control, Front, Loaded, MenuBar, MidiWire, Peak, PlugInKnobs, PlugInSlot, Region, Roll, Strip, StripUi, UiWire, Wires } from '../wires.js';
+import type { Clock, Condition, Control, EventList, Front, Loaded, MenuBar, MidiWire, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Strip, StripUi, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -127,8 +127,9 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       tell({ id: asks, ...order });
     });
   };
-  /** What nobody has tried in the real Logic yet is only for whoever tries it: LOGIC_MCPL_UNTRIED=sound,import. With --pretend everything is there. */
+  /** What nobody has tried in the real Logic yet is only for whoever tries it: LOGIC_MCPL_UNTRIED=sound,notes. With --pretend everything is there. */
   const untried = new Set((process.env.LOGIC_MCPL_UNTRIED ?? '').split(','));
+  const pick = (seen: Control[], path: string) => ask<'pressed' | 'unknown'>({ do: 'pick', seen, path }, 'unknown');
   const ui: UiWire = {
     front: () => ask<Front>({ do: 'front' }),
     menu: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'menu', path, seen }, 'unknown'),
@@ -138,25 +139,41 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     open: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'open', path, seen }, 'unknown'),
     peaks: (seen) => ask<Peak[]>({ do: 'peaks', seen }),
     roll: (seen) => ask<Roll | null>({ do: 'roll', seen }),
+    // logic_read_part.
+    ...(untried.has('read') && {
+      events: (seen: Front) => ask<EventList | null>({ do: 'events', seen }),
+      tab: (seen: Front, name: string) => ask<'pressed' | 'unknown'>({ do: 'tab', seen, name }, 'unknown'),
+      choose: (seen: Front, region: Region) => ask<'pressed' | 'unknown'>({ do: 'choose', seen, region }, 'unknown'),
+    }),
     panes: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['panes']>>>>({ do: 'panes', seen }),
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
     photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
     // slots.py and logic_sound.
-    ...((untried.has('sound') || untried.has('knobs')) && { strip: {
+    ...(['sound', 'knobs', 'turn', 'effects'].some((one) => untried.has(one)) && { strip: {
       look: (seen) => ask<Strip>({ do: 'strip', seen }),
       insert: (seen, slot, item) => ask<'pressed' | 'unknown'>({ do: 'insert', seen, slot, item }, 'unknown'),
       load: (seen, slot, item) => ask<Loaded>({ do: 'load', seen, slot, item }, { took: 'unknown' }),
+      // logic_effect.
+      ...(untried.has('effects') && { add: (seen: Front, slot: { track: string; effects: string[] }, item: string[]) => ask<'pressed' | 'unknown'>({ do: 'add', seen, slot, item }, 'unknown') }),
       // plug_in.py and logic_plugin.
-      ...(untried.has('knobs') && { knobs: (seen: Front, slot: PlugInSlot) => ask<PlugInKnobs>({ do: 'knobs', seen, slot }) }),
+      ...((untried.has('knobs') || untried.has('turn')) && { knobs: (seen: Front, slot: PlugInSlot, how?: PlugInLook) => ask<PlugInKnobs>({ do: 'knobs', seen, slot, ...how }) }),
+      ...(untried.has('turn') && {
+        turn: (seen: Front, track: string, knob: { name: string; row: number }, to: number | string | boolean) => ask<{ knob?: PlugInKnob }>({ do: 'turn', seen, track, knob, to }, {}),
+        shut: (seen: Front, track: string, drawn: boolean) => ask<void>({ do: 'shut', seen, track, drawn }),
+      }),
     } satisfies StripUi }),
     dialog: {
       controls: async () => (await ask<Control[] | null>({ do: 'controls' })) ?? undefined,
       set: (seen, which, to) => ask<'pressed' | 'unknown'>({ do: 'change', seen, which, to }, 'unknown'),
       press: (seen, which) => ask<'pressed' | 'unknown'>({ do: 'push', seen, which }, 'unknown'),
       // It worked by hand with eight stems. Until logic_import_audio itself has been tried in the real Logic, it is only offered with --pretend.
-      ...(untried.has('import') && { file: (seen: Control[], path: string) => ask<'pressed' | 'unknown'>({ do: 'pick', seen, path }, 'unknown') }),
+      ...(untried.has('import') && { file: pick }),
+      // logic_write_part, onto a track that is there. By hand it worked with eight notes [measured].
+      ...(untried.has('notes') && { midiFile: pick }),
     },
+    // presets.py, for logic_open_patina_song.
+    ...(untried.has('patina') && { offer: (sound: string, plugIn: { name: string }, song: string) => ask<string[]>({ do: 'offer', sound, plug_in: plugIn.name, inside: ['logic-mcpl', song] }) }),
     // logic_do.
     ...(untried.has('do') && { more: { menus: (seen: Front, only?: string[]) => ask<MenuBar>({ do: 'menus', seen, only }) } }),
   };

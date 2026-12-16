@@ -34,6 +34,7 @@ test('from no song at all to a saved one: tempo, time signature and markers are 
     `Made "Goes Hard": an empty song at 140 bpm in 4/4, with 3 markers. It is open in Logic and saved as "${PATH}", and that file says the same.`,
     'Logic has put "GM Device 1" into it, with one note that nobody can hear. Track 1 is selected, so new tracks go below it. The person can delete that track once there are others.',
   ].join('\n'));
+  assert.match(await ask('logic_look', { track: 1 }), /^Track 1 "GM Device 1"[^]*regions: "Notes" bar 1\n/, 'that note lies in a region, as in the real Logic');
   const { tempo, beats, unit, markers } = song(PATH)!;
   assert.deepEqual([tempo, beats, unit], [140, 4, 4]);
   assert.deepEqual(markers, [{ at: 0, name: 'Intro' }, { at: 16 * 3840, name: 'Drop' }, { at: 70 * 3840, name: 'End' }]);
@@ -62,7 +63,7 @@ test('the tempo may change at once or little by little, and each step is looked 
   const tempos = song('/Music/Logic/Dawn.logicx')!.tempos!;
   assert.deepEqual([tempos.length, tempos[0], tempos[1]], [21, { at: 0, bpm: 70 }, { at: 480, bpm: 70.44 }]);
   assert.deepEqual(tempos.slice(-4).map(({ at, bpm }) => [at, Math.round(bpm * 100) / 100]), [[8160, 77.56], [8640, 78], [11520, 72], [2999 * 2880, 60]]);
-  assert.match(await ask('logic_session'), /tempo \?/); // no single one is right
+  assert.match(await ask('logic_session'), /^"Dawn"  70 bpm at the playhead  /);
   await hangUp();
 
   for (const [left, why] of [[[{ at: 0, bpm: 70 }], /but only 1 of its 21 tempos are there\. The person/], [undefined, /but its tempo changes can't be read, so nobody knows whether they are there\. The person/]] as const) {
@@ -90,7 +91,7 @@ test('nothing is touched if the wish can\'t be granted, or Logic is busy', async
     assert.match(await ask('logic_new_song', { ...HARD, name: 'New', ...wish }), why);
     assert.deepEqual([songs.files.size, songs.pressed, logic.tracks.length, logic.front.dialog], [2, [], 2, null]);
   };
-  await refused({ name: 'goes hard' }, /^There is a "Goes Hard\.logicx" already in "\/Music\/Logic"\. Take another name\. Nothing was done\.$/);
+  await refused({ name: 'goes hard' }, /^There is a "Goes Hard\.logicx" already in "\/Music\/Logic"\. Take another name, like "goes hard 2"\. Nothing was done\.$/);
   await refused({ name: 'New.logicx' }, /^Leave the ending of the name away, Logic adds it\. Nothing was done\.$/);
   await refused({ name: 'a/b' }, /^"a\/b" can't be the file's name: .*Nothing was done\.$/);
   await refused({ time: '4/5' }, /^"4\/5" is not a time signature\. Write it like 4\/4 or 6\/8\. Nothing was done\.$/);
@@ -227,4 +228,24 @@ test('every tempo and time signature comes out as it went in', () => {
     const { beats, unit, markers: [marker] } = readSong(writeSong(frameOf({ tempo: 120, time, markers: [{ bar: 3, name: 'Bä' }] })));
     assert.deepEqual([`${beats}/${unit}`, marker], [time, { at: 2 * beats * 3840 / unit, name: 'Bä' }]);
   }
+});
+
+test('logic_session has the tempo where the playhead stands, and no other one', async () => {
+  const { logic, ask, hangUp } = await studio('Before');
+  await ask('logic_new_song', { name: 'Quiet Waltz', tempo: 88, time: '3/4', tempoChanges: [{ bar: 9, tempo: 80 }, { bar: 17, tempo: 62 }] });
+  const song = async () => (await ask('logic_session')).split('\n').slice(0, 2).join(' | ').replace(/ +cycle.*/, '');
+  assert.equal(await song(), '"Quiet Waltz"  88 bpm at the playhead  3/4  key ? | ■ Stopped at ?');
+  for (const [bar, bpm] of [[9, 80], [18, 62], [8, 88]]) {
+    await logic.wires.ui!.playhead!(await logic.wires.ui!.front(), bar!);
+    await logic.clock.pass(1000);
+    assert.equal(await song(), `"Quiet Waltz"  ${bpm} bpm at the playhead  3/4  key ? | ■ Stopped at ${bar} 1 1 1`);
+  }
+  // Nobody looks at the window while someone types. They may be typing another tempo.
+  logic.front.typing = true;
+  assert.match(await song(), /^"Quiet Waltz"  tempo \?.*■ Stopped at 8 1 1 1/);
+  logic.front.typing = false;
+  assert.match(await song(), /^"Quiet Waltz"  88 bpm at the playhead/);
+  await ask('logic_transport', { action: 'play' });
+  assert.match(await song(), /^"Quiet Waltz"  tempo \?.*▶ Playing/);
+  await hangUp();
 });

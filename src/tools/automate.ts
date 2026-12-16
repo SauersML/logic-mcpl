@@ -215,13 +215,13 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve 
     }
 
     // Draw it.
-    const nearest = new Set<string>();
+    const stands = new Map<number, number>(); // for each value that was asked for
     for (const mark of marks.flat()) {
       const { at, value } = mark;
       await goTo(at);
       if (drawn === 0 && value !== old(at)) was ??= before.get(at); // most lines begin with what was there
       mark.value = (await move(value)).value; // a knob has only so many places
-      if (say(mark.value) !== say(value)) nearest.add(`${say(mark.value)} for ${say(value)}`);
+      stands.set(value, mark.value);
       const seen = await front(home);
       const now = await ui.tracks(seen);
       const selected = now.tracks.filter((one) => one.selected);
@@ -250,18 +250,20 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve 
     }
     if (wrong.length) throw new Error(`Logic shows ${wrong.slice(0, 6).join('; ')}${wrong.length > 6 ? `; and ${wrong.length - 6} more` : ''}`);
 
+    const nearest = [...stands].filter(([asked, now]) => say(now) !== say(asked)).map(([asked, now]) => `${say(now)} for ${say(asked)}`);
+    const there = line.stretches.map((stretch) => ({ ...stretch, points: stretch.points.map((point) => ({ ...point, value: stands.get(point.value) ?? point.value })) }));
     const [first] = line.stretches;
     const still = [...before.values()].every((seen) => same(seen, before.get(first!.from)!));
     const back = await goBack(begun, goTo, line);
     const said = [
-      `The ${what} of ${title} moves now, as a line on the track: ${line.stretches.map((stretch) => stretchText(scale, stretch, old, line)).join('; ')}.`,
+      `The ${what} of ${title} moves now, as a line on the track: ${there.map((stretch) => stretchText(scale, stretch, old, line)).join('; ')}.`,
       ...line.again?.map((words) => `${words}.`) ?? [],
-      nearest.size ? `It stands at the nearest places it has: ${[...nearest].join(', ')}.` : '',
+      nearest.length ? `It stands at the nearest places it has: ${nearest.join(', ')}.` : '',
       `Logic has shown it so at ${looks} places. ${still ? `Before, it was ${say(old(first!.from))} there` : 'Before, it stood still in each of these stretches'}.`,
       seenTo === undefined ? '' : `We can't see where the song ends, and have looked for older points only up to ${placeText(seenTo, line)}: any that come later are still there.`,
       back,
     ].filter(Boolean).join(' ');
-    return { said, which: { number: which.number, name: which.name }, lines: line.stretches.map((stretch) => spanOf(thing, stretch, line)) };
+    return { said, which: { number: which.number, name: which.name }, lines: there.map((stretch) => spanOf(thing, stretch, line)) };
   } catch (error) {
     tidying = true;
     const said = [`${reasonOf(error)}. ${left}.`, await putBack?.()].filter(Boolean).join(' ');

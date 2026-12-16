@@ -10,14 +10,18 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { disk } from '../bounce.js';
 import type { Disk } from '../bounce.js';
+import { readSettings } from '../mac/settings.js';
 import { meter } from '../notes.js';
 import { readPatina } from '../patina-folder.js';
 import { midiAt } from '../songs.js';
 import type { Shelf } from '../tools/new-song.js';
+import type { Keep } from '../tools/place-part.js';
 import type { Wires } from '../wires.js';
+import { PARTS } from './import.js';
 import { SimLogic } from './logic.js';
 import type { SimNote } from './logic.js';
 import { understudyIn } from './understudy.js';
+import { secondsAt } from './tempos.js';
 
 /** So many ms pass there at once, and then so many here. Not by the real clock: on a busy Mac time there would run ahead of the disk. */
 const [THERE_MS, HERE_MS] = [200, 20];
@@ -34,12 +38,14 @@ const FIRST = '/Music/Logic/Pretended song.logicx';
 export const PRETENDED = 'This Logic is only pretended: nobody\'s song is here, so try whatever you like. Time goes about ten times as fast, and a bounce holds plain tones in place of the instruments. A song that you make is kept only until this program ends. '
   + 'Don\'t tell anybody that something is in their Logic now. ';
 
-/** `folder` gets a folder "Bounces". */
-export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk; about: string }; songs: { folder: string; shelf: Shelf } } {
-  const logic = new SimLogic();
+/** `folder` gets a folder "Bounces". `settings`: which ones an instrument has; those of the Logic on this Mac, as for the tools. */
+export function pretendLogic(folder: string, settings = readSettings): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk; about: string }; songs: { folder: string; shelf: Shelf }; parts: { keep: Keep } } {
+  const logic = new SimLogic({ newInstrument: 'Deluxe Classic' });
+  logic.slots.settings = (instrument) => settings(instrument);
   const first = { tempo: 120, beats: 4, unit: 4, markers: [], tracks: 0 };
   logic.songs.put(FIRST, { song: first });
   logic.songs.show(first, FIRST);
+  logic.imports.folder = '/Music/Logic';
   const { clock, wires, bounce } = logic;
   const bounces = join(folder, 'Bounces');
   mkdirSync(bounces, { recursive: true });
@@ -53,10 +59,10 @@ export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; b
   };
   void run();
 
-  /** Logic's import window stands in the folder with the song's sound files then, as if somebody had been there before. */
+  /** Logic's import window stands in the folder with the song's sound files then, as if somebody had been there before, and offers the one for our parts [guess]. */
   const laid = async (path: string) => {
     const song = await readPatina(path), folder = join(path, 'audio');
-    Object.assign(logic.imports, { folder, bars: song.bars, disk: { [folder]: song.tracks.flatMap((track) => ('audio' in track ? [basename(track.audio)] : [])) } });
+    Object.assign(logic.imports, { folder, offers: [folder, PARTS], bars: song.bars, disk: { ...logic.imports.disk, [folder]: song.tracks.flatMap((track) => ('audio' in track ? [basename(track.audio)] : [])) } });
     return song;
   };
 
@@ -65,6 +71,7 @@ export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; b
   return {
     logic,
     songs: { folder: '/Music/Logic', shelf: Object.assign(logic.songs, { midi: midiAt, patina: laid }) },
+    parts: { keep: logic.imports.keep }, // nothing of this goes to the person's disk
     wires: {
       ...wires,
       ui: {
@@ -111,10 +118,7 @@ function timesOf({ songs, front, tempo }: SimLogic): { bar: number; placeOf(tick
   const tempos = song?.tempos?.length ? song.tempos : [{ at: 0, bpm: tempo }];
   return {
     bar: song ? meter(`${song.beats}/${song.unit}`).bar : 4 * 960,
-    placeOf: (tick) => tempos.reduce((sum, { at, bpm }, i) => {
-      const until = Math.min(tick, tempos[i + 1]?.at ?? Infinity);
-      return sum + Math.max(0, until - at) * (60 / bpm / 960) * RATE;
-    }, 0),
+    placeOf: (tick) => secondsAt(tempos, tick) * RATE,
   };
 }
 

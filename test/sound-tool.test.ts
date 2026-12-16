@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { instrumentCalled, INSTRUMENTS, parts, pathOf, saysSo, settingCalled, soundCalled } from '../src/instruments.js';
 import { readSettings, settingsAsSounds } from '../src/mac/settings.js';
+import { pretendLogic } from '../src/sim/pretend.js';
 import { together } from './together.js';
 
 const PLUCKED = '08 Plucked Instruments';
@@ -189,6 +190,25 @@ test('it says so if nobody can tell what came of it', async () => {
   await hangUp();
 });
 
+test('the pretended Logic has every instrument, and every setting that logic_find names', async () => {
+  const { app, own } = shelf(), read = (instrument: Parameters<typeof readSettings>[0]) => readSettings(instrument, app, own, []);
+  put(join(app, 'Contents/Resources/Plug-In Settings/Drum Synth/Kicks/Hard Kick.pst'));
+  const pretended = pretendLogic(mkdtempSync(join(tmpdir(), 'logic-mcpl-pretend-')), read);
+  assert.deepEqual(pretended.logic.slots.settings(instrumentCalled('Drum Synth')), [{ name: 'Hard Kick', place: ['Kicks'] }]);
+  await pretended.wires.close();
+
+  const { logic, ask, hangUp } = await together('mcp', { tracks: ['Inst 1'] }, undefined, (logic) => { logic.slots.settings = read; }, { settings: read, sounds: () => settingsAsSounds(app, own), texts: () => ({ commands: [] }) });
+  const [line] = /^1\. .*$/m.exec(await ask('logic_find', { among: 'sounds', for: 'hard kick' }))!, track = { track: 1, name: 'Inst 1' };
+  assert.equal(line, '1. Drum Synth > Kicks > Hard Kick');
+  assert.match(await ask('logic_sound', { ...track, sound: line, replaces: 'E-Piano' }), /^Track 1 "Inst 1" has "Drum Synth" now, in place of "E-Piano"\. Its setting is "Hard Kick" \(Kicks\)\./);
+  for (const { name } of INSTRUMENTS.filter(({ name }) => name !== 'Drum Synth')) assert.ok((await ask('logic_sound', { ...track, sound: name })).startsWith(`Track 1 "Inst 1" has "${name}"`), name);
+
+  logic.slots.settings = () => []; // the disk has it, and the menu doesn't
+  assert.match(await ask('logic_sound', { ...track, sound: line }), /^Only in part: Track 1 "Inst 1" has "Drum Synth" now, in place of "Test Oscillator"\. The setting was not loaded: The settings menu offers no 'Kicks > Hard Kick'\.$/);
+  assert.match(await ask('logic_sound', { ...track, sound: line }), /^Track 1 "Inst 1" has "Drum Synth" already\. The setting was not loaded:/, 'this time nothing has changed');
+  await hangUp();
+});
+
 test('logic_find names settings that need no download, and how to put one on a track', async () => {
   const { app, own } = shelf();
   const { ask, hangUp } = await together('mcp', { tracks: ['Nylon'] }, undefined, undefined, { settings, sounds: () => settingsAsSounds(app, own), texts: () => ({ commands: [] }) });
@@ -198,9 +218,16 @@ test('logic_find names settings that need no download, and how to put one on a t
   assert.match(answer, /\nTo put one on a track, give its line to logic_sound as "sound"\.\n/);
   assert.match(await ask('logic_sound', { track: 1, name: 'Nylon', sound: line, replaces: 'E-Piano' }), /Its setting is "Nylon Fingered Guitar"/, 'the line works as it stands');
   assert.match(await ask('logic_find', { among: 'sounds', for: 'upright bass' }), /they need a download first/);
+  put(join(own, 'Sculpture/logic-mcpl/Waltz Cello.pst'));
+  const made = await together('mcp', { tracks: ['Nylon'] }, undefined, undefined, { settings, sounds: () => settingsAsSounds(app, own), texts: () => ({ commands: [] }) });
+  const cellos = await made.ask('logic_find', { among: 'sounds', for: 'solo cello' });
+  assert.match(cellos, /\n1\. Sculpture > 09 Bowed Instruments > Solo Cello\n2\. Sculpture > logic-mcpl > Waltz Cello\n   Not from Apple: an agent has made it on this Mac, and you can use it\. Not known as "solo"\.\n/);
+  assert.match(cellos, /The words are Logic's own, except for what an agent has made\./);
+  assert.doesNotMatch(cellos, /Secret/);
+  await made.hangUp();
   const patch = { name: 'Nylon Dream', place: ['Synthesizer', 'Pad'], words: [], plugIns: [], stack: false, here: true };
   const other = await together('mcp', { tracks: ['Nylon'] }, undefined, undefined, { settings, sounds: () => [patch], texts: () => ({ commands: [] }) });
-  assert.match(await other.ask('logic_find', { among: 'sounds', for: 'nylon dream' }), /Nothing fits[^]*these are patches from Logic's Library, and no tool here can choose one yet: Synthesizer > Pad > Nylon Dream\./);
+  assert.match(await other.ask('logic_find', { among: 'sounds', for: 'nylon dream' }), /\nWhat fits "nylon dream" best can't be chosen from here:\n- They are patches from Logic's Library, and no tool here can choose one yet: Synthesizer > Pad > Nylon Dream\.\nNothing that is ready fits\. Try/);
   await other.hangUp();
   await hangUp();
 });
