@@ -1,10 +1,11 @@
-import { GIVEN, instrumentCalled, isLogics, isThere, letters, pathOf, saysSo, soundCalled } from '../instruments.js';
+import { GIVEN, instrumentCalled, isLogics, isThere, letters, pathOf, saysSo, soundCalled, whatThere } from '../instruments.js';
 import type { Instrument, Setting } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import type { OurTracks } from '../ours.js';
 import type { LookAt } from '../picture.js';
+import { canReadKnobs } from '../plug-in.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, Strip, StripUi, UiWire } from '../wires.js';
@@ -137,7 +138,7 @@ export function soundTool(
     run: async (asked: Asked, cancelled) => {
       const meant = soundCalled(asked.sound, settings);
       if (typeof meant === 'string') throw new Error(`${meant} Nothing was done.`);
-      if (isThere(meant)) return `${meant.there} Nothing was done.`;
+      if (isThere(meant)) return `${whatThere(meant, canReadKnobs(ui))} Nothing was done.`;
       const { instrument: wanted, path, nearest } = meant;
       if (session().transport.state !== 'stopped') throw new Error('A new instrument could interrupt what is playing. Stop first. Nothing was done.');
       const which = { number: asked.track, name: asked.name, cancelled };

@@ -1,9 +1,9 @@
-import { isThere, letters, pathOf, saysSo } from '../instruments.js';
+import { isThere, letters, pathOf, saysSo, whatThere } from '../instruments.js';
 import type { Chosen, Instrument, Setting } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
-import { canTurnKnobs, says, withPlugIn } from '../plug-in.js';
+import { canReadKnobs, canTurnKnobs, says, withPlugIn } from '../plug-in.js';
 import type { Tool } from '../server.js';
 import { decibels, quoted } from '../view.js';
 import type { Clock, Front, Send, SendSlot, SendsUi, UiWire } from '../wires.js';
@@ -106,7 +106,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
       const no = (why: string): never => { throw new Error(`${why.replace(/\.?$/, '.')} Nothing was sent.`); };
       const orBus = 'Or name the bus of a room that is there, "Bus 1".';
       if (typeof meant === 'string') return no(`${meant} ${orBus}`);
-      if (meant && isThere(meant)) return `${meant.there} ${orBus} Nothing was sent.`;
+      if (meant && isThere(meant)) return `${whatThere(meant, canReadKnobs(ui))} ${orBus} Nothing was sent.`;
       if (meant && tooLoud(meant.instrument)) no(tooLoud(meant.instrument)!);
       if (another && !meant) no('For a new room, `to` has to be an effect');
       const twice = tracks.find(({ track }, i) => tracks.findIndex((one) => one.track === track) < i);
