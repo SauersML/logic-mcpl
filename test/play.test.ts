@@ -4,24 +4,17 @@ import { parsePart } from '../src/notes.js';
 import { playPart, type OnTime } from '../src/play.js';
 import { SimLogic, type SimOptions } from '../src/sim/logic.js';
 
-/** The time display, read as the manual describes it: digits from the right, a point is a bit in the digit before it. */
+/** The time display, read as the manual describes it, after every single digit: also places that never were. */
 function display(logic: SimLogic): OnTime {
   const digits = Array<number>(10).fill(0);
   const listeners = new Set<Parameters<OnTime>[0]>();
-  let waiting = false;
   logic.wires.surface.onMessage(([status = 0, a = 0, b = 0]) => {
     if (status !== 0xb0 || a < 0x40 || a > 0x49) return;
     digits[a - 0x40] = b & 0x3f;
-    if (waiting) return;
-    waiting = true;
-    const at = logic.clock.now();
-    logic.clock.after(1, () => {
-      waiting = false;
-      const text = digits.map((digit) => String.fromCharCode(digit)).reverse().join('');
-      const [bar, beat, sixteenth, tick] = [text.slice(0, 3), text.slice(3, 5), text.slice(5, 7), text.slice(7)].map(Number) as [number, number, number, number];
-      if (Number.isNaN(bar + beat + sixteenth + tick)) return; // a dialog's kind, not a time
-      for (const listener of listeners) listener({ bar, beat, sixteenth, tick }, at);
-    });
+    const text = digits.map((digit) => String.fromCharCode(digit)).reverse().join('');
+    const [bar, beat, sixteenth, tick] = [text.slice(0, 3), text.slice(3, 5), text.slice(5, 7), text.slice(7)].map(Number) as [number, number, number, number];
+    if (Number.isNaN(bar + beat + sixteenth + tick)) return; // a dialog's kind, not a time
+    for (const listener of listeners) listener({ bar, beat, sixteenth, tick }, logic.clock.now());
   });
   return (listener) => (listeners.add(listener), () => void listeners.delete(listener));
 }
@@ -80,6 +73,21 @@ test('it lets go of everything when something happens', async () => {
 
   const dialog = await record(chord, {}, (logic) => logic.clock.after(3000, () => logic.openDialog('The disk is full')));
   assert.match(String(dialog.result), /time display has stopped moving/);
+});
+
+test('a display that makes no sense is given up on', async () => {
+  const logic = new SimLogic({ tracks: ['Ours'] });
+  let calls = 0;
+  const nonsense: OnTime = (listener) => {
+    const again = () => {
+      listener({ bar: 1, beat: 1 + (calls++ % 3), sixteenth: 1, tick: 1 }, logic.clock.now());
+      logic.clock.after(50, again);
+    };
+    again();
+    return () => {};
+  };
+  const played = playPart(parsePart('1 | C3 |'), logic.wires, nonsense, new AbortController().signal);
+  assert.match(String(await logic.clock.finish(played.catch((error: Error) => error))), /can't be followed|jumped/);
 });
 
 test('without a count-in, a part in bar 1 is refused before its first note', async () => {

@@ -18,7 +18,11 @@ export interface Shown {
   tick: number;
 }
 
-/** Calls back once for each change of the time display, with when it came. Returns how to stop that. */
+/**
+ * Calls back whenever the time display moves, with when that message came.
+ * Returns how to stop it. Logic sends digit by digit, so on the way to a new
+ * place there may be some that never were.
+ */
 export type OnTime = (listener: (shown: Shown, at: number) => void) => () => void;
 
 export interface Played {
@@ -27,6 +31,9 @@ export interface Played {
   /** How late the latest message left, in ms: this computer may have been busy. */
   latestMs: number;
 }
+
+/** A run of digits is over when none has come for this long, in ms. A guess; the simulator sends them all at once. */
+const BURST = 5;
 
 /** Tells when Logic will be at a tick, from where it was during the last few seconds. */
 class Follower {
@@ -86,12 +93,18 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
 
   const follower = new Follower();
   const held = new Set<number>();
-  let heardAt = clock.now();
+  const began = clock.now();
+  let heardAt = began;
   let jumped: Shown | undefined;
-  const deaf = onTime((shown, at) => {
-    heardAt = at;
+  let forget = () => {};
+  const read = (shown: Shown, at: number) => {
     const ticks = (shown.bar - 1) * bar + (shown.beat - 1) * beat + (shown.sixteenth - 1) * SIXTEENTH + shown.tick - 1;
     if (shown.beat > beats || !follower.saw(ticks, at)) jumped ??= shown;
+  };
+  const deaf = onTime((shown, at) => {
+    heardAt = at;
+    forget(); // the one before was only on the way here
+    forget = clock.after(BURST, () => read(shown, at));
   });
 
   /** Waits until Logic is at `ticks`, and returns how late we are. */
@@ -101,7 +114,9 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
       if (jumped) throw new Error(`Logic's time jumped to bar ${jumped.bar}, beat ${jumped.beat}: the playhead was moved, cycle is on, or the song isn't in ${part.time}`);
       // Nobody has measured yet how often the display moves, so this is generous.
       if (clock.now() - heardAt > 1500) throw new Error("Logic's time display has stopped moving");
-      const left = (follower.when(ticks) ?? Infinity) - clock.now();
+      const when = follower.when(ticks);
+      if (when === undefined && clock.now() - began > 3000) throw new Error("Logic's time display can't be followed");
+      const left = (when ?? Infinity) - clock.now();
       if (left <= 0) return -left;
       // In short steps, because the line gets better on the way and something may happen.
       await new Promise<void>((resolve) => clock.after(left > 40 ? Math.min(left - 20, 50) : left, resolve));
@@ -122,6 +137,7 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
     return { bpm: Math.round(follower.bpm * 10) / 10, latestMs };
   } finally {
     deaf();
+    forget();
     for (const pitch of held) keys.send(Uint8Array.of(0x80, pitch, 0));
   }
 }
