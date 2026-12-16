@@ -17,6 +17,8 @@ export interface Known {
   /** The instrument in its slot, and which of its settings. */
   sound?: { instrument: string; setting?: string };
   effects?: string[];
+  /** Those on this track. Logic doesn't tell them while it shows automation, so who has read them before that passes them on. */
+  regions?: Region[];
   /** `seen` says how far one could see, if not all of them may be there. */
   notes?: { from: number; to: number; count: number; low: string; high: string; seen?: string }[];
   /** `from` and `to` are bars, `low` and `high` have their units: "-20.0 dB". */
@@ -32,7 +34,7 @@ export type LookAt = (track: { number: number; name?: string }, known?: Known) =
 export function eyesOn(ui: UiWire | undefined, session: () => Session): LookAt {
   return async ({ number, name }, known = {}) => {
     const track = session().tracks.find((one) => one.number === number && (name === undefined || one.name === name)) ?? { number, name };
-    const regions = await regionsOn(ui, number);
+    const regions = known.regions ?? await regionsOn(ui, number);
     const notes = known.notes ?? await notesOn(ui, track, regions);
     return typeof notes === 'string' ? pictureOf(track, known, regions, notes) : pictureOf(track, { ...known, ...(notes && { notes }) }, regions);
   };

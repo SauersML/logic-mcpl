@@ -62,3 +62,32 @@ export async function openPane({ ui, clock }: { ui: UiWire; clock: Clock }, home
     },
   };
 }
+
+/** Whether automation is shown in the tracks area. Undefined if nobody can tell. `front` rejects if Logic must be left alone. */
+async function lanesShown(ui: UiWire, front: () => Promise<Front>): Promise<boolean | undefined> {
+  const seen = await front();
+  return (await ui.views?.(seen).catch(() => undefined))?.Automation;
+}
+
+/**
+ * Shows or hides automation, and says whether it had to. While it is shown,
+ * Logic doesn't say which regions there are [measured in 13.0.1], so whoever
+ * needs them hides it first. If it can't be told how it is now, nothing is pressed.
+ */
+export async function turnLanes({ ui, clock }: { ui: UiWire; clock: Clock }, front: () => Promise<Front>, shown: boolean): Promise<boolean> {
+  if (!ui.pane || await lanesShown(ui, front) !== !shown) return false;
+  await ui.pane(await front(), 'Automation', shown);
+  if (await until(clock, MOVES_MS, undefined, async () => (await lanesShown(ui, front) === shown ? true : undefined))) return true;
+  throw new Error(`Unknown: Logic was asked once to ${shown ? 'show' : 'hide'} its automation, and it can't be seen that it did`);
+}
+
+/** Hides automation for one short look, and shows it again: the person is to see it. */
+export async function withoutLanes<T>(wires: { ui: UiWire; clock: Clock }, front: () => Promise<Front>, look: () => Promise<T>): Promise<T> {
+  const were = await lanesShown(wires.ui, front);
+  if (were) await turnLanes(wires, front, false).catch(() => {}); // then the look says what is in its way
+  try {
+    return await look();
+  } finally {
+    if (were) await turnLanes(wires, front, true).catch(() => {});
+  }
+}

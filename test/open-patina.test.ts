@@ -57,6 +57,7 @@ test('a Patina song becomes a song in Logic, and the answer says what is on each
   const said = await open();
   assert.deepEqual(await song(), WHOLE);
   assert.equal(logic.songs.edited, false);
+  assert.equal(logic.automation.shown, true, 'the person sees the lines');
   const saved = logic.songs.files.get(HOME)!.song!;
   assert.deepEqual([saved.beats, saved.unit, saved.markers.map(({ name }) => name), saved.tempos!.length], [7, 4, ['ROOM', 'SMALL'], 3]);
   // What the wheel and the pedal do goes along with the notes.
@@ -153,6 +154,37 @@ const refuses = (nth: number) => ({ wires }: SimLogic) => {
 };
 /** The call that an answer offers for a line, as an agent would make it. */
 const offered = (said: string): object => JSON.parse(/logic_automate (\{.*?\})(?:\.|\n)/.exec(said)![1]!) as object;
+
+test('wherever it stops, the lines are to be seen again, or the answer says how', async () => {
+  for (const comesBack of [true, false]) {
+    // The pad has its line then, and for the next track the lines had to go away.
+    const { logic, understudy, open, hangUp } = await visit(undefined, ({ wires }) => {
+      const ui = wires.ui!, { pane } = ui;
+      ui.pane = async (seen, which, shown) => (shown && !comesBack ? 'unknown' : pane!(seen, which, shown));
+    });
+    const { notes } = understudy;
+    understudy.notes = async (seen, file, part) => (part === 'sub' ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : notes(seen, file, part));
+    const said = await open();
+    assert.match(said, /^Only in part: .*Finished and saved: "pad"\. It stopped at "sub"/s);
+    assert.equal(logic.automation.shown, comesBack);
+    assert.equal(/Automation is hidden now; logic_show shows it\.$/.test(said), !comesBack, said);
+    understudy.notes = notes;
+    const whole = await open();
+    assert.match(whole, comesBack ? /it is saved\. Nobody has listened to it\.\n/ : /it is saved\. Nobody has listened to it\. Automation is hidden now; logic_show shows it\.\n/);
+    logic.automation.shown = false; // by the person
+    await open();
+    assert.equal(logic.automation.shown, false, 'no line is new, so nobody shows them again');
+    await hangUp();
+  }
+});
+
+test('if nobody can tell whether automation is shown, nothing is pressed, and Logic says what is in the way', async () => {
+  const pressed: string[] = [];
+  const { open, hangUp } = await visit(undefined, ({ wires }) => Object.assign(wires.ui!, { views: async () => ({}), pane: async (_: unknown, which: string) => { pressed.push(which); return 'pressed'; } }));
+  assert.match(await open(), /Finished and saved: "pad"\. It stopped at "sub": Logic doesn't say which regions there are while it shows automation in the tracks area; hide that first\. /);
+  assert.deepEqual(pressed, []);
+  await hangUp();
+});
 
 test("a knob's line that was not begun costs only the line, and the answer has all that logic_automate needs", async () => {
   const { ask, open, song, hangUp } = await visit(undefined, refuses(1));
