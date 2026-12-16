@@ -212,6 +212,9 @@ class Front:
         with self.hands.asking():
             for pid in self.hands.logics():
                 self.hands.hide(self.hands.app(pid))  # an error says nothing: what counts is whether its windows are on the screen
+        with self.lock:  # the list from before is over: a window that is there now has only just come, and isn't asked for at once
+            self.listed, self.shown = -inf, ()
+            self.shows.clear()
 
     def keep_hidden(self):
         """The thread for that."""

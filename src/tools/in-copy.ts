@@ -78,7 +78,10 @@ export function inCopy<Args extends object>(tool: Tool, copies: Copies, plan: Pl
       if (song === undefined) return tool.run(args, cancelled);
       const path = songPath(folder, song), called = quoted(basename(path, '.logicx'), 100);
       const all = await planAll(copies, path, [{ plan, args }]).catch(nothing);
-      if (await inLogic(path, called, ui)) throw refused(`${called} is open in Logic, which would write over the change when it saves. logic_together closes it, changes it and opens it again`);
+      if (await inLogic(path, called, ui)) {
+        await files.rehearse(path, all.changes, all.file).catch(nothing); // for a song that isn't a copy, or a change that can't be done, closing it would be no help
+        throw refused(`${called} is open in Logic, which would write over the change when it saves. logic_together closes it, changes it and opens it again`);
+      }
       const { changed } = await files.change(path, all.changes, all.file).catch(nothing);
       return `In ${called}: ${all.says(changed)[0]} Nothing else in its file is different.`;
     },

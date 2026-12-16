@@ -87,7 +87,7 @@ test('without push the news waits for the next look, once', async () => {
 test('what came as an event is not told twice, and what was held back is told on looking', async () => {
   const { logic, ask, heard } = await together('mcpl');
   await ask('logic_session');
-  assert.match(await ask('logic_events', { level: 'quiet' }), /^Listening: quiet\. You get an event when a take ends, and when Logic can't be reached any more\.$/);
+  assert.match(await ask('logic_notify', { level: 'quiet' }), /^Listening: quiet\. You get an event when a take ends, and when Logic can't be reached any more\.$/);
   logic.record();
   await logic.clock.pass(5000);
   logic.stop();
@@ -96,7 +96,7 @@ test('what came as an event is not told twice, and what was held back is told on
   const seen = await ask('logic_session');
   assert.match(seen, /Since you last looked:\n- \d s ago: Recording started, probably on 1 "Drums"\.$/);
 
-  assert.match(await ask('logic_events', { level: 'busy' }), /^Listening: busy/);
+  assert.match(await ask('logic_notify', { level: 'busy' }), /^Listening: busy/);
   logic.play();
   await logic.clock.pass(3000);
   logic.stop();
@@ -186,7 +186,7 @@ test('without push the same tools work, and nothing is sent', async () => {
   await logic.clock.pass(1000);
   assert.deepEqual(heard(), []);
   assert.match(await ask('logic_session'), /■ Stopped/);
-  assert.match(await ask('logic_events'), /^Set to companion, but your client takes no events/);
+  assert.match(await ask('logic_notify'), /^Set to companion, but your client takes no events/);
 });
 
 test('whoever was told "Playing." also hears that it ended, however soon', async () => {
