@@ -1,6 +1,5 @@
 """What helper.py works out by itself. mac.test.ts runs this; it needs no Mac."""
 import contextlib, ctypes, io, os, re, struct, subprocess, sys, tempfile, threading, unittest
-from unittest import mock
 
 sys.dont_write_bytecode = True
 from cardboard import CardboardMac, area, control_bar, event_list, header, helper, menu, rail, region, roll, song, strip
@@ -159,6 +158,8 @@ class Orders(unittest.TestCase):
         more = {"seen": {}, "path": ["File", "New"], "slot": {"track": "Bass", "holds": None, "effects": []}, "item": ["ES2"], "track": "Bass", "from": "Marker 3", "knob": {"name": "Cutoff", "row": 1}, "to": 1,
                 "drawn": True, "which": 0, "name": "Mixer", "shown": True, "parameter": "Volume", "place": [5, 1, 1, 1], "bus": "Bus 1", "db": -6}
         for do, lost in self.sent().items():
+            if do == "back":  # it doesn't ask the windows, see front_test.py
+                continue
             with self.subTest(do), contextlib.redirect_stderr(io.StringIO()) as printed:
                 said = helper.answer(Broken(), {"do": do, **more, **({"path": "/Users/x/1 Drums.wav"} if do in ("pick", "open", "path") else {})}, None)
                 self.assertEqual(said, {"result": self.LOST[lost]} if lost else {"error": "the helper program made a mistake"})
@@ -181,74 +182,6 @@ class GivenBack(unittest.TestCase):
             self.assertTrue(mac.get(mac.get(mac.app(77), "AXMenuBar"), "AXChildren"))
 
 
-class InTheBackground(unittest.TestCase):
-    """Whatever an order does, the program that a person works in stays in front."""
-    def setUp(self):
-        self.mac, self.time = CardboardMac(), 0.0
-        self.windows = Windows(self.mac, lambda: False, self.pass_time, lambda: self.time)
-        self.mac.logic["AXFrontmost"], self.mac.other["AXFrontmost"] = False, True
-
-    def pass_time(self, seconds):
-        self.time += seconds
-
-    def comes(self):
-        """Logic comes to the front, and not because of us."""
-        self.mac.logic["AXFrontmost"], self.mac.other["AXFrontmost"] = True, False
-
-    def ask(self, do, **more):
-        return helper.answer(self.windows, {"do": do, "seen": HOME, **more}, None)
-
-    def test_after_each_order_the_front_program_is_the_one_from_before(self):
-        does = lambda *_: self.comes() or {"result": None}
-        for do in {*helper.PRESSES, *Orders.HARMLESS} - {*helper.NOT_LOGIC}:
-            with self.subTest(do), mock.patch.object(helper, "done", does):
-                self.ask(do)
-                self.assertEqual(self.mac.front_program(), 5)
-        self.mac.pressed.clear()
-        self.mac.logic["AXMenuBar"]["AXChildren"][0]["AXChildren"][0]["AXChildren"][0]["does"] = self.comes
-        self.assertEqual(self.ask("menu", path=["File", "New"]), {"result": "pressed"})
-        self.assertEqual((self.mac.pressed, self.mac.front_program()), (["New", "the other to the front"], 5))
-        self.assertEqual(self.ask("back"), {"result": None})
-
-    def test_a_window_that_comes_later_is_seen_as_well(self):
-        self.mac.other["AXFocusedWindow"] = {"AXTitle": "a letter"}
-        self.ask("front")
-        self.time += 15  # a song takes a while to open
-        self.comes()
-        self.assertTrue(self.windows.watching())
-        self.windows.stay()
-        self.assertEqual((self.mac.pressed, self.mac.front_program()), (["the other to the front", "AXRaise"], 5))
-        self.time += 6
-        self.assertFalse(self.windows.watching())  # by now it isn't because of us
-        self.comes()
-        self.windows.stay()
-        self.assertEqual(self.mac.front_program(), 77)
-
-    def test_who_chooses_logic_has_it(self):
-        self.ask("front")
-        self.mac.person = True
-        self.comes()
-        self.windows.stay()
-        self.assertEqual((self.mac.pressed, self.mac.front_program()), ([], 77))
-        self.assertRegex(self.ask("back")["result"], r"^Logic is in front now\. Someone clicked or pressed a key just as it came up, so it was left there\.$")
-        self.mac.person = False
-        self.ask("front")  # they are in Logic now, and stay there
-        self.assertEqual((self.mac.pressed, self.mac.front_program(), self.windows.watching()), ([], 77, False))
-
-    def test_it_is_put_back_twice_and_never_again_and_again(self):
-        self.ask("front")
-        for _ in range(4):
-            self.comes()
-            self.windows.stay()
-        self.assertEqual((self.mac.pressed, self.mac.front_program()), (["the other to the front"] * 2, 77))
-        self.assertRegex(self.ask("back")["result"], "^Logic came to the front by itself and is still there: ")
-
-    def test_who_was_in_logic_from_the_start_stays_there(self):
-        self.comes()
-        self.assertEqual(self.ask("menu", path=["File", "New"]), {"result": "pressed"})
-        self.assertEqual((self.mac.pressed, self.ask("back"), self.windows.watching()), (["New"], {"result": None}, False))
-
-
 class AboveTheTracks(unittest.TestCase):
     """In the background the Edit menu of the menu bar is short, and the one above the tracks has to do."""
     CUT = ["Edit", "Cut/Insert Time", "Cut Section Between Locators"]
@@ -261,7 +194,10 @@ class AboveTheTracks(unittest.TestCase):
         self.item = {"AXTitle": self.CUT[-1], "AXEnabled": True, "does": self.close}
         self.time_menu = {"AXTitle": "Cut/Insert Time", "AXEnabled": True, "AXChildren": [{"AXRole": "AXMenu", "AXChildren": [self.item]}]}
         self.edit = {"AXRole": "AXMenuButton", "AXDescription": "Edit", "does": self.open}
-        self.mac.logic["AXWindows"][0]["AXChildren"].append({"AXRole": "AXGroup", "AXChildren": [self.edit]})
+        self.bar = {"AXRole": "AXGroup", "AXChildren": [self.edit, {"AXRole": "AXMenuButton", "AXDescription": "Functions"}]}
+        mixers = {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXMenuButton", "AXDescription": "Edit"}, {"AXRole": "AXMenuButton", "AXDescription": "Options"}]}
+        named = lambda name, *inside: {"AXRole": "AXGroup", "AXDescription": name, "AXChildren": list(inside)}
+        self.mac.logic["AXWindows"][0]["AXChildren"] += [named("Tracks", named("Tracks", self.bar)), named("Mixer", named("Mixer", mixers))]
 
     def pass_time(self, seconds):
         self.time += seconds
@@ -289,12 +225,9 @@ class AboveTheTracks(unittest.TestCase):
         self.refused("Select All is greyed out while Logic is in the background", ["Edit", "Select All"])
         self.assertEqual(self.mac.pressed, [])
 
-    def test_with_two_such_menus_or_none_nothing_is_pressed(self):
-        inside = self.mac.logic["AXWindows"][0]["AXChildren"]
-        inside.append({"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXMenuButton", "AXDescription": "Edit"}]})  # the piano roll's
-        self.refused("shows 2 menus of that name. With the editors closed there should be one$")
-        del inside[-2:]
-        self.refused("shows 0 menus of that name$")
+    def test_without_that_menu_nothing_is_pressed(self):
+        self.bar["AXChildren"].remove(self.edit)  # the Mixer's is still there
+        self.refused("shows 0 of them$")
         self.assertEqual(self.mac.pressed, [])
 
     def test_what_it_does_not_offer_closes_it_again(self):

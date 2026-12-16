@@ -144,7 +144,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   });
 
   const { ui } = wires;
-  const server = new Server({ ...about(session), ...ui?.back && { afterEdit: async () => (gone ? undefined : ui.back!()) } });
+  const server = new Server({ ...about(session), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
   const news = new NewsStand((event) => server.push(event), clock, listening);
   const clips = canHearClips(wires.ui) ? new Clips(wires.ui, clock, desk, state, (look) => server.between(look, () => undefined)) : undefined;
   const flush = gather(state, clock, (item) => news.tell(item), (where) => void clips?.ended(where).then((item) => item && news.tell(item)));

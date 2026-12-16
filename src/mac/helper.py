@@ -50,6 +50,7 @@ from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint
 
 sys.dont_write_bytecode = True  # nothing appears beside this program
 import by_path, dialog, lanes, playhead, plug_in, presets, sends, slots, tracks_menu
+from front import Front
 from menus import menus
 from windows import Halfway, Mac, Refused, Unread, Windows
 
@@ -229,22 +230,38 @@ PRESSES = ("menu", "track", "playhead", "change", "push", "pick", "path", "open"
 NOT_LOGIC = ("check", "offer")  # these never ask Logic
 
 
-def answer(windows, order, greeters):
-    """What to say to one order about Logic's windows. All of them come through here, so here Logic is kept in the background."""
-    if order["do"] in NOT_LOGIC:
+def answer(windows, order, greeters, front=None):
+    """What to say to one order about Logic's windows. All of them come through here, so `front` can keep Logic in the background."""
+    do = order["do"]
+    if do == "back":
+        return {"result": beside(front.back) if front else None}
+    if not front or do in NOT_LOGIC:
         return done(windows, order, greeters)
-    beside(lambda: windows.remember())
+    name = (" > ".join(order["path"]) if do == "menu" else order.get("name") or do) if do in PRESSES else None
+    try:
+        front.gap(name)
+    except Refused as why:
+        return refusal(order, why)
+    except Exception:
+        traceback.print_exc()
+    beside(lambda: front.before(name))
     said = done(windows, order, greeters)
-    beside(lambda: windows.stay())
+    beside(front.after)
     return said
 
 
 def beside(what):
     """Does it, and prints what goes wrong: that must never cost anybody their answer."""
     try:
-        what()
+        return what()
     except Exception:
         traceback.print_exc()
+
+
+def refusal(order, why):
+    nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "path": "The file was not opened", "open": "Nothing was opened",
+               "insert": "Nothing was chosen", "load": "Nothing was chosen", "add": "Nothing was chosen", "remove": "Nothing was chosen", "rename": "Nothing was changed", "name_marker": "Nothing was changed", "turn": "Nothing was turned", "send": "Nothing was chosen", "level": "Nothing was turned"}.get(order["do"], "Nothing was pressed")
+    return {"error": f"{why}. {nothing}." if order["do"] in PRESSES else str(why)}
 
 
 def done(windows, order, greeters):
@@ -315,8 +332,6 @@ def done(windows, order, greeters):
             return {"result": sends.turn(windows, order["seen"], order["slot"], order["db"])}
         if order["do"] == "follow":
             return {"result": sends.follow(windows, order["seen"], order["slot"])}
-        if order["do"] == "back":
-            return {"result": windows.back()}
         if order["do"] == "offer":  # Logic isn't asked, and shows it when its plug-in's menu is opened the next time [guess]
             return {"result": presets.offer(order["sound"], order["plug_in"], order["inside"], presets.PLACE, presets.OLDER)}
         if order["do"] == "menus":
@@ -325,9 +340,7 @@ def done(windows, order, greeters):
     except Halfway as why:
         return {"error": str(why)}
     except (Unread, Refused) as why:
-        nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "path": "The file was not opened", "open": "Nothing was opened",
-                   "insert": "Nothing was chosen", "load": "Nothing was chosen", "add": "Nothing was chosen", "remove": "Nothing was chosen", "rename": "Nothing was changed", "name_marker": "Nothing was changed", "turn": "Nothing was turned", "send": "Nothing was chosen", "level": "Nothing was turned"}.get(order["do"], "Nothing was pressed")
-        return {"error": f"{why}. {nothing}." if order["do"] in PRESSES else str(why)}
+        return refusal(order, why)
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()
         unknown = {"load": {"took": "unknown"}, "turn": {}, "level": {}}.get(order["do"], "unknown")
@@ -381,14 +394,12 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
     def look():  # beside the MIDI, because Logic may take seconds to answer
         windows = Windows(mac, leaving.is_set)
         while not leaving.is_set():
-            try:
-                order = orders.get(timeout=0.3 if windows.watching() else None)
-            except queue.Empty:
-                beside(windows.stay)
-                continue
-            tell(id=order["id"], **answer(windows, order, greeters))
+            order = orders.get()
+            tell(id=order["id"], **answer(windows, order, greeters, front))
 
-    threading.Thread(target=look, daemon=True).start()
+    front = Front(make_mac(), leaving.is_set)
+    for job in (look, front.watch):
+        threading.Thread(target=job, daemon=True).start()
     try:
         tell(ready=True, windows=bool(mac.allowed()))
         for line in iter(sys.stdin.buffer.readline, b""):

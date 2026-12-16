@@ -133,6 +133,7 @@ class CardboardMac:
         self.quiet, self.questions, self.up = 0.0, 0, []  # `up`: the menus that are open on the screen
         self.other, self.person = {"AXFrontmost": False}, False  # another program, with the number 5, and whether a person has just chosen another
         self.inside, self.held, self.gone = False, {}, {}  # what was read since the last asking() ended, and what was given back
+        self.touched = 60.0  # seconds since a key or a click
         self.keys, self.last_key, self.keyed, self.may_type = [100, 200], 60.0, lambda key, flags: None, True  # `keyed`: what Logic does with a key
         self.logic = {
             "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [
@@ -213,6 +214,9 @@ class CardboardMac:
 
     def keys_pressed(self):
         return tuple(self.keys)
+
+    def since_a_touch(self):
+        return self.touched() if callable(self.touched) else self.touched
 
     def since_a_key(self):
         return self.last_key

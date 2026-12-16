@@ -79,8 +79,11 @@ export class Server {
      * running"). Not knowing whether Logic records is a reason too.
      */
     whyNoEdits(): string | undefined;
-    /** Asked once each edit is over, however it went: what else there is to say in its answer. */
-    afterEdit?(): Promise<string | undefined>;
+    /**
+     * Asked once a tool is done, however it went: what else there is to say in
+     * its answer. Not asked after a tool that ran beside an edit.
+     */
+    afterwards?(): Promise<string | undefined>;
     log?(line: string): void;
   }) {}
 
@@ -253,7 +256,7 @@ export class Server {
     };
     try {
       refuseIf(validateJson(schemaOf(tool), args));
-      const answer = await (tool.effect === 'reads' ? tool.run(args, cancelled) : this.edit(tool, args, cancelled));
+      const answer = await (tool.effect === 'reads' ? this.read(tool, args, cancelled) : this.edit(tool, args, cancelled));
       if (typeof answer !== 'string') return { content: answer };
       trace(answer);
       return { content: [textContent(answer)] };
@@ -261,6 +264,11 @@ export class Server {
       trace(error);
       return { content: [textContent(messageOf(error))], isError: true };
     }
+  }
+
+  private read(tool: Tool, args: unknown, cancelled: AbortSignal): Promise<Answer> {
+    const run = async () => tool.run(args, cancelled);
+    return this.editing ? run() : this.toItsEnd(run());
   }
 
   private edit(tool: Tool, args: unknown, cancelled: AbortSignal): Promise<Answer> {
@@ -282,12 +290,12 @@ export class Server {
     return done;
   }
 
-  private async toItsEnd(edit: Promise<Answer>): Promise<Answer> {
-    if (!this.about.afterEdit) return edit;
-    const also = () => this.about.afterEdit!().catch((error: unknown) => { this.log('after an edit', error); return undefined; });
+  private async toItsEnd(run: Promise<Answer>): Promise<Answer> {
+    if (!this.about.afterwards) return run;
+    const also = () => this.about.afterwards!().catch((error: unknown) => { this.log('afterwards', error); return undefined; });
     let answer: Answer;
     try {
-      answer = await edit;
+      answer = await run;
     } catch (error) {
       const more = await also();
       throw more ? new Error(`${messageOf(error)} ${more}`) : error;
