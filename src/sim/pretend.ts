@@ -37,7 +37,7 @@ export const PRETENDED = 'This Logic is only pretended: nobody\'s song is here, 
 
 /** `folder` gets a folder "Bounces". `settings`: which ones an instrument has; those of the Logic on this Mac, as for the tools. */
 export function pretendLogic(folder: string, settings = readSettings): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk; about: string }; songs: { folder: string; shelf: Shelf } } {
-  const logic = new SimLogic();
+  const logic = new SimLogic({ newInstrument: 'Deluxe Classic' });
   logic.slots.settings = (instrument) => settings(instrument);
   const first = { tempo: 120, beats: 4, unit: 4, markers: [], tracks: 0 };
   logic.songs.put(FIRST, { song: first });
