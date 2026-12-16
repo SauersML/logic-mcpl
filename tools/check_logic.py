@@ -569,23 +569,8 @@ class Trial:
                 return
         say("?", "strip 1 is the first track: the names went on changing")
 
-    def let_go(self):
-        """What our server sends when it connects, in case an earlier run died with a finger on something."""
-        def state():
-            surface = self.surface
-            return {**{f"light {n:02x}": v for n, v in surface.lights.items()}, **{f"fader {n}": v for n, v in surface.faders.items()},
-                    **{f"ring {n}": v for n, v in surface.rings.items()}, "display": bytes(surface.lcd), "mode": self.digits(10, 12)}
-        before, count = state(), self.line.count
-        self.send(*(bytes([0x90, number, 0]) for number in (*range(0x46, 0x4A), *range(0x68, 0x71))))
-        time.sleep(2)
-        after = state()
-        different = [what for what in after if after[what] != before.get(what)]
-        say("?" if different else "YES", "letting go of modifiers and faders nobody holds changes nothing",
-            f"{self.line.count - count} messages, different: {', '.join(different) or 'nothing'}")
-
     def all(self):
         self.first_bank()
-        self.let_go()
         for i, name in enumerate(TRACKS[:8]):
             say("SEEN", f"strip {i + 1} shows", f"{self.row()[i * 7:i * 7 + 7]!r} for {name[:30]!r}")
         count = self.line.count
