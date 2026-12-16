@@ -112,7 +112,9 @@ export function soundCalled(asked: string, settings: (instrument: Instrument) =>
     if (!path.length) return { instrument };
     if (!all.length) return { instrument, path }; // not on the disk where we look, so the menu has to know
     const found = settingCalled(path.join(' > '), all, instrument.name);
-    return typeof found === 'string' ? found : { instrument, path: [...found.place, found.name] };
+    if (typeof found !== 'string') return { instrument, path: [...found.place, found.name] };
+    // Sampler's own menu has more than its settings: the instruments with their recordings, which are kept elsewhere.
+    return instrument.samples && !all.some((one) => bare(one.name) === bare(path.at(-1)!)) ? { instrument, path } : found;
   }
   const all = INSTRUMENTS.flatMap((one) => settings(one).map((setting) => ({ instrument: one, setting })));
   const found = all.filter(({ setting }) => bare(setting.name) === bare(name) && inside(said.slice(0, -1))(setting));

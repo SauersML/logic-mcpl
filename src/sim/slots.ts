@@ -2,17 +2,17 @@
  * The instrument slot of the selected track, its menu, and the settings in the
  * instrument's window. The menu, and that it is all there at once, was
  * [measured] in Logic 13.0.1; the short names are from Logic's own program.
- * That a new instrument begins with "Default Preset", and all times, are a [guess].
+ * A new instrument begins with "Default Preset" [measured]. All times are a [guess].
  */
 import type { Clock, Front, Loaded, Slot, Strip, StripUi } from '../wires.js';
 import type { Strip as SimStrip } from './logic.js';
 
 const MENU: Record<string, string> = {
   'Drums > Drum Synth': 'DrumSynth', 'Studio Instruments > Studio Piano': 'Studio Piano', 'Synthesizer > Alchemy': 'Alchemy', 'Synthesizer > ES2': 'ES2',
-  'Synthesizer > Retro Synth': 'RetroSyn', 'Synthesizer > Sculpture': 'Sculpt', 'Vintage Keys > Vintage Electric Piano': 'E-Piano', 'AU Instruments > Sauers > Patina': 'Patina',
+  'Synthesizer > Retro Synth': 'RetroSyn', 'Synthesizer > Sculpture': 'Sculpture', 'Vintage Keys > Vintage Electric Piano': 'E-Piano', 'AU Instruments > Sauers > Patina': 'Patina',
 };
 const SETTINGS: Record<string, string[]> = {
-  Sculpt: ['08 Plucked Instruments > Nylon Fingered Guitar', '08 Plucked Instruments > Tiny Plucks', '09 Bowed Instruments > Solo Cello', '14 Surround Synth > Tiny Plucks'],
+  Sculpture: ['08 Plucked Instruments > Nylon Fingered Guitar', '08 Plucked Instruments > Tiny Plucks', '09 Bowed Instruments > Solo Cello', '14 Surround Synth > Tiny Plucks'],
   RetroSyn: ['04 Synth Strings > Simple Analog Strings'], 'E-Piano': ['Deluxe Classic', 'Suitcase Mk II'],
 };
 
@@ -24,8 +24,8 @@ export class SimSlots implements StripUi {
   /** Logic asks this after an instrument was chosen, such as whether to download its sounds. */
   asks?: string;
 
-  /** `check` rejects unless what was seen is still in front. `ask` opens a dialog. */
-  constructor(private readonly clock: Clock, private readonly check: (seen: Front) => void, private readonly selected: () => SimStrip, private readonly ask: (text: string) => void) {}
+  /** `check` rejects unless what was seen is still in front. `ask` opens a dialog, `show` tells the surface of a new name. */
+  constructor(private readonly clock: Clock, private readonly check: (seen: Front) => void, private readonly selected: () => SimStrip, private readonly ask: (text: string) => void, private readonly show: () => void) {}
 
   async look(seen: Front): Promise<Strip> {
     this.check(seen);
@@ -48,7 +48,11 @@ export class SimSlots implements StripUi {
   async load(seen: Front, slot: Slot, item: string[]): Promise<Loaded> {
     const track = this.same(seen, slot), path = only('The settings menu', SETTINGS[track.instrument ?? ''] ?? [], item);
     this.chosen.push(path);
-    if (this.stubborn !== 'load') track.setting = path.split(' > ').at(-1);
+    if (this.stubborn !== 'load') {
+      const name = path.split(' > ').at(-1)!;
+      Object.assign(track, { setting: name, ...track.unnamed && { name } });
+      this.show();
+    }
     return { took: 'pressed', shows: track.setting ?? 'Default Preset' };
   }
 

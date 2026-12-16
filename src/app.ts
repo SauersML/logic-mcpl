@@ -25,6 +25,8 @@ import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { findTool } from './tools/find.js';
 import { listenTool } from './tools/listen.js';
+import { newSongTool } from './tools/new-song.js';
+import type { Shelf } from './tools/new-song.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { Placed, soundTool } from './tools/sound.js';
@@ -46,12 +48,14 @@ const NEW_MS = 5000;
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, texts = readTexts, sounds = () => [...withPacks(readSounds()), ...settingsAsSounds()], settings = readSettings, before = '' }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, texts = readTexts, sounds = () => [...withPacks(readSounds()), ...settingsAsSounds()], settings = readSettings, before = '' }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
   /** Where bounces go; Logic's own folder for them if nothing is said. */
   bounces?: { folder?: string; disk?: Disk };
+  /** Where songs are saved; Logic's own folder for them if nothing is said. Without a shelf, no song can be made. */
+  songs?: { folder?: string; shelf?: Shelf };
   /** Where the names of Logic's commands come from. */
   texts?(): Texts;
   /** Which sounds there are. */
@@ -83,7 +87,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     transport: desk.transport,
     tempoAge: state.source('song', 'tempo')?.age,
     tracks: state.session.tracks.map((track) => {
-      const age = state.source(track.number, 'volumeDb')?.age ?? 0;
+      const age = Math.max(...(['volumeDb', 'pan'] as const).map((field) => (track[field] === undefined ? 0 : state.source(track.number, field)?.age ?? 0)));
       return age > NEW_MS ? { ...track, levelAge: age } : track;
     }),
   });
@@ -126,6 +130,12 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   if (wires.ui?.dialog) {
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk }));
+  }
+  if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
+    server.add(newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
+      folder: songs.folder ?? join(homedir(), 'Music/Logic'), shelf: songs.shelf, saw,
+      told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }),
+    }));
   }
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));

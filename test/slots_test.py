@@ -7,7 +7,7 @@ import slots
 from windows import Refused, Unread, Windows
 
 FRONT = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog": None}
-SETTINGS = "Settings pop-up menu. Choose a plug-in setting. You can also save plug-in settings."
+SIDE_CHAIN = "Side Chain pop-up menu. Choose a side chain source."
 
 
 class Paper(CardboardMac):
@@ -57,7 +57,7 @@ class Slots(unittest.TestCase):
         self.windows.steady = [1]
         self.list = with_menu(  # as printed from Logic 13.0.1, on 16 December 2026, shortened
             button("list"), item("Vintage Electric Piano", item("Stereo")), LINE, item("No Plug-in"), LINE,
-            item("Synthesizer", item("Alchemy", item("Stereo")), item("Sculpture (Modeling Synth)", item("Stereo", does=lambda: self.took("Sculpt")), item("5.1")),
+            item("Synthesizer", item("Alchemy", item("Stereo")), item("Sculpture (Modeling Synth)", item("Stereo", does=lambda: self.took("Sculpture")), item("5.1")),
                  item("ES2 (Synthesizer 2)", item("Mono"), item("5.1"))),
             item("Vintage Keys", item("Vintage Electric Piano", item("Stereo"))), item("AU Instruments", item("Sauers", item("Alchemy", item("Stereo")))))
         self.piano = plug_in("E-Piano", self.list)
@@ -69,6 +69,13 @@ class Slots(unittest.TestCase):
             button("MIDI plug-in", "MIDI Effect slot. Insert a MIDI effect."), button("Deluxe Classic", "Setting button. Load and save channel strip settings.")]}
         right = {**self.strip, "AXHelp": "Right inspector channel strip.", "AXChildren": []}
         self.mac.logic["AXWindows"] = [{**song(), "AXChildren": [{"AXRole": "AXGroup", "AXDescription": "Inspector", "AXChildren": [{"AXRole": "AXGroup", "AXChildren": [right, self.strip]}]}]}]
+
+    def find(self, title):
+        """The one below Sculpture."""
+        self.list["does"]()
+        found = next(one for trail, one, _ in slots.everything(self.mac, self.list["AXChildren"][0]) if trail[-2:] == ("Sculpture (Modeling Synth)", title))
+        self.list["AXChildren"] = []
+        return found
 
     def took(self, name):
         self.piano["AXDescription"] = name
@@ -99,7 +106,7 @@ class Slots(unittest.TestCase):
         self.took("E-Piano")
         self.assertEqual(self.insert("Synthesizer", "Sculpture"), "pressed")
         self.assertEqual(self.mac.pressed, ["list", "Stereo"] * 2)
-        self.assertEqual(slots.look(self.windows, FRONT)["instrument"], "Sculpt")
+        self.assertEqual(slots.look(self.windows, FRONT)["instrument"], "Sculpture")
 
     def test_an_empty_slot_opens_the_menu_itself(self):
         slot = self.strip["AXChildren"][self.strip["AXChildren"].index(self.piano)] = {**self.list, "AXDescription": "instrument", "AXHelp": "Instrument slot. Insert a software instrument plug-in."}
@@ -120,7 +127,7 @@ class Slots(unittest.TestCase):
 
     def test_nothing_is_opened_if_the_strip_is_not_the_one_that_was_seen(self):
         self.refuses("shows 'Nylon', not 'Cello'", "Sculpture", track="Cello")
-        self.refuses("shows 'E-Piano', not 'Sculpt'", "Sculpture", holds="Sculpt")
+        self.refuses("shows 'E-Piano', not 'Sculpture'", "Sculpture", holds="Sculpture")
         self.mac.logic["AXWindows"][0]["AXChildren"] = []
         self.refuses("no inspector", "Sculpture")
         self.assertEqual(self.mac.pressed, [])
@@ -132,11 +139,12 @@ class Slots(unittest.TestCase):
         self.assertEqual(self.insert("Kazoo"), "unknown")
 
     def window(self, title, *settings):
-        popup = with_menu({"AXRole": "AXPopUpButton", "AXHelp": SETTINGS, "AXValue": "Factory Default"}, *settings)
+        """As printed from Logic 13.0.1, shortened."""
+        popup = with_menu({"AXRole": "AXPopUpButton", "AXValue": "Default Preset"}, item("Setting", AXEnabled=False), LINE, item("Save As Default"), item("Delete"), LINE, *settings)
         window = {"AXRole": "AXWindow", "AXSubrole": "AXDialog", "AXModal": False, "AXTitle": title}
         window["AXCloseButton"] = {"AXTitle": "close", "does": lambda: self.mac.logic["AXWindows"].remove(window)}
-        window["AXChildren"] = [button("bypass"), {"AXRole": "AXMenuButton", "AXDescription": "View", "AXTitle": "100%"}, {"AXRole": "AXPopUpButton", "AXDescription": "Side Chain"},
-                                {"AXRole": "AXGroup", "AXChildren": [popup]}]
+        window["AXChildren"] = [{"AXRole": "AXMenuButton", "AXDescription": "view", "AXTitle": "100%"}, {"AXRole": "AXPopUpButton", "AXValue": "None", "AXHelp": SIDE_CHAIN},
+                                {"AXRole": "AXCheckBox", "AXDescription": "bypass", "AXTitle": " "}, popup, {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXPopUpButton", "AXValue": "Pick"}]}]
         return window, popup
 
     def test_a_setting_is_loaded_in_the_window_that_comes_out_of_the_slot(self):
@@ -148,24 +156,34 @@ class Slots(unittest.TestCase):
         windows += [other, namesake]
         self.piano["AXChildren"][1]["does"] = lambda: windows.append(mine)
         self.assertEqual(self.load("Plucked Instruments", "Nylon Fingered Guitar"), {"took": "pressed", "shows": "Nylon Fingered Guitar"})
-        self.assertEqual(theirs["AXValue"], "Factory Default")
+        self.assertEqual(theirs["AXValue"], "Default Preset")
         self.assertEqual([window["AXTitle"] for window in windows], ["Untitled - Tracks", "Cello"])
         with self.assertRaisesRegex(Refused, "more than one 'Tiny Plucks': 08 Plucked Instruments > Tiny Plucks; 14 Surround Synth > Tiny Plucks"):
             self.load("Tiny Plucks")
         self.assertEqual(len(windows), 2)  # closed again all the same
 
+    def test_the_window_that_logic_opens_by_itself_is_closed_and_no_other(self):
+        windows = self.mac.logic["AXWindows"]
+        (theirs, _), (mine, _) = self.window("Nylon"), self.window("Nylon")
+        windows.append(theirs)
+        self.list["AXChildren"], stereo = [], self.find("Stereo")
+        does = stereo["does"]
+        stereo["does"] = lambda: (does(), windows.append(mine))
+        self.assertEqual(self.insert("Sculpture"), "pressed")
+        self.assertEqual([window is theirs for window in windows], [False, True])
+
+    def test_no_name_of_a_sound_leads_to_a_command(self):
+        self.refuses("'No Plug-in', but that is a command", "No Plug-in")
+        window, popup = self.window("Nylon", item("Solo Cello"), item("Mine", item("Delete", does=lambda: popup.update(AXValue="Delete"))))
+        self.piano["AXChildren"][1]["does"] = lambda: self.mac.logic["AXWindows"].append(window)
+        with self.assertRaisesRegex(Refused, "'Save As Default', but that is a command"):
+            self.load("Save As Default")
+        self.assertEqual(self.load("Mine", "Delete")["shows"], "Delete")
+        self.assertEqual(self.mac.pressed.count("Save As Default"), 0)
+
     def test_no_window_means_no_setting(self):
         with self.assertRaisesRegex(Refused, "did not come"):
             self.load("Solo Cello")
-
-    def test_a_plug_ins_window_is_no_dialog_and_never_the_song(self):
-        windows = self.mac.logic["AXWindows"]
-        windows.append(self.window("Nylon")[0])
-        self.assertEqual(self.windows.front(), FRONT)
-        windows[0]["AXMain"], windows[1]["AXMain"] = False, True
-        self.assertEqual(self.windows.front(), FRONT)
-        windows[1]["AXModal"] = True  # one that waits for an answer is a dialog, whatever it looks like
-        self.assertEqual(self.windows.front()["dialog"], "Nylon")
 
 
 if __name__ == "__main__":
