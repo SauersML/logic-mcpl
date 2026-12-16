@@ -155,6 +155,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
     // For replace and onTop. Whoever believes a wrong "Overlap" could lose a region, so this opens only once somebody has compared it with the screen in two modes.
     ...(untried.has('drag') && { drag: async (seen: Front) => (await ask<string | null>({ do: 'drag', seen })) ?? undefined }),
+    // playhead.py: for a part or a line that begins later than bar 1, and for playing from there. runs/goto/goto.py asks the real Logic what its window takes.
+    ...(untried.has('playhead') && { playhead: (seen: Front, bar: number, beat = 1, sixteenth = 1, tick = 1) => ask<'pressed' | 'unknown'>({ do: 'playhead', seen, place: [bar, beat, sixteenth, tick] }, 'unknown') }),
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
     // lanes.py, for logic_automate, which needs `playhead` too.
     ...(untried.has('lane') && { lane: async (seen: Front, parameter: string, plugin?: string, slot?: number) => (await ask<string | null>({ do: 'lane', seen, parameter, plugin, slot })) ?? undefined }),
