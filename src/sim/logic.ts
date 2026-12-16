@@ -113,7 +113,14 @@ export class SimLogic {
   readonly tracks: Strip[];
   readonly stereoOut = strip({ name: 'Stereo Out', kind: 'stereo-out' });
   readonly master = strip({ name: 'Master', kind: 'master' });
-  selected: Strip;
+  private picked!: Strip;
+  /**
+   * What the inspector shows, if that isn't the selected track: a strip without a track, selected in the Mixer. With the
+   * Stereo Out the track stays selected then [measured elsewhere]. That it does with an aux, too, is a [guess].
+   */
+  inspected?: Strip;
+  /** The other guess: an aux that is selected in the Mixer takes the selection away from the track. */
+  auxTakesOver = false;
   /** All tempos of the song. */
   private tempos: Tempo[] = [];
   private readonly division: number;
@@ -250,9 +257,10 @@ export class SimLogic {
       this.show();
     });
     this.songs.light = () => this.show();
+    this.songs.content = () => this.content();
     this.regions = new SimList(this.clock, () => this.tracks, () => ({ bar: this.bar, division: (QUARTER * 4) / this.division }), () => this.audio, () => this.scores, (on) => this.inSight(on));
-    this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show(), (track, knob, slot) => this.automation.number(track, knob, slot), (track, knob) => this.automation.drop(track, knob));
-    this.sends = new SimSends(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (one) => this.select(one), (name) => strip({ name, kind: 'aux' }));
+    this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.inspected ?? this.selected, (text) => this.openDialog(text), () => this.show(), (track, knob, slot) => this.automation.number(track, knob, slot), (track, knob) => this.automation.drop(track, knob));
+    this.sends = new SimSends(this.clock, (seen) => this.mustBeInFront(seen), () => this.inspected ?? this.selected, (one) => { if (this.auxTakesOver) this.select(one); else this.inspected = one; }, (name) => strip({ name, kind: 'aux' }));
     this.imports = new SimImport(this.clock, () => {
       const { open } = this.imports;
       this.front.dialog = open ? { files: this.imports.title, question: 'Change Project Sample Rate?', tempo: TEMPO.join(' '), working: 'Importing…' }[open] : null;
@@ -437,7 +445,17 @@ export class SimLogic {
     this.show();
   }
 
-  /** The surface follows to the bank that has the track [measured]. */
+  get selected(): Strip {
+    return this.picked;
+  }
+
+  /** The inspector goes with it. */
+  set selected(target: Strip) {
+    this.picked = target;
+    this.inspected = undefined;
+  }
+
+  /** The surface follows to the bank that has the track [measured]. The inspector stays as it is if the track was selected already [guess]. */
   select(target: Strip): void {
     this.regions.withTrack(target);
     if (target === this.selected) return; // no message for the same track again [measured]
@@ -1049,6 +1067,23 @@ export class SimLogic {
       this.tracks.splice(at, 1);
       if (this.selected === on) this.selected = this.tracks.at(-1) ?? this.stereoOut;
     });
+  }
+
+  /** All that a saved song holds, as it is now: tracks with their notes and knobs, regions, lines, and which track is selected. */
+  private content(): () => void {
+    const copy = ({ notes, controls, regions, knobs, effects, ...rest }: Strip) => ({
+      ...rest, notes: [...notes], controls: [...controls], effects: [...effects], ...(regions && { regions: [...regions] }), ...(knobs && { knobs: knobs.map((knob) => ({ ...knob })) }),
+    });
+    const tracks = this.tracks.map((one) => ({ one, was: copy(one) })), lines = this.automation.remember(), { selected } = this;
+    const scores = this.scores.map((one) => ({ ...one })), audio = this.audio.map((one) => ({ ...one }));
+    return () => {
+      this.tracks.splice(0, Infinity, ...tracks.map(({ one, was }) => Object.assign(one, copy(was))));
+      this.scores = scores.map((one) => ({ ...one }));
+      this.audio.splice(0, Infinity, ...audio.map((one) => ({ ...one })));
+      lines();
+      this.selected = selected;
+      this.show();
+    };
   }
 
   /** The way back to the regions with notes as they are now, and to what is on the tracks. */

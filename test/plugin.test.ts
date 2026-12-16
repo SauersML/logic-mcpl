@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { canBeOne } from '../src/instruments.js';
+import { theKnob } from '../src/movers.js';
 import { knobsInWindows, type Turnable } from '../src/plug-in.js';
 import { together } from './together.js';
 
@@ -79,15 +80,78 @@ test('what is not clear turns nothing, not even the knobs before it', async () =
   assert.equal(logic.slots.window, undefined);
 });
 
-test('a wish that is not granted says where the knob is, and what was not tried', async () => {
+test('a wish that is not granted says where the knob is, and the others are granted all the same', async () => {
   const { ask, logic } = await together('mcp', { tracks: TRACKS });
-  assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Output Volume', '-12 dB'], ['Cutoff', '0.1']) }), /"Output Volume" never showed "-12 dB"\. It is at -12\.3 dB, the nearest it has \(was -6\.5 dB\)\. Not tried: "Cutoff"\.$/);
+  assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Output Volume', '-12 dB'], ['Mono', 'Square'], ['Filter Type', 'HP 12dB']) }),
+    /"RetroSyn" on track 1 "Lead": "Filter Type" HP 12dB \(was LP 24dB Lush\)\. "Output Volume" never showed "-12 dB"\. It is at -12\.3 dB, the nearest it has \(was -6\.5 dB\)\. "Mono": This is a switch: [^.]*\. Nothing was turned\.$/);
   assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Cutoff', '7']) }), /"Cutoff" never showed "7"\. It is back at 0\.484\./);
   assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Mono', 'Square']) }), /This is a switch: "on" or "off", not "Square"\. Nothing was turned/);
   assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Bend', '1']) }), /Logic doesn't say how far "Bend" goes\. Nothing was turned/);
   logic.slots.stubborn = 'turn';
-  assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Cutoff', '0.1']) }), /^Unknown: "Cutoff" was being turned, and Logic hasn't said where it is now\. Before, it was at 0\.484\./);
+  assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Cutoff', '0.1'], ['Mono', 'off']) }), /^Unknown: "Cutoff" was being turned, and Logic hasn't said where it is now\. Before, it was at 0\.484\. Unknown: "Mono" was being turned, [^.]*\. Before, it was at on\. Look with this tool before you try again\.$/);
   assert.equal(logic.slots.window, undefined);
+});
+
+test("a knob in Hz or seconds, which Logic's list shows wrongly until it is turned", async () => {
+  const { ask, logic } = await together('mcp', { tracks: TRACKS }), chroma = { ...LEAD, plugin: 'Chroma' };
+  const hertz = (part: number) => { const hz = 20 * 1000 ** part; return `${hz < 999.5 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(1)} kHz`} Hz`; };
+  const cutoff = logic.slots.wordsOf['Filter Cutoff'] = (value: number) => hertz((value - 20) / 19_980);
+  logic.slots.wordsOf['Noise Filter Cutoff'] = (value) => hertz(value / 1000);
+  logic.slots.wordsOf.Detune = (value) => `${value.toFixed(1)} ct cent`;
+  const slider = { kind: 'Slider', enabled: true } as const;
+  logic.slots.knobsOf.Chroma = { missing: 0, knobs: [
+    { ...slider, name: 'Filter Cutoff', value: 9000, shows: cutoff(9000), low: 20, high: 20_000 }, { ...slider, name: 'Noise Filter Cutoff', value: 1000, shows: '20.0 kHz Hz', low: 0, high: 1000 },
+    { ...slider, name: 'Detune', value: 12, shows: '12.0 ct cent', low: 0, high: 40 }] };
+  assert.equal(cutoff(9000), '446 Hz Hz', 'as it was in the real Logic');
+  assert.match(await ask('logic_plugin', chroma), /3 knobs\.\n"Filter Cutoff": 446 Hz\?\n"Noise Filter Cutoff": 20\.0 kHz\?\n"Detune": 12\.0 ct \(30 % of its range\)\nA "\?" means that Logic's list may show this wrongly/);
+
+  const untold = (name: string) => `. What "${name}" had before can't be told: Logic's list shows such a knob wrongly until it is turned.`, whose = '"Chroma" in slot 2 on track 1 "Lead": ';
+  assert.equal(await ask('logic_plugin', { ...chroma, ...set(['Filter Cutoff', '446 Hz']) }), `${whose}"Filter Cutoff" 446 Hz${untold('Filter Cutoff')}`);
+  assert.equal(logic.slots.moves.length, 1, 'it is turned, although it says so already');
+  assert.equal(await ask('logic_plugin', { ...chroma, ...set(['Filter Cutoff', '900 Hz']) }), `${whose}"Filter Cutoff" 900 Hz${untold('Filter Cutoff')}`);
+  const said = await ask('logic_plugin', { ...chroma, ...set(['Filter Cutoff', '90 kHz'], ['Detune', '1 s'], ['Noise Filter Cutoff', '700 Hz']) });
+  assert.match(said, /: "Noise Filter Cutoff" 70[12] Hz, the nearest it has to "700 Hz"\. "Filter Cutoff" never showed "90 kHz"\. It is at 20\.0 kHz now, and can't be put back: /);
+  assert.match(said, / "Detune": It shows "12\.0 ct", and "1 s" has another unit\. Nothing was turned\. What "Noise Filter Cutoff" had before can't be told: /);
+
+  const knobs = knobsInWindows(logic.wires.ui as Turnable, () => logic.wires.ui!.front(), () => undefined);
+  assert.equal((await knobs.find('Lead', 'Filter Cutoff', 'Chroma')).doubtful, true);
+  await assert.rejects(theKnob(knobs, 'Lead', 'Filter Cutoff', 'Chroma'), /this tool draws none yet/);
+  assert.equal((await theKnob(knobs, 'Lead', 'Detune', 'Chroma')).lane, 'Detune');
+});
+
+test('what is asked for in Hz or seconds is what the plug-in gets, and not only what the list shows', async () => {
+  const { ask, logic } = await together('mcp', { tracks: TRACKS }), ui = logic.wires.ui as Turnable, chroma = { ...LEAD, plugin: 'Chroma' };
+  // As it was in 13.0.1 with Patina: when the list opens, a slider stands evenly between its ends. What is written to it counts logarithmically,
+  // in about a thousand steps. And its words always belong to a logarithmic one.
+  const real: Record<string, { low: number; high: number; has: number }> = { 'Filter Cutoff': { low: 20, high: 20_000, has: 9000 }, 'Amp Attack': { low: 0.0001, high: 10, has: 0.005 } };
+  const at = (name: string, place: number) => real[name]!.low * (real[name]!.high / real[name]!.low) ** place;
+  logic.slots.wordsOf['Filter Cutoff'] = (place) => { const hz = at('Filter Cutoff', place); return `${hz < 999.5 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(1)} kHz`} Hz`; };
+  logic.slots.wordsOf['Amp Attack'] = (place) => { const s = at('Amp Attack', place); return `${s < 0.00995 ? `${(s * 1000).toFixed(1)} ms` : s < 0.9995 ? `${Math.round(s * 1000)} ms` : `${s.toFixed(2)} s`} sec`; };
+  const rows = Object.keys(real).map((name) => ({ name, kind: 'Slider', value: 0, shows: '', low: 0, high: 1, enabled: true }));
+  logic.slots.knobsOf.Chroma = { missing: 0, knobs: rows };
+  const open = ui.strip.knobs.bind(ui.strip), turn = ui.strip.turn.bind(ui.strip);
+  ui.strip.knobs = async (...what) => {
+    for (const row of rows) {
+      const { low, high, has } = real[row.name]!;
+      row.value = (has - low) / (high - low);
+      row.shows = logic.slots.wordsOf[row.name]!(row.value);
+    }
+    return open(...what);
+  };
+  ui.strip.turn = async (seen, track, knob, to) => {
+    const done = await turn(seen, track, knob, Math.round((to as number) * 1000) / 1000);
+    real[knob.name]!.has = at(knob.name, done.knob!.value as number);
+    return done;
+  };
+
+  assert.match(await ask('logic_plugin', chroma), /"Filter Cutoff": 446 Hz\?\n"Amp Attack": 0\.1 ms\?\n/);
+  for (const [knob, to, wanted] of [['Filter Cutoff', '9000 Hz', 9000], ['Amp Attack', '5 ms', 0.005], ['Filter Cutoff', '446 Hz', 446], ['Filter Cutoff', '900 Hz', 900], ['Amp Attack', '300 ms', 0.3], ['Amp Attack', '8', 0.008], ['Filter Cutoff', '16 kHz', 16_000]] as const) {
+    logic.slots.moves.length = 0;
+    const said = await ask('logic_plugin', { ...chroma, ...set([knob, to]) }), { has } = real[knob]!, turns = logic.slots.moves.length;
+    assert.ok(said.startsWith(`"Chroma" in slot 2 on track 1 "Lead": "${knob}" `), `${to}: ${said}`);
+    assert.ok(Math.abs(has - wanted) <= wanted / 50, `${to}: the plug-in has ${has}. ${said}`);
+    assert.ok(turns >= 1 && turns <= 10, `${to} took ${turns} turns`);
+  }
 });
 
 test('when somebody begins to play, no knob is turned any more, and none is put back', async () => {

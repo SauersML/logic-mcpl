@@ -41,6 +41,21 @@ test('a wish is found from the words alone, from where the knob stands and never
   assert.deepEqual(still.turns, []);
 });
 
+test('a unit that Logic writes twice is still a number, and is found on the way there, not by looking everywhere', async () => {
+  const time: Words = (place) => { const ms = 0.1 * 100000 ** place; return ms < 10 ? `${ms.toFixed(1)} ms sec` : ms < 1000 ? `${Math.round(ms)} ms sec` : `${(ms / 1000).toFixed(1)} s sec`; };
+  const twice: Words = (place) => `${hertz(place)} Hz`, cents: Words = (place) => `${(place * 100).toFixed(1)} ct cent`;
+  const wishes: [Words, from: number, wish: string, shows: string][] = [
+    [time, 0, '8.0 ms', '8.0 ms sec'], [time, 0.2, '300 ms', '300 ms sec'], [time, 0.5, '35', '35 ms sec'], [time, 0.7, '1.2 s', '1.2 s sec'],
+    [twice, 0.5, '900 Hz', '900 Hz Hz'], [twice, 0.5, '1.2 kHz', '1.20 kHz Hz'], [cents, 0, '12 ct', '12.0 ct cent'], [cents, 0, '12.0 ct cent', '12.0 ct cent'],
+  ];
+  for (const [words, from, wish, shows] of wishes) {
+    const { turns, wish: to } = knob(words, from, 10_000, 0), { done, after } = await to(wish);
+    assert.deepEqual([done, after?.shows], [true, shows], wish);
+    assert.ok(turns.length <= 25, `${wish} took ${turns.length} turns`);
+    assert.ok(Math.max(...turns) < 0.98, `${wish}: it went up to ${Math.max(...turns)}`);
+  }
+});
+
 test('Output Volume as it was measured, with its 84 steps', async () => {
   const known = [[0, -96], [23, -38], [38, -11], [47, -6.5], [84, 12]] as const;
   const volume: Words = (place) => {

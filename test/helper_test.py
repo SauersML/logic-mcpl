@@ -135,8 +135,8 @@ HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog"
 
 class Orders(unittest.TestCase):
     """Each order as src/mac/wires.ts sends it, with what the client takes for the answer if none comes. Only what may press something has that."""
-    # These change nothing in the song: they read, close a plug-in's window, choose what a lane shows, or put a sound beside Logic. Whoever adds an order puts it here, or into PRESSES.
-    HARMLESS = {"offer", "output", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "still", "controls", "menus", "shut", "lane"}
+    # These change nothing in the song: they read, close a plug-in's window, choose what a lane shows, bring a bus's strip into the inspector, or put a sound beside Logic. Whoever adds an order puts it here, or into PRESSES.
+    HARMLESS = {"offer", "output", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "still", "controls", "menus", "shut", "lane", "sends", "buses", "follow"}
     LOST = {"'unknown'": "unknown", "{ took: 'unknown' }": {"took": "unknown"}, "{}": {}}
 
     def sent(self):
@@ -156,7 +156,7 @@ class Orders(unittest.TestCase):
             def __getattr__(self, name):
                 raise ValueError("a mistake of ours")
         more = {"seen": {}, "path": ["File", "New"], "slot": {"track": "Bass", "holds": None, "effects": []}, "item": ["ES2"], "track": "Bass", "knob": {"name": "Cutoff", "row": 1}, "to": 1,
-                "drawn": True, "which": 0, "name": "Mixer", "shown": True, "parameter": "Volume", "place": [5, 1, 1, 1]}
+                "drawn": True, "which": 0, "name": "Mixer", "shown": True, "parameter": "Volume", "place": [5, 1, 1, 1], "bus": "Bus 1", "db": -6}
         for do, lost in self.sent().items():
             with self.subTest(do), contextlib.redirect_stderr(io.StringIO()) as printed:
                 said = helper.answer(Broken(), {"do": do, **more, **({"path": "/Users/x/1 Drums.wav"} if do in ("pick", "open") else {})}, None)
@@ -977,6 +977,20 @@ class Song(unittest.TestCase):
         lanes["AXChildren"][0]["AXChildren"][-1]["AXChildren"] = [region("lost")]
         self.window(lanes)
         self.assertEqual(self.windows.regions(HOME), [{"name": "lost", "start": "1 bar", "end": "71 bars"}])
+
+    def test_the_space_below_the_last_track_may_fail_to_say_a_name(self):
+        lanes = area(("Bass", [region("one")]), ("Keys", []))
+        below = lanes["AXChildren"][0]["AXChildren"][-1]
+        below.update(AXDescription=Unread("Logic did not say it", -25201), AXChildren=None)
+        self.window(lanes)
+        for number, names in ((None, ["one"]), (1, ["one"]), (2, [])):
+            self.assertEqual([found["name"] for found in self.windows.regions(HOME, number)], names)
+        self.assertEqual(self.windows.choose(HOME, self.windows.regions(HOME)[0]), "pressed")
+        self.mac.pressed.clear()
+        below["AXChildren"] = [region("lost")]
+        self.fails(self.windows.regions, "did not say it")
+        below.update(AXDescription=Unread("Logic did not say it", -25204), AXChildren=None)
+        self.fails(self.windows.regions, "did not say it")
 
     def test_no_regions_is_said_only_of_an_empty_tracks_area(self):
         self.window(area(("Bass", [])))

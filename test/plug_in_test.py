@@ -276,6 +276,20 @@ class Turning(Window):
         self.windows.sleep = naps.append
         self.assertEqual((self.turn("Cutoff", 7, 100.0)["knob"]["value"], len(naps)), (100.0001, 1))
 
+    def test_a_knob_that_is_rounded_is_not_stared_at(self):
+        """Twice the same somewhere else is an answer. Where it was before is one only after a while: the move may still be on its way."""
+        self.keep()
+        naps = []
+        self.windows.sleep = naps.append
+        self.plain["takes"] = lambda value: self.cutoff(round(value / 50) * 50)
+        self.assertEqual((self.turn("Cutoff", 7, 110.0)["knob"]["value"], len(naps)), (100.0, 2))
+        naps.clear()
+        self.assertEqual((self.turn("Cutoff", 7, 120.0)["knob"]["value"], len(naps)), (100.0, 8))
+        naps.clear()
+        self.plain["takes"] = lambda value: None
+        self.windows.sleep = lambda _: (naps.append(1), self.cutoff(300.0) if len(naps) == 6 else None)
+        self.assertEqual((self.turn("Cutoff", 7, 310.0)["knob"]["value"], len(naps)), (300.0, 7))
+
     def test_a_switch_and_a_choice(self):
         self.keep()
         switch, (_, bypass, active) = self.rows[10]["AXChildren"][0]["AXChildren"][1], self.rows[5]["AXChildren"][0]["AXChildren"]

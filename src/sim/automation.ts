@@ -50,6 +50,16 @@ export class SimAutomation<T extends Moved & { knobs?: SimKnob[] }> {
     if (this.lanes.get(track) === lane) this.lanes.delete(track);
   }
 
+  /** All lines as they are now. What this returns brings them back, as often as it is asked. */
+  remember(): () => void {
+    const copy = (all: Map<T, Map<Lane, SimPoint[]>>) => new Map([...all].map(([track, lines]) => [track, new Map([...lines].map(([lane, line]) => [lane, line.map((point) => ({ ...point }))]))]));
+    const was = copy(this.drawn);
+    return () => {
+      this.drawn.clear();
+      for (const [track, lines] of copy(was)) this.drawn.set(track, lines);
+    };
+  }
+
   /** Create 1 Automation Point for Visible Parameter. */
   point(track: T, at: number): void {
     const lane = this.lanes.get(track) ?? 'Volume';

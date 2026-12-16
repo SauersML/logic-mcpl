@@ -202,11 +202,11 @@ class Mac:
         """The error, 0 for none; whether it is so has to be read."""
         return self.ax.AXUIElementSetAttributeValue(element, self.name(attribute), self.own(self.cf.CFNumberCreate(None, 13, byref(c_double(number)))))
 
-    def select(self, table, rows):
-        """Makes these the selected rows of a list. The error, 0 for none; whether it is so has to be read."""
+    def select(self, table, rows, attribute="AXSelectedRows"):
+        """Makes these the selected rows of a list, and no others. The error, 0 for none; whether it is so has to be read."""
         keeping = ctypes.addressof(c_void_p.in_dll(self.cf, "kCFTypeArrayCallBacks"))
         these = self.own(self.cf.CFArrayCreate(None, (c_void_p * len(rows))(*rows), len(rows), keeping))
-        return self.ax.AXUIElementSetAttributeValue(table, self.name("AXSelectedRows"), these)
+        return self.ax.AXUIElementSetAttributeValue(table, self.name(attribute), these)
 
     def mark(self, element):
         """Selects one thing. The error, 0 for none; whether it is so has to be read."""
@@ -557,6 +557,16 @@ class Windows:
             found[name] = element, bool(shown)
         return found
 
+    def row(self, lane):
+        """What a row of the tracks area is called, or None. The space below the last track is a row too, and after a new track
+        macOS gives error -25201 in place of its name [measured in 13.0.1]. If something lies in such a row, the error stands."""
+        try:
+            return self.mac.get(lane, "AXDescription")
+        except Unread as why:
+            if why.error != -25201 or self.mac.get(lane, "AXChildren"):
+                raise
+            return None
+
     def regions(self, seen, number=None):
         """All of them, from the top track down, or only those of one track. Or Unread: one that is left out would look as
         if it weren't there, and a track without a row as if it were empty."""
@@ -575,13 +585,13 @@ class Windows:
             if lanes is None:
                 raise Unread("Logic didn't say what is in the tracks area")
             if number is not None:
-                rows = [HEADER.fullmatch(get(lane, "AXDescription") or "") for lane in lanes]
+                rows = [HEADER.fullmatch(self.row(lane) or "") for lane in lanes]
                 lanes = [lane for lane, row in zip(lanes, rows) if row and int(row[1]) == number]
                 if not lanes:
                     raise Unread(f"the tracks area shows no row for track {number}")
 
             def outline():
-                return [(get(lane, "AXDescription"), len(get(lane, "AXChildren") or [])) for lane in lanes]
+                return [(self.row(lane), len(get(lane, "AXChildren") or [])) for lane in lanes]
 
             before, found, read = outline(), [], 0
             for lane, (title, _) in zip(lanes, before):
@@ -610,7 +620,7 @@ class Windows:
             self.must_be_in_front(pid, seen)
             fits = []
             for lane in get(self.group(self.mac.app(pid), AREA, "no tracks area"), "AXChildren") or []:
-                track = HEADER.fullmatch(get(lane, "AXDescription") or "")
+                track = HEADER.fullmatch(self.row(lane) or "")
                 if not track or int(track[1]) != region.get("track"):
                     continue
                 for item in get(lane, "AXChildren") or []:

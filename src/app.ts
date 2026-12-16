@@ -42,8 +42,9 @@ import type { Listen } from './tools/import-audio.js';
 import { listenTool } from './tools/listen.js';
 import { lookTool } from './tools/look.js';
 import { newSongTool } from './tools/new-song.js';
-import type { Shelf } from './tools/new-song.js';
+import type { Saved, Shelf } from './tools/new-song.js';
 import { canLay, openPatinaTool } from './tools/open-patina.js';
+import { openSongTool } from './tools/open-song.js';
 import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { patinaTools } from './tools/patina.js';
 import { Changed } from './panes.js';
@@ -122,6 +123,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   state.onForget((track) => { if (track === undefined) tracks.forget(); });
   const mixer = new Mixer(surface, desk, wires.ui, clock);
   const lines = new Lines();
+  state.onForget((track) => { if (track === undefined) lines.maybeGone(); });
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
   const session = (): Session => (gone ? nothing : {
     ...state.session,
@@ -130,8 +132,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     tempoHere: list.tempoHere,
     tracks: state.session.tracks.map((track) => {
       const age = Math.max(...(['volumeDb', 'pan'] as const).map((field) => (track[field] === undefined ? 0 : state.source(track.number, field)?.age ?? 0)));
-      const moves = lines.of(track, state.session);
-      return { ...track, ...(age > NEW_MS && { levelAge: age }), ...(moves.length && { moves }) };
+      const moves = lines.of(track, state.session), mayMove = lines.of(track, state.session, true);
+      return { ...track, ...(age > NEW_MS && { levelAge: age }), ...(moves.length && { moves }), ...(mayMove.length && { mayMove }) };
     }),
   });
 
@@ -202,19 +204,23 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   }, () => notAtRest(desk.transport));
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
     const ours = new OurSongs(), folder = songs.folder ?? join(homedir(), 'Music/Logic');
+    const told = ({ tempo, time }: Saved) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true });
     server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf, unsaved: () => surface.isLit('save') }, session, ours), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
-      folder, shelf: songs.shelf, ours, saw,
-      told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }), select: (which) => mixer.select(which),
+      folder, shelf: songs.shelf, ours, saw, told, select: (which) => mixer.select(which),
       cameWith: canRemove(wires.ui) ? (...came) => tracks.cameWith(...came) : undefined,
     }));
     const shelf = songs.shelf, { patina } = shelf;
+    server.add(openSongTool({ ui: wires.ui, clock }, session, { folder, shelf, ours, saw, told, forget: () => lines.maybeGone(), knows: (now) => ({
+      ...(canDraw(wires.ui) && { line: now.tracks.some((track) => [false, true].some((unsure) => lines.of(track, state.session, unsure).length > 0)) }),
+      ...(canRemove(wires.ui) && { track: now.tracks.some(({ number }) => tracks.made(number)) }),
+    }) }));
     if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), ...(canCompare(wires.ui) && { comparer: songComparer({ ui: wires.ui, clock, midi: (path) => shelf.midi(path) }) }), clock, session, refresh: lookNow, folder, disk: shelf, near: parts.near ?? nearIn(OURS), read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
   }
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature));
   if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, knobs, clock, ours: changed, log, time: () => session().timeSignature,
     lines,
     lookAt: async (...track) => { await lookNow(); return lookAt(...track); } })); // its fader stands where the line is now
-  if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts }));
+  if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts, undone: () => lines.maybeGone() }));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
   desk.onTransport((seen, ours) => {
@@ -222,7 +228,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     state.heard('surface', { transport: seen }, { ours });
   });
   server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
-    (number) => session().tracks.find((track) => track.number === number)?.moves,
+    (number) => session().tracks.find((track) => track.number === number) ?? {},
     rename));
   if (canRemove(wires.ui)) server.add(removePartTool(wires.ui, clock, desk, mixer, tracks, saw));
   if (canReadKnobs(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));

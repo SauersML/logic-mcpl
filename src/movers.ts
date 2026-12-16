@@ -57,6 +57,8 @@ export interface FoundKnob {
   /** As the plug-in writes it. "Level (knob 14)" if it has several of that name. */
   name: string;
   shows: string;
+  /** What it shows may be false. */
+  doubtful?: true;
 }
 
 /** How far what the desk shows may be from what we wrote: its scale is only an estimate between known heights. */
@@ -108,6 +110,8 @@ export function onTheStrip(what: Moving, mixer: Pick<Mixer, 'levels' | 'setVolum
 /** Rejects if there is no such knob, or if it shows words and not a number. The track must be selected. */
 export async function theKnob(knobs: Knobs, track: string, called: string, plugin?: string, slot?: number): Promise<Mover> {
   const knob = await knobs.find(track, called, plugin, slot);
+  // We tell whether a line is right by what its knob shows along the way. Whether that can be read of such a knob, nobody has tried.
+  if (knob.doubtful) throw new Error(`Logic's list can show ${quoted(knob.name, 60)} wrongly: it writes ${quoted(knob.shows, 40)} now, and the plug-in may have something else. So nobody could tell whether a line on it is right, and this tool draws none yet. The person can draw it. Knobs in %, dB, st or plain numbers can move`);
   let last = knob.shows; // each look may take seconds
   const scale = knobScale(knob.name, knob.shows);
   const straight = !BY_RATIO.includes(read(knob.shows)!.unit); // that it is a number, knobScale has made sure

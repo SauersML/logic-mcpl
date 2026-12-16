@@ -1,8 +1,8 @@
 /**
  * The sends of the selected track, and the strips that buses lead to. The free
  * slot's menu, "Bus > Bus 1" and so on, is [measured] in Logic 13.0.1. That a
- * bus without a strip gets one, called "Aux 1", is from what others write. That
- * a new send gives nothing yet, and all times, are a [guess].
+ * bus without a strip gets one, called "Aux 1", and that a new send gives
+ * nothing yet, others have measured. All times are a [guess].
  */
 import type { Clock, Front, Send, SendSlot, SendsUi, Strip } from '../wires.js';
 import type { Strip as SimStrip } from './logic.js';
@@ -18,7 +18,7 @@ export class SimSends implements SendsUi {
   /** This doesn't happen, although it was done. */
   stubborn?: 'add' | 'turn';
 
-  /** `check` rejects unless what was seen is still in front. */
+  /** `check` rejects unless what was seen is still in front. `selected`: the strip in the inspector. `select` brings another one there. */
   constructor(private readonly clock: Clock, private readonly check: (seen: Front) => void, private readonly selected: () => SimStrip, private readonly select: (strip: SimStrip) => void, private readonly make: (name: string) => SimStrip) {}
 
   async look(seen: Front, track: string): Promise<Send[]> {

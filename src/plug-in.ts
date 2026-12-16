@@ -5,8 +5,9 @@
  */
 import { canBeOne } from './instruments.js';
 import type { FoundKnob, Knobs } from './movers.js';
+import { mayBeFalse, once } from './readings.js';
 import { quoted } from './view.js';
-import { fulfil, type Fulfilled, type Stand } from './wishes.js';
+import { fulfil, NotThisKnob, type Fulfilled, type Stand } from './wishes.js';
 import type { Front, PlugInKnob, PlugInKnobs, PlugInSlot, Strip, StripUi, UiWire } from './wires.js';
 
 export type Readable = UiWire & { strip: StripUi & Required<Pick<StripUi, 'knobs'>> };
@@ -15,7 +16,11 @@ export const canReadKnobs = (ui: UiWire | undefined): ui is Readable => !!ui?.st
 export const canTurnKnobs = (ui: UiWire | undefined): ui is Turnable => canReadKnobs(ui) && !!ui.strip.turn && !!ui.strip.still && !!ui.strip.shut;
 
 type Standing = Stand & { knob: PlugInKnob };
-export interface Turned extends Omit<Fulfilled<PlugInKnob>, 'before'> { before: PlugInKnob }
+export interface Turned extends Omit<Fulfilled<PlugInKnob>, 'before'> {
+  before: PlugInKnob;
+  /** What `before` shows may be false. */
+  doubtful?: true;
+}
 export interface OpenPlugIn extends PlugInKnobs {
   /** Turns it until Logic shows this. Rejects if nothing was moved. */
   turn(knob: PlugInKnob, wish: string, cancelled?: AbortSignal): Promise<Turned>;
@@ -35,7 +40,7 @@ export async function withPlugIn<T>(ui: Turnable, seen: Front, slot: PlugInSlot,
 }
 
 async function turned(ui: Turnable, seen: Front, track: string, halt: Halt, knob: PlugInKnob, wish: string, cancelled?: AbortSignal): Promise<Turned> {
-  if (knob.row === undefined) throw new Error('This knob has no row in the list. Nothing was turned.');
+  if (knob.row === undefined) throw new NotThisKnob('This knob has no row in the list. Nothing was turned.');
   const at = { name: knob.name, row: knob.row };
   const to = async (what: number | string | boolean) => (await ui.strip.turn(seen, track, at, what)).knob;
   const { kind, low, high, value } = knob;
@@ -45,24 +50,25 @@ async function turned(ui: Turnable, seen: Front, track: string, halt: Halt, knob
     const after = await to(kind === 'CheckBox' ? onOrOff(wish) : knob.choices?.find((one) => same(one, wish)) ?? wish);
     return { before: knob, after, done: after !== undefined && same(says(after), kind === 'CheckBox' ? says({ ...knob, value: onOrOff(wish) }) : wish), ...after === undefined && { unknown: true }, saw: [] };
   }
-  if (typeof value !== 'number' || low === undefined || high === undefined || !(high > low)) throw new Error(`Logic doesn't say how far ${quoted(knob.name, 60)} goes. Nothing was turned.`);
+  if (typeof value !== 'number' || low === undefined || high === undefined || !(high > low)) throw new NotThisKnob(`Logic doesn't say how far ${quoted(knob.name, 60)} goes. Nothing was turned.`);
   // Logic's own knobs count in whole steps, Output Volume from 0 to 84 [measured]. One of another maker can stand on a whole number by chance.
   const whole = [value, low, high].every(Number.isInteger) && high - low > 1;
-  const stand = (one: PlugInKnob): Standing => ({ knob: one, shows: one.shows ?? String(one.value), place: ((one.value as number) - low) / (high - low) });
+  const stand = (one: PlugInKnob): Standing => ({ knob: one, shows: once(one.shows ?? String(one.value)), place: ((one.value as number) - low) / (high - low) });
+  const doubtful = isDoubtful(knob);
   const { before, after, ...rest } = await fulfil<Standing>({
-    now: stand(knob), ...whole && { step: 1 / (high - low) },
+    now: stand(knob), doubtful, ...whole && { step: 1 / (high - low) },
     async turn(place) {
       const there = low + place * (high - low), step = Math.round(there), now = await to(Math.abs(there - step) < 1e-6 ? step : there);
       return now && stand(now);
     },
     halt,
   }, wish, cancelled);
-  return { ...rest, before: before.knob, ...after && { after: after.knob } };
+  return { ...rest, before: before.knob, ...after && { after: after.knob }, ...doubtful && { doubtful } };
 }
 
 function onOrOff(wish: string): boolean {
   const word = plain(wish);
-  if (!['on', 'off', 'true', 'false'].includes(word)) throw new Error(`This is a switch: "on" or "off", not ${quoted(wish, 40)}. Nothing was turned.`);
+  if (!['on', 'off', 'true', 'false'].includes(word)) throw new NotThisKnob(`This is a switch: "on" or "off", not ${quoted(wish, 40)}. Nothing was turned.`);
   return word === 'on' || word === 'true';
 }
 
@@ -119,7 +125,7 @@ export function knobsInWindows(ui: Turnable, front: () => Promise<Front>, halt: 
         const knob = await again(seen, where, name, places.length === 1);
         if (!knob) continue;
         if (pick(known.get(holds)!, name).length > 1) throw new Error(`${quoted(holds, 60)} has several knobs called ${quoted(name, 60)}: ${pick(known.get(holds)!, name).map((one) => `"${called(known.get(holds)!, one)}"`).join(', ')}`);
-        found.push({ track, plugin: holds, ...twin && effect !== undefined && { slot: effect + 1 }, name: called(known.get(holds)!, knob), shows: says(knob) });
+        found.push({ track, plugin: holds, ...twin && effect !== undefined && { slot: effect + 1 }, name: called(known.get(holds)!, knob), shows: says(knob), ...isDoubtful(knob) && { doubtful: true } });
       }
       if (found.length > 1) throw new Error(`Several plug-ins have a knob called ${quoted(name, 60)}: ${found.map((one) => quoted(one.plugin, 60) + (one.slot ? ` in slot ${one.slot}` : '')).join(', ')}`);
       if (!found.length) {
@@ -135,9 +141,9 @@ export function knobsInWindows(ui: Turnable, front: () => Promise<Front>, halt: 
       const where = { track, holds: place!.holds, ...place!.effect !== undefined && { effect: place!.effect } };
       const turnIt = async (knob: PlugInKnob | undefined, turn: OpenPlugIn['turn']) => {
         if (!knob) throw new Error(`${quoted(plugin, 60)} has no knob ${quoted(name, 60)} any more. Nothing was turned.`);
-        const { done, after, back, unknown, halted } = await turn(knob, wish, cancelled);
+        const { done, after, back, left, unknown, halted } = await turn(knob, wish, cancelled);
         // `nearest`: what was asked for lies between two steps, and this is the closer one. Without it the knob doesn't go that far, or was put back.
-        const how = { done, ...after && { shows: says(after) }, ...halted ? { halted } : !done && !back && !unknown && knob.kind === 'Slider' && { nearest: true } };
+        const how = { done, ...after && { shows: says(after) }, ...halted ? { halted } : !done && !back && !left && !unknown && knob.kind === 'Slider' && { nearest: true } };
         return how;
       };
       if (line) return turnIt(await again(seen, where, name, true), (...what) => turned(ui, seen, track, halt, ...what));
@@ -206,10 +212,13 @@ export function placeOf({ value, low, high }: PlugInKnob): string | undefined {
   return typeof value === 'number' && low !== undefined && high !== undefined && high > low ? `${Math.round(((value - low) / (high - low)) * 100)} %` : undefined;
 }
 
+/** Whether what it says may be false, as long as it isn't turned in this window. */
+export const isDoubtful = ({ kind, shows }: PlugInKnob): boolean => kind === 'Slider' && shows !== undefined && mayBeFalse(shows);
+
 /** What it says, in Logic's words as far as it has any. */
 export function says(knob: PlugInKnob): string {
   const { kind, value, shows } = knob, place = placeOf(knob);
-  if (shows !== undefined) return printed(shows, 40);
+  if (shows !== undefined) return printed(once(shows), 40);
   if (typeof value === 'boolean') return value ? 'on' : 'off';
   if (place !== undefined) return `at ${place} of its range`;
   return value === undefined ? `Logic doesn't say (${kind})` : printed(String(value), 40);
