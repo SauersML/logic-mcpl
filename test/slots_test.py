@@ -172,6 +172,11 @@ class Slots(unittest.TestCase):
         self.assertEqual(self.insert("Sculpture"), "pressed")
         self.assertEqual([window is theirs for window in windows], [False, True])
 
+    def test_the_whole_path_counts_first(self):
+        window, popup = self.window("Nylon", item("Soft Clav", does=lambda: popup.update(AXValue="top")), item("Clavs", item("Soft Clav", does=lambda: popup.update(AXValue="inside"))))
+        self.piano["AXChildren"][1]["does"] = lambda: self.mac.logic["AXWindows"].append(window)
+        self.assertEqual([self.load("Soft Clav")["shows"], self.load("Clavs", "Soft Clav")["shows"]], ["top", "inside"])
+
     def test_no_name_of_a_sound_leads_to_a_command(self):
         self.refuses("'No Plug-in', but that is a command", "No Plug-in")
         window, popup = self.window("Nylon", item("Solo Cello"), item("Mine", item("Delete", does=lambda: popup.update(AXValue="Delete"))))

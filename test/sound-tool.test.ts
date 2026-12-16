@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { instrumentCalled, INSTRUMENTS, pathOf, saysSo, settingCalled, soundCalled } from '../src/instruments.js';
+import { instrumentCalled, INSTRUMENTS, parts, pathOf, saysSo, settingCalled, soundCalled } from '../src/instruments.js';
 import { readSettings, settingsAsSounds } from '../src/mac/settings.js';
 import { together } from './together.js';
 
@@ -26,6 +26,7 @@ test('an instrument is known by its name, by what the slot says, and by its plac
   for (const said of ['Sculpture', 'sculpture', 'Synthesizer > Sculpture']) assert.deepEqual(pathOf(instrumentCalled(said)), ['Synthesizer', 'Sculpture'], said);
   assert.equal(instrumentCalled('E-Piano').name, 'Vintage Electric Piano');
   assert.deepEqual(pathOf(instrumentCalled('Patina')), ['Patina']);
+  assert.deepEqual([parts('Sculpture > 0002 LFO>pick pad'), parts(' > ')], [['Sculpture', '0002 LFO>pick pad'], []]);
   assert.deepEqual(pathOf(instrumentCalled('AU Instruments > Sauers > Alchemy')), ['AU Instruments', 'Sauers', 'Alchemy'], "not Apple's");
   for (const [label, name] of [['Sculpt', 'Sculpture'], ['RetroSyn', 'Retro Synth'], ['E-Piano', 'Vintage Electric Piano'], ['Clav', 'Vintage Clav'], ['Vintage B3', 'Vintage B3 Organ'], ['EVOC PS', 'EVOC 20 PS'], ['ES E', 'ES E']]) {
     assert.deepEqual(INSTRUMENTS.filter((one) => saysSo(label, one)).map((one) => one.name), [name], label);
@@ -100,6 +101,19 @@ test("what somebody else put into the slot goes only if it is named", async () =
   assert.match(await ask('logic_sound', { ...DAWN, replaces: 'Vintage Electric Piano' }), /in place of "E-Piano"/);
   assert.equal(logic.selected, logic.tracks[1], 'it selects the track itself');
   assert.equal(logic.tracks[0]!.instrument, 'E-Piano');
+  await hangUp();
+});
+
+test("a setting of somebody else's isn't replaced without a word, even if the instrument stays", async () => {
+  const { logic, ask, hangUp } = await studio([{ name: 'Harp', instrument: 'Sculpture', setting: 'My own' }]);
+  const cello = { track: 1, name: 'Harp', sound: 'Sculpture > Solo Cello' };
+  assert.equal(await ask('logic_sound', cello), 'Track 1 "Harp" has "Sculpture" in its instrument slot, and it didn\'t get that from you. Whatever is set in it would be lost. Nothing was changed. If it may go, ask again with replaces: "Sculpture".');
+  assert.equal(logic.tracks[0]!.setting, 'My own');
+  assert.match(await ask('logic_sound', { ...cello, sound: 'Sculpture' }), /^Track 1 "Harp" has "Sculpture" already\. Nobody/, 'nothing to lose there');
+  assert.match(await ask('logic_sound', { ...cello, replaces: 'Sculpture' }), /Its setting is "Solo Cello"/);
+  assert.match(await ask('logic_sound', { ...cello, sound: 'Nylon Fingered Guitar' }), /Its setting is "Nylon Fingered Guitar"/, 'that one is ours');
+  logic.slots.asksAfterSetting = 'Some sounds are missing. Download?';
+  assert.match(await ask('logic_sound', cello), /^Only in part: Track 1 "Harp" has "Sculpture" already\. Its setting is "Solo Cello" \(09 Bowed Instruments\)\. But now a dialog is open in Logic: "Some sounds are missing\. Download\?"\. Leave that to the person\.$/);
   await hangUp();
 });
 

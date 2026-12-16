@@ -221,8 +221,8 @@ def the_one(mac, menu, wanted):
     """The item to press, or None and why not. `wanted` is the end of its path."""
     name = " > ".join(wanted)
     found = [one for one in everything(mac, menu) if len(one[0]) >= len(wanted) and all(map(fits, one[0][-len(wanted):], wanted))]
-    if len(found) > 1:  # what the slot holds now stands once more at the top
-        found = [one for one in found if len(one[0]) > 1] or found
+    if len(found) > 1:  # the whole path counts first: "Wide Soft Clav" is at the top and in a folder too
+        found = [one for one in found if len(one[0]) == len(wanted)] or found
     if len(found) != 1:
         return None, f"offers {'more than one' if found else 'no'} {name!r}" + (": " + "; ".join(" > ".join(trail) for trail, *_ in found[:8]) if found else "")
     trail, item, inside = found[0]
