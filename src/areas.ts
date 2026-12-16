@@ -4,6 +4,7 @@
  * and picks the right name once it sees them all. So these are for reading,
  * and each command stands on every shelf where somebody might look for it.
  */
+import { ON_A_SOUND } from './commands.js';
 import type { Command } from './commands.js';
 
 /** Windows with a shelf of their own. What is only in there would bury the rest. */
@@ -93,6 +94,7 @@ export const AREAS = [...TOPICS.map(([area]) => area), ...WINDOWS.map(([area]) =
 /** The areas a command belongs to: always one at least. */
 export function areasOf({ name, keys, menus }: Command): string[] {
   const places = [...keys, ...menus];
+  if (places.every((one) => one === ON_A_SOUND)) return ['Library, loops and browsers', .../\btrack\b/i.test(name) ? ['make, copy and delete tracks'] : []];
   const own = WINDOWS.filter(([, place]) => places.every((one) => place.test(one))).map(([area]) => area);
   if (own.length) return own;
   const named = WINDOWS.filter(([, window]) => window.test(name)).map(([area]) => area); // "Open Score Editor" is about both

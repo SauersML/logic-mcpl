@@ -33,6 +33,8 @@ const IN_OTHER_WORDS: [RegExp, string][] = [[/^edit menu$/i, 'Menu Item (Edit)']
 const used = (line: string) => USE.exec(IN_OTHER_WORDS.reduce((said, [other, usual]) => said.replace(other, usual), line.trim()));
 /** In the place of a menu's name, so that no search takes it for a word. */
 export const RIGHT_CLICK = '…';
+/** What a right-click on a sound in the Browser offers. Its names are in no note of the table, only in the explanations. */
+export const ON_A_SOUND = `Browser: ${RIGHT_CLICK}`;
 /** Parts of Logic that nobody meets any more. */
 const GONE = /legacy|garageband/i;
 
@@ -55,30 +57,41 @@ export function readCommands(strings: string, quickHelp = ''): Command[] {
     }
   }
   const help = readHelp(quickHelp);
+  for (const { code, title } of [...help.values()].flat()) {
+    if (!/^TCB_\d+_Context/.test(code)) continue;
+    for (const name of title.split(' / ')) { // "Add to Favorites / Remove from Favorites"
+      if (!found.has(name)) {
+        found.set(name, { name, keys: [], menus: [] });
+        help.set(plain(name), help.get(plain(title))!);
+      }
+      found.get(name)!.menus.push(ON_A_SOUND);
+    }
+  }
   for (const command of found.values()) command.help = explain(command, help);
   return [...found.values()];
 }
 
+interface Help { code: string; title: string; text: string }
 const HELP = /<key>([^<]+)<\/key>\s*<dict>(?:(?!<\/dict>)[\s\S])*?<key>_LOCALIZABLE_<\/key>\s*<dict>([\s\S]*?)<\/dict>/g;
 
 /** Logic's explanations by title. The same title can stand for different things, told apart by the letters of its code. */
-function readHelp(plist: string): Map<string, { code: string; text: string }[]> {
-  const help = new Map<string, { code: string; text: string }[]>();
+function readHelp(plist: string): Map<string, Help[]> {
+  const help = new Map<string, Help[]>();
   for (const [, code = '', entry = ''] of plist.matchAll(HELP)) {
     const title = part(entry, 'Title'), text = part(entry, 'Text');
     if (!title || !text || !/^[A-Z]/.test(code)) continue; // codes in digits belong to plug-ins
     const same = help.get(plain(title)) ?? [];
-    same.push({ code, text });
+    same.push({ code, title, text });
     help.set(plain(title), same);
   }
   return help;
 }
 
 /** Only an explanation that belongs to this command; the wrong one would be worse than none. */
-function explain({ name, keys, menus }: Command, help: Map<string, { code: string; text: string }[]>): string | undefined {
+function explain({ name, keys, menus }: Command, help: Map<string, Help[]>): string | undefined {
   const same = help.get(plain(name)) ?? [];
   const coded = (start: string) => same.find(({ code }) => code.startsWith(start))?.text;
-  const own = (keys.length ? coded('KCE') : undefined) ?? coded('GM');
+  const own = (keys.length ? coded('KCE') : undefined) ?? coded('GM') ?? (menus[0] === ON_A_SOUND ? coded('TCB') : undefined);
   if (own || !menus.some((menu) => menu.includes(':'))) return own;
   const texts = new Set(same.filter(({ code }) => !/^(CSS|CAS|SET|PFS)/.test(code)).map(({ text }) => text)); // those are settings
   return texts.size === 1 ? [...texts][0] : undefined;
