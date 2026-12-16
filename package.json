@@ -1,0 +1,46 @@
+{
+  "name": "logic-mcpl",
+  "version": "0.0.1",
+  "private": true,
+  "description": "MCPL server that lets an agent work in Logic Pro: see the session, hear what happens in it, play, record, write, mix and bounce, and never lose anyone's music.",
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "bin": {
+    "logic-mcpl": "./dist/src/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "start": "node --import tsx src/index.ts"
+  },
+  "dependencies": {
+    "@animalabs/mcpl-core": "^0.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "tsx": "^4.7.0",
+    "typescript": "^5.5.0"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SauersML/logic-mcpl.git"
+  },
+  "files": [
+    "dist/src",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "mcpl",
+    "mcp",
+    "logic-pro",
+    "midi",
+    "music",
+    "agent"
+  ]
+}
