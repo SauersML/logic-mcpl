@@ -490,6 +490,7 @@ class Looking(unittest.TestCase):
         self.mac.logic["AXFrontmost"], self.mac.other["AXFrontmost"], self.mac.quiet = False, True, 3600
         self.assertEqual(self.windows.menu(["File", "New"], HOME), "pressed")  # it isn't grey
         self.assertEqual(self.mac.pressed, ["New"])
+        self.mac.pressed.clear()
         self.refused("Save is greyed out while Logic is in the background, and it isn't brought to the front for that$", ("File", "Save"))
         self.assertEqual((self.mac.front_program(), self.windows.front()["background"]), (5, True))
 

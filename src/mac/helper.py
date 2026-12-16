@@ -232,9 +232,9 @@ def answer(windows, order, greeters):
     """What to say to one order about Logic's windows. All of them come through here, so here Logic is kept in the background."""
     if order["do"] in NOT_LOGIC:
         return done(windows, order, greeters)
-    beside(windows.remember)
+    beside(lambda: windows.remember())
     said = done(windows, order, greeters)
-    beside(windows.stay)
+    beside(lambda: windows.stay())
     return said
 
 
