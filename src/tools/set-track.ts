@@ -1,0 +1,94 @@
+import type { Change } from '../logic.js';
+import { whyOf } from '../mixer.js';
+import type { Mixer, Moved, Volume } from '../mixer.js';
+import type { Tool } from '../server.js';
+import { decibels, panned, quoted } from '../view.js';
+
+interface Asked { number: number; name: string; volumeDb?: number; pan?: number; mute?: boolean; solo?: boolean }
+
+/** Says what Logic shows now. Throws if that isn't what was asked for. */
+type Step = [what: string, set: () => Promise<string>];
+
+export function setTrackTool(mixer: Mixer): Tool {
+  return {
+    name: 'logic_set_track',
+    description: "Set one track's volume, pan, mute or solo, several at once if you like. Takes a few seconds for each. "
+      + 'So far only in projects with up to eight tracks, and only while Logic is stopped. '
+      + "If the person moves the same fader, it stays where they put it. The volume isn't written to the track's automation.",
+    effect: 'edits',
+    args: {
+      number: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
+      name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
+      volumeDb: { type: 'number', minimum: -60, maximum: 6, description: '0 is where a new track stands. For silence use mute' },
+      pan: { type: 'integer', minimum: -64, maximum: 63, description: '-64 is left, 0 the middle, 63 right' },
+      mute: { type: 'boolean' },
+      solo: { type: 'boolean', description: 'Silences all tracks that are not soloed, for the person too' },
+    },
+    required: ['number', 'name'],
+    run: async (asked: Asked, cancelled) => {
+      const track = `Track ${asked.number} ${quoted(asked.name, 60)}`;
+      const steps = stepsFor(asked, mixer, cancelled);
+      if (steps.length === 0) throw new Error('Give at least one of volumeDb, pan, mute and solo. Nothing was done.');
+      const said: string[] = [];
+      for (const [i, [, set]] of steps.entries()) {
+        try {
+          said.push(await set());
+        } catch (error) {
+          const done = said.length ? `${track}: ${said.join(', ')}. ` : '';
+          if (error instanceof Unsure) {
+            const left = steps.slice(i + 1).map(([what]) => what);
+            throw new Error(`${done}${error.message}${left.length ? ` Not tried: ${left.join(', ')}.` : ''}`);
+          }
+          const left = steps.slice(i).map(([what]) => what).join(', ');
+          throw new Error(`${done}${whyOf(error).replace(/\.?$/, '.')} ${done ? `Not set: ${left}.` : 'Nothing was done.'}`);
+        }
+      }
+      return `${track}: ${said.join(', ')}.`;
+    },
+  };
+}
+
+/** Something was sent, and it isn't, or may not be, as asked. */
+class Unsure extends Error {}
+
+/** A solo ends first and begins last: while one is on, the desk can't tell what is muted. */
+function stepsFor({ number, name, volumeDb, pan, mute, solo }: Asked, mixer: Mixer, cancelled: AbortSignal): Step[] {
+  const which = { number, name, cancelled };
+  const steps: Step[] = [];
+  const soloStep: Step = ['solo', async () => switched(await mixer.setSolo(which, solo!), 'solo', ['not soloed', 'soloed'])];
+  if (solo === false) steps.push(soloStep);
+  if (volumeDb !== undefined) steps.push(['volume', async () => volume(await mixer.setVolume(which, volumeDb), volumeDb)]);
+  if (pan !== undefined) steps.push(['pan', async () => turned(await mixer.setPan(which, pan), pan)]);
+  if (mute !== undefined) steps.push(['mute', async () => switched(await mixer.setMute(which, mute), 'mute', ['not muted', 'muted'])]);
+  if (solo === true) steps.push(soloStep);
+  return steps;
+}
+
+function volume({ before, after, about, confirmed, why }: Volume, wanted: number): string {
+  if (!confirmed) throw unknown('volume', about === undefined ? undefined : `about ${decibels(about)} dB`);
+  if (after === undefined) {
+    return `the fader is where ${decibels(wanted)} dB should be, but that is our own estimate: Logic hasn't written the volume${was(before)}`;
+  }
+  if (Math.abs(after - wanted) >= 0.15) throw new Unsure(`The volume went to ${decibels(after)} dB, not to ${decibels(wanted)}.${because(why)}`);
+  return `volume ${decibels(after)} dB${was(before)}`;
+}
+
+function turned({ before, after, confirmed, why }: Moved<number>, wanted: number): string {
+  if (!confirmed) throw unknown('pan', after === undefined ? undefined : panned(after));
+  if (after !== wanted) throw new Unsure(`The pan went to ${panned(after!)}, not to ${panned(wanted)}.${because(why)}`);
+  return `pan ${panned(wanted)}${before === wanted ? ' already' : ` (was ${panned(before!)})`}`;
+}
+
+function switched({ before, after, confirmed }: Change<boolean>, what: string, [off, on]: [string, string]): string {
+  if (!confirmed) throw unknown(what, after === undefined ? undefined : after ? on : off);
+  return `${after ? on : off}${before === after ? ' already' : ''}`;
+}
+
+const was = (before: number | undefined) => (before === undefined ? '' : ` (was about ${decibels(before)})`);
+const because = (why: string | undefined) => (why === undefined ? '' : ` ${why}`);
+
+function unknown(what: string, shows: string | undefined): Unsure {
+  return new Unsure(`Unknown: ${what} was sent to Logic, and it hasn't shown the result${shows === undefined ? '' : `. The desk shows ${shows}`}. `
+    + 'It may still happen, someone may have moved it, and if tracks were moved at that moment, another track may have changed instead. '
+    + 'Look with logic_session, which shows mute and solo, or ask the person, before you try again.');
+}
