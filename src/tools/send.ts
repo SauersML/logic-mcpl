@@ -124,7 +124,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
       + 'With an effect in `to`, a free bus gets it. The same call again, or `to` with its bus, finds it again: so you can add tracks, or change how much one sends. '
       + 'To see which effects there are, ask for `to: "reverb"`. The tracks keep their sound and volume. No tool here takes a send out again: the person can, with No Send in its menu. '
       + (opens ? '' : `${needsWindow("Choosing one of the effect's settings, or turning its Dry down,")}. Until the person has turned Dry down there, the tracks get louder, too. `)
-      + 'It selects the tracks one after the other. Only while Logic is stopped. Nobody has listened: whether it is too much or too little, the person hears.',
+      + 'The person\'s selected track is selected again afterwards. Only while Logic is stopped. Nobody has listened: whether it is too much or too little, the person hears.',
     effect: 'edits',
     args: {
       to: { type: 'string', maxLength: 200, description: `The room: an effect, ${opens ? 'best with one of its settings, "ChromaVerb > Ambiences > Small Ambience"' : '"ChromaVerb"'}. Or the bus of one that is there, "Bus 1"` },

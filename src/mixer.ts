@@ -19,7 +19,7 @@ import { ECHO_STEP, FADER_TOP, STRIPS, STRIP_BUTTON } from './mackie.js';
 import type { Heard, MackieSurface, Strip } from './mackie.js';
 import { likelyStrip, numbersOf, placeOf } from './strips.js';
 import { notNow } from './tools/add-track.js';
-import { findTrack } from './view.js';
+import { findTrack, quoted } from './view.js';
 import type { Clock, Front, Switch, UiWire } from './wires.js';
 
 /** Logic writes "Volume" over the names for 2 s (seen in Logic 13); how long is a setting (manual). */
@@ -130,6 +130,8 @@ export class Mixer {
   private heights: Height[] = [NONE];
   /** Since the desk left the selected track's bank: which track is under its first strip, if that is sure, which one was selected then, and how many banks there are. */
   private away?: { first: number | undefined; selected: number | undefined; banks: number };
+  /** Since a tool took the selection: which track the person had selected, which one we have, and how many there were. */
+  private taken?: { theirs: Track | undefined; ours: number; of: number };
   /** The steps that lead back from there. Some are left if somebody started playback meanwhile. */
   private readonly owed: Way[] = [];
 
@@ -269,18 +271,24 @@ export class Mixer {
    * doesn't matter which strip is whose. If nothing could be pressed there, the desk tries. For that, letters of its own are
    * enough: a wrong selection changes no sound, and Logic's list says afterwards which track it is. `after` is what the list
    * says then. Never pressed a second time, and the desk doesn't press at all if somebody selects a track while we are still
-   * looking for this one.
+   * looking for this one. Unless it `stays`, the person gets their selection back with `giveBack`.
    */
-  select(which: Which): Promise<Change<Track>> {
+  select(which: Which, stays = false): Promise<Change<Track>> {
     return this.desk.alone(async () => {
       this.ready('select');
       const { tracks, seen } = await this.list();
       const wanted = findTrack({ transport: {}, tracks, allTracksSeen: true }, which);
       const before = theSelected(tracks);
+      if (stays) this.keeps();
       if (before === wanted) return { before, after: before, confirmed: true };
       this.ready('select'); // reading the list took a while
       if (which.cancelled?.aborted) throw refused('Cancelled');
       const { number, name } = wanted;
+      if (!stays) {
+        if (tracks.filter(({ selected }) => selected).length > 1) throw refused(SEVERAL);
+        const { taken } = this; // a tool can select one track after the other
+        this.taken = taken && before?.number === taken.ours ? { ...taken, ours: number } : { theirs: before, ours: number, of: tracks.length };
+      }
       const pressed = name === undefined ? undefined : await this.ui?.track?.(seen, { number, name }).catch(() => undefined);
       if (pressed) {
         this.headerAt = this.clock.now();
@@ -300,6 +308,55 @@ export class Mixer {
       await this.settled(() => this.strips().every(({ selected }, i) => selected === (i === strip)));
       return this.selected(wanted, before, await this.nowSelected());
     });
+  }
+
+  /** What is selected now was asked for, and stays. */
+  keeps(): void {
+    this.taken = undefined;
+  }
+
+  /**
+   * After a tool: selects again what the person had selected, by the track's header, unless they have chosen another one meanwhile.
+   * Returns what to say if that didn't work. Also while Logic plays: selecting changes no sound.
+   */
+  async giveBack(): Promise<string | undefined> {
+    const { taken } = this;
+    this.taken = undefined;
+    if (!taken?.theirs) return undefined;
+    let why = '';
+    for (let look = 1; look <= LOOKS; look++) {
+      try {
+        if (await this.desk.alone(() => this.selectAgain({ ...taken, theirs: taken.theirs! }))) return undefined;
+        why = "it was pressed once, and Logic doesn't show it as selected";
+        break;
+      } catch (error) { // nothing was pressed
+        why = whyOf(error).replace(/\.$/, '');
+      }
+      if (look < LOOKS) await this.desk.until(() => false, LOOK_AGAIN_MS);
+    }
+    return `The person had track ${taken.theirs.number} ${quoted(taken.theirs.name ?? '?', 60)} selected before this, and it couldn't be selected again: ${why}. Tell them, or select it with logic_set_track.`;
+  }
+
+  /** False if it was pressed and can't be seen. Rejects if nothing was pressed. */
+  private async selectAgain({ theirs, ours, of }: { theirs: Track; ours: number; of: number }): Promise<boolean> {
+    if (this.desk.transport.state === 'recording') throw refused('A take is running');
+    const { tracks, seen } = await this.list();
+    const now = theSelected(tracks);
+    if (!now && tracks.some(({ selected }) => selected)) return true; // the person has just selected several
+    const places = [theirs.number, theirs.number + tracks.length - of]; // a track that came or went above it has moved it
+    const isTheirs = (one: Track) => one.name === theirs.name && places.includes(one.number);
+    if (now && now.number !== ours) {
+      const nextToOurs = tracks.length !== of && Math.abs(now.number - ours) === 1; // Logic takes a neighbour if ours is gone [guess]
+      if (isTheirs(now) || !nextToOurs) return true;
+    }
+    const [back, ...more] = tracks.filter((one) => one !== now && isTheirs(one));
+    if (!back) return true; // it is gone, or has another name: somebody wanted that
+    if (more.length || back.name === undefined) throw refused("it can't be told from another track with the same name");
+    const pressed = await this.ui?.track?.(seen, { number: back.number, name: back.name });
+    if (!pressed) throw refused("tracks can't be selected by their headers here");
+    this.headerAt = this.clock.now();
+    const after = await this.onceSelected(now);
+    return after !== undefined && after.number !== now?.number; // the one, or another that the person has clicked just then
   }
 
   private selected(wanted: Track, before: Track | undefined, after: Track | undefined): Change<Track> {
@@ -692,6 +749,7 @@ const UNTOLD = "The desk can't tell for certain which of its strips is this trac
 
 type Way = 'bankLeft' | 'bankRight';
 /** `strip` is -1 if none is sure. `first`: the track isn't in view, and this one is under the first strip. */
+const SEVERAL = "The person has several tracks selected, and that couldn't be put back afterwards. If they don't need it any more, select one with select: true in logic_set_track";
 interface Found { strip: number; first: number | undefined }
 const NOWHERE: Found = { strip: -1, first: undefined };
 interface Look extends Found { tracks: Track[] }

@@ -570,6 +570,7 @@ class Windows:
             buttons = [part for part in get(headers[0], "AXChildren") or [] if get(part, "AXRole") == "AXRadioButton" and self.called(part) == FOCUS]
             if len(buttons) != 1:
                 raise Refused(f"The header of {it} has {len(buttons)} buttons {FOCUS!r}")
+            self.wait_for_hands()
             self.must_be_in_front(pid, seen)  # finding it took a while
             if self.leaving():
                 raise Refused("The client has left")

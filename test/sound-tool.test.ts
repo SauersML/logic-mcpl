@@ -144,7 +144,7 @@ test("what somebody else put into the slot goes only if it is named", async () =
   assert.match(await ask('logic_sound', { ...DAWN, replaces: 'Alchemy' }), /Nothing was changed/);
   assert.deepEqual(logic.slots.chosen, []);
   assert.match(await ask('logic_sound', { ...DAWN, replaces: 'Vintage Electric Piano' }), /in place of "E-Piano"/);
-  assert.equal(logic.selected, logic.tracks[1], 'it selects the track itself');
+  assert.equal(logic.selected, logic.tracks[0], 'it selects the track itself, and the person has theirs back');
   assert.equal(logic.tracks[0]!.instrument, 'E-Piano');
   await hangUp();
 });

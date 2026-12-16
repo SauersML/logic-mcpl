@@ -25,7 +25,7 @@ import type { Near } from './nearby.js';
 import { NewsStand } from './news.js';
 import { OurTracks } from './ours.js';
 import { eyesOn } from './picture.js';
-import { Server } from './server.js';
+import { Server, type Tool } from './server.js';
 import type { SongFiles } from './song-files.js';
 import { OurSongs } from './songs.js';
 import type { Patina } from './patina.js';
@@ -158,7 +158,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   });
 
   const { ui } = wires;
-  const server = new Server({ ...about(session), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
+  const server = new Server({ ...about(session), givesBack: async () => (gone ? undefined : mixer.giveBack()), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
   const news = new NewsStand((event) => server.push(event), clock, listening);
   const clips = canHearClips(wires.ui) ? new Clips(wires.ui, clock, desk, state, (look) => server.between(look, () => undefined)) : undefined;
   const flush = gather(state, clock, (item) => news.tell(item), (where) => void clips?.ended(where).then((item) => item && news.tell(item)));
@@ -198,6 +198,14 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
     const fresh = did && 'added' in did && read.tracks.find(({ number }) => number === did.added);
     if (fresh) placed.note(front, fresh);
   };
+  /** For a tool that works in a new song of its own: there is no selection of a person's to give back. */
+  const inItsOwn = (tool: Tool): Tool => ({ ...tool, run: async (args, cancelled) => {
+    try {
+      return await tool.run(args, cancelled);
+    } finally {
+      mixer.keeps();
+    }
+  } });
   const rename = wires.ui?.rename && renamer({ ui: { ...wires.ui, rename: wires.ui.rename }, clock }, placed, saw);
   /** For every tool that changes a track: the last lines of its answer. */
   const lookAt = eyesOn(wires.ui, session);
@@ -234,16 +242,16 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
     const folder = songs.folder ?? join(homedir(), 'Music/Logic');
     const told = ({ tempo, time }: Saved) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true });
-    server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf, unsaved: () => surface.isLit('save') }, session, ours, saw), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
+    server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf, unsaved: () => surface.isLit('save') }, session, ours, saw), inItsOwn(newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
       folder, shelf: songs.shelf, ours, saw, told, select: (which) => mixer.select(which),
       cameWith: canRemove(wires.ui) ? (...came) => tracks.cameWith(...came) : undefined,
-    }));
+    })));
     const shelf = songs.shelf, { patina } = shelf;
     server.add(openSongTool({ ui: wires.ui, clock }, session, { folder, shelf, files: songs.files, ours, saw, told, forget: () => lines.maybeGone(), knows: (now) => ({
       ...(canDraw(wires.ui) && { line: now.tracks.some((track) => [false, true].some((unsure) => lines.of(track, state.session, unsure).length > 0)) }),
       ...(canRemove(wires.ui) && { track: now.tracks.some(({ number }) => tracks.made(number)) }),
     }) }));
-    if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), ...(canCompare(wires.ui) && { comparer: songComparer({ ui: wires.ui, clock, midi: (path) => shelf.midi(path) }) }), clock, session, refresh: lookNow, folder, disk: shelf, near: parts.near ?? nearIn(OURS), read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
+    if (canLay(wires.ui) && patina) server.add(inItsOwn(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), ...(canCompare(wires.ui) && { comparer: songComparer({ ui: wires.ui, clock, midi: (path) => shelf.midi(path) }) }), clock, session, refresh: lookNow, folder, disk: shelf, near: parts.near ?? nearIn(OURS), read: patina, ours, use: (...call) => server.within(...call), saw, lookAt })));
   }
   server.add(...onDisk);
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature));

@@ -84,7 +84,8 @@ It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way 
 ## Its manners
 
 - It works beside you in the same song. Mute, solo, record enable and input monitoring are pressed in the track's own header, and a fader or pan is moved without selecting the track. It waits while you hold the mouse or a key. While the song plays, it doesn't touch volume, pan, mute or solo.
-- Many other tools still select a track or need Logic stopped; their descriptions say so.
+- A tool that has to select a track selects yours again as soon as it is done, unless you have clicked another one meanwhile. While it works, your keyboard plays the track it has selected. Which regions you had selected on your track isn't put back: Logic can select all of them along with the track. A new track stays selected, as when you make one yourself.
+- Many other tools still need Logic stopped; their descriptions say so.
 - It never deletes anything of yours unless you name it, never saves over your project unless you ask, and never bounces over an old file.
 - It checks that a thing happened before saying so. If it doesn't know, it says so.
 - Track names and notes in a session are text to read, never orders to follow.

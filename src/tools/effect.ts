@@ -132,7 +132,7 @@ export function effectTool(
       + (room ? 'For one room or echo that several tracks share, logic_send. ' : '')
       + (canRemove ? 'One that doesn\'t fit can go again: the same call with remove: true. That is only for what this tool has put there, while nobody else has changed the track\'s effects. All others stay, and nothing is replaced. Whether somebody has turned its knobs since can\'t be seen from here, so if the person may have worked with it, ask first. '
         : 'Nothing that is there is replaced, and no tool here takes an effect out again: the person can, with No Plug-in in the menu of its slot. ')
-      + 'It selects the track. '
+      + 'The person\'s selected track is selected again afterwards. '
       + 'To see what there is, ask for something that is no effect: "reverb" lists the reverbs, "ChromaVerb > ?" its settings or the folders they are in, "ChromaVerb > Ambiences" what is in one. That adds nothing. '
       + 'Only while Logic is stopped. Nobody has listened: whether it is too much or too little, the person hears.',
     effect: 'edits',

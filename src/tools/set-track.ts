@@ -16,7 +16,7 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
   return {
     name: 'logic_set_track',
     description: `Set one track's volume, pan, mute or solo, ${rename ? 'select it, or give it another name' : 'or select it'}, several at once if you like. ${rename ? '' : 'It can\'t give a track another name yet. '}` + "Takes a few seconds for each. "
-      + 'The person keeps their selection, unless you give select' + (rename ? ' or newName' : '') + `. Only while Logic is stopped${mixer.canArm ? ', but for arm and monitor' : ''}. `
+      + 'The person keeps their selection, unless you give select. ' + `Only while Logic is stopped${mixer.canArm ? ', but for arm and monitor' : ''}. `
       + "If the person moves the same fader, it stays where they put it. No automation is written.",
     effect: 'edits',
     args: {
@@ -31,7 +31,7 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
         arm: { type: 'boolean', description: 'Record enable: a take goes onto this track, too. Also while Logic plays' },
         monitor: { type: 'boolean', description: 'Input monitoring: what the microphone or keyboard sends is heard. Also while Logic plays. Many at once cost power' },
       },
-      ...rename && { newName: { type: 'string', minLength: 1, maxLength: 100, description: 'What it is called from now on, "Melody". Selects it, too. A name that the person has given stays, unless they want another' } },
+      ...rename && { newName: { type: 'string', minLength: 1, maxLength: 100, description: 'What it is called from now on, "Melody". A name that the person has given stays, unless they want another' } },
     },
     required: ['track', 'name'],
     run: async (asked: Asked, cancelled) => {
@@ -44,7 +44,8 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
       const said: string[] = [];
       for (const [i, [, set]] of steps.entries()) {
         try {
-          said.push(await set());
+          const says = await set();
+          if (says) said.push(says);
         } catch (error) {
           const done = said.length ? `${which}: ${said.join(', ')}. ` : '';
           if (error instanceof Unsure) {
@@ -84,7 +85,12 @@ function stepsFor({ track, name, select, volumeDb, pan, mute, solo, arm, monitor
     const change = await mixer.setSolo(which, solo!);
     return switched(told(change, { solo: change.after }), 'solo', ['not soloed', 'soloed']);
   }];
-  if (select || newName !== undefined) steps.push(['select', async () => chosen(await mixer.select(which))]);
+  if (select || newName !== undefined) {
+    steps.push(['select', async () => {
+      const says = chosen(await mixer.select(which, select === true));
+      return select ? says : ''; // only for the name, and the person gets their selection back
+    }]);
+  }
   if (solo === false) steps.push(soloStep);
   if (volumeDb !== undefined) {
     steps.push(['volume', async () => {
