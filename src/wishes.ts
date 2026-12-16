@@ -12,8 +12,8 @@ export interface Stand { shows: string; place: number }
 /** A knob that can be turned. */
 export interface Turning<S extends Stand> {
   now: S;
-  /** Its smallest step, as a part of its way. */
-  step: number;
+  /** One step, as a part of its way, if it seems to have steps. If the wish lies between two, it is tried whether that is so. */
+  step?: number;
   /** Turns it, and says how it stands then: undefined if Logic didn't say. Rejects if nothing was moved. */
   turn(place: number): Promise<S | undefined>;
 }
@@ -33,13 +33,17 @@ export interface Fulfilled<S> {
 
 /** So that a list of words without end has one. */
 const MOST_LOOKS = 60;
+/** The smallest part of its way that a knob is turned by, in a list of words and in a row of numbers. */
+const FINE = 2 ** -14, FINEST = 2 ** -22;
+/** Between two places so many looks in a row have shown nothing new: then there is nothing between them. */
+const DULL = 10;
 
 /**
  * Turns the knob until Logic shows what was wished for. If it never does, the
  * knob goes to the closest number there is; for a wish in words, which has no
  * closest one, it goes back to where it was.
  */
-export async function fulfil<S extends Stand>({ now: before, step: least, turn }: Turning<S>, wish: string, cancelled?: AbortSignal): Promise<Fulfilled<S>> {
+export async function fulfil<S extends Stand>({ now: before, step: steps, turn }: Turning<S>, wish: string, cancelled?: AbortSignal): Promise<Fulfilled<S>> {
   const saw: string[] = [];
   if (fits(before.shows, wish)) return { before, after: before, done: true, saw };
   let after: S | undefined = before;
@@ -69,7 +73,7 @@ export async function fulfil<S extends Stand>({ now: before, step: least, turn }
   let start = before;
   if (!read(before.shows)) {
     if (goal) { // perhaps "Off" at the end of a row of numbers: they begin right beside it
-      const beside = Math.max(least, 1 / 32);
+      const beside = Math.max(steps ?? 0, 1 / 32);
       if (!await move(before.place > 0.5 ? before.place - beside : before.place + beside)) return lost();
       if (done()) return granted();
       if (after && read(after.shows)) start = after;
@@ -95,7 +99,7 @@ export async function fulfil<S extends Stand>({ now: before, step: least, turn }
     }
     const gaps = [[seen[0]!, seen[1]!] as const];
     for (const [low, high] of gaps) { // more are added on the way
-      if (low.shows === high.shows || high.place - low.place < 1.5 * least || seen.length > MOST_LOOKS) continue;
+      if (low.shows === high.shows || high.place - low.place < 1.5 * (steps ?? FINE) || seen.length > MOST_LOOKS) continue;
       if (cancelled?.aborted) break;
       const over = await look((low.place + high.place) / 2);
       if (over) return over;
@@ -112,17 +116,18 @@ export async function fulfil<S extends Stand>({ now: before, step: least, turn }
   // Out from where it is, until the goal lies between two places. The first step that changes the words tells which way
   // the numbers run and how fast, and from then on the next place is a guess: many knobs are nearly even. No jump is
   // longer than half the rest of the way or twice the last one, for an end could be very loud.
-  const first = Math.max(least, 1 / 128);
-  const onAStep = (place: number) => Math.min(1, Math.max(0, Math.round(place / least) * least));
+  const least = steps ?? FINEST, first = Math.max(least, 1 / 128);
+  const onAStep = (place: number) => Math.min(1, Math.max(0, steps ? Math.round(place / steps) * steps : place));
   let [here, at] = [value()!, start.place];
   let closest = { place: at, off: Math.abs(here - target) };
   let way = at > 0.5 ? -1 : 1; // which way to go
   let turned = false;
   let speed: number | undefined; // how much the number changes over the whole way, if it went on like this
+  let idle = 1; // the same number again and again: twice as far each time
   let beyond: { value: number; place: number } | undefined; // on the far side of the goal
   for (let step = first; !beyond; step *= 2) {
     if (cancelled?.aborted) return back();
-    const guess = speed === undefined ? step : Math.max(least, Math.abs((target - here) / speed));
+    const guess = speed === undefined ? step : Math.max(least, Math.abs((target - here) / speed)) * idle;
     const next = onAStep(at + way * Math.min(guess, Math.max(step, (way > 0 ? 1 - at : at) / 2)));
     if (next === at) {
       if (speed !== undefined || turned) return back(); // it doesn't go that far
@@ -136,24 +141,29 @@ export async function fulfil<S extends Stand>({ now: before, step: least, turn }
     if (Math.abs(there - target) < closest.off) closest = { place: next, off: Math.abs(there - target) };
     const turnsBack = speed === undefined && there !== here && there > here !== target > here;
     if (there !== here && Number.isFinite(there - here)) speed = (there - here) / (next - at);
+    idle = there === here ? idle * 2 : 1;
     if (there < target !== here < target) beyond = { value: there, place: next };
     else if (turnsBack) [way, step] = [-way, first / 2]; // begins again, the other way
     else [here, at] = [there, next];
   }
   // Now between the two, guessing where the line from one to the other meets the goal. If the last guess fell on the same
-  // side as the one before, the middle is better.
-  let near = { value: here, place: at }, side: boolean | undefined, stuck = false;
-  while (Math.abs(beyond.place - near.place) > 1.01 * least) {
+  // side as the one before, or showed nothing new, the middle is better. Two steps side by side get one look between them:
+  // if that shows something new, they were no steps.
+  let near = { value: here, place: at }, side: boolean | undefined, stuck = false, dull = 0, stepwise = steps !== undefined;
+  while (dull < DULL) {
     if (cancelled?.aborted) return back();
     const [low, high] = [Math.min(near.place, beyond.place), Math.max(near.place, beyond.place)];
+    if (stepwise && high - low < 1.5 * least) [stepwise, dull] = [false, DULL - 1];
+    if (high - low <= FINEST) break;
     const part = (target - near.value) / (beyond.value - near.value);
-    const guess = !stuck && part > 0 && part < 1 ? near.place + part * (beyond.place - near.place) : (low + high) / 2;
-    const next = onAStep(Math.min(high - least, Math.max(low + least, guess)));
+    const guess = !stuck && !dull && part > 0 && part < 1 ? near.place + part * (beyond.place - near.place) : (low + high) / 2;
+    const next: number = stepwise ? onAStep(Math.min(high - least, Math.max(low + least, guess))) : guess;
     if (!await move(next)) return lost();
     if (done()) return granted();
     const now = value();
     if (now === undefined) return back();
     if (Math.abs(now - target) < closest.off) closest = { place: next, off: Math.abs(now - target) };
+    dull = now === near.value || now === beyond.value ? dull + 1 : 0;
     const nearer = now < target === near.value < target;
     if (nearer) near = { value: now, place: next };
     else beyond = { value: now, place: next };

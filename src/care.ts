@@ -28,7 +28,7 @@ const OURS: [RegExp, string][] = [
 ];
 
 const NEVER: [RegExp, string][] = [
-  [/^File > Share\b|AirDrop|\bMail\b|to Music$|Voice Memos|iTunes|SoundCloud|YouTube|Vimeo|GarageBand for iOS|Burn .*\bCD\b/, 'it hands the song to another program or to other people'],
+  [/^File > Share\b|AirDrop|\bMail\b|to Music$|Voice Memos|iTunes|SoundCloud|YouTube|Vimeo|GarageBand for iOS|Burn .*\bCD\b|External Sample Editor/, 'it hands the song to another program or to other people'],
   [/\b(?:Buy|Purchase|Upgrade|Subscribe|Subscription|Sign In|Sign Out|Apple Account|Passwords?|AutoFill)\b/i, "it is about the person's money or account"],
   [/^Logic Pro > (?:Quit|Services|Provide|Privacy|Hide|Show All)|My Info$|^File > Open Recent > Clear/, 'it is about more than this song'],
   [/\b(?:relocat|mov)\w* .*\blibrary\b|^Logic Pro > .*\breset\b/i, 'it is about the whole of Logic on this Mac, and no Undo brings it back'],
@@ -47,6 +47,9 @@ const SPECIAL: [RegExp, string][] = [
   [/^Window > Cycle Through\b/, 'it brings another window to the front, perhaps another song'],
   [/^Mix > Move (?:Track )?Automation with Regions >/, 'it is a setting that stays, and it changes what later moves do'],
   [/^Record >/, 'it is a setting that stays, and it changes what later recordings do'],
+  [/^Edit > (?:Move > Set Nudge Value to|Time Stretch > Time Stretching Algorithm) >/, 'it is a setting that stays, and it changes what later edits do'],
+  [/^Edit > Delete Undo History$/, 'afterwards nobody, not even the person, can take back what was done so far'],
+  [/^Edit > Cut\/Insert Time >/, 'it can move everything that comes later in the song, on all tracks'],
   [/^Mix > Autoselect\b/, 'it is a setting that stays'],
   [/^Navigate > (?:(?:Play|Stop) Button Options|Auto Set Locators) >/, 'it is a setting that stays, and it changes what Play, Stop or a selection do later'],
   // They change nothing by themselves. But nobody has tried yet whether our tools take such a window for a question, and then refuse everything.
@@ -57,8 +60,8 @@ const SPECIAL: [RegExp, string][] = [
 const TAKES: [RegExp, string][] = [
   [/\b(?:un|re)do\b/i, "it takes back or repeats the last step in this song, and that may be the person's own"],
   [/download|reinstall/i, 'it starts a download: only if the person has asked for it'],
-  [/delet|remov|eras|clear|discard|\bcut\b(?! pro)|\bcrop\b|\btrim\b|\bstrip\b|clean|unused/i, 'it takes something away'],
-  [/replac|overwrit|\bwrite\b|reset|revert|recall|convert|flatten|\bmerge\b|\bjoin\b|consolidate|normalize|\bapply\b|bounce/i, 'it puts something else in the place of what is there'],
+  [/delet|remov|eras|clear|discard|\bcut\b(?! pro)|\bcrop\b|\btrim\b|\bstrip\b|clean/i, 'it takes something away'],
+  [/replac|overwrit|\bwrite\b|reset|revert|recall|convert|flatten|\bmerge\b|\bjoin\b|consolidate|normalize|\bapply\b|\bseparate\b|bounce/i, 'it puts something else in the place of what is there'],
   [/import|export|\bsave\b|audio files?\b(?! editor)/i, 'it works with files'],
   [/\bclose\b|\bquit\b/i, 'it closes something'],
 ];
@@ -66,9 +69,10 @@ const TAKES: [RegExp, string][] = [
 const EASY = /^(?:show|hide|unhide|open|zoom|scroll|select|deselect|invert|toggle hide|go to|new|create|copy|duplicate|repeat|split|move|nudge|rotate|slip|transpose|paste|mute|unmute|solo|enable|disable|set|insert|add|assign|color|quantize|loop|snap|configure|bring)\b/i;
 /** Names that say nothing without their menu [measured, or from Logic's own list of its commands]. */
 const KNOWN = [
-  /^Edit > Select(?: Tracks)? > (?:all|muted|overlapped|same|same-colored|empty|smpte-locked|similar|equal|next|previous|highest|lowest|folder|midi|instrument|audio|aux|drummer|frozen|soloed|sub|summing)\b/i,
+  /^Edit > Select(?: Tracks)? > (?:all|muted|overlapped|same|same-colored|empty|smpte-locked|similar|equal|next|previous|highest|lowest|folder|midi|instrument|audio|aux|drummer|frozen|soloed|sub|summing|unused)\b/i,
   /^Edit > Transpose > [+-]\d+ (?:semi|oct)[a-z]+$/i,
-  /^Edit > (?:Move > to playhead|Split > events at [a-z ]+)$/i,
+  /^Edit > Move > (?:to (?:playhead|recorded position|beat|focused track)|first transient to nearest beat|shuffle (?:left|right))$/i,
+  /^Edit > (?:Split > (?:events|regions) at [a-z ]+|Repeat > (?:once|multiple)|Length > (?:double|halve|change))$/i,
   /^Track > Sort Tracks by > (?:(?:midi|audio|output) channel|(?:instrument|track) name|creation date)$/i,
   /^Navigate > Go To > (?:(?:left|right) locator|(?:next|previous) marker|marker number|position|selection (?:start|end))$/i,
 ];

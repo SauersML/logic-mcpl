@@ -50,9 +50,9 @@ test('if anything isn\'t clear, nothing is deleted, and it says what is still th
   const later = (ui: Taking, after: string, then: () => void) => { const { menu } = ui; ui.menu = async (path, seen) => { const said = await menu(path, seen); if (path.at(-1) === after) then(); return said; }; };
   const cases: [string, (song: { logic: SimLogic; ui: Taking; stop: AbortController }) => void, RegExp][] = [
     ['two alike', ({ logic }) => { logic.tracks[0]!.regions!.push({ name: 'Part', bar: 1, bars: 2 }); }, /^2 regions there have the same name and the same bars, and nobody can tell which is which\. The region "Part" on track 1 is still there\.$/],
-    ['the Piano Roll', ({ logic }) => logic.pane('Editors', true), /^An editor such as the Piano Roll is open, and Edit > Delete could take what is selected there\. Close that first\. The region "Part" on track 1 is still there\.$/],
-    ['the lists', ({ logic }) => logic.pane('List Editors', true), /^The List Editors are open, /],
-    ['nobody knows', ({ ui }) => { ui.panes = async () => ({}); }, /^It can't be seen whether an editor such as the Piano Roll is open, /],
+    ['the Piano Roll', ({ logic }) => logic.pane('Editors', true), /^An editor is open below the tracks, such as the Piano Roll\. Edit > Delete could take what is selected in it\. Close it first\. The region "Part" on track 1 is still there\.$/],
+    ['the lists', ({ logic }) => logic.pane('List Editors', true), /^The List Editors are open beside the tracks\. Edit > Delete could take what is selected in them\. Close them first\. /],
+    ['nobody knows', ({ ui }) => { ui.panes = async () => ({}); }, /^It can't be seen whether an editor is open below the tracks\. /],
     ['stays unselected', ({ logic }) => { logic.regions.stiff = true; }, /^Logic was asked to select the region "Part" on track 1 and no other, and it can't be seen that it did\. The region .* is still there\.$/],
     ['no word on what is selected', ({ ui }) => { const { regions } = ui; ui.regions = async (...asked) => (await regions(...asked)).map(({ selected: _, ...one }) => one); }, /^Logic was asked to select nothing, and it can't be seen that it did\. /],
     ['somebody types', ({ logic, ui }) => later(ui, 'Deselect All', () => { logic.front.typing = true; }), /^Someone is typing in Logic\. The region "Part" on track 1 is still there\.$/],

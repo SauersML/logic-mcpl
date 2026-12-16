@@ -46,7 +46,7 @@ async function visit(options?: SimOptions, prepare?: (logic: SimLogic) => void) 
 
 const SOUND: Sound = { seconds: 11, channels: 2, sampleRate: 44_100, peakDb: -9, lufs: -20, picture: '▁▃▅▇' };
 const WHOLE = [
-  { name: 'GM Device 1', volumeDb: 0, pan: 0, notes: 0, lines: [], files: [] },
+  { name: 'GM Device 1', volumeDb: 0, pan: 0, notes: 0, lines: [], files: ['Notes, bar 1'] }, // our one silent note, which makes Logic open the file
   { name: 'Pad and Sub pad', volumeDb: -4.2, pan: -8, notes: 12, instrument: 'Patina Test', setting: 'Pad and Sub pad', lines: [{ knob: 'Filter Cutoff', points: [[0, '640 Hz'], [13440, '900 Hz'], [26880, '480 Hz']] }], files: [] },
   { name: 'Pad and Sub sub', volumeDb: -6, pan: 0, notes: 8, instrument: 'Patina Test', setting: 'Pad and Sub sub', lines: [], volume: [[13439, -6], [13440, -6], [20160, -12.5]], files: [] },
   { name: 'Audio 1', volumeDb: -12, pan: 20, notes: 0, lines: [], files: ['rain, bar 1'] },
@@ -57,6 +57,7 @@ test('a Patina song becomes a song in Logic, and the answer says what is on each
   const said = await open();
   assert.deepEqual(await song(), WHOLE);
   assert.equal(logic.songs.edited, false);
+  assert.equal(logic.automation.shown, true, 'the person sees the lines');
   const saved = logic.songs.files.get(HOME)!.song!;
   assert.deepEqual([saved.beats, saved.unit, saved.markers.map(({ name }) => name), saved.tempos!.length], [7, 4, ['ROOM', 'SMALL'], 3]);
   // What the wheel and the pedal do goes along with the notes.
@@ -132,6 +133,24 @@ test('wherever it stops, a second call goes on from there and doubles nothing', 
       assert.equal(logic.songs.edited, false, what);
       await hangUp();
     }
+  }
+});
+
+test('an older sound of ours that had to make room is named, also if it stops after that', async () => {
+  const older = '/Library/older sounds/Pad and Sub pad 0485a6dc.aupreset';
+  const line = `The sound "Pad and Sub pad" was put there anew, and the older one of ours is kept as "${older}".`;
+  for (const stops of [false, true]) {
+    const { open, hangUp } = await visit(undefined, ({ wires }) => {
+      const ui = wires.ui!, offer = ui.offer!;
+      let first = true;
+      ui.offer = async (sound, ...more) => ({ ...await offer(sound, ...more), ...(first && { older }), ...(first = false, {}) });
+      if (stops) ui.strip!.insert = async () => { throw new Error('The menu item is greyed out. Nothing was pressed.'); };
+    });
+    const said = await open();
+    if (stops) assert.ok(said.startsWith('Only in part: ') && said.endsWith(`and it goes on from there. ${line}`), said);
+    else assert.ok(said.includes(`Nobody has listened to it.\n${line}\n\nTrack 2`), said);
+    assert.ok(!(await open()).includes('older'));
+    await hangUp();
   }
 });
 

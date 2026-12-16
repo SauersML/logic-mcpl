@@ -32,8 +32,9 @@ test('from no song at all to a saved one: tempo, time signature and markers are 
 
   assert.equal(await ask('logic_new_song', HARD), [
     `Made "Goes Hard": an empty song at 140 bpm in 4/4, with 3 markers. It is open in Logic and saved as "${PATH}", and that file says the same.`,
-    'Logic has put "GM Device 1" into it, with one note that nobody can hear. Track 1 is selected, so new tracks go below it. The person can delete that track once there are others.',
+    'Logic has put "GM Device 1" into it, with one note that nobody can hear. Track 1 is selected, so new tracks go below it. Once there is another track, logic_remove_part takes that one away.',
   ].join('\n'));
+  assert.match(await ask('logic_look', { track: 1 }), /^Track 1 "GM Device 1"[^]*regions: "Notes" bar 1\n/, 'that note lies in a region, as in the real Logic');
   const { tempo, beats, unit, markers } = song(PATH)!;
   assert.deepEqual([tempo, beats, unit], [140, 4, 4]);
   assert.deepEqual(markers, [{ at: 0, name: 'Intro' }, { at: 16 * 3840, name: 'Drop' }, { at: 70 * 3840, name: 'End' }]);
@@ -90,7 +91,7 @@ test('nothing is touched if the wish can\'t be granted, or Logic is busy', async
     assert.match(await ask('logic_new_song', { ...HARD, name: 'New', ...wish }), why);
     assert.deepEqual([songs.files.size, songs.pressed, logic.tracks.length, logic.front.dialog], [2, [], 2, null]);
   };
-  await refused({ name: 'goes hard' }, /^There is a "Goes Hard\.logicx" already in "\/Music\/Logic"\. Take another name\. Nothing was done\.$/);
+  await refused({ name: 'goes hard' }, /^There is a "Goes Hard\.logicx" already in "\/Music\/Logic"\. Take another name, like "goes hard 2"\. Nothing was done\.$/);
   await refused({ name: 'New.logicx' }, /^Leave the ending of the name away, Logic adds it\. Nothing was done\.$/);
   await refused({ name: 'a/b' }, /^"a\/b" can't be the file's name: .*Nothing was done\.$/);
   await refused({ time: '4/5' }, /^"4\/5" is not a time signature\. Write it like 4\/4 or 6\/8\. Nothing was done\.$/);

@@ -65,6 +65,8 @@ export interface UiWire {
    * `more`: there may be tracks after the last one, scrolled out of sight.
    */
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[]; more?: boolean }>;
+  /** The same behind a dialog, if `seen` has it: Logic's question whether a track should go doesn't say which one it means. */
+  tracksBehind?: UiWire['tracks'];
   /**
    * Gives a track another name, on the terms of menu(). It has to be the one
    * selected track, and still to have this number and name. The track list
@@ -134,6 +136,13 @@ export interface UiWire {
    */
   open?(path: string, seen: Front): Promise<'pressed' | 'unknown'>;
   more?: MoreUi;
+  /**
+   * Puts a sound where the plug-in's own menu offers it, and says where in that
+   * menu it is. Nothing happens in the song, and Logic isn't asked. Rejects,
+   * saying why, if nothing was put there. A second time is no harm. `older`: an
+   * earlier sound of ours had to make room, and this file is it now.
+   */
+  offer?(sound: string, plugIn: { name: string }, song: string): Promise<Offered>;
   /** Missing in the real Logic. */
   understudy?: Understudy;
   /** Missing where the slots of a channel strip can't be reached yet. */
@@ -196,10 +205,17 @@ export interface StripUi {
   insert(seen: Front, slot: Slot, item: string[]): Promise<'pressed' | 'unknown'>;
   /**
    * The same with one of the instrument's own settings, ["08 Plucked
-   * Instruments", "Nylon Fingered Guitar"]. That takes the instrument's
-   * window, which opens for it and closes again.
+   * Instruments", "Nylon Fingered Guitar"], or of one of the effects, by its
+   * place from 0 at the top. That takes the plug-in's window, which opens for
+   * it and closes again.
    */
-  load(seen: Front, slot: Slot, item: string[]): Promise<Loaded>;
+  load(seen: Front, slot: Slot & { effect?: number }, item: string[]): Promise<Loaded>;
+  /**
+   * The same as insert(), in the free effect slot: one more effect, and those
+   * that are there stay. If they aren't the ones in `effects` any more, it
+   * rejects. Missing where this can't be done yet.
+   */
+  add?(seen: Front, slot: { track: string; effects: string[] }, item: string[]): Promise<'pressed' | 'unknown'>;
   /**
    * Every knob of the plug-in in this slot. Its window opens for it, and is
    * closed again, as are all plug-in windows of a track with this name. No
@@ -244,6 +260,8 @@ export interface MenuItem {
   keys?: string;
 }
 
+export interface Offered { place: string[]; older?: string }
+
 /** What is written on the selected track. */
 export interface Marks {
   /** In ticks from bar 1. */
@@ -257,8 +275,6 @@ export interface Marks {
  */
 export interface Understudy {
   look(seen: Front): Promise<Marks>;
-  /** Puts a sound where the plug-in's own menu offers it, and says where in that menu it is. Nothing happens in the song. */
-  offer(sound: string, plugIn: { makerName: string; name: string }, song: string): Promise<string[]>;
   /** Puts the part of this name out of a MIDI file onto it, as one region with that name, where it is in the file. */
   notes(seen: Front, file: string, part: string): Promise<'pressed' | 'unknown'>;
 }

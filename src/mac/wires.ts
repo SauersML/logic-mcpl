@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { photograph } from './camera.js';
-import type { Clock, Condition, Control, EventList, Front, Loaded, MenuBar, MidiWire, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Strip, StripUi, UiWire, Wires } from '../wires.js';
+import type { Clock, Condition, Control, EventList, Front, Loaded, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Strip, StripUi, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -139,18 +139,25 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     open: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'open', path, seen }, 'unknown'),
     peaks: (seen) => ask<Peak[]>({ do: 'peaks', seen }),
     roll: (seen) => ask<Roll | null>({ do: 'roll', seen }),
-    events: (seen) => ask<EventList | null>({ do: 'events', seen }),
-    tab: (seen, name) => ask<'pressed' | 'unknown'>({ do: 'tab', seen, name }, 'unknown'),
-    choose: (seen, region) => ask<'pressed' | 'unknown'>({ do: 'choose', seen, region }, 'unknown'),
+    // logic_remove_part.
+    ...(untried.has('remove') && { tracksBehind: (seen: Front) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen, behind: true }) }),
+    // logic_read_part.
+    ...(untried.has('read') && {
+      events: (seen: Front) => ask<EventList | null>({ do: 'events', seen }),
+      tab: (seen: Front, name: string) => ask<'pressed' | 'unknown'>({ do: 'tab', seen, name }, 'unknown'),
+      choose: (seen: Front, region: Region) => ask<'pressed' | 'unknown'>({ do: 'choose', seen, region }, 'unknown'),
+    }),
     panes: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['panes']>>>>({ do: 'panes', seen }),
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
     photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
     // slots.py and logic_sound.
-    ...(['sound', 'knobs', 'turn'].some((one) => untried.has(one)) && { strip: {
+    ...(['sound', 'knobs', 'turn', 'effects'].some((one) => untried.has(one)) && { strip: {
       look: (seen) => ask<Strip>({ do: 'strip', seen }),
       insert: (seen, slot, item) => ask<'pressed' | 'unknown'>({ do: 'insert', seen, slot, item }, 'unknown'),
       load: (seen, slot, item) => ask<Loaded>({ do: 'load', seen, slot, item }, { took: 'unknown' }),
+      // logic_effect.
+      ...(untried.has('effects') && { add: (seen: Front, slot: { track: string; effects: string[] }, item: string[]) => ask<'pressed' | 'unknown'>({ do: 'add', seen, slot, item }, 'unknown') }),
       // plug_in.py and logic_plugin.
       ...((untried.has('knobs') || untried.has('turn')) && { knobs: (seen: Front, slot: PlugInSlot, how?: PlugInLook) => ask<PlugInKnobs>({ do: 'knobs', seen, slot, ...how }) }),
       ...(untried.has('turn') && {
@@ -167,6 +174,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       // logic_write_part, onto a track that is there. By hand it worked with eight notes [measured].
       ...(untried.has('notes') && { midiFile: pick }),
     },
+    // presets.py, for logic_open_patina_song.
+    ...(untried.has('patina') && { offer: (sound: string, plugIn: { name: string }, song: string) => ask<Offered>({ do: 'offer', sound, plug_in: plugIn.name, inside: ['logic-mcpl', song] }) }),
     // logic_do.
     ...(untried.has('do') && { more: { menus: (seen: Front, only?: string[]) => ask<MenuBar>({ do: 'menus', seen, only }) } }),
   };

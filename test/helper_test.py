@@ -1,5 +1,5 @@
 """What helper.py works out by itself. mac.test.ts runs this; it needs no Mac."""
-import ctypes, os, struct, subprocess, sys, tempfile, threading, unittest
+import contextlib, ctypes, io, os, re, struct, subprocess, sys, tempfile, threading, unittest
 
 sys.dont_write_bytecode = True
 from cardboard import CardboardMac, area, control_bar, event_list, header, helper, menu, rail, region, roll, song, strip
@@ -131,6 +131,38 @@ class Condition(unittest.TestCase):
 
 
 HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog": None}
+
+
+class Orders(unittest.TestCase):
+    """Each order as src/mac/wires.ts sends it, with what the client takes for the answer if none comes. Only what may press something has that."""
+    # These change nothing in the song: they read, close a plug-in's window, or put a sound beside Logic. Whoever adds an order puts it here, or into PRESSES.
+    HARMLESS = {"offer", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "photo", "strip", "knobs", "controls", "menus", "shut"}
+    LOST = {"'unknown'": "unknown", "{ took: 'unknown' }": {"took": "unknown"}, "{}": {}}
+
+    def sent(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "mac", "wires.ts")) as file:
+            text = file.read()
+        found = {do: lost for do, lost in re.findall(r"\(\{ do: '(\w+)'[^{}]*\}(?:, ('unknown'|\{[^{}]*\}))?\)", text)}
+        self.assertEqual(sorted(found), sorted(set(re.findall(r"\bdo: '(\w+)'", text))), "an order is written in a way that this test can't read")
+        return found
+
+    def test_each_order_that_may_press_is_known_as_such_on_both_sides(self):
+        sent = self.sent()
+        self.assertEqual({do for do, lost in sent.items() if lost}, set(helper.PRESSES))
+        self.assertEqual({do for do, lost in sent.items() if not lost}, self.HARMLESS)
+
+    def test_after_a_mistake_of_ours_no_order_that_may_press_says_that_nothing_happened(self):
+        class Broken:
+            def __getattr__(self, name):
+                raise ValueError("a mistake of ours")
+        more = {"seen": {}, "path": ["File", "New"], "slot": {"track": "Bass", "holds": None, "effects": []}, "item": ["ES2"], "track": "Bass", "knob": {"name": "Cutoff", "row": 1}, "to": 1,
+                "drawn": True, "which": 0, "name": "Mixer", "shown": True}
+        for do, lost in self.sent().items():
+            with self.subTest(do), contextlib.redirect_stderr(io.StringIO()) as printed:
+                said = helper.answer(Broken(), {"do": do, **more, **({"path": "/Users/x/1 Drums.wav"} if do in ("pick", "open") else {})}, None)
+                self.assertEqual(said, {"result": self.LOST[lost]} if lost else {"error": "the helper program made a mistake"})
+                # "offer" doesn't ask the windows. It stumbles over its missing words, so that no test gets near the real folder.
+                self.assertIn("KeyError: 'sound'" if do == "offer" else "ValueError: a mistake of ours", printed.getvalue())
 
 
 class Looking(unittest.TestCase):
@@ -456,6 +488,19 @@ class Headers(unittest.TestCase):
         two["AXChildren"] = dragged
         with self.assertRaisesRegex(Unread, "changed while they were read"):
             self.show(one, two)
+
+    def test_which_track_a_question_means(self):
+        asks = {"AXRole": "AXSheet", "AXChildren": [{"AXRole": "AXStaticText", "AXValue": "Delete Track and Regions?"}]}
+        self.show(header(1, "Drums"), header(2, "Bass"), selected=1)
+        self.mac.logic["AXWindows"][1]["AXChildren"].insert(0, asks)
+        question = {**HOME, "dialog": "Delete Track and Regions?"}
+        read = self.windows.tracks(question, behind=True)
+        self.assertEqual([track["name"] for track in read["tracks"] if track["selected"]], ["Bass"])
+        for other in (HOME, {**HOME, "dialog": "Save the changes?"}):
+            with self.assertRaisesRegex(Refused, "seen before .dialog"):
+                self.windows.tracks(other, behind=True)
+        with self.assertRaisesRegex(Refused, "A dialog is open"):
+            self.windows.tracks(question)
 
     def test_without_a_selection_none_is_claimed(self):
         self.assertNotIn("selected", self.show(header(1, "Drums"), selected=5)["tracks"][0])
@@ -1099,9 +1144,27 @@ class Song(unittest.TestCase):
         self.assertEqual(self.windows.panes(HOME), {})
 
     def lines(self, value, *more):
-        """The bar above the tracks, with the switch for their automation."""
-        switch = {"AXRole": "AXCheckBox", "AXDescription": "Show/Hide Automation", "AXValue": value}
-        self.window(*control_bar(), {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXMenuButton", "AXDescription": "Edit"}, switch]}, area(("Keys", []))]}, *more)
+        """The bar above the tracks, with the switch for their automation. It has no name there, as in Logic 13.0.1, only a help text."""
+        segment = lambda help_, value: {"AXRole": "AXCheckBox", "AXSubrole": "AXSegment", "AXHelp": help_, "AXValue": value}
+        switches = {"AXRole": "AXGroup", "AXChildren": [segment("Show/Hide Automation   A", value), segment("Show/Hide Flex   F", 0.0)]}
+        tracks = area(("Keys", [region("one")]))
+        if value == 1.0:  # then Logic doesn't say what is in it [measured]
+            tracks["AXChildren"][0]["AXChildren"] = Unread("Logic did not say what AXChildren is (error -25200)")
+        self.window(*control_bar(), {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXMenuButton", "AXDescription": "Edit"}, switches]}, tracks]}, *more)
+
+    def test_regions_hidden_by_automation_are_not_taken_for_none(self):
+        self.lines(0.0)
+        self.assertEqual([found["name"] for found in self.windows.regions(HOME)], ["one"])
+        self.lines(1.0)
+        self.fails(self.windows.regions, "Automation is shown over the tracks")
+        self.lines(0.0)
+        self.mac.logic["AXWindows"][1]["AXChildren"][-1]["AXChildren"][-1]["AXChildren"][0]["AXChildren"] = Unread("Logic did not say what AXChildren is (error -25204)")
+        self.fails(self.windows.regions, "error -25204")  # something else, in Logic's own words
+
+    def test_the_track_headers_are_found_behind_regions_that_cannot_be_read(self):
+        deeper = lambda *inside: {"AXRole": "AXGroup", "AXChildren": list(inside)}
+        self.lines(1.0, deeper(deeper(deeper({"AXRole": "AXGroup", "AXDescription": "Tracks header", "AXChildren": []}))))
+        self.assertEqual(self.windows.group(self.mac.logic, "Tracks header", "no track headers")["AXChildren"], [])
 
     def test_the_tracks_automation_is_told_from_the_piano_rolls(self):
         self.lines(0.0)
@@ -1121,7 +1184,7 @@ class Song(unittest.TestCase):
         self.lines(0.0, roll(shows="Score"))
         self.assertEqual([self.windows.pane(HOME, name, True) for name in ("Automation", "Piano Roll")], ["pressed"] * 2)
         self.assertEqual(self.windows.pane(HOME, "Automation", False), "pressed")  # it is so already
-        self.assertEqual(self.mac.pressed, ["Show/Hide Automation", "Piano Roll"])
+        self.assertEqual(self.mac.pressed, [None, "Piano Roll"])  # the first has no name
         self.window(roll())
         with self.assertRaisesRegex(Refused, "no switch for Automation"):
             self.windows.pane(HOME, "Automation", True)

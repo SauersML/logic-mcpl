@@ -23,7 +23,8 @@ export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
       ...wishes('effect, plug-in, plugin, reverb, delay, echo, eq, equalizer, compressor, compression, sidechain, limiter, distortion, chorus effect, de-esser', 'insert', 'add'),
       ...wishes('boomy, muddy, harsh, too sharp, hiss, hum, noise, breaths, breaths too loud, s sounds, guitar amp, amp sound, frequency spectrum, too quiet in places, uneven volume'),
     ],
-    help: `Not a command: an effect goes into an empty Audio FX slot of the track's channel strip, in the Mixer. ${BY_HAND}`,
+    help: has('logic_effect') ? "logic_effect puts one into the free Audio FX slot of a track's channel strip, with one of its settings. How strong it is, the person sets in the effect's window."
+      : `Not a command: an effect goes into an empty Audio FX slot of the track's channel strip, in the Mixer. ${BY_HAND}`,
   },
   {
     name: 'a sound',
@@ -49,7 +50,8 @@ export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
     also: ['undo last step', 'undo last edit', 'take back last thing', 'go back', 'step back', 'undo history', 'undo one old step', 'undo older step', 'undo earlier step', 'undo single step'],
     help: "In Logic's Edit menu. Undo takes back the last step, whoever made it, so it may be the person's. Undo History… shows all steps: a click goes back to one, "
       + "and by Apple's older manuals a Command-click takes back only that one and keeps what came after it. "
-      + (has('logic_do') ? 'logic_do can press the first, once it is told which step: only take back your own.' : 'No tool here does either: set back what you changed, or ask the person.'),
+      + (has('logic_do') ? 'logic_do can press the first, once it is told which step: only take back your own.' : 'No tool here does either: set back what you changed, or ask the person.')
+      + (has('logic_remove_part') ? ' A track that you have made goes with logic_remove_part, whatever came after it.' : ''),
   },
   {
     name: 'the song as MIDI',
@@ -82,8 +84,10 @@ export const TOOLS: Record<string, string[]> = {
   logic_add_track: ['make drums', 'add instrument track', 'new software instrument track', 'add track'],
   logic_write_part: ['write notes', 'write part', 'write melody', 'write chords', 'add chords', 'bass line', 'drum beat', 'midi notes'],
   logic_read_part: ['read notes', 'see notes', 'show notes', 'which notes', 'what did i write', 'notes on track', 'look at melody', 'change notes', 'edit notes', 'fix wrong note'],
+  logic_remove_part: ['take back part', 'take back last part', 'remove part', 'remove part you wrote', 'delete part you wrote', 'remove track you made', 'undo part', 'remove empty first track'],
   logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'pan left', 'pan right', 'more to left', 'more to right', 'mute track', 'solo track', 'fader'],
   logic_plugin: ['plug-in settings', 'plugin parameters', 'read knobs', 'which plug-ins', 'which effects'],
+  logic_effect: ['put effect on track', 'audio effect slot'],
   logic_sound: ['choose instrument', 'change instrument', 'choose sound', 'load preset', 'load plug-in setting', 'software instrument slot', 'instrument slot'],
   logic_import_audio: ['import stems', 'add stems', 'stems', 'import audio', 'import wav', 'add audio file', 'bring in audio', 'drag in audio', 'load samples into song'],
   logic_play_through: ['play song through', 'play whole song', 'how loud is each track', 'how loud is bar', 'hear bars', 'peak of each track', 'track levels', 'what clips', 'is anything clipping', 'which track is silent', 'does every track sound'],
