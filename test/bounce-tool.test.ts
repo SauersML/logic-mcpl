@@ -71,6 +71,7 @@ test('a window that is not as it should be is left to a person, and then we hear
     ['another folder, and ours is not offered', ({ bounce }) => { bounce.where = 'Desktop'; bounce.folders = ['Desktop']; }, /the folder can't be set to "Bounces": "where popup" has no "Bounces"/],
     ['another folder, and it stays', ({ bounce }) => { bounce.where = 'Desktop'; bounce.stubborn = 'where popup'; }, /the file would go to "Desktop", and not to "\/Music\/Logic\/Bounces"/],
     ['the name is not taken', ({ bounce }) => { bounce.stubborn = 'saveAsNameTextField'; }, /the name should be "Porch Light", but it shows "Porch"/],
+    ['a setting that is for another file is gone', ({ bounce }) => { delete bounce.settings['MP3']; }, /there is no single "MP3" in the Bounce window/],
     ['a setting is gone', ({ bounce }) => { delete bounce.settings['Normalize:']; }, /there is no single "Normalize:" in the Bounce window/],
     ['it is another window', ({ bounce }) => { delete bounce.settings['Add to Project']; }, /the Bounce window can't be seen: another one is in front/],
   ];
@@ -102,6 +103,15 @@ test('a window for the name that stands in another folder is set to ours first',
   const answer = await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 });
   assert.match(answer, /^Bounced to "\/Music\/Logic\/Bounces\/Porch Light\.wav"[^]*The window for the name was at the folder "Desktop", and we chose "Bounces"\. Logic may keep that/);
   assert.deepEqual(bounce.made.map(({ name, where }) => [name, where]), [['Porch Light', 'Bounces']]);
+  await hangUp();
+});
+
+test('only one file is made, and nothing goes into the music library', async () => {
+  const { ask, hangUp, bounce } = await studio();
+  Object.assign(bounce.settings, { MP3: true, M4A: true, 'Burn to CD / DVD': true, 'Add to Apple Music Library': true, 'Mode:': 'Realtime' });
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^Bounced to [^]*MP3 off \(it was on\), M4A off \(it was on\), Burn to CD \/ DVD off/);
+  const { settings } = bounce.made[0]!;
+  assert.deepEqual(['Uncompressed', 'MP3', 'M4A', 'Burn to CD / DVD', 'Add to Apple Music Library', 'Mode:'].map((name) => settings[name]), [true, false, false, false, false, 'Realtime']);
   await hangUp();
 });
 

@@ -19,10 +19,9 @@ const PERSON_MS = 30 * 60_000;
 
 /**
  * All that only the real Logic can tell about its two bounce windows, in one
- * place. The names are from Logic 13.0.1's own files; which kind of control
- * they are, the three identifiers, and that "Add to Project" is on by itself
- * were measured by MongLong0214/logic-pro-mcp in Logic 13.0. We haven't seen
- * the windows yet.
+ * place. The first is as we saw it in Logic 13.0.1. Of the second we know the
+ * three identifiers, measured by MongLong0214/logic-pro-mcp in Logic 13.0; the
+ * rest is from Logic's own files.
  */
 const LOGIC = {
   menu: ['File', 'Bounce', 'Project or Section…'],
@@ -33,6 +32,8 @@ const LOGIC = {
    */
   wishes: [
     { kind: 'CheckBox', name: 'Uncompressed', to: true },
+    { kind: 'CheckBox', name: 'MP3', to: false },
+    { kind: 'CheckBox', name: 'M4A', to: false },
     { kind: 'CheckBox', name: 'Burn to CD / DVD', to: false },
     { kind: 'PopUpButton', name: 'File Type:', to: 'WAVE' },
     { kind: 'PopUpButton', name: 'Bit Depth:', to: '24-bit' },
@@ -40,13 +41,16 @@ const LOGIC = {
     { kind: 'PopUpButton', name: 'Normalize:', to: 'Off' },
     { kind: 'CheckBox', name: 'Include Audio Tail', to: true },
     { kind: 'CheckBox', name: 'Add to Project', to: false },
+    { kind: 'CheckBox', name: 'Add to Apple Music Library', to: false },
+    // Not "Mode:". "Automatic" takes real time where a song needs it, for instruments outside the Mac.
   ],
   /** Only the first window has this. */
   first: { kind: 'CheckBox', name: 'Add to Project' },
+  /** Two texts. The place itself has no name and comes right after each. */
   start: 'Start:',
   end: 'End:',
-  /** "35 1 1 1" is the beginning of bar 35, and "35 3 1 1" is later in it [guess]. */
-  place: /^\s*(-?\d+)((?:[ .]+\d+)*)\s*$/,
+  /** "\t71\t1\t1\t1" is the beginning of bar 71. */
+  place: /^\s*(-?\d+)((?:[\s.]+\d+)*)\s*$/,
   ok: { kind: 'Button', name: 'OK' },
   cancel: { kind: 'Button', name: 'Cancel' },
   nameField: { id: 'saveAsNameTextField' },
@@ -164,10 +168,10 @@ function one(list: Control[], like: Partial<Control>): number | undefined {
   return fits.length === 1 ? fits[0] : undefined;
 }
 
-/** A place in the song, to the bar. `later`: not at its beginning. */
+/** The place in the song that comes right after this text, to the bar. `later`: not at its beginning. */
 function placeOf(list: Control[], name: string): { bar: number; later: boolean } | undefined {
-  const all = list.filter((control) => control.name === name && control.kind !== 'StaticText');
-  const [, bar, rest = ''] = (all.length === 1 && LOGIC.place.exec(String(all[0]!.value ?? ''))) || [];
+  const text = one(list, { kind: 'StaticText', value: name });
+  const [, bar, rest = ''] = (text !== undefined && LOGIC.place.exec(String(list[text + 1]?.value ?? ''))) || [];
   return bar === undefined ? undefined : { bar: Number(bar), later: (rest.match(/\d+/g) ?? []).some((part) => Number(part) !== 1) };
 }
 
