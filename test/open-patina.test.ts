@@ -179,11 +179,38 @@ test('an older sound of ours that had to make room is named, also if it stops af
   }
 });
 
-test('where the window is too low for all tracks it stops at the first that is cut off, and goes on once it is higher', async () => {
+test('where the window is too low for all tracks, Logic is made to keep them in sight, and the answer says so', async () => {
+  for (const rows of [1, 2, 3]) {
+    const { logic, open, song, hangUp } = await visit(undefined, ({ sight }) => { Object.assign(sight, { height: rows * sight.row + 1, least: 10 }); });
+    assert.match(await open(), /^Made "Pad and Sub"[^]*\nAll 3 tracks[^\n]*\nVertical Auto Zoom is on now, [^\n]*\n\nTrack 2 /, `${rows}`);
+    assert.deepEqual([await song(), logic.sight.fills], [WHOLE, true], `${rows}`);
+    assert.doesNotMatch(await open(), /Vertical Auto Zoom/, 'it is on already');
+    await hangUp();
+  }
+});
+
+test('with many tracks they are kept in sight before one could come out of it, and with a closed stack nothing is pressed for it', async () => {
+  const more = Array.from({ length: 6 }, (_, i) => ({ name: `Theirs ${i + 1}` }));
+  for (const shut of [false, true]) {
+    const { logic, open, hangUp } = await visit({ tempo: 156, beatsPerBar: 7, tracks: [{ name: 'GM Device 1', kind: 'external' }, ...more] }, ({ songs, front, sight, wires }) => {
+      songs.put(HOME, { song: { tempo: 156, beats: 7, unit: 4, markers: [], tracks: 1 } });
+      Object.assign(front, { project: `${HOME}/`, title: 'Pad and Sub.logicx - Tracks' });
+      sight.height = 916;
+      const ui = wires.ui!, { tracks } = ui;
+      if (shut) ui.tracks = async (seen) => ({ ...await tracks(seen), shut: [7] });
+    });
+    const said = await open({ goOn: true });
+    assert.match(said, shut ? /^Only in part: .* It stopped at "pad": Logic doesn't show all of its tracks, .* goes on from there\.$/ : /\nAll 3 tracks[^\n]*\nVertical Auto Zoom is on now, /);
+    assert.equal(logic.sight.fills, !shut);
+    await hangUp();
+  }
+});
+
+test('where nobody can tell which button keeps the tracks in sight, it stops at the first that is cut off, and goes on once the window is higher', async () => {
   for (const [rows, stops] of [[1, 'pad'], [2, 'sub'], [3, 'rain (audio)']] as const) {
-    const { logic, open, song, hangUp } = await visit(undefined, ({ sight }) => { sight.height = rows * sight.row + 1; });
+    const { logic, open, song, hangUp } = await visit(undefined, ({ sight }) => { Object.assign(sight, { height: rows * sight.row + 1, fills: undefined }); });
     const first = await open();
-    assert.ok(first.includes(`It stopped at "${stops}": Logic doesn't show all of its tracks, so nobody can tell what is there already. The person can open closed stacks and make the window higher.`), `${rows}: ${first}`);
+    assert.ok(first.includes(`It stopped at "${stops}": Logic doesn't show all of its tracks, so nobody can tell what is there already. The person can open closed stacks, and turn on Vertical Auto Zoom above the tracks or make the window higher.`), `${rows}: ${first}`);
     logic.sight.height = Infinity;
     assert.match(await open(), /^"Pad and Sub" was open already, with [0-3] of these tracks in it\.\nAll 3 tracks/, `${rows}`);
     assert.deepEqual(await song(), WHOLE, `${rows}`);

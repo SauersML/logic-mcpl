@@ -67,6 +67,20 @@ export async function openPane({ ui, clock }: { ui: UiWire; clock: Clock }, home
   };
 }
 
+/**
+ * Has Logic keep all tracks in sight from now on, if it doesn't yet: those out of
+ * sight it doesn't even list [measured]. Returns whether that was turned on here.
+ * If nobody can tell whether it is on, nothing is pressed.
+ */
+export async function keepInSight({ ui, clock }: { ui: UiWire; clock: Clock }, front: Front): Promise<boolean> {
+  const { views, pane } = ui, zoom = 'Vertical Auto Zoom';
+  if (!views || !pane) return false;
+  const on = async (now: Front) => (await views(now).catch(() => undefined))?.[zoom];
+  if (await on(front) !== false) return false;
+  await pane(front, zoom, true);
+  return await until(clock, MOVES_MS, undefined, async () => (await on(await ui.front()) || undefined)) ?? false;
+}
+
 /** Automation out of the way of the regions. */
 export interface Aside {
   /** Hides it if Logic shows it now. A tool calls this before it looks at the regions. Rejects if it can't be seen that it went. */

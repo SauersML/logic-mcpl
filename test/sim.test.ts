@@ -292,4 +292,10 @@ test('only the tracks that are in sight are listed, as in a real window with ten
   logic.sight.from = 256; // where the real one stood: it began 30 points into the third
   assert.deepEqual(await listed(), [ten.slice(2), false]);
   await assert.rejects(async () => ui.regions!(await ui.front(), 2), /no row for track 2/);
+  logic.sight.from = 0;
+  await ui.pane!(await ui.front(), 'Vertical Auto Zoom', true);
+  await logic.clock.pass(300);
+  assert.deepEqual([await listed(), (await ui.views!(await ui.front()))['Vertical Auto Zoom']], [[ten, false], true], 'all share the room');
+  logic.sight.least = 113;
+  assert.deepEqual(await listed(), [ten.slice(0, 9), true], 'unless they would be too low');
 });
