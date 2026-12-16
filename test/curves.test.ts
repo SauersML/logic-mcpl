@@ -29,6 +29,13 @@ test('a curve that begins later starts from rest, so that the song can be played
   assert.deepEqual(points('5 | C3 |\n6 expression | 40 |', 'expression'), [[0, 127], [3840, 40]]);
 });
 
+test('a value ends with its line, as a note does, but not at the end of the part', () => {
+  assert.deepEqual(points('1-16 | D3 |\n9 bend | 0 _ ~ 2 |', 'bend')?.slice(-2), [[8 * 3840 + 2880, 2], [9 * 3840, 0]]);
+  assert.deepEqual(points('1-16 | D3 |\n1-4 expression | 30 ~ 110 ~ |', 'expression')?.slice(-2), [[4 * 3840, 30], [4 * 3840, 127]]);
+  assert.deepEqual(values('1-4 | {C} |\n1 pedal | down |'), [[0, 127], [3840, 0]]);
+  assert.deepEqual(points('1-3 | D3 |\n1 mod | 80 |\n3 mod | 20 |', 'mod'), [[0, 80], [3840, 0], [7680, 20]]); // and the last one stays
+});
+
 test('the pedal is pressed anew at a change of chord, and is never left down', () => {
   assert.deepEqual(values('1-2 | {C} |\n1-2 pedal | down |'), [[0, 127], [3840, 0], [3930, 127], [7680, 0]]);
   assert.deepEqual(values('1 pedal | down _ up _ |'), [[0, 127], [1920, 0]]);

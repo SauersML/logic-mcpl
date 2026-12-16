@@ -59,8 +59,8 @@ function valueOf(shape: Shape, text: string): number {
   return value;
 }
 
-/** The cells of all lines of one shape, as a curve that begins at the part's first tick. Throws with every mistake, one a line. */
-export function curveOf(shape: Shape, cells: ShapeCell[], origin: number): Curve {
+/** The cells of all lines of one shape, as a curve for a part from `origin` to `over`, in ticks of the song. Throws with every mistake, one a line. */
+export function curveOf(shape: Shape, cells: ShapeCell[], origin: number, over: number): Curve {
   const { low, high, rest } = CONTROLS[shape];
   const wrong: string[] = [];
   const points: Point[] = [];
@@ -99,6 +99,8 @@ export function curveOf(shape: Shape, cells: ShapeCell[], origin: number): Curve
           add(Math.min(end, start + LIFT), high);
         } else add(start, value);
       }
+      // Like a note, a value ends with its line. At the end of the part it stays, or the last note's tail would jump.
+      if (after?.start !== end && end < over) add(end, rest);
     } catch (e) {
       wrong.push(`${at}: ${(e as Error).message}`);
       gliding = false;

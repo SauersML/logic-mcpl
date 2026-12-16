@@ -74,9 +74,11 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   } catch (error) {
     trouble = reasonOf(error);
   }
-  const still = await endTake(desk); // also when we were cancelled
+  let still = await endTake(desk); // also when we were cancelled
+  const shaped = begun ? (part.curves ?? []).map(({ shape }) => shape).filter((shape) => shape !== 'pedal') : []; // the pedal is up by now
   // Only once nothing records any more, or it would end up in the take.
   if (begun && !still) for (const bytes of backToRest(part)) wires.keys.send(Uint8Array.from(bytes));
+  else if (shaped.length) still += ` The instrument's ${shaped.join(' and ')} may still be where the part left off.`;
   if (!played && !begun) throw new Error(`${empty(trouble).message}${still}`);
   if (!played) throw new Error(`${trouble}. The part is not complete: ${called} holds what was played until then.${still}`);
 

@@ -46,7 +46,7 @@ Shape the sound while it plays, with a line for each thing that moves. It stays 
   bend         semitones, -2 to 2. It bends every note that sounds
   mod          the modulation wheel, 0 to 127: vibrato in many sounds
   pedal        down or up. A down while it is down already lifts it on the beat and presses it again just after: here, a new pedal in each bar
-A ~ at the end of a line glides to the number that the next bar's line begins with, or if none follows, back to its own line's first number. After the whole part they go back to rest: expression 127, bend and mod 0, pedal up.
+A ~ at the end of a line glides to the number that the next bar's line begins with, or if none follows, back to its own line's first number. Where its lines end, each goes back to rest: expression 127, bend and mod 0, pedal up. Only at the end of the whole part that waits until the take is over, so that the last note can fade as it is.
 
 Two lines for the same bar sound together. Before the bars you may put:
 
@@ -288,7 +288,7 @@ export function parsePart(text: string): Part {
   const curves: Curve[] = [];
   for (const [shape, cells] of shapes) {
     try {
-      curves.push(curveOf(shape, cells, origin));
+      curves.push(curveOf(shape, cells, origin, (last + 1) * meter(time).bar));
     } catch (e) {
       wrong.push((e as Error).message);
     }
