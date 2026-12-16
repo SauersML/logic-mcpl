@@ -159,6 +159,8 @@ export class SimLogic {
   private step?: { name: string; back(): void };
   /** Menu items that do nothing although they were pressed, by their path. */
   readonly deaf = new Set<string>();
+  /** The names of the selected regions. */
+  readonly chosen = new Set<string>();
   private closed = false;
   private gone = false;
   private onTheWay = { surface: { count: 0, last: 0 }, logic: { count: 0, last: 0 } }; // messages held up, and when the last of them arrives
@@ -230,7 +232,7 @@ export class SimLogic {
             const start = Math.floor(from + 0.1);
             return { name: on.name, bar: start + 1, bars: Math.max(1, Math.ceil(to - 0.1) - start), on };
           });
-          return [...this.audio, ...recorded].map(({ name, bar, bars, on }) => ({ name, start: place(bar), end: place(bar + bars), track: this.tracks.indexOf(on) + 1 }))
+          return [...this.audio, ...recorded].map(({ name, bar, bars, on }) => ({ name, start: place(bar), end: place(bar + bars), track: this.tracks.indexOf(on) + 1, selected: this.chosen.has(name) }))
             .filter(({ track }) => number === undefined || track === number);
         },
         peaks: async (seen) => this.levels(seen),

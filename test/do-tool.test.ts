@@ -143,9 +143,24 @@ test('a list that goes on below the window is not taken for all of it', async ()
   assert.match(said, /No longer in sight in the track list: "Drums"\. New in sight in the track list: "Keys"\. The list goes on below the window, so that may only have moved it\.$/);
 });
 
-test('for the Edit menu a yes speaks of the regions, not of the track', async () => {
-  const { ask, logic } = setUp();
+test('for the Edit menu a yes names the selected regions', async () => {
+  const { ask, logic } = setUp({ tracks: ['Drums', { name: 'Bass', notes: structuredClone(notes) }, { name: 'Keys', notes: structuredClone(notes) }] });
+  const says = async () => JSON.parse(/yes: (".*")\. Nothing/.exec(await ask({ command: 'Edit > Delete' }))![1]!) as string;
+  assert.equal(await says(), 'Edit > Delete, with no region selected that is in sight, with track 1 "Drums" selected, in "Untitled"');
+  logic.chosen.add('Bass');
+  const yes = await says();
+  assert.equal(yes, 'Edit > Delete, on region "Bass" at 1 bar (track 2), with track 1 "Drums" selected, in "Untitled"');
+  logic.chosen.add('Keys'); // the person has clicked one more meanwhile
+  assert.match(await ask({ command: 'Edit > Delete', yes }), /^ERROR That yes was for something else\. Now it would be: "Edit > Delete, on regions \\"Bass\\" at 1 bar \(track 2\), \\"Keys\\" at 1 bar \(track 3\), with/);
+  logic.pane('Editors', true);
+  assert.match(await says(), /"Keys" at 1 bar \(track 3\), or on the selected notes in the editor, which can't be named from here, with track 1/);
+});
+
+test('if the regions cannot be read, the yes says that nobody can name them', async () => {
+  const { ask, logic } = setUp(undefined, undefined, () => ({ regions: async () => { throw new Error('someone began to type'); } }));
   assert.ok((await ask({ command: 'Edit > Delete' })).includes(String.raw`yes: "Edit > Delete, on the selected regions or notes, which can't be named from here, with track 1 \"Drums\" selected, in \"Untitled\""`));
+  const silent = setUp(undefined, undefined, () => ({ regions: async () => [{ name: 'Riff', start: '1 bar', end: '5 bars', track: 2 }] }));
+  assert.match(await silent.ask({ command: 'Edit > Delete' }), /which can't be named from here, with track 1/, 'Logic does not say whether it is selected');
   await ask({ command: '+1 Semitone' });
   assert.ok((await ask({ command: 'Undo Transpose' })).includes(String.raw`yes: "Edit > Undo Transpose, in \"Untitled\""`), 'an Undo is about its step');
   assert.equal(logic.tracks[0]!.name, 'Drums');
