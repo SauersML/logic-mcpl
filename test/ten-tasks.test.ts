@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { SimLogic } from '../src/sim/logic.js';
+import { together } from './together.js';
+
+/**
+ * Ten things people ask for, done as an agent would with the tools there are.
+ * It fails only when something that worked no longer does. For the rest it
+ * keeps the score: see the lines that start with "wish" in the test's output.
+ */
+interface Wish {
+  wish: string;
+  /** What an agent calls for it. Nothing, if there is nothing it could call. */
+  calls?: [tool: string, args?: object][];
+  /** That what the calls promise has really happened. */
+  check?(logic: SimLogic, answers: string[]): void;
+  /** What keeps it from being all that was asked for. Without any, the wish is granted. */
+  missing: string[];
+  /** Tools that would change this. When one is offered, the output says that it is time to look again. */
+  waitsFor?: string[];
+}
+
+const NO_SOUND = 'choosing the sound';
+
+const WISHES: Wish[] = [
+  {
+    wish: "Say what's in the open song",
+    calls: [['logic_session']],
+    check: (_, [answer]) => assert.match(answer!, /"Drums"[^]*"Bass"[^]*"Voice"/),
+    missing: ['the parts and sections, and what plays where', 'the sound of each track'],
+  },
+  {
+    wish: 'Make a warm pad play four chords, each swelling and fading',
+    calls: [['logic_write_part', { part: '1-4 | {Am7} | {Fmaj7} | {C} | {G} |' }]],
+    check: ({ tracks }) => assert.equal(tracks.find(({ notes }) => notes.length)?.notes.length, 14),
+    missing: [NO_SOUND, 'a swell inside a part'],
+  },
+  {
+    wish: 'Write a bass line with a lazy feel, slightly behind the beat',
+    calls: [['logic_write_part', { part: '1-4 | A0+40 _ . A0+40 . G0+40 A0+40 . |' }]],
+    check({ tracks }) {
+      const { notes } = tracks.find((track) => track.notes.length)!;
+      assert.equal(notes.length, 16);
+      for (const { at } of notes) assert.ok(Math.abs((at % 480) - 40) <= 4, `a note at ${at}`);
+    },
+    missing: [NO_SOUND, 'saying it once for the whole line'],
+  },
+  { wish: 'Bend one guitar note up a whole tone, slowly, with vibrato at the end', missing: ['bends and vibrato', NO_SOUND] },
+  { wish: 'Make the chorus louder, but not louder than the drop', missing: ['a volume that changes over time', 'hearing how loud each is'], waitsFor: ['logic_bounce'] },
+  { wish: 'Change the tempo to 92 and slow down over the last two bars', missing: ['setting the tempo'] },
+  { wish: 'Put an echo on the voice, only on the last word of each line', missing: ['effects and sends', 'a send that changes over time', 'where the words are'], waitsFor: ['logic_plugin'] },
+  { wish: 'Find out why the mix sounds muddy', missing: ['hearing the mix'], waitsFor: ['logic_bounce'] },
+  { wish: 'Take back the last thing you did', missing: ['a way back from our own edits'], waitsFor: ['logic_set_track'] },
+  { wish: 'Deliver the song and each track separately as WAV files', missing: ['a bounce', 'an export of each track'], waitsFor: ['logic_bounce'] },
+];
+
+for (const [i, { wish, calls = [], check, missing, waitsFor = [] }] of WISHES.entries()) {
+  test(`wish ${i + 1}: ${wish}`, async (t) => {
+    const { logic, ask, offered, hangUp } = await together('mcp', { tracks: ['Drums', 'Bass', { name: 'Voice', kind: 'audio' }], tempo: 120 });
+    const answers: string[] = [];
+    for (const [tool, args] of calls) answers.push(await ask(tool, args));
+    const tools = await offered();
+    await hangUp();
+    try {
+      check?.(logic, answers);
+    } catch (error) {
+      throw new Error(`${(error as Error).message}\nThe answers were:\n${answers.join('\n')}`);
+    }
+    const score = !missing.length ? 'granted' : calls.length ? 'partly' : 'not yet';
+    t.diagnostic(`wish ${i + 1}, ${score}, ${calls.length} call${calls.length === 1 ? '' : 's'}: ${wish}${missing.length ? `. Missing: ${missing.join('; ')}` : ''}`);
+    for (const tool of waitsFor) if (tools.includes(tool)) t.diagnostic(`wish ${i + 1}: ${tool} is there now, time to look again`);
+  });
+}

@@ -95,6 +95,15 @@ test('front, menu and tracks go through, and a refusal says that nothing was pre
   await wires.close();
 });
 
+test('the condition of this Mac goes through, and asks nothing of Logic', async () => {
+  const wires = await cardboard();
+  const now = { running: 1, greeted: false, locked: false, allowed: true, lowered: ['Logic Pro'] };
+  assert.deepEqual(await wires.check!(), now);
+  wires.surface.send(Uint8Array.of(0xf0, 0, 0, 0x66, 0x14, 0, 0xf7)); // cardboard says it back, and so Logic greets us
+  assert.deepEqual(await wires.check!(), { ...now, greeted: true });
+  await wires.close();
+});
+
 test('if the helper dies over a press, nobody knows whether it happened', async () => {
   const wires = await cardboard();
   const front = await wires.ui!.front();

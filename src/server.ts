@@ -83,6 +83,15 @@ export class Server {
     return this;
   }
 
+  has(tool: string): boolean {
+    return this.tools.has(tool);
+  }
+
+  /** An edit is running or waiting. It may be playing notes, and whatever takes long would make them late. */
+  get isEditing(): boolean {
+    return this.editing > 0;
+  }
+
   /**
    * For a look at Logic's windows, which may not come in the middle of an
    * edit: `ifEditing` instead while one is running or waiting, and none starts
