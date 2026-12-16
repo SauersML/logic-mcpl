@@ -207,10 +207,24 @@ test('nothing is pressed while Logic plays, without the right name, or without a
   assert.match(await write({ name: 'Violin' }), /^Track 2 is "Piano", not "Violin"\. Nothing was done\.$/);
   assert.equal(await write({ name: undefined }), 'Track 2 needs its name too, as a check. Nothing was done.');
   await ask('logic_transport', { action: 'play' });
-  assert.match(await write(), /^Logic is running; stop it first\. Nothing was done\.$/);
-  assert.match(await ask('logic_write_part', { part: PART }), /^Logic is running; stop it first\. Nothing was done\.$/);
+  assert.match(await write(), /^Logic is playing; stop it with logic_transport first\. Nothing was done\.$/);
+  assert.match(await ask('logic_write_part', { part: PART }), /^Logic is playing; stop it with logic_transport first\. Nothing was done\.$/);
   assert.equal(scores().length, 1);
   assert.equal(logic.imports.contents.size, 0);
+  await hangUp();
+});
+
+test('with a list that breaks off, only who has done nothing yet hears "try again"', async () => {
+  const { write, hangUp, scores, logic } = await studio();
+  const ui = logic.wires.ui!, { tracks, menu } = ui;
+  let cut = true;
+  ui.tracks = async (seen) => ({ ...await tracks(seen), ...cut && { all: false } });
+  assert.equal(await write(), "The track list couldn't be read to its end; try again in a moment. Nothing was done.");
+  assert.deepEqual([scores().length, logic.imports.contents.size], [1, 0]);
+  cut = false;
+  ui.menu = (path, seen) => { if (path.at(-1) === 'MIDI File…') cut = true; return menu(path, seen); };
+  assert.equal(await write(), "The track list couldn't be read to its end. It isn't clear whether anything has changed in the song.");
+  assert.equal(scores().length, 2, 'the notes are in the song by then');
   await hangUp();
 });
 

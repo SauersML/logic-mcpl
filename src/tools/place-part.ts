@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Desk } from '../desk.js';
+import { notAtRest } from '../logic.js';
 import type { Part, Track } from '../logic.js';
 import { eventsOf, fileOf, writeMidi } from '../midifile.js';
 import { readMidi } from '../midiread.js';
@@ -14,7 +15,7 @@ import { MAY_GO_ON } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
 import { isPlaceholder } from '../weave.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
-import { notNow, sameProject } from './add-track.js';
+import { LIST_CUT, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
 import { one } from './bounce.js';
 import { fileWindow } from './file-window.js';
@@ -145,13 +146,11 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   /** The whole song as it is now. Throws if Logic must be left alone, or if anything in it can't be read. */
   const look = async (home?: Front): Promise<Song> => {
     const front = await ui.front();
-    const why = notNowFor(front); // first, because with a dialog open Logic doesn't say whether it is playing
+    const why = notNowFor(front) ?? notAtRest(desk.transport); // in this order, because with a dialog open Logic doesn't say whether it is playing
     if (why) throw new Error(why);
-    const { state } = desk.transport;
-    if (state !== 'stopped') throw new Error(state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first');
     if (home && !sameProject(front, home)) throw new Error('Another project is in front now');
     const list = await ui.tracks(front);
-    if (!list.all) throw new Error("The track list couldn't be read to its end");
+    if (!list.all) throw new Error(home ? "The track list couldn't be read to its end" : LIST_CUT); // once we have begun, nobody should simply try again: the notes could be there twice
     const regions = await ui.regions(front);
     if (regions.some(({ track }) => track === undefined)) throw new Error("Logic doesn't say of every region on which track it lies");
     return { front, list, tracks: list.tracks, regions };
@@ -385,7 +384,7 @@ function theSelected({ tracks }: Song): Track | undefined {
 
 async function pick(mixer: Placing['mixer'], number: number, name: string, cancelled: AbortSignal): Promise<void> {
   const { confirmed } = await mixer.select({ number, name, cancelled });
-  if (!confirmed) throw new Error(`Track ${number} ${quoted(name, 60)} was selected once, and Logic doesn't show that it is`);
+  if (!confirmed) throw new Error(`Track ${number} ${quoted(name, 60)} was selected once, and Logic doesn't show that it is. Look with logic_session before you try again`);
 }
 
 const isAt = (desk: Desk, bar: number) => new RegExp(`^\\s*${bar}\\s+1\\s+1\\s+1\\s*$`).test(desk.transport.position ?? '');
