@@ -12,7 +12,8 @@
     "build": "tsc && cp src/mac/*.py dist/src/mac/",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
-    "start": "node --import tsx src/index.ts"
+    "start": "node --import tsx src/index.ts",
+    "pretend": "node --import tsx src/index.ts --pretend"
   },
   "dependencies": {
     "@animalabs/mcpl-core": "^0.4.0"
