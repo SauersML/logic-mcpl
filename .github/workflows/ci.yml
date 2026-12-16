@@ -25,3 +25,4 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: python3 tools/check_logic.py self-test
+      - run: python3 tools/check_parts.py self-test

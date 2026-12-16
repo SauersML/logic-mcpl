@@ -23,6 +23,7 @@ What it does and doesn't do
 Each line starts with YES, NO, "?" (could not tell) or SEEN (just what was there).
 """
 import argparse, ctypes, json, platform, plistlib, secrets, struct, subprocess, sys, tempfile, time
+from contextlib import contextmanager
 from ctypes import POINTER, byref, c_bool, c_char_p, c_double, c_float, c_int32, c_long, c_uint16, c_uint32, c_void_p
 from pathlib import Path
 
@@ -310,7 +311,7 @@ class Surface:
 
     def __init__(self):
         self.lcd, self.lights, self.faders, self.rings = bytearray(b" " * 112), {}, {}, {}
-        self.digits, self.meters, self.asked, self.other = [" "] * 12, 0, [], []
+        self.digits, self.meters, self.levels, self.asked, self.other = [" "] * 12, 0, {}, [], []
 
     def feed(self, message):
         kind, rest = message[0], message[1:]
@@ -334,6 +335,8 @@ class Surface:
             self.rings[rest[0] - 0x30] = rest[1]
         elif kind == 0xD0:
             self.meters += 1
+            if rest[0] & 15 <= 12:  # 14 and 15 are the clip light
+                self.levels[rest[0] >> 4] = max(rest[0] & 15, self.levels.get(rest[0] >> 4, 0))
         else:
             self.other.append(message.hex(" "))
 
@@ -568,6 +571,7 @@ class Trial:
         before = clock()
         say("SEEN", "time display", repr(before))
         self.changed["transport"] = "may be playing"
+        self.surface.levels.clear()
         self.button(0x5E)
         playing = self.expect("PLAY lights the PLAY light", lambda: self.light(0x5E) == 0x7F)
         self.expect("the time display runs", lambda: clock() != before)
@@ -575,6 +579,7 @@ class Trial:
         self.button(0x5D)
         if playing and self.expect("STOP ends it", lambda: not self.light(0x5E)):
             del self.changed["transport"]
+        say("SEEN", "highest level per strip while playing, 0 to 12", dict(sorted(self.surface.levels.items())))
         stopped = clock()
         time.sleep(0.5)
         say("YES" if clock() == stopped else "NO", "the time display stands still", repr(clock()))
@@ -674,19 +679,21 @@ out again, select it in the same Setup window and delete it. This script changes
     line.surface.show()
 
 
-def make(seconds, answer):
+@contextmanager
+def own_song(answer, warning):
+    """Opens our MIDI file as a song of its own and gives a Trial on it. Says at the end what is left of it, however it ends."""
     stop_unless_empty()
     mac, (pid, _, bundle) = Mac(), find_logic()
     line, token = Line(mac, answer), "logic-mcpl-check-" + secrets.token_hex(3)
     file = line.log.with_name(token + ".mid")
     file.write_bytes(midi_file(TRACKS))
-    print(f"\nHands off Logic for about two minutes, please. It opens {token}.mid as a song of its own, and near the end you"
-          "\nhear a few soft notes. Turn your speakers down if they are loud.\n", flush=True)
-    trial = None
+    print(f"\nHands off Logic for about two minutes, please. It opens {token}.mid as a song of its own.\n{warning}\n", flush=True)
+    trial, asked = None, False
     line.ports.open()
     try:
         time.sleep(5)  # Logic greets a surface it knows
         before = mac.window_numbers(pid)
+        asked = True
         subprocess.run(["/usr/bin/open", "-b", bundle, str(file)], check=True)
         start = time.time()
         while mac.window_numbers(pid) == before and time.time() - start < 30:
@@ -700,23 +707,28 @@ def make(seconds, answer):
         trial.stop_unless_ours()
         say("YES", "a MIDI file opens as a song of its own")
         if not line.surface.lights:
-            sys.exit("\nStopping: Logic says nothing to our MIDI ports. Run `surface` first and add the Mackie Control.")
-        trial.all()
-        reconnect(line)
-        print(f"\nDone. Now please close our song without saving, and quit Logic if you like. I listen for {seconds} s, to learn"
-              "\nwhat a control surface hears then. Ctrl-C ends it sooner.", flush=True)
-        line.count = 0
-        time.sleep(seconds)
-        say("SEEN", "messages while the song was closed", line.count)
+            trial.stop("Logic says nothing to our MIDI ports. Run `surface` first and add the Mackie Control")
+        yield trial
     except KeyboardInterrupt:
-        pass
+        sys.exit("\nStopped by you.")
     finally:
         line.close()
         line.surface.show()
         if trial and trial.changed:
             print("Left different in our own song: " + ", ".join(f"{what} ({how})" for what, how in trial.changed.items()))
-        if trial:
-            print("Our song was not saved. If it is still open, close it and choose not to save.")
+        if asked:
+            print(f"Our song {token} was not saved. If it is open, close it and choose not to save.")
+
+
+def make(seconds, answer):
+    with own_song(answer, "Near the end you hear a few soft notes. Turn your speakers down if they are loud.") as trial:
+        trial.all()
+        reconnect(trial.line)
+        print(f"\nDone. Now please close our song without saving, and quit Logic if you like. I listen for {seconds} s, to learn"
+              "\nwhat a control surface hears then. Ctrl-C ends it sooner.", flush=True)
+        trial.line.count = 0
+        time.sleep(seconds)
+        say("SEEN", "messages while the song was closed", trial.line.count)
 
 
 def self_test():

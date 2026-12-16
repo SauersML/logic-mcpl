@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Ask a real Logic Pro how a part and a bounce can be made without typing, clicking or losing anything.
+
+    python3 tools/check_parts.py part       a new track in our own song, and our MIDI file pasted onto it; if that
+                                            fails, eight notes played onto it live
+    python3 tools/check_parts.py bounce     opens the bounce window of our own song, prints what is in it, leaves it to you
+    python3 tools/check_parts.py self-test  the parts that need no Mac
+
+Uses check_logic.py, and works like its `make`: only while no other project is open, only in a song it opened itself,
+looking before every press. New here is that it chooses menu items, through Accessibility: Track > New Software
+Instrument Track, Edit > Paste, File > Bounce > Project or Section. It types nothing, clicks nothing on the screen,
+answers no dialog and saves nothing. If a dialog opens it prints what the dialog says and leaves it to you.
+
+Your clipboard
+    `part` needs it for a second or two. It is read first and put back afterwards, every entry in every format, and
+    compared. If anything in it can't be put back, or macOS would have to ask you, or a password manager marked it as
+    secret, it is left alone and the paste is skipped. What is in it is never printed or written down.
+"""
+import argparse, ctypes, signal, sys, time
+from contextlib import contextmanager
+from ctypes import byref, c_bool, c_char_p, c_int32, c_long, c_uint32, c_void_p
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import check_logic as check
+from check_logic import Unread, say
+
+NEW_TRACK = ("Track", "New Software Instrument Track")
+PASTE = ("Edit", "Paste")
+BOUNCE = ("File", "Bounce", "Project or Section…")
+REC, SELECT, FORWARD, STOP, PLAY, RECORD, REPLACE, CLICK = 0x00, 0x18, 0x5C, 0x5D, 0x5E, 0x5F, 0x58, 0x59
+# C E G C E G C E, so that a missing note shows. Soft.
+TUNE = (60, 64, 67, 72, 76, 79, 84, 88)
+HIDDEN = ("AXRow", "AXCell", "AXOutline", "AXTable", "AXBrowser", "AXList")  # in a file panel these hold the person's files
+
+
+class Clipboard:
+    """The Mac's clipboard, which can be borrowed only if it can be given back whole."""
+    def __init__(self, mac, board="generalPasteboard"):
+        self.mac, self.objc = mac, ctypes.CDLL("/usr/lib/libobjc.dylib")
+        ctypes.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
+        self.objc.objc_getClass.restype = self.objc.sel_registerName.restype = c_void_p
+        for name, result, *arguments in (("CFDataGetLength", c_long, c_void_p), ("CFDataGetBytePtr", c_void_p, c_void_p),
+                                         ("CFDataCreate", c_void_p, c_void_p, c_char_p, c_long)):
+            function = getattr(mac.cf, name)
+            function.restype, function.argtypes = result, arguments
+        self.board = self.call("NSPasteboard", board)
+
+    def call(self, target, selector, *arguments, result=c_void_p):
+        """[target selector: arguments], where target is an object or the name of a class."""
+        send = ctypes.CFUNCTYPE(result, c_void_p, c_void_p, *[c_void_p] * len(arguments))(ctypes.cast(self.objc.objc_msgSend, c_void_p).value)
+        return send(self.objc.objc_getClass(target.encode()) if isinstance(target, str) else target,
+                    self.objc.sel_registerName(selector.encode()), *arguments)
+
+    def why_not(self):
+        """Why the clipboard must be left alone, or None. Only the names of formats are looked at."""
+        rule = self.objc.sel_registerName(b"accessBehavior")
+        if self.call(self.board, "respondsToSelector:", rule, result=c_bool) and self.call(self.board, "accessBehavior", result=c_long) != 2:
+            return "macOS would ask you before it lets this terminal read it"
+        kinds = [kind.lower() for item in self.items() for kind in self.mac.value(self.call(item, "types")) or []]
+        if any("concealed" in kind or "transient" in kind for kind in kinds):
+            return "it holds something marked as secret"
+        return "it holds a file that another program has only promised" if any("promise" in kind for kind in kinds) else None
+
+    def items(self):
+        return self.mac.value(self.call(self.board, "pasteboardItems")) or []
+
+    def read(self):
+        """Everything in it: for each entry, each format with its bytes."""
+        found, data_of = [], self.mac.cf
+        for item in self.items():
+            found.append({})
+            for kind in self.mac.value(self.call(item, "types")) or []:
+                data = self.call(item, "dataForType:", self.mac.text(kind))
+                if data is None:
+                    raise Unread("one format on the clipboard gives no data")
+                size = data_of.CFDataGetLength(data)
+                found[-1][kind] = ctypes.string_at(data_of.CFDataGetBytePtr(data), size) if size else b""
+        return found
+
+    def write(self, entries):
+        objects = self.call("NSMutableArray", "array")
+        for kinds in entries:
+            item = self.call(self.call("NSPasteboardItem", "alloc"), "init")
+            for kind, data in kinds.items():
+                self.call(item, "setData:forType:", self.mac.cf.CFDataCreate(None, data, len(data)), self.mac.text(kind), result=c_bool)
+            self.call(objects, "addObject:", item, result=None)
+        self.call(self.board, "clearContents", result=c_long)
+        if entries:
+            self.call(self.board, "writeObjects:", objects, result=c_bool)
+
+    def changes(self):
+        return self.call(self.board, "changeCount", result=c_long)
+
+    @contextmanager
+    def lent(self, entries):
+        """Holds `entries` meanwhile. Afterwards what was there is back, unless the person has copied something new."""
+        before, ours = self.read(), None
+        rehearsal = Clipboard(self.mac, "pasteboardWithUniqueName")  # before anything is taken away
+        rehearsal.write(before)
+        same = rehearsal.read() == before == self.read()
+        rehearsal.call(rehearsal.board, "releaseGlobally", result=None)
+        if not same:
+            raise Unread("whether your clipboard could be put back whole, so it was left alone")
+        try:
+            self.write(entries)
+            ours = self.changes()
+            yield
+        finally:
+            if ours is not None and self.changes() != ours:
+                say("SEEN", "someone copied something meanwhile, so the clipboard was left as it is")
+            else:
+                self.write(before)
+                say("YES" if self.read() == before else "NO", "your clipboard is back as it was")
+
+
+def choose(trial, path):
+    """Choose one menu item, once. Logic may answer late when a window opens, so what happened is looked at, not asked."""
+    trial.stop_unless_ours()
+    name = " > ".join(path)
+    item = next((item for title, item in check.menu_items(trial.mac, trial.app, path[:-1]) or [] if title == path[-1]), None)
+    if item is None or not trial.mac.get(item, "AXEnabled"):
+        trial.stop(f"the menu item {name} is {'not there' if item is None else 'greyed out'}")
+    press = trial.mac.ax.AXUIElementPerformAction
+    press.restype, press.argtypes = c_int32, [c_void_p, c_void_p]
+    error = press(item, trial.mac.text("AXPress"))
+    say("YES" if error == 0 else "?", f"{name} takes an Accessibility press", f"error {error}" if error else "")
+    if error not in (0, -25204):  # -25204 is "no answer in time": it may have happened
+        trial.stop(f"{name} could not be chosen")
+    time.sleep(1)
+    trial.mac.wait_until_steady(trial.pid)
+
+
+def tree(mac, element, depth=0, left=None, hidden=HIDDEN):
+    """(depth, element, role) for everything inside, at most 6000. What is in `hidden` is named but not entered."""
+    left = left if left is not None else [6000]
+    left[0] -= 1
+    if left[0] < 0 or depth > 25:
+        return
+    role = mac.get(element, "AXRole")
+    yield depth, element, role
+    if role not in hidden:
+        for child in check.children(mac, element):
+            yield from tree(mac, child, depth + 1, left, hidden)
+
+
+def dialogs(trial):
+    """The windows and sheets that are dialogs, printed: what they say and which buttons they have. True if there are any."""
+    mac, found = trial.mac, []
+    for window in mac.get(trial.app, "AXWindows") or []:
+        if mac.get(window, "AXModal") or mac.get(window, "AXSubrole") in ("AXDialog", "AXSystemDialog"):
+            found.append(window)
+        found += [child for child in check.children(mac, window) if mac.get(child, "AXRole") == "AXSheet"]
+    for dialog in found:
+        say("SEEN", "dialog", f"{mac.get(dialog, 'AXSubrole')}, title {mac.get(dialog, 'AXTitle')!r}")
+        for depth, element, role in tree(mac, dialog):
+            if role in ("AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXStaticText", "AXTextField", "AXGroup", *HIDDEN):
+                words = [mac.get(element, a) for a in ("AXTitle", "AXDescription", "AXIdentifier")]
+                if role in ("AXStaticText", "AXPopUpButton", "AXCheckBox", "AXRadioButton"):
+                    words.append(mac.get(element, "AXValue"))
+                actions = "" if mac.get(element, "AXEnabled") is not False else ", greyed out"
+                print("     " + "  " * depth + role + actions + " " + " / ".join(repr(w) for w in words if isinstance(w, (str, bool, float)) and w != ""))
+    return bool(found)
+
+
+def seen_by_name(trial, name):
+    """Everything in Logic's windows that carries this name. Nothing else is printed, so lists are searched too."""
+    trial.stop_unless_ours()
+    mac, found = trial.mac, []
+    for window in mac.get(trial.app, "AXWindows") or []:
+        for _, element, role in tree(mac, window, hidden=()):
+            texts = [mac.get(element, a) for a in ("AXTitle", "AXDescription", "AXHelp", "AXValue")]
+            if any(isinstance(text, str) and name in text for text in texts):
+                found.append(f"{role}: " + " / ".join(text for text in texts if isinstance(text, str) and text))
+    return found
+
+
+def strips(trial, base):
+    return [i for i in range(8) if trial.light(base + i)]
+
+
+def armed_strips(trial):
+    """The strips whose REC light was on at any time in 1.5 s: an armed track's light may blink, dark for 0.7 s."""
+    seen, start = set(), time.time()
+    while time.time() - start < 1.5:
+        seen |= set(strips(trial, REC))
+        time.sleep(0.02)
+    return seen
+
+
+def new_track(trial):
+    """Makes an instrument track. Goes on only if exactly one track is selected, that one is armed, and it wasn't there before."""
+    before = trial.row()
+    choose(trial, NEW_TRACK)
+    if dialogs(trial):
+        trial.stop("Logic asks something about the new track. It is left for you to answer")
+    time.sleep(3)
+    selected = strips(trial, SELECT)
+    say("SEEN", "display after the new track", repr(trial.row()))
+    armed = armed_strips(trial)
+    say("SEEN", "selected strips, armed strips", f"{[i + 1 for i in selected]}, {[i + 1 for i in sorted(armed)]}")
+    if len(selected) != 1:
+        trial.stop("could not tell which track is selected")
+    label = trial.row()[selected[0] * 7:][:6].strip()
+    say("YES" if selected[0] in armed else "NO", "a new instrument track is selected and armed", repr(label))
+    if label in before.split():
+        trial.stop(f"the selected track shows as {label!r}, and a track that shows like that was there before")
+    return selected[0]
+
+
+def ready(trial, strip, others_unarmed=False):
+    """Logic stands still, REPLACE is off, and our new track is the only one selected (and armed)."""
+    if trial.light(PLAY) != 0 or trial.light(RECORD) != 0:
+        trial.stop("could not make sure that Logic stands still")
+    if trial.light(REPLACE) != 0:
+        trial.stop("could not make sure that REPLACE is off")
+    if strips(trial, SELECT) != [strip]:
+        trial.stop("our new track is not the only one selected")
+    if others_unarmed and armed_strips(trial) != {strip}:
+        trial.stop("our new track is not the only one armed")
+
+
+def paste(trial, strip):
+    """True, False, or None if it was not tried."""
+    clipboard, name = Clipboard(trial.mac), "part-" + trial.token[-6:]
+    why = clipboard.why_not()
+    if why:
+        say("?", "a MIDI file can be pasted onto a track: not tried, your clipboard was left alone", why)
+        return None
+    file = trial.line.log.with_name(name + ".mid")
+    file.write_bytes(check.midi_file([name]))
+    for _ in range(4):
+        trial.button(FORWARD)
+        time.sleep(0.5)
+    say("SEEN", "time display after FORWARD four times", repr(trial.digits(0, 10)))
+    ready(trial, strip)
+    with clipboard.lent([{"public.file-url": file.as_uri().encode()}]):
+        choose(trial, PASTE)
+        time.sleep(2)
+    if dialogs(trial):
+        trial.stop("Logic asks something about the paste. It is left for you to answer")
+    found = seen_by_name(trial, name)
+    say("YES" if found else "NO", "a MIDI file can be pasted onto a track", f"{len(found)} places show it" if found else "")
+    for place in found[:10]:
+        say("SEEN", "the pasted part", place.replace(name, "OURS"))
+    say("SEEN", "display after the paste", repr(trial.row()))
+    say("SEEN", "Edit menu, first item", check.menu_items(trial.mac, trial.app, ("Edit",))[0][0].replace(name, "OURS"))
+    return bool(found)
+
+
+def play_live(trial, strip):
+    """Records eight notes a beat apart, from the beat the time display reaches, and logs what a surface hears meanwhile."""
+    port, midi = c_uint32(), trial.line.ports.midi
+    if midi.MIDISourceCreate(trial.line.ports.client, trial.mac.text(check.PORT + " keys"), byref(port)):
+        trial.stop("macOS would not make a keyboard port")
+    time.sleep(2)
+    if trial.light(CLICK):
+        trial.button(CLICK)
+        time.sleep(0.5)
+    ready(trial, strip, others_unarmed=True)
+
+    def note(status, pitch, velocity):
+        message = bytes([status, pitch, velocity])
+        trial.line.note("keys", message)
+        midi.MIDIReceived(port, check.write_packet(message))
+    trial.changed["our new track"] = "may be recording"
+    trial.button(RECORD)
+    if not trial.expect("RECORD lights the RECORD light", lambda: trial.light(RECORD) == 0x7F, 6):
+        return say("?", "notes can be played in live: Logic never said that it records")
+    beat = trial.digits(3, 7)
+    start = time.time()
+    while trial.digits(3, 7) == beat and time.time() - start < 4:
+        time.sleep(0.001)
+    first, seen = time.time(), trial.digits(0, 10)
+    for i, pitch in enumerate(TUNE):  # half a second a beat: a song without a tempo is believed to be at 120
+        for at, status, velocity in ((i * 0.5, 0x90, 40), (i * 0.5 + 0.25, 0x80, 0)):
+            time.sleep(max(0, first + at - time.time()))
+            note(status, pitch, velocity)
+    trial.button(STOP)
+    if trial.expect("STOP ends the recording", lambda: not trial.light(RECORD) and not trial.light(PLAY)):
+        del trial.changed["our new track"]
+    say("SEEN", "time display at the first note and after the stop", f"{seen!r}, {trial.digits(0, 10)!r}")
+    say("?", "how far from the beat the notes landed: please look at the region on the new track. Eight notes should sit on the beat")
+
+
+def part():
+    with check.own_song(False, "If pasting fails you hear eight soft notes. Your clipboard is borrowed for a moment and put back.") as trial:
+        strip = new_track(trial)
+        if not paste(trial, strip):
+            play_live(trial, strip)
+        print("\nLeft for another run: importing through the file panel.")
+
+
+def bounce():
+    with check.own_song(False, "It opens the bounce window and leaves it to you.") as trial:
+        choose(trial, BOUNCE)
+        say("YES" if dialogs(trial) else "NO", "the bounce window can be read")
+        print("\nPlease press Cancel in the bounce window. Nothing was bounced.")
+
+
+def self_test():
+    class Pretend:  # a few nested windows, as Logic might have them
+        def get(self, element, attribute):
+            return element.get(attribute)
+    rows = {"AXRole": "AXTable", "AXChildren": [{"AXRole": "AXRow", "AXTitle": "my secret song.wav"}]}
+    window = {"AXRole": "AXWindow", "AXChildren": [{"AXRole": "AXGroup", "AXChildren": [rows]}, {"AXRole": "AXButton"}]}
+    assert [(depth, role) for depth, _, role in tree(Pretend(), window)] == [(0, "AXWindow"), (1, "AXGroup"), (2, "AXTable"), (1, "AXButton")]
+    window["AXChildren"].append(window)  # a window that holds itself must not hang us
+    assert len(list(tree(Pretend(), window))) <= 6000
+    if sys.platform == "darwin":  # on a clipboard of our own, never on the person's
+        board = Clipboard(check.Mac(), "pasteboardWithUniqueName")
+        first = [{"public.utf8-plain-text": "Grüße".encode(), "org.example.empty": b""}, {"public.png": bytes(range(256)) * 4000}]
+        board.write(first)
+        with board.lent([{"public.file-url": b"file:///tmp/a.mid"}]):
+            assert board.read() == [{"public.file-url": b"file:///tmp/a.mid"}]
+        assert board.read() == first
+        with board.lent([]):
+            board.write([{"public.utf8-plain-text": b"copied by the person"}])
+        assert board.read() == [{"public.utf8-plain-text": b"copied by the person"}]
+        board.write([{"public.utf8-plain-text": b"pass", "org.nspasteboard.ConcealedType": b""}])
+        assert "secret" in (board.why_not() or "")
+        board.call(board.board, "releaseGlobally", result=None)
+    print("parts self-test passed")
+
+
+if __name__ == "__main__":
+    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    options.add_argument("step", choices=["part", "bounce", "self-test"])
+    chosen = options.parse_args().step
+    if chosen != "self-test" and sys.platform != "darwin":
+        sys.exit("This step needs a Mac.")
+    for name in ("SIGTERM", "SIGHUP"):  # so that a closed terminal window still gives the clipboard back
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: sys.exit("Told to stop."))
+    try:
+        {"part": part, "bounce": bounce, "self-test": self_test}[chosen]()
+    except Unread as what:
+        sys.exit(f"\nStopping: could not tell. {what}.")
