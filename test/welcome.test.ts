@@ -16,7 +16,8 @@ test('an agent hears on arrival what is not possible here', async () => {
 test('what a tool brings is no longer called impossible', () => {
   const without = welcome(() => true);
   assert.match(welcome((tool) => tool !== 'logic_bounce'), /bouncing the song to a file/);
-  assert.doesNotMatch(without, /bouncing|choosing the sound/);
+  assert.match(welcome((tool) => tool !== 'logic_do'), /, and whatever else is only in Logic's menus, [^.]*undo\. If/);
+  assert.doesNotMatch(without, /bouncing|choosing the sound|menus/);
   assert.match(without, /exporting single tracks/);
 });
 
