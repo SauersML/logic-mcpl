@@ -36,12 +36,15 @@ import type { Wires } from './wires.js';
 const SILENT = 'Logic has not said anything on the MIDI ports "logic-mcpl" yet. If it is running, it may have no Mackie Control there: '
   + 'the person can add one in Logic Pro > Control Surfaces > Setup.';
 
+/** Longer than a look takes. What is older than this was seen some other time. */
+const NEW_MS = 5000;
+
 /**
  * Serves one client on these wires, real or simulated, until it leaves. Then
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, texts = readTexts, sounds = readSounds }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, texts = readTexts, sounds = readSounds, before = '' }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
@@ -51,11 +54,13 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   texts?(): Texts;
   /** Which sounds there are. */
   sounds?(): Sound[];
+  /** What the agent reads before the welcome. */
+  before?: string;
 } = {}): Promise<void> {
   const nothing: Session = { transport: {}, tracks: [] };
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
   let gone = 'problem' in wires ? wires.problem : undefined;
-  const about = (session: () => Session) => ({ version: '0.0.1', instructions: welcome, whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
+  const about = (session: () => Session) => ({ version: '0.0.1', instructions: (has: (tool: string) => boolean) => before + welcome(has), whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
   if ('problem' in wires) {
     const { problem } = wires;
     const server = new Server(about(() => nothing));
@@ -67,8 +72,17 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const desk = new Desk(surface, clock);
   const state = new State(clock);
   const list = new TrackList(wires.ui, state, desk, clock);
+  const mixer = new Mixer(surface, desk, wires.ui, clock);
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
-  const session = (): Session => (gone ? nothing : { ...state.session, transport: desk.transport, tempoAge: state.source('song', 'tempo')?.age });
+  const session = (): Session => (gone ? nothing : {
+    ...state.session,
+    transport: desk.transport,
+    tempoAge: state.source('song', 'tempo')?.age,
+    tracks: state.session.tracks.map((track) => {
+      const age = state.source(track.number, 'volumeDb')?.age ?? 0;
+      return age > NEW_MS ? { ...track, levelAge: age } : track;
+    }),
+  });
 
   const server = new Server(about(session));
   const news = new NewsStand((event) => server.push(event), clock, listening);
@@ -79,7 +93,13 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     gone = why;
     news.tell({ text: why, tags: ['logic:trouble'], level: 'quiet' });
   });
-  const look = () => server.between(() => list.read(), () => list.old('An edit is under way'));
+  const look = () => server.between(async () => {
+    const levels = mixer.levels();
+    const problem = await list.read();
+    // As ours, so that it is no news: automation moves faders too, and so does our own scale when it learns.
+    for (const track of list.latest ? await levels(list.latest) : []) state.heard('surface', { track }, { ours: true });
+    return problem;
+  }, () => list.old('An edit is under way'));
   const refresh = async () => {
     if (gone) return [gone, news.collect(flush)];
     const problem = await look();
@@ -103,7 +123,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   }
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
-  server.add(setTrackTool(new Mixer(surface, desk, wires.ui, clock)));
+  server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true })));
   try {
     surface.hello();
     await server.serve(conn);

@@ -64,15 +64,21 @@ export interface UiWire {
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
-  /** The regions in the tracks area, on the same terms: all that Logic tells of, or it rejects. Whether it tells of those that are scrolled out of sight, nobody has seen yet. */
-  regions?(seen: Front): Promise<Region[]>;
+  /**
+   * The regions in the tracks area, on the same terms; with a number only those
+   * on that track. It rejects if one of them can't be read, or if that track
+   * has no row there: so an empty list means an empty track. Nobody has seen
+   * yet what Logic tells of rows and regions that are scrolled out of sight.
+   */
+  regions?(seen: Front, track?: number): Promise<Region[]>;
   /** Missing where dialogs can't be worked yet. */
   dialog?: DialogUi;
   /**
    * Asks macOS to open a file with Logic, as a double click in Finder would,
    * on the same terms as menu(): it rejects with nothing done if what is in
-   * front is not what the caller saw. What Logic makes of the file is only to
-   * be seen in its windows. Missing where this can't be done yet.
+   * front is not what the caller saw. Logic stays behind other programs if it
+   * is there. What it makes of the file is only to be seen in its windows.
+   * Missing where this can't be done yet.
    */
   open?(path: string, seen: Front): Promise<'pressed' | 'unknown'>;
 }

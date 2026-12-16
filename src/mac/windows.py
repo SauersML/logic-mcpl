@@ -4,9 +4,10 @@ Looking can do harm: asked about its windows while a person renames a track, Log
 them, and once it crashed when it was asked while a window was opening. So the keyboard focus is read first, nothing
 more if someone is typing, and never while windows come and go. Nothing here runs on a timer.
 """
-import ctypes, re, struct, time
+import ctypes, re, struct, subprocess, time
 from contextlib import contextmanager
 from ctypes import POINTER, byref, c_bool, c_char_p, c_double, c_float, c_int32, c_long, c_uint32, c_uint64, c_void_p
+from os.path import exists
 from urllib.parse import unquote, urlparse
 
 TEXT_FIELDS = ("AXTextField", "AXTextArea", "AXComboBox")
@@ -148,12 +149,21 @@ class Mac:
         """The process numbers of every running Logic Pro."""
         numbers = (c_int32 * 16384)()
         count = self.system.proc_listallpids(numbers, ctypes.sizeof(numbers))
-        found, path = [], ctypes.create_string_buffer(4096)
-        for pid in numbers[:max(count, 0)]:
-            length = self.system.proc_pidpath(pid, path, 4096)
-            if length > 0 and path.raw[:length].endswith((b"/Contents/MacOS/Logic Pro", b"/Contents/MacOS/Logic Pro X")):
-                found.append(pid)
-        return found
+        return [pid for pid in numbers[:max(count, 0)] if self.program(pid).endswith(("/Contents/MacOS/Logic Pro", "/Contents/MacOS/Logic Pro X"))]
+
+    def program(self, pid):
+        path = ctypes.create_string_buffer(4096)
+        length = self.system.proc_pidpath(pid, path, 4096)
+        return path.raw[:max(length, 0)].decode(errors="replace")
+
+    def hand_over(self, pid, path):
+        """Has macOS open a file with this very Logic, as a double click in Finder would. -g leaves whatever is in front there:
+        somebody who types elsewhere would else type key commands into Logic. Whether macOS said yes; a no proves nothing."""
+        app = self.program(pid).split("/Contents/MacOS/")[0]
+        try:
+            return subprocess.run(["/usr/bin/open", "-g", "-a", app, path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=20).returncode == 0
+        except subprocess.TimeoutExpired:
+            return False
 
     def lowered(self, pid):
         """Whether this program stands behind all others: its task has priority 4, where others have 16 even when idle
@@ -203,6 +213,17 @@ class Windows:
             if error in NOT_PRESSED:
                 raise Refused(f"macOS would not press the menu item {name} (error {error})")
             return "unknown" if error else "pressed"
+
+    def open(self, path, seen):
+        """Hands Logic a song or a MIDI file. The same answers as menu(), on the same terms."""
+        with self.mac.asking():
+            pid = self.logic()
+            if not path.startswith("/") or not path.endswith((".logicx", ".mid")) or not exists(path):
+                raise Refused("That is not the whole path of a song or of a MIDI file")
+            self.must_be_in_front(pid, seen)
+            if self.leaving():
+                raise Refused("The client has left")
+            return "pressed" if self.mac.hand_over(pid, path) else "unknown"
 
     def tracks(self, seen):
         """The headers from the top, as far as nobody types and no window comes or goes."""
@@ -267,8 +288,9 @@ class Windows:
             raise Unread(f"Logic's control bar shows no tempo in the display mode “{mode}”; “Beats & Project” shows it" if mode
                          else "Logic's control bar shows no tempo")
 
-    def regions(self, seen):
-        """All of them, from the top track down, or Unread: one that is left out would look as if it weren't there."""
+    def regions(self, seen, number=None):
+        """All of them, from the top track down, or only those of one track. Or Unread: one that is left out would look as
+        if it weren't there, and a track without a row as if it were empty."""
         get = self.mac.get
         with self.mac.asking():
             pid = self.logic()
@@ -277,6 +299,11 @@ class Windows:
             lanes = get(self.group(app, AREA, "no tracks area"), "AXChildren")
             if lanes is None:
                 raise Unread("Logic didn't say what is in the tracks area")
+            if number is not None:
+                rows = [HEADER.fullmatch(get(lane, "AXDescription") or "") for lane in lanes]
+                lanes = [lane for lane, row in zip(lanes, rows) if row and int(row[1]) == number]
+                if not lanes:
+                    raise Unread(f"the tracks area shows no row for track {number}")
 
             def outline():
                 return [(get(lane, "AXDescription"), len(get(lane, "AXChildren") or [])) for lane in lanes]
