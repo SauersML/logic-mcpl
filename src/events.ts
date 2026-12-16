@@ -48,8 +48,8 @@ const VALUES: Record<string, [name: string, show: (value: unknown) => string]> =
   key: ['key', (key) => quoted(String(key))],
 };
 
-/** Listens to the state from now on. */
-export function gather(state: State, clock: Clock, tell: (news: News) => void): void {
+/** Listens to the state from now on. Call what it returns to hear at once what is still being gathered. */
+export function gather(state: State, clock: Clock, tell: (news: News) => void): () => void {
   const { session } = state;
   const edits = new Map<string, Edit>();
   /** Some numbers belong to other tracks since the last edits were told. */
@@ -88,6 +88,8 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
       tell({ text: `${name} is open now.`, tags: ['logic:project'], level: 'companion' });
     });
   });
+
+  return () => tellEdits();
 
   function transport(change: Change): void {
     if (change.field === 'state') {
@@ -216,7 +218,7 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
     const lines = sentences(ready.filter((e) => e.field !== 'selected'));
     if (shuffled && (all || was !== 'recording')) {
       shuffled = false;
-      lines.unshift('Tracks were added, moved, deleted or renamed. A number may mean another track now: logic_session shows which.');
+      lines.unshift('Tracks were added, moved, deleted or renamed. A number may mean another track now. The ones in logic_session are right.');
     }
     if (lines.length) tell({ text: lines.join('\n'), tags: ['logic:edit'], level: 'companion' });
     const [selected, ...more] = session.tracks.filter((t) => t.selected);
