@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Ask a real Logic Pro how a part and a bounce can be made without typing, clicking or losing anything.
 
-    python3 tools/check_parts.py part       a new track in our own song, and our MIDI file pasted onto it; if that
-                                            fails, eight notes played onto it live
+    python3 tools/check_parts.py part       a new track in our own song, what the track headers say, and our MIDI file
+                                            pasted onto the new track; if that fails, eight notes played onto it live
     python3 tools/check_parts.py bounce     opens the bounce window of our own song and prints what is in it; you press on
                                             to the next window, it prints that too, and you cancel
     python3 tools/check_parts.py clipboard  only asks macOS whether this terminal may use the clipboard without a question;
@@ -37,7 +37,20 @@ BOUNCE = ("File", "Bounce", "Project or Section…")
 REC, SELECT, FORWARD, STOP, PLAY, RECORD, REPLACE, CLICK = 0x00, 0x18, 0x5C, 0x5D, 0x5E, 0x5F, 0x58, 0x59
 # C E G C E G C E, so that a missing note shows. Soft.
 TUNE = (60, 64, 67, 72, 76, 79, 84, 88)
+TRACKS = ["Twin", "Bässe & Größe", "Twin"]  # few, so that the new track is among the eight strips we see
 HIDDEN = ("AXRow", "AXCell", "AXOutline", "AXTable", "AXBrowser", "AXList")  # in a file panel these hold the person's files
+
+
+class Lenient:
+    """Reads as Mac does, but what can't be read is counted and taken as nothing: a window changes while one walks through it."""
+    def __init__(self, mac):
+        self.mac, self.unread = mac, 0
+
+    def get(self, element, attribute):
+        try:
+            return self.mac.get(element, attribute)
+        except Unread:
+            self.unread += 1
 
 
 class LeftAlone(Unread):
@@ -206,19 +219,60 @@ def dialogs(trial):
 
 
 def seen_by_name(trial, name):
-    """Everything in Logic's windows that carries this name. Nothing else is printed, so lists are searched too."""
+    """(everything in Logic's windows that carries this name, how much could not be read). Lists are searched too."""
     trial.stop_unless_ours()
-    mac, found = trial.mac, []
-    for window in mac.get(trial.app, "AXWindows") or []:
-        for _, element, role in tree(mac, window, hidden=()):
-            texts = [mac.get(element, a) for a in ("AXTitle", "AXDescription", "AXHelp", "AXValue")]
+    look, found = Lenient(trial.mac), []
+    for window in trial.mac.get(trial.app, "AXWindows") or []:
+        for _, element, role in tree(look, window, hidden=()):
+            texts = [look.get(element, a) for a in ("AXTitle", "AXDescription", "AXValue")]
             if any(isinstance(text, str) and name in text for text in texts):
                 found.append(f"{role}: " + " / ".join(text for text in texts if isinstance(text, str) and text))
-    return found
+    return found, look.unread
+
+
+def headers(trial, names):
+    """What the track headers of our own song say, in Logic's own form, and how long it takes to read them."""
+    trial.stop_unless_ours()
+    look, start = Lenient(trial.mac), time.time()
+    rails = [element for window in trial.mac.get(trial.app, "AXWindows") or [] for _, element, _ in tree(look, window, hidden=())
+             if "header" in str(look.get(element, "AXDescription")).lower() and check.children(look, element)]
+    say("SEEN" if rails else "?", "places that Logic describes as headers",
+        f"{[(look.get(rail, 'AXRole'), look.get(rail, 'AXDescription')) for rail in rails]}, found in {(time.time() - start) * 1000:.0f} ms")
+    if not rails:  # then at least where the names are
+        for name in dict.fromkeys(names):
+            say("SEEN", f"places that carry the name {name!r}", seen_by_name(trial, name)[0][:10])
+        return
+    every = []
+    for rail in rails:
+        for number, row in enumerate(check.children(look, rail)[:12], 1):
+            if check.typing_role(trial.mac, trial.app)[1]:  # before every header, as our server will do it
+                trial.stop("someone may be typing")
+            start, lines, inside = time.time(), [], []
+            for depth, element, role in tree(look, row, hidden=()):
+                said = {what: look.get(element, "AX" + what)
+                        for what in ("Subrole", "Title", "Description", "Value", "Identifier", "Selected", "Enabled")}
+                inside.append(element)
+                # bool, text and number; anything else is only a reference
+                lines.append("     " + "  " * depth + f"{role} " + ", ".join(
+                    f"{what} {value!r}" for what, value in said.items() if isinstance(value, (bool, str, float)) and value != ""))
+            read = time.time()
+            helps = [text for text in (look.get(element, "AXHelp") for element in inside) if text]
+            say("SEEN", f"header {number}", f"read in {(read - start) * 1000:.0f} ms, its help texts in {(time.time() - read) * 1000:.0f} ms more")
+            print("\n".join(lines) + f"\n     help texts: {helps}")
+            every.append("\n".join(lines))
+    for name in dict.fromkeys(names):
+        count = sum(name in text for text in every)
+        say("YES" if count == names.count(name) else "?" if look.unread else "NO", f"the full name {name!r} is in {names.count(name)} of the headers", count)
+    if look.unread:
+        say("?", "the headers were read completely", f"{look.unread} things could not be read")
 
 
 def strips(trial, base):
     return [i for i in range(8) if trial.light(base + i)]
+
+
+def labels(trial):
+    return [trial.row()[i * 7:][:6].strip() for i in range(8)]
 
 
 def armed_strips(trial):
@@ -232,7 +286,8 @@ def armed_strips(trial):
 
 def new_track(trial):
     """Makes an instrument track. Goes on only if exactly one track is selected, that one is armed, and it wasn't there before."""
-    before = trial.row()
+    trial.first_bank()
+    before = labels(trial)
     choose(trial, NEW_TRACK)
     if dialogs(trial):
         trial.stop("Logic asks something about the new track. It is left for you to answer")
@@ -243,9 +298,9 @@ def new_track(trial):
     say("SEEN", "selected strips, armed strips", f"{[i + 1 for i in selected]}, {[i + 1 for i in sorted(armed)]}")
     if len(selected) != 1:
         trial.stop("could not tell which track is selected")
-    label = trial.row()[selected[0] * 7:][:6].strip()
+    label = labels(trial)[selected[0]]
     say("YES" if selected[0] in armed else "NO", "a new instrument track is selected and armed", repr(label))
-    if label in before.split():
+    if label in before:
         trial.stop(f"the selected track shows as {label!r}, and a track that shows like that was there before")
     return selected[0]
 
@@ -285,8 +340,9 @@ def paste(trial, strip):
         return None
     if dialogs(trial):
         trial.stop("Logic asks something about the paste. It is left for you to answer")
-    found = seen_by_name(trial, name)
-    say("YES" if found else "NO", "a MIDI file can be pasted onto a track", f"{len(found)} places show it" if found else "")
+    found, unread = seen_by_name(trial, name)
+    say("YES" if found else "?" if unread else "NO", "a MIDI file can be pasted onto a track",
+        f"{len(found)} places show it" if found else f"not seen, but {unread} things could not be read" if unread else "")
     for place in found[:10]:
         say("SEEN", "the pasted part", place.replace(name, "OURS"))
     say("SEEN", "display after the paste", repr(trial.row()))
@@ -337,15 +393,16 @@ def play_live(trial, strip):
 
 def part():
     warning = "If pasting fails you hear eight soft notes. Your clipboard is borrowed for a moment and put back."
-    with check.own_song(False, warning, check.TRACKS[:3]) as trial:  # few, so that the new track is among the eight we see
+    with check.own_song(False, warning, TRACKS) as trial:
         strip = new_track(trial)
+        headers(trial, TRACKS)
         if not paste(trial, strip):
             play_live(trial, strip)
         print("\nLeft for another run: importing through the file panel.")
 
 
 def bounce():
-    with check.own_song(False, "It opens the bounce window and leaves it to you.", check.TRACKS[:3]) as trial:
+    with check.own_song(False, "It opens the bounce window and leaves it to you.", TRACKS) as trial:
         choose(trial, BOUNCE)
         if not dialogs(trial):
             return say("NO", "the bounce window can be read")
