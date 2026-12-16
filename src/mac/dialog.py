@@ -11,6 +11,7 @@ from windows import DIALOGS, NOT_PRESSED, TEXT_FIELDS, Refused, Unread
 KINDS = ("AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXTextField", "AXComboBox", "AXSlider", "AXStaticText")
 # A window for files shows the person's own. Only pick() looks into its list, for one name, and tells of no other.
 PRIVATE = ("AXOutline", "AXBrowser", "AXList", "AXGrid", "AXMenu")
+FILES = ("save-panel", "open-panel")  # what macOS calls the windows in which a table, too, would show files
 MOST = 600  # elements in one dialog, files in one list
 OPENS = ("Open", "Import")  # what Logic 13.0.1 calls that button, for audio and for MIDI files [measured]
 NAME_FIELD = "saveAsNameTextField"  # macOS calls it that in every save window, and nothing else
@@ -114,11 +115,11 @@ def shelf(windows, folder=None):
     dialog, homes, field = opened(windows)
     if homes or field:  # a person looks for something here
         raise Unread("Someone is typing in Logic")
-    if not dialog or get(dialog, "AXIdentifier") != "open-panel":
+    if not dialog or known_as(get, dialog) != "open-panel":
         raise Refused("No window for opening a file is in front")
     known = {}
-    for _, element in parts(windows.mac, dialog):
-        known.setdefault(get(element, "AXIdentifier"), []).append(element)
+    for _, element, _ in parts(windows.mac, dialog):
+        known.setdefault(known_as(get, element), []).append(element)
     where, table, button = (known.get(one, []) for one in ("where popup", "ListView", "OKButton"))
     if len(where) != 1 or len(table) != 1 or len(button) != 1:
         raise Refused("The window doesn't show its files as a list")
@@ -206,7 +207,7 @@ def read(windows):
     dialog, _, field = opened(windows)
     if not dialog:
         return None
-    found = [(described(mac.get, element, role), element) for role, element in parts(mac, dialog) if role in KINDS]
+    found = [(described(mac.get, element, role), element) for role, element, control in parts(mac, dialog) if control]
     if field and not any(mac.same(field, element) for _, element in found):
         raise Unread("Someone is typing in Logic")
     return found
@@ -231,15 +232,18 @@ def opened(windows):
 
 
 def parts(mac, dialog):
-    """Roles and elements from the top. It doesn't look into a control, nor into a list of the person's files."""
+    """Roles and elements from the top, and whether each is a control. It doesn't look into a control, nor into a list of the
+    person's files."""
+    private = PRIVATE + ("AXTable",) if known_as(mac.get, dialog) in FILES else PRIVATE
     waiting, left = [dialog], MOST
     while waiting:
         element, left = waiting.pop(0), left - 1
         if left < 0:
             raise Unread("The dialog has more in it than expected")
         role = mac.get(element, "AXRole")
-        yield role, element
-        if role not in KINDS and role not in PRIVATE:
+        control = role in KINDS or role == "AXGroup" and isinstance(mac.get(element, "AXValue"), str)  # such a group shows a place in the song [measured]
+        yield role, element, control
+        if not control and role not in private:
             waiting[:0] = mac.get(element, "AXChildren") or []
 
 
@@ -268,11 +272,21 @@ def typing_in(mac, app):
     return homes, None
 
 
+def known_as(get, element):
+    """Its identifier. Logic answers that with an error for some of its own controls [measured], and we can do without it."""
+    try:
+        return get(element, "AXIdentifier")
+    except Unread:
+        return None
+
+
 def described(get, element, role):
     """As Control in src/wires.ts. What Logic doesn't say is left out."""
     label = get(element, "AXTitleUIElement")
     name = get(element, "AXTitle") or get(element, "AXDescription") or label and (get(label, "AXValue") or get(label, "AXTitle"))
-    number, value = get(element, "AXIdentifier"), get(element, "AXValue")
+    number, value = known_as(get, element), get(element, "AXValue")
+    if role == "AXGroup" and name == value:  # it is called what it shows
+        name = None
     if role == "AXCheckBox" and value in (0, 1):
         value = bool(value)
     what = {
