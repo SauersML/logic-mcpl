@@ -111,8 +111,8 @@ export function soundTool(
       if (asks) return { asks };
       const now = await ui.strip.look(front);
       const list = await ui.tracks(front).catch(() => undefined);
+      if (now.name !== name) placed.renamed({ number, name }, now.name); // before the list, which has the new name only
       if (list) saw(front, list, true);
-      if (now.name !== name) placed.renamed({ number, name }, now.name);
       placed.note(front, { number, name: now.name }, holds, what);
       return { now };
     } catch {
