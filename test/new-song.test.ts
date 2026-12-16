@@ -55,6 +55,17 @@ test('a saved song makes room, and nothing in it is touched', async () => {
   await hangUp();
 });
 
+test("the empty song that Logic makes at its start is in nobody's way, unless somebody has done something in it", async () => {
+  const { ask, hangUp, logic, songs, song } = await studio('Untitled');
+  songs.edited = true;
+  assert.match(await ask('logic_new_song', HARD), /^"Untitled" is still open, because Logic asked: ".*" We answered Cancel, since only the person can decide that\. Ask them\. Nothing was done\.$/);
+  assert.deepEqual([songs.pressed, logic.front.project], [['Cancel'], '/Music/Logic/Untitled.logicx/']);
+  songs.edited = false;
+  assert.match(await ask('logic_new_song', HARD), /^Made "Goes Hard": an empty song at 140 bpm in 4\/4, with 3 markers\.[^]*\n"Untitled" is closed\. It had nothing unsaved\.$/);
+  assert.deepEqual([song(PATH)!.tempo, songs.pressed], [140, ['Cancel', 'Save']], 'without a question');
+  await hangUp();
+});
+
 test('the tempo may change at once or little by little, and each step is looked for in the saved song', async () => {
   const waltz = { name: 'Dawn', tempo: 70, time: '3/4', markers: [{ bar: 5, name: 'A1' }] };
   const tempoChanges = [{ bar: 4, tempo: 78, glide: true }, { bar: 5, tempo: 72 }, { bar: 3000, tempo: 60 }];

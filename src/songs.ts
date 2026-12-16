@@ -20,7 +20,10 @@ const LOGIC = {
   cancel: 'Cancel',
   /** How the question about an unsaved song begins [measured, and in Logic's own files]. */
   unsaved: /^Do you want to save /,
-  /** A song without a name of its own has a file all the same. When it closes, Logic asks, and may delete that [measured]. */
+  /**
+   * A song without a name of its own has a file all the same. When it closes, Logic asks, and may delete that [measured]. Not so the
+   * empty one that Logic makes by itself at each start: as long as nobody has changed it, it closes without a question [measured in 13.0.1].
+   */
   unnamed: /^Untitled\b/,
 };
 
