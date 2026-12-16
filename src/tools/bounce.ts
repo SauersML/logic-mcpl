@@ -1,4 +1,4 @@
-import { basename } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { described, disk as realDisk, finished, target } from '../bounce.js';
 import type { Bounced, Disk, Target } from '../bounce.js';
 import type { Session } from '../logic.js';
@@ -83,7 +83,8 @@ async function press(goal: Target, lastBar: number | undefined, on: Pressing, di
   if (seen[one(seen, { id: WHERE }) ?? -1]?.value !== where) throw new YourTurn('the folder changed while the name was set');
   // All this took a while, and Logic would ask whether to replace a file.
   await target(goal.folder, goal.name, disk).catch(() => { throw new YourTurn(`by now there is a file called ${said(goal.name)}, so take another name`); });
-  await confirm(on, seen, one(seen, { id: SAVE }), 'the last button, "Bounce",');
+  // Every save window has that button. Only this one calls it so.
+  await confirm(on, seen, one(seen, { id: SAVE, name: 'Bounce' }), 'the last button, "Bounce",');
   return notes;
 }
 
@@ -143,6 +144,12 @@ function barOf(list: Control[], name: string): number | undefined {
   return bar === undefined ? undefined : Number(bar);
 }
 
+/** The save window shows only a folder's last name, and a song in a folder of its own may have its own "Bounces" there [guess]. */
+function elsewhere(folder: string, project: string | null | undefined): string {
+  const other = project && join(dirname(project), basename(folder));
+  return other && other !== folder ? ` Logic shows only the name of the folder, ${quoted(basename(folder), 100)}, so it may also have gone to ${quoted(other, 300)}. Look there first.` : '';
+}
+
 const said = (value: Control['value']) => (value === undefined ? 'nothing we can read' : typeof value === 'boolean' ? (value ? 'on' : 'off') : quoted(String(value), 100));
 
 function reasonOf(error: unknown): string {
@@ -181,7 +188,10 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
 
     forget.abort();
     forget = new AbortController();
-    const watch = (patience?: number) => finished(goal, clock, AbortSignal.any([cancelled, left, forget.signal]), disk, patience);
+    const { signal } = forget;
+    const watch = (patience?: number) => finished(goal, clock, AbortSignal.any([cancelled, left, signal]), disk, patience).catch((error) => {
+      throw new Error(`${reasonOf(error)}.${/ no file called /.test(reasonOf(error)) ? elsewhere(folder, seen.project) : ''}`);
+    });
     let notes: string[];
     try {
       notes = await press(goal, lastBar, { dialog, clock, cancelled }, disk);

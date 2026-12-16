@@ -147,3 +147,29 @@ test('if the agent leaves in the middle, nothing is bounced and our window goes 
   await gone;
   assert.deepEqual([bounce.open, bounce.made.length], [undefined, 0]);
 });
+
+test('if no file comes, we name the other folder that Logic may have meant', async () => {
+  const { ask, heard, hangUp, logic, bounce } = await studio();
+  logic.front.project = '/Music/Logic/Porch/Porch.logicx/';
+  const press = bounce.press.bind(bounce);
+  bounce.press = async (seen, which) => {
+    const answer = await press(seen, which);
+    if (seen[which]!.name === 'Bounce') logic.clock.after(300, () => { bounce.made.at(-1)!.where = 'the other Bounces'; });
+    return answer;
+  };
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Logic is still bouncing/);
+  await logic.clock.pass(60_000);
+  const [[tags, text], ...more] = heard() as [[string[], string]];
+  assert.deepEqual([tags, more], [['logic:bounce'], []]);
+  assert.match(text, /^The bounce "Porch Light": Unknown: no file called "Porch Light" has come .*it may also have gone to "\/Music\/Logic\/Porch\/Bounces"\. Look there first\. Nobody watches any more\.$/);
+  await hangUp();
+});
+
+test('a save window that is not the one for the bounce is not confirmed', async () => {
+  const { ask, hangUp, bounce } = await studio();
+  const controls = bounce.controls.bind(bounce);
+  bounce.controls = async () => (await controls())?.map((one) => (one.id === 'OKButton' ? { ...one, name: 'Save' } : one));
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Not bounced yet: the last button, "Bounce", can't be found\./);
+  assert.equal(bounce.made.length, 0);
+  await hangUp();
+});
