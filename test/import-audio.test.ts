@@ -19,7 +19,7 @@ async function studio(change: { sounds?: Record<string, Partial<Sound>>; peakDb?
     });
     return { each, ...(change.peakDb !== null && { peakDb: change.peakDb ?? -1.01 }) };
   };
-  const all = await together('mcpl', { tracks: ['Keys', 'Bass'], tempo: 140 }, undefined, listen);
+  const all = await together('mcpl', { tracks: ['Keys', 'Bass'], tempo: 140 }, undefined, undefined, listen);
   const { logic } = all;
   const { imports } = logic;
   Object.assign(imports, { folder: FOLDER, disk: { [FOLDER]: [...NAMES.map((name) => `${name}.wav`), 'my diary.wav'] } });

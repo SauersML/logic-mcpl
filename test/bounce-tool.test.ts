@@ -5,7 +5,7 @@ import type { Sound } from '../src/sound.js';
 import { diskOf, together } from './together.js';
 
 const FOLDER = '/Music/Logic/Bounces';
-const SOUND: Sound = { seconds: 70, channels: 2, sampleRate: 44100, peakDb: -6.24, lufs: -19.4, picture: '▁▃▅▇▅▃▁' };
+const SOUND: Sound = { seconds: 70, channels: 2, sampleRate: 48000, peakDb: -6.24, lufs: -19.4, picture: '▁▃▅▇▅▃▁' };
 
 /** An agent, a simulated Logic, and a disk that gets what Logic bounces. */
 async function studio(old: string[] = []) {
@@ -20,14 +20,14 @@ async function studio(old: string[] = []) {
 test('from the menu to the file: every setting is checked, and what was changed is said', async () => {
   const { ask, heard, hangUp, logic, bounce } = await studio();
   assert.equal(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), [
-    'Bounced to "/Music/Logic/Bounces/Porch Light.wav": 1 min 10 s, stereo, 44.1 kHz. Peak -6.2 dB, loudness -19.4 LUFS.',
+    'Bounced to "/Music/Logic/Bounces/Porch Light.wav": 1 min 10 s, stereo, 48 kHz. Peak -6.2 dB, loudness -19.4 LUFS.',
     'The level from beginning to end: ▁▃▅▇▅▃▁',
-    'Changed in the Bounce window: File Type "WAVE" (it was "AIFF"), Normalize "Off" (it was "Overload Protection Only"), Add to Project off (it was on). Logic may keep that for the next bounce.',
+    'Changed in the Bounce window: File Type "WAVE" (it was "AIFF"), Normalize "Off" (it was "On"), Include Audio Tail on (it was off). Logic may keep that for the next bounce.',
     'It goes from bar 1 to the beginning of bar 35.',
   ].join('\n'));
   const [{ name, where, settings }, ...more] = bounce.made as [typeof bounce.made[0]];
   assert.deepEqual([name, where, more.length], ['Porch Light', 'Bounces', 0]);
-  assert.deepEqual([settings['Normalize:'], settings['Add to Project'], settings['File Type:'], settings['Sample Rate:']], ['Off', false, 'WAVE', '44.1 kHz']);
+  assert.deepEqual([settings['Normalize:'], settings['Include Audio Tail'], settings['File Type:'], settings['Sample Rate:']], ['Off', true, 'WAVE', '48 kHz']);
   assert.equal(logic.front.dialog, null);
 
   // Logic kept the settings, so the second time there is nothing to change.
@@ -67,10 +67,11 @@ test('a window that is not as it should be is left to a person, and then we hear
     ['a selected region begins within bar 1', ({ bounce }) => { bounce.settings['Start:'] = '1 3 1 1'; }, /"Start" is within bar 1, so the beginning/],
     ['the start is written in another way', ({ bounce }) => { bounce.settings['Start:'] = '01:00:00:00.00'; }, /where the bounce begins can't be read/],
     ['the end is gone', ({ bounce }) => { delete bounce.settings['End:']; }, /where the bounce ends can't be read/],
-    ['a setting does not change', ({ bounce }) => { bounce.stubborn = 'Normalize:'; }, /"Normalize:" should be "Off", but it shows "Overload Protection Only"/],
+    ['a setting does not change', ({ bounce }) => { bounce.stubborn = 'Normalize:'; }, /"Normalize:" should be "Off", but it shows "On"/],
     ['another folder, and ours is not offered', ({ bounce }) => { bounce.where = 'Desktop'; bounce.folders = ['Desktop']; }, /the folder can't be set to "Bounces": "where popup" has no "Bounces"/],
     ['another folder, and it stays', ({ bounce }) => { bounce.where = 'Desktop'; bounce.stubborn = 'where popup'; }, /the file would go to "Desktop", and not to "\/Music\/Logic\/Bounces"/],
     ['the name is not taken', ({ bounce }) => { bounce.stubborn = 'saveAsNameTextField'; }, /the name should be "Porch Light", but it shows "Porch"/],
+    ['a setting that is for another file is gone', ({ bounce }) => { delete bounce.settings['MP3']; }, /there is no single "MP3" in the Bounce window/],
     ['a setting is gone', ({ bounce }) => { delete bounce.settings['Normalize:']; }, /there is no single "Normalize:" in the Bounce window/],
     ['it is another window', ({ bounce }) => { delete bounce.settings['Add to Project']; }, /the Bounce window can't be seen: another one is in front/],
   ];
@@ -102,6 +103,15 @@ test('a window for the name that stands in another folder is set to ours first',
   const answer = await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 });
   assert.match(answer, /^Bounced to "\/Music\/Logic\/Bounces\/Porch Light\.wav"[^]*The window for the name was at the folder "Desktop", and we chose "Bounces"\. Logic may keep that/);
   assert.deepEqual(bounce.made.map(({ name, where }) => [name, where]), [['Porch Light', 'Bounces']]);
+  await hangUp();
+});
+
+test('only one file is made, and nothing goes into the song or the music library', async () => {
+  const { ask, hangUp, bounce } = await studio();
+  Object.assign(bounce.settings, { MP3: true, M4A: true, 'Burn to CD / DVD': true, 'Add to Project': true, 'Add to Apple Music Library': true, 'Mode:': 'Realtime' });
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^Bounced to [^]*MP3 off \(it was on\), M4A off \(it was on\), Burn to CD \/ DVD off/);
+  const { settings } = bounce.made[0]!;
+  assert.deepEqual(['Uncompressed', 'MP3', 'M4A', 'Burn to CD / DVD', 'Add to Project', 'Add to Apple Music Library', 'Mode:'].map((name) => settings[name]), [true, false, false, false, false, false, 'Realtime']);
   await hangUp();
 });
 

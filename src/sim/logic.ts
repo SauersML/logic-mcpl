@@ -12,11 +12,12 @@
  */
 
 import type { Track } from '../logic.js';
-import type { Front, Wires } from '../wires.js';
+import type { Front, Peak, Wires } from '../wires.js';
 import { SimBounce } from './bounce.js';
 import { SimImport } from './import.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
+import { SimSongs } from './songs.js';
 import { plain, squeeze } from './squeeze.js';
 
 const QUARTER = 960; // Logic's ticks
@@ -31,7 +32,7 @@ export interface SimNote {
 
 export interface Strip {
   name: string;
-  kind: 'instrument' | 'audio' | 'stereo-out' | 'master';
+  kind: 'instrument' | 'audio' | 'external' | 'stereo-out' | 'master';
   volumeDb: number;
   pan: number;
   mute: boolean;
@@ -42,6 +43,8 @@ export interface Strip {
   notes: SimNote[];
   /** Controllers and bends that were recorded, in the order they came. That they are kept as notes are is a [guess]. */
   controls: { at: number; bytes: number[] }[];
+  /** How loud it gets in which bar, with its fader at 0, besides its notes. The output has its own. */
+  sounds: { bar: number; db: number }[];
 }
 
 export interface SimOptions {
@@ -64,7 +67,7 @@ export interface SimOptions {
 export type Fate = 'arrives' | 'lost' | 'twice' | { late: number };
 
 const strip = (from: Partial<Strip> & { name: string }): Strip => ({
-  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], controls: [], ...from,
+  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], controls: [], sounds: [], ...from,
 });
 
 export class SimLogic {
@@ -96,13 +99,18 @@ export class SimLogic {
   readonly bounce: SimBounce;
   /** Its import window for audio files. */
   readonly imports: SimImport;
-  /** The audio that was brought in. Regions with notes aren't kept here. */
+  /** The audio that was brought in. */
   readonly audio: { name: string; bar: number; bars: number; on: Strip }[] = [];
+  /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
+  readonly songs: SimSongs;
 
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
 
-  private readonly bar: number;
+  /** Whether the Mixer is open. */
+  mixer = true;
+
+  private bar: number;
   private readonly countIn: number;
   private readonly answerMs: number;
   private readonly apartMs: number;
@@ -112,6 +120,7 @@ export class SimLogic {
   private since = 0; // when we set off
   private recordFrom = 0;
   private ticking?: () => void;
+  private readonly peaks = new Map<Strip, number>();
   private held = new Map<number, { at: number; velocity: number; onto: Strip[] }>();
 
   // The surface.
@@ -145,11 +154,19 @@ export class SimLogic {
       this.front.dialog = open ? { settings: 'Destination Start: End:', save: 'Save As:', working: 'Bouncing…' }[open] : null;
       this.front.typing = open === 'save'; // the cursor stands in the name [guess]
     });
+    this.songs = new SimSongs(this.clock, () => this.front, (song) => {
+      this.tracks.splice(0, Infinity, ...Array.from({ length: song?.tracks ?? 0 }, (_, i) => strip({ name: `GM Device ${i + 1}`, kind: 'external' })));
+      this.selected = this.tracks[0] ?? this.stereoOut;
+      if (song) [this.tempo, this.bar] = [song.tempo, song.beats * 4 * QUARTER / song.unit];
+      this.audio.length = 0;
+      this.place = 0;
+      this.show();
+    });
     this.imports = new SimImport(this.clock, () => {
       const { open } = this.imports;
       this.front.dialog = open ? { files: 'Open File', question: 'Change Project Sample Rate?', working: 'Importing…' }[open] : null;
     }, (name) => this.addAudio(name));
-    const dialog = () => (this.imports.open ? this.imports : this.bounce);
+    const dialog = () => [this.imports, this.songs].find(({ open }) => open) ?? this.bounce;
     this.wires = {
       surface: {
         send: (message) => this.carry(message, 'logic', () => this.fromSurface(message)),
@@ -165,10 +182,33 @@ export class SimLogic {
           this.mustBeInFront(seen);
           return this.tempo;
         },
-        regions: async (seen) => {
+        regions: async (seen, number) => {
           this.mustBeInFront(seen);
           const place = (bar: number) => `${bar} ${bar === 1 ? 'bar' : 'bars'}`;
-          return this.audio.map(({ name, bar, bars, on }) => ({ name, start: place(bar), end: place(bar + bars), track: this.tracks.indexOf(on) + 1 }));
+          if (number !== undefined && !this.tracks[number - 1]) throw new Error(`the tracks area shows no row for track ${number}`);
+          // What was recorded on a track is one region with the track's name, in whole bars; a note may be a little early or late [guess].
+          const recorded = this.tracks.filter(({ notes }) => notes.length).map((on) => {
+            const [from, to] = [Math.min(...on.notes.map(({ at }) => at)), Math.max(...on.notes.map(({ at, length }) => at + length))].map((at) => at / this.bar) as [number, number];
+            const start = Math.floor(from + 0.1);
+            return { name: on.name, bar: start + 1, bars: Math.max(1, Math.ceil(to - 0.1) - start), on };
+          });
+          return [...this.audio, ...recorded].map(({ name, bar, bars, on }) => ({ name, start: place(bar), end: place(bar + bars), track: this.tracks.indexOf(on) + 1 }))
+            .filter(({ track }) => number === undefined || track === number);
+        },
+        peaks: async (seen) => this.levels(seen),
+        playhead: async (seen, bar) => {
+          this.mustBeInFront(seen);
+          this.clock.after(100, () => {
+            this.locate((bar - 1) * this.bar);
+            this.timeShown = true; // as after any move [guess]
+            this.show();
+          });
+          return 'pressed';
+        },
+        open: async (path, seen) => {
+          this.mustBeInFront(seen);
+          this.clock.after(200, () => this.songs.take(path));
+          return 'pressed';
         },
         dialog: {
           controls: () => dialog().controls(), set: (...change) => dialog().set(...change), press: (...press) => dialog().press(...press),
@@ -382,6 +422,8 @@ export class SimLogic {
     const upper = cells.map((one) => (one ? label(one) : '').padEnd(7)).join('');
     const lower = cells.map((one) => (one && one.kind !== 'master' ? panText(one.pan) : '').padEnd(7)).join('');
     const { message, dialog } = this;
+    // With no song open, two lights are on that say nothing about one, and all else is dark and empty [measured].
+    if (this.front.title === '') return { lights: new Map([[0x2a, true], [0x72, true]]), faders: new Array<number>(9).fill(0), rings: new Array<number>(8).fill(0), text: ' '.repeat(112), digits: [...new Array<number>(10).fill(0), 0x0e, 0x10] };
     const faders = [...cells, this.master].map((one) => (one ? toFader(one.volumeDb) : 0));
     if (dialog) {
       const buttons = dialog.buttons.slice(0, 8).map((name) => squeeze(name).padEnd(7)).join('');
@@ -530,13 +572,31 @@ export class SimLogic {
     this.since = this.clock.now();
     this.running = state;
     this.timeShown = true;
+    this.peaks.clear(); // they begin again with each start (seen in Logic 13)
     this.ticking?.();
     const tick = () => {
       if (this.running === 'stopped') return;
+      this.hear();
       this.show();
       this.ticking = this.clock.after(50, tick); // how often the time display moves: [guess]
     };
     tick();
+  }
+
+  /** A note is as loud as a tone in pretend.ts, and even a short one is seen. The output gets the loudest note; nothing is added up. */
+  private hear(): void {
+    const { position } = this;
+    const now = Math.floor(position / this.bar) + 1;
+    const soloed = this.tracks.some((track) => track.solo);
+    let loudest = -Infinity;
+    for (const one of [...this.tracks, this.stereoOut]) {
+      if (one.mute || (soloed && !one.solo && this.isTrack(one))) continue;
+      const notes = one.notes.filter(({ at, length }) => at <= position && position < at + Math.max(length, 240));
+      const from = [...one.sounds.filter(({ bar }) => bar === now).map(({ db }) => db), ...notes.map(({ velocity }) => 20 * Math.log10(0.12 * velocity / 127)), ...(one === this.stereoOut ? [loudest] : [])];
+      const db = Math.max(...from) + one.volumeDb;
+      if (this.isTrack(one)) loudest = Math.max(loudest, db);
+      if (db > -Infinity) this.peaks.set(one, Math.max(this.peaks.get(one) ?? -Infinity, db));
+    }
   }
 
   private fromKeys(message: Uint8Array): void {
@@ -561,6 +621,7 @@ export class SimLogic {
     const note = this.held.get(pitch);
     if (!note) return;
     this.held.delete(pitch);
+    if (note.onto.length) this.songs.edited = true;
     const length = Math.max(1, Math.round(this.position) - note.at);
     for (const track of note.onto) track.notes.push({ at: note.at, length, pitch, velocity: note.velocity });
   }
@@ -587,8 +648,12 @@ export class SimLogic {
       'Track > New Software Instrument Track': () => this.addTrack(),
       'Track > New Audio Track': () => this.addTrack('audio'),
       'File > Bounce > Project or Section…': () => this.bounce.start(),
+      'File > Close Project': () => this.songs.close(),
+      'File > Save': () => this.songs.save(),
+      'File > Save As…': () => this.songs.saveAs(),
       'File > Import > Audio File…': () => this.imports.start(),
     };
+    if (this.front.title === '') throw new Error('No song is open, so the menu item is greyed out. Nothing was pressed.');
     const does = items[path.join(' > ')];
     if (path.at(-1) === 'Audio File…' && !this.tracks.some(({ kind }) => kind === 'audio')) throw new Error(`The menu item ${path.join(' > ')} is greyed out. Nothing was pressed.`); // [measured]
     if (!does) throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
@@ -604,6 +669,13 @@ export class SimLogic {
     if (!all) this.front.typing = true;
     const headers = read.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed, mute: one.mute, solo: one.solo }));
     return { tracks: headers.filter((_, i) => !read[i]!.noHeader), all };
+  }
+
+  /** The master has no meter [guess]. Over 0 the clip light goes on [manual]. */
+  private levels(seen: Front): Peak[] {
+    this.mustBeInFront(seen);
+    if (!this.mixer) throw new Error('The Mixer is not open.');
+    return [...this.tracks, this.stereoOut].map((one) => ({ name: one.name, db: this.peaks.get(one), clipped: (this.peaks.get(one) ?? 0) > 0 }));
   }
 
   /** Below the selected track [manual], and then selected. "Audio 3" is the third audio track [measured], "Inst 3" a [guess]. */

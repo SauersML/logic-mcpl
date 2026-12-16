@@ -1,0 +1,207 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { SimLogic } from '../src/sim/logic.js';
+import type { SimOptions } from '../src/sim/logic.js';
+import { canPlayThrough, playThroughTool } from '../src/tools/play-through.js';
+import { atTheDesk } from './at-the-desk.js';
+import { together } from './together.js';
+
+const every = (db: number) => [1, 2, 3, 4, 5].map((bar) => ({ bar, db }));
+const BAND: SimOptions['tracks'] = [
+  { name: 'Drums', sounds: every(-1.1) },
+  { name: 'Deluxe Classic', sounds: [...every(-20), { bar: 3, db: 0.4 }] },
+  { name: 'Deluxe Classic' },
+  { name: 'Voice', kind: 'audio', mute: true, sounds: every(-6) },
+];
+
+/** At 120 bpm a bar takes two seconds. `during` happens so many ms after the call. */
+async function setUp({ tracks = BAND, during = [] }: { tracks?: SimOptions['tracks']; during?: [ms: number, what: (logic: SimLogic) => void][] } = {}) {
+  const song = await together('mcpl', { tracks, tempo: 120 });
+  const { logic, ask, heard } = song;
+  logic.stereoOut.sounds.push(...every(1.24));
+  await logic.clock.pass(1000);
+  let stops = 0;
+  const { stop } = logic;
+  logic.stop = () => {
+    if (logic.state !== 'stopped') stops++; // otherwise it only leads to bar 1
+    stop.call(logic);
+  };
+  /** Somebody's hand on Logic itself, not through the desk. */
+  const hand = (what: (logic: SimLogic) => void) => () => { const before = stops; what(logic); stops = before; };
+  heard();
+  return {
+    ...song,
+    /** How often we have ended what was playing. */
+    stops: () => stops,
+    play: (lastBar: number, firstBar?: number) => {
+      for (const [ms, what] of during) logic.clock.after(ms, hand(what));
+      return ask('logic_play_through', { lastBar, firstBar });
+    },
+  };
+}
+
+test('it plays to the end of the bar, stops, and says what clipped and what was silent', async () => {
+  const { logic, play, heard, hangUp } = await setUp();
+  const began = logic.clock.now();
+  const answer = await play(4);
+  assert.match(answer, /^Played bars 1-4 and stopped\. The playhead is at "5 1 1 \d+" now, so the beginning of bar 5 counts too\. /);
+  assert.equal(answer.replace(/ The playhead is at "[\d ]+" now, so the beginning of bar 5 counts too\./, ''), [
+    'Played bars 1-4 and stopped. Clipped: 2 "Deluxe Classic" +0.4, "Stereo Out" +1.2. Silent: 3 "Deluxe Classic", 4 "Voice" (muted).',
+    '',
+    'Peaks in dB, as they stand in the Mixer:',
+    '  1  "Drums"           -1.1',
+    '  2  "Deluxe Classic"  +0.4',
+    '  3  "Deluxe Classic"  silent',
+    '  4  "Voice"           silent',
+    '     "Stereo Out"      +1.2',
+  ].join('\n'));
+  assert.equal(logic.state, 'stopped');
+  assert.ok(logic.clock.now() - began < 10_000, 'four bars take eight seconds');
+  await logic.clock.pass(3000);
+  assert.deepEqual(heard(), []); // our own playing and stopping is no news
+  assert.match(await play(1), /^Played bar 1 and stopped\..* Clipped: "Stereo Out" \+1\.2\. /); // the levels begin anew
+  await hangUp();
+});
+
+test('it can begin at any bar, and then tells only what was in those', async () => {
+  const { logic, play, hangUp } = await setUp();
+  const began = logic.clock.now();
+  const answer = await play(5, 4);
+  assert.match(answer, /^Played bars 4-5 and stopped\. The playhead is at "6 1 1 \d+" now, so the beginning of bar 6 counts too\. Clipped: "Stereo Out" \+1\.2\. .*\n {2}2 {2}"Deluxe Classic" {2}-20\.0\n/s);
+  assert.ok(logic.clock.now() - began < 6000, 'two bars take four seconds');
+  assert.match(await play(4, 4), /^Played bar 4 and stopped\./);
+  assert.match(await play(3, 4), /^lastBar 3 comes before firstBar 4\. Nothing was played\.$/);
+  logic.wires.ui!.playhead = async () => 'unknown';
+  assert.match(await play(5, 3), /^Logic didn't show that it went to bar 3\. Nothing was played\.$/);
+  assert.equal(logic.state, 'stopped');
+  await hangUp();
+});
+
+test('in the simulated Logic written notes can be heard, too', async () => {
+  const { logic, play, hangUp } = await setUp({ tracks: [{ name: 'Bass', volumeDb: -6, notes: [{ at: 3840 + 960, length: 60, pitch: 40, velocity: 127 }] }, 'Keys'] });
+  logic.stereoOut.sounds = [];
+  assert.match(await play(1), /Silent: 1 "Bass", 2 "Keys", "Stereo Out"\./);
+  assert.match(await play(2), /Silent: 2 "Keys"\.\n\n.*\n {2}1 {2}"Bass" +-24\.4\n.*\n {5}"Stereo Out" +-24\.4$/);
+  await hangUp();
+});
+
+test('a solo and the click are told, because they change what the levels mean', async () => {
+  const { logic, play, hangUp } = await setUp({ tracks: [{ name: 'Drums', sounds: every(-3) }, { name: 'Bass', solo: true, sounds: every(-9) }] });
+  logic.stereoOut.sounds = every(-9);
+  logic.click = true;
+  logic.show();
+  await logic.clock.pass(500);
+  assert.match(await play(2), /Nothing clipped\. Silent: 1 "Drums" \(another track is soloed\)\. The click was on, and may be part of the output's level\./);
+  await hangUp();
+});
+
+test('who stops it is right, and the levels go as far as it was heard', async () => {
+  const { logic, play, stops, hangUp } = await setUp({ during: [[3000, (logic) => logic.stop()]] });
+  assert.match(await play(4), /^Only in part: it was stopped in bar 2, not by this call\. .*Up to there: Clipped: "Stereo Out" \+1\.2\. .*\n\n.*\n {2}1 {2}"Drums" .*-1\.1\n {2}2 {2}"Deluxe Classic" {2}-20\.0\n/);
+  assert.deepEqual([stops(), logic.state], [0, 'stopped']);
+  await hangUp();
+});
+
+test('who moves it or records is right, and it is left alone', async () => {
+  const cases: [what: string, during: (logic: SimLogic) => void, why: RegExp, state: string][] = [
+    ['back to bar 1, as after the end of the song', (logic) => logic.locate(0), /^Only in part: after bar 3 it went on in bar 1\. Somebody moved it, or Logic did so by itself\. It was left alone and plays on; logic_transport with stop ends it\./, 'playing'],
+    ['far ahead', (logic) => logic.locate(40 * 3840), /^Only in part: after bar 3 it went on in bar 41\./, 'playing'],
+    ['a take', (logic) => logic.record(), /^Only in part: somebody began to record in bar 3, and that was left alone\./, 'recording'],
+  ];
+  for (const [what, during, why, state] of cases) {
+    const { logic, play, stops, hangUp } = await setUp({ during: [[5000, during]] });
+    assert.match(await play(4), why, what);
+    await logic.clock.pass(5000);
+    assert.deepEqual([stops(), logic.state], [0, state], what);
+    await hangUp();
+  }
+});
+
+test('nothing is played if it can\'t work', async () => {
+  const cases: [what: string, before: (logic: SimLogic) => void, why: RegExp, state?: string][] = [
+    ['the Mixer is closed', (logic) => { logic.mixer = false; }, /^The levels can't be read: The Mixer is not open\. Nothing was played\.$/],
+    ['cycle', (logic) => logic.setCycle(true), /^Cycle is on, and then it goes round and never gets there; turn it off first\. Nothing was played\.$/],
+    ['playing', (logic) => logic.play(), /^Logic is running; stop it first\. Nothing was played\.$/, 'playing'],
+    ['typing', (logic) => { logic.front.typing = true; }, /^Someone is typing in Logic\. Nothing was played\.$/],
+    ['a dialog', (logic) => { logic.front.dialog = 'Save?'; }, /^A dialog is open in Logic: "Save\?"\. Nothing was played\.$/],
+  ];
+  for (const [what, before, why, state = 'stopped'] of cases) {
+    const { logic, play, hangUp } = await setUp();
+    before(logic);
+    await logic.clock.pass(500);
+    assert.match(await play(2), why, what);
+    assert.equal(logic.state, state, what);
+    await hangUp();
+  }
+});
+
+test('when the client goes, the music stops', async () => {
+  const { logic, play, hangUp } = await setUp();
+  void play(4).catch(() => {});
+  await logic.clock.pass(3000);
+  assert.equal(logic.state, 'playing');
+  const left = logic.clock.now();
+  await logic.clock.finish(hangUp());
+  assert.equal(logic.state, 'stopped');
+  assert.ok(logic.clock.now() - left < 1500, `${logic.clock.now() - left} ms later`);
+});
+
+test('what was heard only in part is an error, not an answer', async () => {
+  const logic = new SimLogic({ tracks: BAND });
+  const { desk } = atTheDesk(logic);
+  await logic.clock.pass(1000);
+  const { ui } = logic.wires;
+  if (!canPlayThrough(ui)) return assert.fail('the simulator shows its levels');
+  logic.clock.after(3000, () => logic.stop());
+  await assert.rejects(logic.clock.finish(Promise.resolve(playThroughTool(ui, logic.clock, desk).run({ lastBar: 4 }, new AbortController().signal))), /^Error: Only in part: it was stopped in bar 2/);
+});
+
+test('levels that have begun anew are not told as those of the song', async () => {
+  const { logic, play, hangUp } = await setUp();
+  const { stop } = logic;
+  logic.stop = () => {
+    const ended = logic.state === 'playing';
+    stop.call(logic);
+    if (ended) logic.clock.after(400, () => logic.play()); // somebody wants to hear more
+  };
+  assert.match(await play(2), /^Played bars 1-2 and stopped\. .*The levels can't be read: somebody plays it again, and then they begin anew\.$/);
+  assert.equal(logic.state, 'playing');
+  await hangUp();
+});
+
+test('if it may still be playing, the answer says so', async () => {
+  const other = await setUp({ during: [[3000, (logic) => { logic.front.project = '/Songs/Other.logicx'; }]] });
+  assert.match(await other.play(2), /^Unknown: it got to bar 3, and another project is in front now, so stop was not pressed\. It may still be playing\./);
+  assert.deepEqual([other.stops(), other.logic.state], [0, 'playing']);
+  await other.hangUp();
+
+  const covered = await setUp({ during: [[3000, (logic) => logic.openDialog('The disk is too slow.')]] });
+  assert.match(await covered.play(4), /^Unknown: it got to bar 2, and it can't be stopped: Logic is showing a dialog\. It may still be playing\./);
+  assert.equal(covered.logic.state, 'playing');
+  await covered.hangUp();
+});
+
+test('with a locked screen it is stopped all the same', async () => {
+  const locked = await setUp({ during: [[3000, ({ wires }) => { wires.ui!.front = async () => { throw new Error('The screen is locked'); }; }]] });
+  assert.match(await locked.play(2), /^Played bars 1-2 and stopped\. .* The levels can't be read: The screen is locked\.$/);
+  assert.equal(locked.logic.state, 'stopped');
+  await locked.hangUp();
+});
+
+test('someone who types at the end is waited for, and a strip gets a number only if it is certain', async () => {
+  const { logic, play, hangUp } = await setUp({ during: [[4000, (logic) => { logic.front.typing = true; }], [6000, (logic) => { logic.front.typing = false; }]] });
+  const { peaks } = logic.wires.ui!;
+  logic.wires.ui!.peaks = async (seen) => (await peaks!(seen)).reverse(); // the Mixer in another order than the list
+  const answer = await play(2);
+  assert.match(answer, /Silent: 4 "Voice" \(muted\), "Deluxe Classic"\./);
+  assert.match(answer, /\n {2}1 {2}"Drums" .*-1\.1$/);
+  await hangUp();
+});
+
+test('it is only offered where the levels can be seen', async () => {
+  const { logic, offered, hangUp } = await setUp();
+  assert.ok((await offered()).includes('logic_play_through'));
+  assert.equal(canPlayThrough({ ...logic.wires.ui!, peaks: undefined }), false);
+  assert.equal(canPlayThrough(undefined), false);
+  await hangUp();
+});

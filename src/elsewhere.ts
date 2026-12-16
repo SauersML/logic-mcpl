@@ -71,6 +71,7 @@ export const NOTES: [names: RegExp, note: string][] = [
 /** Words for our own tools. Only those that this server really has are found. */
 export const TOOLS: Record<string, string[]> = {
   logic_session: ['which tracks', 'list tracks', 'tracks and regions', 'track names', 'what\'s in song', 'what is in the song', 'session at a glance', 'what happened'],
+  logic_look: ['see regions', 'where are regions', 'map of song', 'song structure', 'what is on track', 'look at track'],
   logic_transport: ['play', 'stop', 'play song', 'start playing', 'stop playing', 'pause', 'record', 'record take', 'record another try', 'start recording', 'stop recording', 'go to start', 'go to beginning', 'cycle on', 'cycle off', 'click on', 'click off', 'metronome on', 'metronome off', 'clicking sound off'],
   logic_check: ['is logic connected', 'is logic set up', 'connection to logic', 'nothing works', 'why does nothing work', 'permission missing', 'control surface missing'],
   logic_listen: ['events', 'leave alone', 'be quiet', 'notify'],
@@ -78,5 +79,8 @@ export const TOOLS: Record<string, string[]> = {
   logic_write_part: ['write notes', 'write part', 'write melody', 'write chords', 'add chords', 'bass line', 'drum beat', 'midi notes'],
   logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'pan left', 'pan right', 'more to left', 'more to right', 'mute track', 'solo track', 'fader'],
   logic_import_audio: ['import stems', 'add stems', 'stems', 'import audio', 'import wav', 'add audio file', 'bring in audio', 'drag in audio', 'load samples into song'],
+  logic_play_through: ['play song through', 'play whole song', 'how loud is each track', 'how loud is bar', 'hear bars', 'peak of each track', 'track levels', 'what clips', 'is anything clipping', 'which track is silent', 'does every track sound'],
+  logic_new_song: ['new song', 'make song', 'make new song', 'start new song', 'new project', 'make new project', 'empty song', 'empty project', 'new song at another tempo'],
+  logic_save: ['save', 'save song', 'save project', 'save my work', 'keep changes'],
   logic_bounce: ['bounce', 'bounce song', 'bounce project', 'export song', 'mix down', 'mixdown', 'song as wav', 'song as audio file', 'loudness', 'how loud is song', 'how loud is mix', 'measure mix', 'peak of mix', 'listen to mix'],
 };

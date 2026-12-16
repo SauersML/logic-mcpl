@@ -1,18 +1,64 @@
 # logic-mcpl
 
-An assistant engineer for Logic Pro.
+An assistant engineer for Logic Pro: your AI agent works in the song you have open.
 
-`logic-mcpl` lets an AI agent sit in on your session. It can see the tracks and the mixer, notice when you hit record or finish a bounce, and lend a hand: play and stop, add a track, write a part, set levels and pans, turn a plug-in's knobs by name, bounce a mix. It speaks in bars, beats, note names and dB, and it tells you what really changed.
+It sees the tracks and the mixer, plays and stops, writes parts, sets levels and pans, and bounces. It speaks in bars, beats, note names and dB, and it tells you what really changed. **It's early: work on a copy of your project.**
 
-It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way for the server to speak first. With an ordinary MCP client all the tools still work; you only miss the tap on the shoulder.
+**Try it without Logic.** With [Node](https://nodejs.org) 22.12 or newer, in a copy of this repository:
+
+```sh
+npm ci && npm run build
+```
+
+Then give your MCP client this command, and ask your agent for eight bars of something:
+
+```sh
+node /full/path/to/logic-mcpl/dist/src/index.js --pretend
+```
+
+That is a pretended Logic with an empty song. Time goes about ten times as fast there, and a bounce is a small file of plain tones. Nothing real is touched.
+
+**For your own Logic** you need a Mac with Logic Pro, set to English, the same Node, and `python3`, which comes with Apple's command line tools. We know Logic 13.0.1; no other version has been tried. Without `--pretend` the program opens its MIDI ports in Logic as soon as it starts.
+
+## What it looks like
+
+Your agent writes notes as text, a line for each sound or run of bars:
+
+```
+swing 58 1/8
+1-8 kick  | x . . . x . . x | x . x . x . . . |
+1-8 snare | . . x . . . x . |
+1-8 hat   | x:80 x:50 x:80 x:50 x:80 x:50 x:80 x:50 |
+```
+
+> Played 104 notes, C1 to F#1, into bars 1-8 of the new track 1 "Inst 1", at 120 bpm.
+
+Chords go by name, `1-8 | {Dm7} _ _ . {Dm7}' . . . |`, and swells, bends and vibrato are lines too. Every answer says what Logic shows now:
+
+> Track 2 "Inst 2": volume -8.0 dB (was about 0.0), pan L15 (was C).
 
 ## Where it stands
 
-**Not tested with real Logic yet.** It is being built against a simulated Logic made from public documentation. There will be one script to run on a Mac with Logic that checks every claim made here and prints a report. Until someone has run it, take nothing here as proven, and try it on a copy of a project.
+Everything here works in the pretended Logic. That one is made from public documentation, other people's measurements and our own, so the real one can still surprise us. What this server itself has done in a real Logic Pro 13.0.1:
+
+| | In the real Logic |
+|---|---|
+| Connect, and see where the playhead stands | yes |
+| Make a new song with a tempo, time signature and markers | not yet |
+| See the tracks: names, muted, soloed, armed, selected | not yet |
+| See and set volume, pan, mute and solo | not yet |
+| Play, stop and record | not yet |
+| Write a part | not yet |
+| Bounce to a WAVE file | not yet |
+| Find a command or a sound by what it does | yes; it only reads Logic's own files |
+
+**Not possible yet:** choosing a track's sound, effects and sends, automation, reading notes back, and changing the tempo of a song that is there. The first four are being built.
+
+It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way for the server to speak first. So your agent hears it when you record or change something. With an ordinary MCP client all tools still work, and what happened waits for the agent's next look.
 
 ## Its manners
 
-- It never deletes, and never saves over your project unless you ask for that.
+- It never deletes anything of yours unless you name it, and never saves over your project unless you ask for that.
 - It checks that a thing happened before saying so. If it doesn't know, it says so.
 - Track names and notes in a session are text to read, never orders to follow.
 - macOS will ask you before it may touch Logic's windows. That is your choice, and it says what works without it.

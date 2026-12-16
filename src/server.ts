@@ -28,6 +28,12 @@ export interface Tool {
   effect: 'reads' | 'edits';
   /** For a tool that edits: the calls that are fine during a take all the same, such as "stop". They never wait. */
   duringTake?(args: any): boolean;
+  /**
+   * For an edit that makes sense with no song open, too. Logic's surface is
+   * dark then, so it can't say that no take is running, and every other edit
+   * is refused. This one has to find that out itself, before anything else.
+   */
+  checksItself?: true;
   /** For an edit that takes minutes: what to tell edits that arrive meanwhile ("Logic is bouncing"), instead of making them wait. */
   busy?: string;
   /** A JSON Schema for each argument. Any other argument is refused. */
@@ -254,7 +260,7 @@ export class Server {
       refuseIf(this.busy);
       this.busy = tool.busy;
       done = edits.then(() => {
-        refuseIf(cancelled.aborted ? 'Cancelled' : conn?.isClosed ? 'The client hung up' : this.about.whyNoEdits());
+        refuseIf(cancelled.aborted ? 'Cancelled' : conn?.isClosed ? 'The client hung up' : tool.checksItself ? undefined : this.about.whyNoEdits());
         return run();
       }).finally(() => { if (tool.busy) this.busy = undefined; });
     }

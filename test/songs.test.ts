@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { SimLogic } from '../src/sim/logic.js';
+import { closeSong, openFile, saveSong, songDisk } from '../src/songs.js';
+import type { Front } from '../src/wires.js';
+
+const NIGHT_BUS = '/Music/Logic/Night Bus.logicx';
+const SONG = { tempo: 90, beats: 4, unit: 4, markers: [], tracks: 1 };
+
+/** A simulated Logic with "Night Bus" open, or no song, and the three steps. */
+async function studio(open = true) {
+  const logic = new SimLogic();
+  const { songs, clock } = logic;
+  songs.put(NIGHT_BUS, { song: SONG });
+  if (open) songs.show(SONG, NIGHT_BUS);
+  else songs.show(undefined, null, '');
+  await clock.pass(1000);
+  const stage = { ui: logic.wires.ui!, clock, disk: songs };
+  const { signal } = new AbortController();
+  const step = <T>(work: (seen: Front) => Promise<T>) => clock.finish(stage.ui.front().then(work), 120_000);
+  return {
+    logic, songs,
+    save: () => step((seen) => saveSong(stage, seen, signal)),
+    close: () => step((seen) => closeSong(stage, seen, signal)),
+    open: (path: string) => step((seen) => openFile(stage, path, seen, signal)),
+  };
+}
+
+test('a song is saved when its file is newer, and not when Logic took the press', async () => {
+  const { songs, save } = await studio();
+  songs.edited = true;
+  await save();
+  assert.deepEqual([songs.edited, songs.files.get(NIGHT_BUS)!.written > 1000, songs.pressed], [false, true, []]);
+  songs.savesMs = Infinity;
+  await assert.rejects(save(), /^Error: Unknown: Save was pressed once for "Night Bus", but its file is as old as before\. Perhaps there was nothing to save\. Ask the person/);
+});
+
+test('a song without a name of its own is not saved, though it has a file', async () => {
+  const { logic, songs, save } = await studio();
+  songs.put('/Music/Logic/Untitled.logicx', { song: SONG });
+  songs.show(SONG, '/Music/Logic/Untitled.logicx');
+  await assert.rejects(save(), /^Error: "Untitled" has never been saved under a name of its own, so the person has to do that first, .*Nothing was done\.$/);
+  songs.show(SONG, null, 'Untitled - Tracks');
+  await assert.rejects(save(), /^Error: "Untitled" has never been saved .*Nothing was done\.$/);
+  songs.show(undefined, null, '');
+  await assert.rejects(save(), /^Error: No song is open in Logic\. Nothing was done\.$/);
+  assert.deepEqual([logic.front.dialog, songs.pressed], [null, []]);
+});
+
+test('a question while saving is left to the person', async () => {
+  const { logic, songs, save } = await studio();
+  songs.shows = 'The disk is full.';
+  await assert.rejects(save(), /^Error: Unknown: "Night Bus" should be saved, and now Logic shows a window: "The disk is full\." We pressed nothing in it\. The person has to look\.$/);
+  assert.deepEqual([logic.front.dialog, songs.pressed], ['The disk is full.', []]);
+});
+
+test('a saved song closes, and an unsaved one stays: its question gets Cancel and never another answer', async () => {
+  const { logic, songs, close } = await studio();
+  songs.edited = true;
+  await assert.rejects(close(), /^Error: "Night Bus" is still open, because Logic asked: "Do you want to save the changes made to the document 'Night Bus\.logicx'\?" We answered Cancel, since only the person can decide that\. Ask them\. Nothing was done\.$/);
+  assert.deepEqual([songs.pressed, songs.edited, logic.front.project], [['Cancel'], true, `${NIGHT_BUS}/`]);
+
+  songs.stubborn = 'Cancel';
+  await assert.rejects(close(), /^Error: Logic asks something because "Night Bus" should close: ".*" Only the person can decide that, and nothing else works in Logic until then\. Ask them\.$/);
+  assert.deepEqual(songs.pressed, ['Cancel', 'Cancel']);
+
+  const calm = await studio();
+  assert.deepEqual(await calm.close(), { typing: false, project: null, title: '', dialog: null });
+  assert.deepEqual(calm.songs.pressed, []);
+});
+
+test('a song that may still be open is not called closed', async () => {
+  const { logic, songs, close } = await studio();
+  songs.stubborn = 'Close Project';
+  await assert.rejects(close(), /^Error: Unknown: "Night Bus" was asked once to close, and it can't be seen that it has\./);
+  logic.clock.after(1500, () => Object.assign(logic.front, { project: null, title: 'Control Surface Setup' })); // it could be behind that
+  await assert.rejects(close(), /^Error: Unknown: "Night Bus" was asked once to close/);
+});
+
+test('a song or a MIDI file opens, and its file proves which one it is', async () => {
+  const song = await studio(false);
+  assert.equal((await song.open(NIGHT_BUS)).project, `${NIGHT_BUS}/`);
+
+  const { songs, open } = await studio(false);
+  // One note, and nothing else.
+  songs.put('/tmp/New.mid', { midi: Buffer.from('4d546864000000060000000103c04d54726b0000000d00903c5a8f00803c0000ff2f00', 'hex') });
+  songs.busy = 'Opening…'; // a window that shows how far Logic is; its Cancel would break it off
+  assert.equal((await open('/tmp/New.mid')).title, 'Untitled.logicx - Tracks');
+  assert.deepEqual(songs.pressed, []);
+});
+
+test('whatever else comes up is not taken for the song, and nothing is pressed in it', async () => {
+  const cases: [string, (all: Awaited<ReturnType<typeof studio>>) => void, RegExp][] = [
+    ['a question', ({ songs }) => { songs.shows = 'Create new environment or copy current environment for MIDI file?'; }, /^Error: Unknown: "\/tmp\/New\.mid" should open, and now Logic shows a window: "Create new environment .*" We pressed nothing in it/],
+    ['nothing', ({ songs }) => { songs.opensMs = Infinity; }, /^Error: Unknown: Logic was asked once to open "\/tmp\/New\.mid", and nothing has come\. It still may\./],
+    ['an older song', ({ logic, songs }) => { songs.opensMs = Infinity; logic.clock.after(4000, () => songs.show(SONG, NIGHT_BUS)); }, /^Error: Unknown: "Night Bus" is open now, and that isn't what we opened\. We left it alone\./],
+  ];
+  for (const [what, spoil, why] of cases) {
+    const all = await studio(false);
+    all.songs.put('/tmp/New.mid', { midi: new Uint8Array() });
+    spoil(all);
+    await assert.rejects(all.open('/tmp/New.mid'), why, what);
+    assert.deepEqual(all.songs.pressed, [], what);
+  }
+  const { open } = await studio();
+  await assert.rejects(open('/tmp/New.mid'), /^Error: A file is opened only while no song is open, and "Night Bus\.logicx - Tracks" is in front\. Nothing was done\.$/);
+  await assert.rejects((await studio(false)).open('/tmp/None.mid'), /^Error: There is nothing to open at "\/tmp\/None\.mid"\. Nothing was done\.$/);
+});
+
+test('on a real disk, a song is as old as its folder and as new as its newest alternative', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'logic-mcpl-'));
+  const song = join(folder, 'A.logicx');
+  assert.equal(await songDisk.times(song), undefined);
+  await mkdir(song);
+  assert.equal((await songDisk.times(song))!.written, 0);
+  for (const [name, second] of [['000', 100], ['001', 200], ['002', 150]] as const) {
+    await mkdir(join(song, 'Alternatives', name), { recursive: true });
+    await writeFile(join(song, 'Alternatives', name, 'ProjectData'), '');
+    await utimes(join(song, 'Alternatives', name, 'ProjectData'), second, second);
+  }
+  await writeFile(join(song, 'Alternatives', '.DS_Store'), '');
+  assert.equal((await songDisk.times(song))!.written, 200_000);
+  await writeFile(join(folder, 'a.mid'), 'x');
+  assert.ok((await songDisk.times(join(folder, 'a.mid')))!.written > 200_000);
+});
