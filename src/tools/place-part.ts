@@ -123,7 +123,7 @@ export function notNowFor(front: Front): string | undefined {
 
 const BELOW = `${MAY_GO_ON}. The notes first come in on a new track at the very end, and we couldn't see it there. Someone has to scroll the tracks down to their end first`;
 
-async function inTheWay(ui: PlaceUi, front: Front): Promise<string | undefined> {
+export async function inTheWay(ui: PlaceUi, front: Front): Promise<string | undefined> {
   const why = await editorInTheWay(ui, front, 'Cut');
   return why && `${why}; logic_show can do that, with shown: false`;
 }

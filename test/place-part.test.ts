@@ -123,6 +123,7 @@ test('automation that cannot step aside, or cannot come back', async () => {
 
 test('while there may be tracks below the window nothing is begun, and if the new one lands there, the answer says so', async () => {
   const { write, ask, hangUp, logic, names } = await studio();
+  delete logic.sight.fills; // nobody can tell which button keeps all tracks in sight
   const ui = logic.wires.ui!;
   const tracks = ui.tracks.bind(ui);
   let shows = 2;
@@ -138,6 +139,106 @@ test('while there may be tracks below the window nothing is begun, and if the ne
   const regions = ui.regions!.bind(ui);
   ui.regions = async (seen, number) => (await regions(seen, number)).filter(({ track }) => track! <= shows);
   assert.match(await write(), /^There may be tracks below the last one that Logic's window shows now, and the notes are probably on one of them\. It isn't clear whether anything has changed in the song\.$/);
+  await hangUp();
+});
+
+const ZOOMED = 'Vertical Auto Zoom is on now, so that Logic keeps all tracks in sight. The button of that name above the tracks turns it off.';
+
+/** So many tracks in a window as low as a real one was: eight have room, and of a ninth a little is in sight. Notes every press on the button. */
+async function low(count: number, change: (logic: SimLogic) => void = () => {}) {
+  const pressed: boolean[] = [], start = ['Strings', 'Piano', 'Bass', ...Array.from({ length: count - 3 }, (_, i) => `More ${i + 1}`)];
+  const all = await studio(start, (logic) => {
+    logic.sight.height = 916;
+    const ui = logic.wires.ui!, pane = ui.pane!;
+    ui.pane = (seen, which, shown) => { if (which === 'Vertical Auto Zoom') pressed.push(shown); return pane(seen, which, shown); };
+    change(logic);
+  });
+  return { ...all, start, pressed };
+}
+
+test('the eighth part goes in, because Logic is made to keep all tracks in sight, and the answer says so once', async () => {
+  const { write, ask, hangUp, names, pressed } = await low(7);
+  assert.match(await write(), /^6 notes, with pedal, are on track 2 "Piano", bars 5-6/);
+  assert.deepEqual(pressed, [], 'eight have room, with the one that Logic makes for the notes');
+  const said = await ask('logic_write_part', { part: PART, name: 'Eighth' });
+  assert.match(said, /^6 notes, with pedal, are on track 3 "Eighth", bars 5-6/);
+  assert.ok(said.endsWith(`\n\n${ZOOMED}`), said);
+  assert.deepEqual([names().length, pressed], [8, [true]]);
+  assert.doesNotMatch(await ask('logic_write_part', { part: PART, name: 'Ninth' }), /Vertical Auto Zoom/, 'it is on already');
+  assert.deepEqual([names().length, pressed], [9, [true]]);
+  await hangUp();
+});
+
+test('a press that can\'t be seen is told at the end, the notes are written all the same, and in that song it isn\'t pressed again', async () => {
+  const dead: boolean[] = [];
+  const { write, ask, hangUp, logic, names, pressed } = await low(8, (one) => {
+    one.sight.height = Infinity; // there is room, only nobody knows
+    const ui = one.wires.ui!, { pane } = ui;
+    ui.pane = async (seen, which, shown) => {
+      if (which !== 'Vertical Auto Zoom') return pane!(seen, which, shown);
+      dead.push(shown);
+      return 'unknown';
+    };
+  });
+  const said = await write();
+  assert.match(said, /^6 notes, with pedal, are on track 2 "Piano", bars 5-6/);
+  assert.ok(said.endsWith("\n\nVertical Auto Zoom was pressed once, and it can't be seen whether it is on now. The button of that name above the tracks turns it on and off."), said);
+  assert.deepEqual([names().length, dead, pressed, logic.sight.fills], [8, [true], [], false]);
+  const next = await ask('logic_write_part', { part: PART, name: 'Ninth' });
+  assert.match(next, /^6 notes, with pedal, are on track 3 "Ninth", bars 5-6/);
+  assert.doesNotMatch(next, /Vertical Auto Zoom/);
+  logic.front.title = 'Symphony - Tracks';
+  await ask('logic_write_part', { part: PART, name: 'Tenth' });
+  assert.deepEqual([names().length, dead], [10, [true, true]], 'another song has a press of its own');
+  await hangUp();
+});
+
+test('for a call that is taken back while the tracks are read, nothing is pressed', async () => {
+  const { giveUp, hangUp, logic, names, scores, pressed } = await low(9), ui = logic.wires.ui!, { tracks } = ui;
+  let begun!: () => void;
+  const reading = new Promise<void>((resolve) => { begun = resolve; });
+  ui.tracks = async (seen) => {
+    begun();
+    await new Promise<void>((resolve) => logic.clock.after(1000, resolve));
+    return tracks(seen);
+  };
+  await giveUp('logic_write_part', { part: PART, track: 2, name: 'Piano' }, reading);
+  assert.deepEqual([names().length, scores(), pressed], [9, ['Melody: bars 1-4 on Piano, no notes'], []]);
+  await hangUp();
+});
+
+test('tracks that are out of sight already come into it first, below and above', async () => {
+  const below = await low(9), above = await low(3, ({ sight }) => { Object.assign(sight, { height: 2 * sight.row + 1, from: sight.row }); });
+  for (const { write, hangUp, names, start, pressed } of [below, above]) {
+    const said = await write();
+    assert.match(said, /^6 notes, with pedal, are on track 2 "Piano", bars 5-6/);
+    assert.ok(said.endsWith(`\n\n${ZOOMED}`), said);
+    assert.deepEqual([names(), pressed], [start, [true]]);
+    await hangUp();
+  }
+});
+
+test('where that button is not there, or a stack is closed, or an editor is open, nothing is pressed for it and nothing is written', async () => {
+  const scroll = /^There may be tracks below the last one that Logic's window shows\. .* Someone has to scroll the tracks down to their end first\. Nothing was done\.$/;
+  const cases: [(logic: SimLogic) => void, RegExp][] = [
+    [(logic) => { delete logic.sight.fills; }, scroll],
+    [(logic) => { const ui = logic.wires.ui!, { tracks } = ui; ui.tracks = async (seen) => ({ ...await tracks(seen), shut: [4] }); }, scroll],
+    [(logic) => { logic.pane('Editors', true); }, /Nothing was done\.$/],
+  ];
+  for (const [change, why] of cases) {
+    const { write, ask, hangUp, logic, names, start, pressed } = await low(9, change);
+    for (const answer of [await write(), await ask('logic_write_part', { part: PART })]) assert.match(answer, why);
+    assert.deepEqual([names(), logic.imports.contents.size, pressed], [start, 0, []]);
+    await hangUp();
+  }
+});
+
+test('if the tracks do not fit even then, nothing is written, and the answer says what is on now', async () => {
+  const { write, hangUp, logic, names, start, pressed } = await low(9, ({ sight }) => { sight.least = sight.row; });
+  const said = await write();
+  assert.match(said, /^There may be tracks below the last one .* Someone has to scroll the tracks down to their end first\. Nothing was written\. Vertical Auto Zoom is on now, /);
+  assert.ok(said.endsWith(ZOOMED) && !said.includes('Nothing was done'), said);
+  assert.deepEqual([names(), logic.imports.contents.size, pressed], [start, 0, [true]]);
   await hangUp();
 });
 

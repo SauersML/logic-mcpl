@@ -2,6 +2,7 @@ import type { Track } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import type { Did } from '../ours.js';
+import { makeRoom } from '../panes.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, UiWire, Wires } from '../wires.js';
@@ -19,6 +20,9 @@ export type Added =
 /** Told each list of tracks that was read. `ours`: all that is different from the one before is our own doing, and `did` is what we did. */
 export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ours: boolean, did?: Did) => void;
 
+/** Brings all tracks in sight before one more comes, if it can. Whether something was pressed for that. */
+export type Room = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>) => Promise<boolean>;
+
 /**
  * Adds an empty track below the selected one, for an instrument if nothing else is said. Presses
  * once, and says it is there only when Logic's own track list shows it.
@@ -28,8 +32,12 @@ export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ou
  * has just made from a MIDI file [measured]. Then `mixer` selects the last one.
  * Hidden tracks and those in a closed stack aren't in the list, so the answer
  * speaks only of the tracks Logic shows.
+ *
+ * Those out of sight aren't in it either. If Logic scrolls to the new one, the
+ * list can be as long as before, so `room` is asked first to bring all in sight.
+ * It tells whether it has done something; then everything is read again.
  */
-export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}, mixer?: Pick<Mixer, 'select'>, kind: keyof typeof NEW_TRACK = 'instrument'): Promise<Added> {
+export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}, mixer?: Pick<Mixer, 'select'>, kind: keyof typeof NEW_TRACK = 'instrument', room?: Room): Promise<Added> {
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. logic_check says how the person can allow it. Nothing was done.");
   let did = 'Nothing was done';
   const look = async () => {
@@ -41,6 +49,11 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
     return { seen, before };
   };
   let { seen, before } = await look();
+  if (await room?.(seen, before)) {
+    const home = seen;
+    ({ seen, before } = await look());
+    if (!sameProject(seen, home)) throw new Error(`Another project is in front now. ${did}.`); // that took a moment
+  }
   saw(seen, before, false);
   if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
 
@@ -137,6 +150,7 @@ function pause(clock: Clock, ms: number): Promise<void> {
 }
 
 export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixer?: Pick<Mixer, 'select'>): Tool {
+  const { ui, clock } = wires;
   return {
     name: 'logic_add_track',
     description: 'Add an empty software instrument track below the selected one, or at the end if none is selected, for the person to play or record on. For notes you write you need none: '
@@ -144,12 +158,20 @@ export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixe
       + (wires.ui?.strip ? 'logic_sound gives it another.' : 'choosing one is not possible yet, so tell the person if it matters.'),
     effect: 'edits',
     run: async (_args, cancelled) => {
-      const added = await addTrack(wires, cancelled, saw, mixer);
-      if ('unknown' in added) throw new Error(`Unknown: the menu item was pressed once, but ${added.unknown}. Look with logic_session before you try again, or there may be two.`);
+      let also = '';
+      const added = await addTrack(wires, cancelled, saw, mixer, 'instrument', async (front, list) => {
+        const pressed = ui && await makeRoom({ ui, clock }, front, list, 1, cancelled);
+        if (!pressed) return false;
+        also = ` ${pressed}`;
+        return true;
+      }).catch((error: Error) => {
+        throw also ? new Error(`${error.message.replace('Nothing was done.', 'No track was added.')}${also}`) : error;
+      });
+      if ('unknown' in added) throw new Error(`Unknown: the menu item was pressed once, but ${added.unknown}. Look with logic_session before you try again, or there may be two.${also}`);
       const { track: { number, name, selected }, first } = added;
       return `Track ${number}${name === undefined ? '' : ` ${quoted(name, 60)}`} is new and empty${selected ? ', and selected' : ''}. `
         + (first ? `None of the tracks that Logic shows was selected, so track ${first.number} ${quoted(first.name ?? '?', 60)} was selected first, and the new one is below it. ` : '')
-        + 'Its instrument was not chosen by us. Any track below it has moved down by one.';
+        + `Its instrument was not chosen by us. Any track below it has moved down by one.${also}`;
     },
   };
 }

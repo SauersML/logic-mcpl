@@ -2,14 +2,14 @@ import { basename, extname, isAbsolute } from 'node:path';
 import type { Desk } from '../desk.js';
 import { notAtRest } from '../logic.js';
 import { meter } from '../notes.js';
-import { automationAside } from '../panes.js';
+import { automationAside, makeRoom } from '../panes.js';
 import { question } from '../songs.js';
 import { measureAll } from '../sound.js';
 import type { Tool } from '../server.js';
 import { duration, quoted } from '../view.js';
 import type { Clock, Front, UiWire } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
-import type { Saw } from './add-track.js';
+import type { Room, Saw } from './add-track.js';
 import { fileWindow, isFileWindow, plain } from './file-window.js';
 import type { FilesUi } from './file-window.js';
 
@@ -129,9 +129,9 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
   };
 
   /** A new track, and the file on it. Throws `Left` if something may have been done, and says what. */
-  const bringIn = async ({ file, title, bytes }: { file: string; title: string; bytes?: number }, args: Args, home: Front, cancelled: AbortSignal): Promise<Placed> => {
+  const bringIn = async ({ file, title, bytes }: { file: string; title: string; bytes?: number }, args: Args, home: Front, cancelled: AbortSignal, room: Room): Promise<Placed> => {
     const { bar = 1 } = args;
-    const added = await addTrack({ ui, clock }, cancelled, saw, undefined, 'audio');
+    const added = await addTrack({ ui, clock }, cancelled, saw, undefined, 'audio', room);
     if ('unknown' in added) throw new Left(`a new audio track was asked for once, but ${added.unknown}`);
     const { number } = added.track;
     const empty = `Track ${number} is new and empty`;
@@ -211,19 +211,31 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
       return `${done.length ? `${done.length} of ${titles.length} files ${done.length === 1 ? 'is' : 'are'} in: ${placed(done, args.bar)}` : 'No other file is in'}. Still to come: ${rest}.`;
     };
     let home: Front | undefined;
+    /** What to say about the button that keeps all tracks in sight, once it was pressed. */
+    let zoomed = '';
+    const also = () => (zoomed ? ` ${zoomed}` : '');
+    /** For all that are still to come, so it is pressed before the first of them. Then regions can be seen that were out of sight, and one may be of these files. */
+    const roomFor = (rest: string[], song: Front): Room => async (front, list) => {
+      const pressed = await makeRoom({ ui, clock }, front, list, rest.length, cancelled);
+      if (!pressed) return false;
+      zoomed = pressed;
+      if (!sameProject(await ui.front(), song)) throw new Error('Another project is in front now');
+      await mayGoOn(args, rest);
+      return true;
+    };
     for (const [i, title] of titles.entries()) {
-      if (i && clock.now() - began > ENOUGH_MS) return `Not finished, only because it takes long, up to ${longest(done)} a file. ${soFar()} Nothing is wrong: call this again with just those.`;
+      if (i && clock.now() - began > ENOUGH_MS) return `Not finished, only because it takes long, up to ${longest(done)} a file. ${soFar()} Nothing is wrong: call this again with just those.${also()}`;
       try {
         if (cancelled.aborted) throw new Error('Cancelled');
         const seen = await mayGoOn(args, titles.slice(i));
         home ??= seen;
         if (!sameProject(seen, home)) throw new Error('Another project is in front now');
         await toBar(args.bar ?? 1);
-        done.push(await bringIn({ file: args.files[i]!, title, bytes: bytes[i] }, args, home, cancelled));
+        done.push(await bringIn({ file: args.files[i]!, title, bytes: bytes[i] }, args, home, cancelled, roomFor(titles.slice(i), home)));
       } catch (error) {
-        if (error instanceof Left) throw new Error(`Stopped at ${quoted(title, 60)}: ${error.message}. ${soFar()} Look with logic_look before you try again: it shows what is on the tracks.`);
-        if (!i) throw new Error(`${reasonOf(error)}. Nothing was done.`);
-        throw new Error(`Stopped before ${quoted(title, 60)}: ${reasonOf(error)}. ${soFar()}`);
+        if (error instanceof Left) throw new Error(`Stopped at ${quoted(title, 60)}: ${error.message}. ${soFar()} Look with logic_look before you try again: it shows what is on the tracks.${also()}`);
+        if (!i) throw new Error(`${reasonOf(error)}. ${zoomed ? 'No file was brought in.' : 'Nothing was done.'}${also()}`);
+        throw new Error(`Stopped before ${quoted(title, 60)}: ${reasonOf(error)}. ${soFar()}${also()}`);
       }
     }
     // A region of the right length hasn't been stretched. Whether Flex is on can't be seen from here.
@@ -238,6 +250,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
       ...long,
       text,
       ...(titles.length > 1 && peakDb !== undefined && peakDb <= 0 ? ['If they are the stems of a finished mix, leave all their faders at 0 dB.'] : []),
+      ...(zoomed ? [zoomed] : []),
     ].join('\n');
   };
 

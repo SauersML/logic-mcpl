@@ -9,8 +9,8 @@ const paths = (names = NAMES) => names.map((name) => `${FOLDER}/${name}.wav`);
 const SOUND: Sound = { seconds: 120, channels: 2, sampleRate: 48000, peakDb: -4.2, lufs: -16, picture: '▁▃▅▇' };
 const BAR = 3840;
 
-/** An agent, a simulated Logic with a song at 140, and eight stems. Its last track is selected. */
-async function studio(change: { sounds?: Record<string, Partial<Sound>>; peakDb?: number | null } = {}) {
+/** An agent, a simulated Logic with a song at 140, and eight stems. Its last track is selected, and Logic keeps all tracks in sight already; for the other case there is `low`. */
+async function studio(change: { sounds?: Record<string, Partial<Sound>>; peakDb?: number | null; tracks?: string[] } = {}) {
   const listen = async (files: string[]) => {
     const each = files.map((file) => {
       const other = change.sounds?.[file.slice(FOLDER.length + 1, -4)];
@@ -19,15 +19,90 @@ async function studio(change: { sounds?: Record<string, Partial<Sound>>; peakDb?
     });
     return { each, ...(change.peakDb !== null && { peakDb: change.peakDb ?? -1.01 }) };
   };
-  const all = await together('mcpl', { tracks: ['Keys', 'Bass'], tempo: 140 }, undefined, undefined, { listen });
+  const all = await together('mcpl', { tracks: change.tracks ?? ['Keys', 'Bass'], tempo: 140 }, undefined, undefined, { listen });
   const { logic } = all;
   const { imports } = logic;
   Object.assign(imports, { folder: FOLDER, disk: { [FOLDER]: [...NAMES.map((name) => `${name}.wav`), 'my diary.wav'] } });
-  logic.select(logic.tracks[1]!); logic.show(); await logic.clock.pass(5000);
+  logic.sight.fills = true;
+  logic.select(logic.tracks.at(-1)!); logic.show(); await logic.clock.pass(5000);
   const names = () => logic.tracks.map(({ name }) => name);
   const audio = () => logic.audio.map(({ name, bar, on }) => `${name}, bar ${bar}, track ${logic.tracks.indexOf(on) + 1}`);
   return { ...all, imports, names, audio, add: (args: object = {}) => all.ask('logic_import_audio', { files: paths(), tempo: 140, ...args }) };
 }
+
+const ZOOMED = 'Vertical Auto Zoom is on now, so that Logic keeps all tracks in sight. The button of that name above the tracks turns it off.';
+
+/** So many tracks in a window as low as a real one was, scrolled to the last, and to each new one [guess]. `zooms`: how many tracks there were whenever that button was pressed. */
+async function low(count: number) {
+  const all = await studio({ tracks: Array.from({ length: count }, (_, i) => `Mine ${i + 1}`) }), { logic } = all, { sight } = logic;
+  const zooms: number[] = [], ui = logic.wires.ui!, pane = ui.pane!, addTrack = logic.addTrack.bind(logic);
+  const scroll = () => { if (!sight.fills) sight.from = Math.max(0, logic.tracks.length * sight.row + 42 - sight.height); };
+  Object.assign(sight, { height: 916, fills: false });
+  scroll();
+  logic.addTrack = (kind) => { addTrack(kind); scroll(); };
+  ui.pane = (seen, which, shown) => { if (which === 'Vertical Auto Zoom') zooms.push(logic.tracks.length); return pane(seen, which, shown); };
+  return { ...all, zooms };
+}
+
+test('for more than eight tracks Logic is made to keep all in sight, once and before the first file, and the answer ends with that', async () => {
+  const { add, hangUp, names, audio, zooms } = await low(6);
+  assert.doesNotMatch(await add({ files: paths(['1 Drums']) }), /Vertical Auto Zoom/, 'seven have room');
+  assert.deepEqual(zooms, []);
+  const said = await add({ files: paths(['2 Sub', '3 Growl', '4 Reese and acid']) });
+  assert.match(said, /^Added all 3 files: "2 Sub" on track 8, "3 Growl" on track 9, "4 Reese and acid" on track 10, from bar 1\./);
+  assert.ok(said.endsWith(`\n${ZOOMED}`), said);
+  assert.doesNotMatch(await add({ files: paths(['5 Chords']) }), /Vertical Auto Zoom/, 'it is on already');
+  assert.deepEqual([names().length, audio().length, zooms], [11, 5, [7]]);
+  await hangUp();
+});
+
+test('without that button the ninth track is there and can\'t be told, so no file is chosen for it', async () => {
+  const { add, hangUp, logic, names, audio, zooms } = await low(8);
+  delete logic.sight.fills;
+  assert.match(await add({ files: paths(['6 Lead']) }), /^Stopped at "6 Lead": a new audio track was asked for once, but no new track is in the list yet\. No other file is in\. Still to come: "6 Lead"\. Look with logic_look before you try again: it shows what is on the tracks\.$/);
+  assert.deepEqual([names().length, audio(), zooms], [9, [], []]);
+  await hangUp();
+});
+
+test('a file that is in the song already is found on a track that was out of sight, too, and what is refused anyway presses nothing', async () => {
+  const { add, hangUp, logic, names, zooms } = await low(10);
+  logic.audio.push({ name: '6 Lead', bar: 1, bars: 70, on: logic.tracks[0]! });
+  const files = paths(['5 Chords', '6 Lead']);
+  assert.match(await add({ files, check: true }), /Nothing was done\.$/);
+  assert.match(await add({ files, tempo: 120 }), /^The song is at 140 bpm, and the files are at 120\..* Nothing was done\.$/);
+  assert.deepEqual(zooms, []);
+  assert.equal(await add({ files }), `The song has a region "6 Lead" already, so perhaps that file is in it. If so, leave it out. No file was brought in. ${ZOOMED}`);
+  assert.deepEqual([names().length, logic.audio.length, zooms], [10, 1, [10]]);
+  await hangUp();
+});
+
+test('if nobody can see whether the button is on, it is pressed once for all the files, and the answer says that', async () => {
+  const { add, hangUp, logic, audio } = await low(8), ui = logic.wires.ui!, { pane } = ui;
+  let presses = 0;
+  logic.sight.height = Infinity; // there is room, only nobody knows
+  ui.pane = async (seen, which, shown) => {
+    if (which !== 'Vertical Auto Zoom') return pane!(seen, which, shown);
+    presses++;
+    return 'unknown';
+  };
+  const said = await add({ files: paths(['1 Drums', '2 Sub', '3 Growl']) });
+  assert.match(said, /^Added all 3 files: "1 Drums" on track 9, "2 Sub" on track 10, "3 Growl" on track 11, from bar 1\./);
+  assert.ok(said.endsWith("\nVertical Auto Zoom was pressed once, and it can't be seen whether it is on now. The button of that name above the tracks turns it on and off."), said);
+  assert.deepEqual([audio().length, presses], [3, 1]);
+  await hangUp();
+});
+
+test('if another song comes to the front while Logic brings all tracks in sight, no file goes into it', async () => {
+  const { add, hangUp, logic, names, audio, zooms } = await low(9), ui = logic.wires.ui!, pane = ui.pane!;
+  ui.pane = async (...how) => {
+    const done = await pane(...how);
+    logic.front.title = 'Symphony - Tracks';
+    return done;
+  };
+  assert.equal(await add({ files: paths(['6 Lead']) }), `Another project is in front now. No file was brought in. ${ZOOMED}`);
+  assert.deepEqual([names().length, audio(), zooms], [9, [], [9]]);
+  await hangUp();
+});
 
 test('eight stems become eight tracks below the selected one, in their order', async () => {
   const { add, hangUp, names, audio, logic } = await studio();
