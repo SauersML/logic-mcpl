@@ -1,0 +1,255 @@
+"""What is in a saved song, read from its ProjectData, and the check of what song_file.py has changed. song_copy.py uses this.
+
+This is the second reader. It shares no code with song_file.py, so that a mistake there can't hide here. Where things stand
+is described there and below [measured, if nothing else is said]. What isn't certain is None, and `unknown` says what.
+
+    AuCU  a slot of the strip whose number is at 10 in the head, the slot itself at 14. A send is short: its level at 24, as
+          fine as a fader's, and its bus at 20. An effect has its name at 120, its maker's code at 132, and is off if bit 0 at
+          112 is set. At 151 stands 8 for the instrument and 2 for a MIDI effect. The slot, less what is at 6, is where instrument and effects begin.
+    MSeq, Trak, EvSq with one number: a list. Its name is at 16 in the MSeq, and 62 bytes behind that text its length in
+          ticks, 960 to a quarter. EvSq holds its events, in rows of 16 bytes. Further rows of an event have the top bit set at 7.
+    List 23/4 is the arrangement: a region has 80 bytes, 0x20 for notes and 0x24 for a recording, its place at 4, its track
+          at 20, and at 32 the list with its notes, or at 44 its file and at 40 which part of it (AuRg, with first sample and length).
+    List 23/8 holds, for each channel, at 16, the list with its automation, at 32. A point has at 0 what it moves, 0x50 the
+          strip and then slot by slot, at 12 which of its knobs, and at 8 the value, as fine as a fader's.
+
+Bar 1 begins at tick 38400 in every list, in every metre, but not in the arrangement: that begins with the song's start.
+"""
+import hashlib, struct
+from collections import Counter, defaultdict
+from math import isfinite, log10
+from windows import Unread
+
+BAR_1, START, LAST = 38400, 34560, 0x3FFFFFFF
+STRIPS = {0x40: "audio", 0x41: "input", 0x42: "aux", 0x43: "instrument", 0x44: "output", 0x45: "bus", 0x46: "master", 0x49: "input", 0x4C: "output"}
+# By the file's version: who saved it, how the body of a channel with a strip and of an effect begins, how long a track's row and a send are.
+VERSIONS = {2502: ("an older Logic", 0x6A0, 0x100, 56, 44), 2514: ("Logic 13", 0x520, 0x1A8, 58, 76)}
+SEEN = {2502: {"AuCO": 4, "AuCU": 2, "AuRg": 1, "Envi": 6, "EvSq": 1, "MSeq": 3, "Song": 3, "Trak": 4},
+        2514: {"AuCO": 7, "AuCU": 5, "AuRg": 3, "Envi": 12, "EvSq": 1, "MSeq": 5, "Song": 8, "Trak": 6}}
+
+
+def number(raw, at, size=4):
+    return int.from_bytes(raw[at:at + size], "little")
+
+
+def said(raw, at):
+    return raw[at + 2:at + 2 + number(raw, at, 2)].split(b"\0")[0].decode("utf-8", "replace")
+
+
+def behind(raw, at):
+    length = number(raw, at, 2)
+    return at + 2 + length + length % 2
+
+
+def loud(value):
+    return round(40 * log10(value / 90), 2) if value > 0 else None
+
+
+class Reading:
+    def __init__(self, data):
+        self.data, self.all, self.at = data, [], defaultdict(list)
+        self.version = number(data, 4, 2)
+        if len(data) < 24 or self.version not in VERSIONS:
+            raise Unread("This song was saved by a version of Logic whose files nobody here has read yet")
+        self.saved_by, self.with_strip, self.effect, self.row, self.send = VERSIONS[self.version]
+        place = 24
+        while place < len(data):
+            size = number(data, place + 28, 8)
+            kind, head, body = data[place:place + 4][::-1].decode("latin1"), data[place + 4:place + 28], data[place + 36:place + 36 + size]
+            if len(body) != size or not kind.isalpha():
+                raise Unread("Its file breaks off, or isn't built as expected")
+            if number(head, 0, 2) != SEEN[self.version].get(kind, number(head, 0, 2)):
+                raise Unread(f"A part of its file ({kind}) has a version that nobody here has read yet")
+            self.at[kind].append(len(self.all))
+            self.all.append((kind, head, body))
+            place += 36 + size
+        if number(data, 16) != len(data) - 24:
+            raise Unread("Its file isn't as long as it says")
+        self.channels = {number(self.all[i][1], 6): i for i in self.at["Envi"] if self.all[i][1][2] == 20}
+        self.desk = {number(self.all[i][1], 10): i for i in self.at["AuCO"] if number(self.all[i][1], 6) == 0x24 and len(self.all[i][2]) >= 152}
+        self.slots = defaultdict(dict)
+        for i in self.at["AuCU"]:
+            _, head, body = self.all[i]
+            if number(head, 6) == 0x24:
+                self.slots[number(head, 10)][number(head, 14)] = body
+        self.names = {(self.all[i][1][2], number(self.all[i][1], 6)): self.all[i][2] for i in self.at["MSeq"]}
+        self.events = {(self.all[i][1][2], number(self.all[i][1], 6)): self.all[i][2] for i in self.at["EvSq"]}
+        self.tracks = [number(self.all[i][2], 8) for i in self.at["Trak"] if self.all[i][1][2] == 23 and number(self.all[i][1], 6) == 4 and len(self.all[i][2]) == self.row]
+        if not self.tracks or (23, 4) not in self.events or (23, 4) not in self.names or self.all[0][0] != "Song":
+            raise Unread("Its file has no tracks where they are expected")
+        ends = number(self.all[0][2], 384)
+        self.begins = START + BAR_1 - ends + self.length(4)  # where bar 1 stands in the arrangement: not at its start if the song starts earlier
+        self.unknown = set()
+
+    def length(self, which):
+        return number(self.names[23, which], behind(self.names[23, which], 16) + 60)
+
+    def rows(self, which):
+        """The events of a list in group 23, each with the rows that belong to it."""
+        raw, out = self.events.get((23, which), b""), []
+        for i in range(0, len(raw) - 15, 16):
+            if number(raw, i + 4) == LAST:
+                return out
+            if raw[i + 7] & 0x80 and out:
+                out[-1] += raw[i:i + 16]
+            else:
+                out.append(raw[i:i + 16])
+        raise Unread("A list in its file has no end")
+
+    def strip_of(self, channel):
+        """The place of the channel's strip among the pieces, or None."""
+        body = self.all[self.channels[channel]][2] if channel in self.channels else b""
+        return self.desk.get(number(body, behind(body, 158), 2) - 1) if number(body, 0) == self.with_strip else None
+
+    # What is in it
+
+    def song(self):
+        by, folder = defaultdict(list), {number(r, 16): number(r, 32) for r in self.rows(8) if r[0] == 0x20 and len(r) == 80} if (23, 8) in self.events else {}
+        for region in self.regions():
+            by[region.pop("track")].append(region)
+        tracks = [{"track": i, **self.channel(c, folder), "regions": by.pop(i, [])} for i, c in enumerate(self.tracks, 1)]
+        if by:
+            self.unknown.add("regions on tracks that aren't there")
+        others = [self.channel(c, folder) for c, i in self.channels.items() if c not in self.tracks and number(self.all[i][2], 0) == self.with_strip]
+        return {"savedBy": self.saved_by, "tracks": tracks, "others": [o for o in others if o.get("effects") or o.get("sends") or o.get("faderDb") not in (0, None)],
+                "unknown": sorted(self.unknown)}
+
+    def channel(self, channel, folder):
+        out = {"channel": channel}
+        if channel not in self.channels:
+            self.unknown.add("the channel of a track")
+            return out
+        body, desk = self.all[self.channels[channel]][2], self.strip_of(channel)
+        out["name"] = said(body, 158)
+        if desk is None:
+            return out
+        strip, which = self.all[desk][2], number(self.all[desk][1], 10)
+        fine = number(strip, 116) / 2 ** 24
+        out.update(kind=STRIPS.get(strip[4]), strip=strip[60:76].split(b"\0")[0].decode("latin1").strip(" \xa5"),
+                   faderDb=loud(fine if int(fine) == strip[85] else strip[85]), pan=strip[89] - 64, muted=bool(strip[90] & 1), midiEffects=[], effects=[], sends=[])
+        for slot, raw in sorted(self.slots[which].items()):
+            if len(raw) == self.send:
+                out["sends"].append({"send": slot + 1, "bus": number(raw, 20), "db": loud(number(raw, 24) / 2 ** 24)})
+            elif number(raw, 0) == self.effect and len(raw) >= 172:
+                self.plug_in(raw, slot, out)
+        lines = Counter()
+        for r in self.rows(folder[channel]) if channel in folder else []:
+            if 0x50 <= r[0] < 0x60:
+                lines[r[0] - 0x50, number(r, 12, 2)] += 1
+        first = 1 if out["kind"] == "instrument" else 0
+        def moves(part, knob): return "volume" if (part, knob) == (0, 7) else "strip" if part == 0 else "instrument" if part == first else f"effect {part - first}"
+        out["lines"] = [{"of": moves(*key), "knob": key[1], "points": n} for key, n in sorted(lines.items())]
+        return out
+
+    def plug_in(self, raw, slot, out):
+        """An instrument or an effect. Most of Logic's own say their values, one after the other as in their settings files. `more`: so many bytes behind them that nobody has read yet."""
+        maker, size = raw[132:140].split(b"\0")[0].decode("latin1"), number(raw, 152)
+        chunk = raw[172:172 + size]
+        one = {"name": raw[120:132].split(b"\0")[0].decode("utf-8", "replace"), "off": bool(raw[112] & 1), "settings": hashlib.sha256(chunk).hexdigest()[:12]}
+        count = number(chunk, 8)
+        if maker == "GAME" and chunk[12:20] == b"GAMETSPP" and len(chunk) == size >= 24 + 4 * count:
+            one["values"] = [round(v, 4) if isfinite(v) else None for v in struct.unpack_from(f"<{count}f", chunk, 24)]
+            if size > 24 + 4 * count:
+                one["more"] = size - 24 - 4 * count
+        if maker != "GAME" and maker != "MELC":
+            one["maker"] = maker[4:][::-1] or maker
+        if raw[151] == 8:
+            out["instrument"] = one
+        elif raw[151] == 2:
+            out["midiEffects"].append({"slot": number(raw, 6, 2) + 1, **one})
+        else:
+            out["effects"].append({"slot": number(raw, 6, 2) + (0 if out["kind"] == "instrument" else 1), **one})
+
+    def regions(self):
+        parts = {(number(self.all[i][1], 6), number(self.all[i][1], 10)): self.all[i][2] for i in self.at["AuRg"]}
+        for r in self.rows(4):
+            one = {"track": number(r, 20, 3), "at": number(r, 4) - self.begins}
+            if len(r) < 80 or r[0] not in (0x20, 0x24) or r[23] != 0x89:
+                self.unknown.add("something in the arrangement that is no region")
+            elif r[0] == 0x24:
+                part = parts.get((number(r, 44), number(r, 40)))
+                if part is None:
+                    self.unknown.add("the recording of a region")
+                    continue
+                yield {**one, "kind": "audio", "name": said(part, 74), "file": number(r, 44), "from": number(part, 6, 6), "samples": number(part, 22, 6), "marks": len(r) // 80 - 1}
+            elif (23, number(r, 32)) not in self.names:
+                self.unknown.add("the notes of a region")
+            else:
+                yield {**one, "kind": "notes", "name": said(self.names[23, number(r, 32)], 16), "ticks": self.length(number(r, 32)), **self.notes(number(r, 32))}
+
+    def notes(self, which):
+        notes, others = [], Counter()
+        for r in self.rows(which):
+            if r[0] & 0xF0 == 0x90 and len(r) == 32:
+                notes.append([number(r, 4) - BAR_1, r[12], r[11], number(r, 28)])
+            else:
+                others[{0xB0: f"controller {r[12]}", 0xE0: "pitch bend", 0xD0: "pressure", 0xA0: "pressure of a key", 0xC0: "program"}.get(r[0] & 0xF0, "other")] += 1
+        return {"notes": notes, **({"events": dict(others)} if others else {})}
+
+
+# Two songs, or one before and after
+
+def compare(old, new):
+    """What differs between two results of song(), one entry for each: track, name, what, was, now. Tracks are known by their channel, whose number stays when Logic saves."""
+    def known(song):
+        """Several tracks can play one channel. Then they are told apart by their order."""
+        times, out = Counter(), {}
+        for t in song["tracks"] + song["others"]:
+            times[t["channel"]] += 1
+            out[t["channel"], times[t["channel"]]] = t
+        return out
+    out, a, b = [], known(old), known(new)
+    for key in [*a, *(k for k in b if k not in a)]:
+        one = b.get(key) or a[key]
+        who = {"track": one.get("track"), "called": one.get("name")}
+        if key not in a or key not in b:
+            out.append({**who, "what": "track" if one.get("track") else "strip", "was": None if key not in a else one.get("name"), "now": None if key not in b else one.get("name")})
+            continue
+        x, y = a[key], b[key]
+        for what in ("track", "name", "strip", "faderDb", "pan", "muted", "instrument", "lines"):
+            if x.get(what) != y.get(what):
+                out.append({**who, "what": what, "was": x.get(what), "now": y.get(what)})
+        for what, by in (("midiEffects", "slot"), ("effects", "slot"), ("sends", "send")):
+            p, q = ({e[by]: e for e in t.get(what, [])} for t in (x, y))
+            out += [{**who, "what": f"{what[:-1]} {i}", "was": p.get(i), "now": q.get(i)} for i in sorted({*p, *q}) if p.get(i) != q.get(i)]
+        p, q = (list(t.get("regions", [])) for t in (x, y))
+        for region in list(p):
+            if region in q:
+                p.remove(region)
+                q.remove(region)
+        out += [{**who, "what": "region", "was": r, "now": None} for r in p] + [{**who, "what": "region", "was": None, "now": r} for r in q]
+    return out
+
+
+# The check of a change
+
+SETS = {"fader": "faderDb", "pan": "pan", "mute": "muted", "name": "name"}
+# The bytes of a strip that each change may touch.
+MAY = {"fader": (85, 116, 117, 118, 119), "pan": (89,), "mute": (90,)}
+
+
+def why_not(old, new, changes):
+    """None if the new file holds these changes and nothing else, or else why it doesn't."""
+    a, b = Reading(old), Reading(new)
+    if len(a.all) != len(b.all) or old[:16] + old[20:24] != new[:16] + new[20:24]:
+        return "parts of the file came or went"
+    free, renamed = defaultdict(set), set()
+    for c in changes:
+        channel = a.tracks[c["track"] - 1]
+        if c["set"] == "name":
+            renamed.add(a.channels[channel])
+        else:
+            free[a.strip_of(channel)].update(MAY[c["set"]])
+    for i, (x, y) in enumerate(zip(a.all, b.all)):
+        p, q = x[2], y[2]
+        if i in renamed:  # all but the name itself, and the bit which says that somebody has given it
+            p, q = (r[:45] + bytes([r[45] | 1]) + r[46:158] + r[behind(r, 158):] for r in (p, q))
+        if x[:2] != y[:2] or len(p) != len(q) or p != q and any(m != n and k not in free[i] for k, (m, n) in enumerate(zip(p, q))):
+            return f"a part of the file differs that nobody wanted to change ({x[0]})"
+    # What the reader makes of both. The last change of the same thing counts, for every track that plays the same channel.
+    before, after = a.song(), b.song()
+    wanted = {(a.tracks[c["track"] - 1], SETS[c["set"]]): c["now"] for c in changes}
+    for t in before["tracks"] + before["others"]:
+        t.update({what: now for (channel, what), now in wanted.items() if channel == t["channel"]})
+    left = compare(before, after)
+    return f"the song reads otherwise than it should: {left[0]['what']} of {left[0]['called']!r}" if left else None

@@ -125,6 +125,11 @@ test('the playhead goes to its place by the numbers in the control bar', () => {
   assert.equal(status, 0, stderr);
 });
 
+test('a copy of a saved song is changed in what was asked for, and in nothing else', () => {
+  const { status, stderr } = spawnSync('python3', [here('./song_copy_test.py')], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+});
+
 test('where the playhead should go reaches the helper', async () => {
   const before = process.env.LOGIC_MCPL_UNTRIED;
   process.env.LOGIC_MCPL_UNTRIED = 'playhead,locators,section';
