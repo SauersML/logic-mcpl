@@ -156,6 +156,14 @@ test('what was played as one chord is one, though no two fingers are alike', () 
   assert.deepEqual(parsePart(read(beside, 12).text).notes.filter(({ pitch }) => pitch === 48).map(({ start }) => start), [232, 238]);
 });
 
+test('with swing, too, it says how far a note was moved at most', () => {
+  const played = [[104, 390, 62], [763, 604, 67], [766, 591, 55], [778, 606, 65], [1472, 431, 49], [2189, 568, 61], [2865, 493, 49], [2866, 484, 66]].map(([start, length, pitch]) => ({ start: start!, length: length!, pitch: pitch!, velocity: 90 }));
+  const { text, off } = textOf({ from: 1, bars: 1, time: '4/4', notes: played, messages: [] }, { lanes: false }, 40);
+  assert.match(text, /^swing 60 1\/16$/m);
+  const { notes } = parsePart(text);
+  assert.equal(off, Math.max(...played.map((n) => Math.abs(n.start - notes.find((b) => b.pitch === n.pitch && Math.abs(b.start - n.start) < 100)!.start))));
+});
+
 test('any rolled chords come back exactly', () => {
   const below = dice(9);
   for (let k = 0; k < 200; k++) {

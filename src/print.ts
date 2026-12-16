@@ -82,8 +82,9 @@ export function textOf(heard: Heard, style: Style = {}, near = 0): Read {
   const look = { lanes: style.lanes ?? drums(early), flats: style.flats };
   const { notes, moved, cut, twice, off } = tidy(early, near, look.lanes);
   const part = { ...frame, notes, ...(curves.length && { curves }) };
-  const text = swung(part, early, look, late, near) ?? printPart(part, look, late);
-  return { text, about, left: [...ringing(heard, look, near), ...(twice ? [`${twice === 1 ? 'one note that was' : `${twice} notes that were`} there twice at the same moment: the louder one is in the text`] : []), ...left], moved, cut, off };
+  const swings = swung(part, early, look, late, near);
+  const text = swings?.text ?? printPart(part, look, late);
+  return { text, about, left: [...ringing(heard, look, near), ...(twice ? [`${twice === 1 ? 'one note that was' : `${twice} notes that were`} there twice at the same moment: the louder one is in the text`] : []), ...left], moved, cut, off: swings?.off ?? off };
 }
 
 /** What sounds here and isn't in the text, because it belongs to the bars before. */
@@ -104,8 +105,8 @@ function ringing({ from, time, notes, before = [], others = 0 }: Heard, { flats 
   ];
 }
 
-/** The same with a line for swing, if there is one and it says exactly this. */
-function swung(part: Part, played: Note[], style: Style, behind: number, near: number): string | undefined {
+/** The same with a line for swing, if there is one and it says exactly this, and by how many ticks at most it moves a note. */
+function swung(part: Part, played: Note[], style: Style, behind: number, near: number): { text: string; off: number } | undefined {
   // A rolled chord swings as a whole.
   const later = new Map(style.lanes ? [] : rollsOf(played, near).flatMap(({ notes, step }) => notes.slice(1).map((n, i) => [n, { first: notes[0]!, after: (i + 1) * step }] as const)));
   for (const step of [240, 480]) {
@@ -134,10 +135,12 @@ function swung(part: Part, played: Note[], style: Style, behind: number, near: n
     const back = readBack(text);
     const goal = [...played].sort(byTime).map((n) => ({ ...n, start: n.start + behind }));
     const at = (one: number, other: number) => Math.abs(one - other) <= near;
-    const same = back?.notes.length === goal.length && goal.every((n) => back.notes.some((b) => b.pitch === n.pitch && b.velocity === n.velocity && at(b.start, n.start) && at(b.start + b.length, n.start + n.length)));
+    const found = goal.map((n) => back?.notes.find((b) => b.pitch === n.pitch && b.velocity === n.velocity && at(b.start, n.start) && at(b.start + b.length, n.start + n.length)));
+    const same = back?.notes.length === goal.length && found.every((b) => b);
+    const off = Math.max(0, ...goal.flatMap((n, i) => { const b = found[i]; return b ? [Math.abs(b.start - n.start), Math.abs(b.start + b.length - n.start - n.length)] : []; }));
     // Curves swing with the notes. That is undone only for notes, so with a curve that it touches there is no such line.
     const sent = (one: Part) => messagesOf(one).map(({ at, bytes }) => `${at} ${bytes}`).join();
-    if (same && (part.curves ? behind === 0 && sent(back) === sent(part) : true)) return text;
+    if (same && (part.curves ? behind === 0 && sent(back) === sent(part) : true)) return { text, off };
   }
   return undefined;
 }
