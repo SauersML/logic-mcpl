@@ -2,7 +2,7 @@
 import sys, unittest
 
 sys.dont_write_bytecode = True
-from cardboard import CardboardMac, song, strip
+from cardboard import CardboardMac, header, rail, song, strip
 import slots
 from windows import Refused, Unread, Windows
 
@@ -176,6 +176,86 @@ class Slots(unittest.TestCase):
             with self.assertRaises(Refused):
                 self.add(*path)
             self.assertEqual((self.mac.pressed, self.free["AXChildren"]), (["audio plug-in", "AXCancel"], []), path)
+
+    def effect(self, name, *instead):
+        """One that is in its slot. Its menu is a guess, made after the instrument's and the free slot's."""
+        def goes():
+            self.strip["AXChildren"] = [one for one in self.strip["AXChildren"] if one is not slot]
+        slot = plug_in(name, with_menu(button("list"), item(name, item("Stereo")), LINE, *(instead or [item("No Plug-in", does=goes)]), LINE, item("Reverb", item("ChromaVerb", item("Stereo")))))
+        return slot
+
+    def with_effects(self, *from_the_top):
+        """In place of Comp and Chroma."""
+        others = [one for one in self.strip["AXChildren"] if one.get("AXDescription") not in ("Comp", "Chroma")]
+        at = next(i for i, one in enumerate(others) if one is self.piano)
+        self.strip["AXChildren"] = [*others[:at], *reversed(from_the_top), *others[at:]]
+
+    def remove(self, at, track="Nylon", effects=("Comp", "Echo", "Echo")):
+        return slots.remove(self.windows, FRONT, {"track": track, "effects": list(effects), "at": at})
+
+    def test_an_effect_is_taken_out_by_its_place_and_no_other(self):
+        first, second = self.effect("Echo"), self.effect("Echo")
+        self.with_effects(self.effect("Comp"), first, second)
+        self.assertEqual(self.remove(1), "pressed")
+        self.assertEqual(self.mac.pressed, ["list", "No Plug-in"])
+        self.assertEqual(slots.look(self.windows, FRONT), {"name": "Nylon", "instrument": "E-Piano", "effects": ["Comp", "Echo"]})
+        self.assertEqual([one is second for one in self.strip["AXChildren"] if one.get("AXDescription") == "Echo"], [True])
+        self.mac.error = -25204  # what the real button answers although its menu opens
+        self.assertEqual(self.remove(0, effects=("Comp", "Echo")), "unknown")
+        self.assertEqual(slots.look(self.windows, FRONT)["effects"], ["Echo"])
+
+    def test_no_effect_is_taken_out_if_the_strip_is_not_as_it_was_seen(self):
+        self.with_effects(self.effect("Comp"), self.effect("Echo"), self.effect("Echo"))
+        for why, at, more in (("The effects are", 1, {"effects": ("Comp", "Echo")}), ("The inspector shows 'Nylon', not 'Cello'", 1, {"track": "Cello"}), ("no effect 4", 3, {}), ("no effect 0", -1, {})):
+            with self.assertRaisesRegex(Refused, why):
+                self.remove(at, **more)
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_a_slot_without_no_plug_in_leaves_its_effect_and_the_menu_closed(self):
+        for instead in ([item("Bypass")], [item("No Plug-in", AXEnabled=False)], [item("More", item("No Plug-in"))]):
+            self.mac.pressed.clear()
+            slot = self.effect("Echo", *instead)
+            self.with_effects(slot)
+            with self.assertRaisesRegex(Refused, "The effect slot's menu offers no 'No Plug-in'"):
+                self.remove(0, effects=("Echo",))
+            self.assertEqual((self.mac.pressed, slot["AXChildren"][2]["AXChildren"]), (["list", "AXCancel"], []))
+            self.assertEqual(slots.look(self.windows, FRONT)["effects"], ["Echo"])
+            self.strip["AXChildren"] = [one for one in self.strip["AXChildren"] if one is not slot]
+
+    def rename(self, to, number=2, name="Nylon"):
+        return slots.rename(self.windows, FRONT, {"number": number, "name": name}, to)
+
+    def with_tracks(self, *names, **more):
+        window = self.mac.logic["AXWindows"][0]
+        window["AXChildren"] = [window["AXChildren"][0], rail(*[header(i + 1, name) for i, name in enumerate(names)], **more)]
+
+    def test_a_track_gets_its_name_through_the_strips_own_field(self):
+        self.with_tracks("Drums", "Nylon", selected=1)
+        self.assertEqual(self.rename("Melody"), "pressed")
+        self.assertEqual(self.mac.pressed, ["AXValue = Melody"])
+        self.assertEqual(slots.look(self.windows, FRONT)["name"], "Melody")
+
+    def test_no_name_is_written_for_a_track_that_is_not_the_selected_one(self):
+        self.with_tracks("Nylon", "Nylon", selected=1)
+        for more in ({"number": 1}, {"number": 3}, {"name": "Cello"}):
+            with self.assertRaisesRegex(Refused, "isn't the one selected track"):
+                self.rename("Melody", **more)
+        self.with_tracks("Nylon", "Cello", selected=1)  # the inspector is still at the other one
+        with self.assertRaisesRegex(Refused, "The inspector shows 'Nylon', not 'Cello'"):
+            self.rename("Melody", name="Cello")
+        self.strip["AXChildren"] = self.strip["AXChildren"][1:]
+        with self.assertRaisesRegex(Refused, "The inspector shows no name, not 'Cello'"):
+            self.rename("Melody", name="Cello")
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_a_name_field_that_may_not_be_touched_changes_nothing_and_another_error_is_unknown(self):
+        self.with_tracks("Drums", "Nylon", selected=1)
+        self.mac.error = -25211
+        with self.assertRaisesRegex(Refused, "would not touch the strip's name field"):
+            self.rename("Melody")
+        self.strip["AXChildren"][0]["AXValue"] = "Nylon"  # the cardboard Mac writes it all the same
+        self.mac.error = -25200
+        self.assertEqual(self.rename("Melody"), "unknown")
 
     def test_what_the_menu_does_not_have_leaves_it_closed(self):
         for why, *path in (("no 'Kazoo'", "Kazoo"), ("more than one 'Alchemy': Synthesizer > Alchemy; AU Instruments > Sauers > Alchemy", "Alchemy"),
