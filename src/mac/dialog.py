@@ -59,25 +59,29 @@ def as_seen(windows, seen, which):
 
 
 def choose(windows, button, called, wanted):
-    """Opens the button's menu and chooses one item. If it isn't there, the menu is closed again."""
+    """Opens the button's menu and chooses one item. If it isn't there, the menu is closed again. From the first press on,
+    only a closed menu proves that nothing was changed; whatever else goes wrong is "unknown"."""
     mac = windows.mac
     error = mac.press(button)
     if error in NOT_PRESSED:
         raise Refused(f"macOS would not touch {called} (error {error})")
     # Another error says nothing: one such button gave an error, and its menu was open [measured].
-    for _ in range(10):
-        windows.sleep(0.2)
-        menus = [one for one in mac.get(button, "AXChildren") or [] if mac.get(one, "AXRole") == "AXMenu"]
-        items = [item for one in menus for item in mac.get(one, "AXChildren") or []]
-        if items:
-            break
-    else:
-        return "unknown"
-    fits = [item for item in items if mac.get(item, "AXTitle") == wanted and mac.get(item, "AXEnabled") is not False]
+    menu, items = None, []
+    try:
+        for _ in range(10):
+            windows.sleep(0.2)
+            menu = next((one for one in mac.get(button, "AXChildren") or [] if mac.get(one, "AXRole") == "AXMenu"), menu)
+            items = mac.get(menu, "AXChildren") or [] if menu else []
+            if items:
+                break
+        fits = [item for item in items if mac.get(item, "AXTitle") == wanted and mac.get(item, "AXEnabled") is not False]
+    except Unread:  # with a menu open, Logic can be slow to answer
+        items, fits = [], []
     if len(fits) == 1:
         return "unknown" if mac.press(fits[0]) else "pressed"
-    if mac.perform(menus[0], "AXCancel"):
-        return "unknown"  # its menu may still be open
+    closed = menu and not mac.perform(menu, "AXCancel")
+    if not closed or not items:
+        return "unknown"
     raise Refused(f"{called} offers {'more than one' if fits else 'no'} {wanted!r}")
 
 

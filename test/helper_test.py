@@ -374,6 +374,23 @@ class Dialogs(unittest.TestCase):
         self.assertEqual(dialog.change(self.windows, dialog.controls(self.windows), 1, "WAVE"), "unknown")
         self.assertEqual(self.mac.pressed, ["File Type:"])
 
+    def test_a_menu_that_cannot_be_read_is_closed_and_unknown(self):
+        slow = lambda: self.kind.update(AXChildren=[{"AXRole": "AXMenu", "AXChildren": Unread("Logic is slow")}])
+        half = lambda: self.kind.update(AXChildren=[{"AXRole": "AXMenu", "AXChildren": [{"AXTitle": "WAVE", "AXEnabled": True}, {"AXTitle": Unread("Logic is slow")}]}])
+        for opens in (slow, half):
+            self.kind.update(does=opens, AXChildren=None)
+            self.mac.pressed.clear()
+            self.assertEqual(dialog.change(self.windows, dialog.controls(self.windows), 1, "WAVE"), "unknown")
+            self.assertEqual(self.mac.pressed, ["File Type:", "AXCancel"])
+        self.kind.update(does=lambda: self.kind.update(AXChildren=Unread("Logic is slow")), AXChildren=None)
+        self.mac.pressed.clear()
+        self.assertEqual(dialog.change(self.windows, dialog.controls(self.windows), 1, "WAVE"), "unknown")
+        self.assertEqual(self.mac.pressed, ["File Type:"])  # no menu was seen, so there is none to close
+
+    def test_a_menu_that_does_not_close_is_unknown(self):
+        self.mac.perform = lambda element, action: -25204
+        self.assertEqual(dialog.change(self.windows, dialog.controls(self.windows), 1, "MP3"), "unknown")
+
     def test_nothing_is_done_if_anything_has_changed(self):
         seen = dialog.controls(self.windows)
         self.project["AXValue"] = 0  # a person
