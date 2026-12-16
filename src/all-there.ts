@@ -20,7 +20,7 @@ import type { Clock, Front } from './wires.js';
 export interface Found {
   /** "notes", "pedal", or a knob's name. */
   what: string;
-  is: 'the same' | 'different' | 'unknown';
+  is: 'the same' | 'different' | 'unknown' | 'the same as far as this plug-in goes';
   /** How many, where the first differences are, or why nobody knows. */
   says: string;
   /** What Logic's list doesn't tell of what was compared here: "whether notes in it are muted". */
@@ -29,10 +29,12 @@ export interface Found {
 
 /** In ticks from the beginning of the song. For a track that came out of a MIDI file, that is `track` of takeTrack(), and not all that the file has. */
 type Meant = Pick<MidiTrack, 'notes' | 'messages'>;
-type Shown = Pick<Listed, 'track' | 'others' | 'hidden' | 'untold' | 'mute'>;
+type Shown = Pick<Listed, 'track' | 'others' | 'hidden' | 'untold' | 'mute' | 'beyond'>;
 
 /** So many differences are named. */
 const FEW = 3;
+/** And so many knobs that a plug-in doesn't have, because nobody can tell from here which of them matter. */
+const MANY = 12;
 /** A note of the same pitch no further away than this is the same one, moved. */
 const NEARBY = 120;
 
@@ -63,11 +65,14 @@ export function compare({ track, ...rest }: Shown, meant: Meant, time: string): 
   // What was neither meant nor read must not go unsaid either.
   const more = Object.entries(rest.others).filter(([name]) => !kinds.some((kind) => !kind.known && mayBe(name, kind.button)));
   const covered = rest.hidden.filter((name) => name !== NOTES && !kinds.some(({ button }) => mayBe(name, button)));
-  return [
+  const found = [
     notesFound(shown, meant.notes, time), ...kinds.map((kind) => movesFound(kind, shown, meant, time)),
     ...more.map(([name, count]): Found => ({ what: quoted(name, 40), is: 'different', says: `${count} in Logic, none meant` })),
     ...covered.map((name): Found => ({ what: quoted(name, 40), is: 'unknown', says: hiddenBy([name]) })),
   ];
+  // Then what is missing is still there, and drawing the region longer brings it back.
+  const { beyond } = rest, short = beyond && found.some(({ is }) => is === 'different');
+  return short ? [...found, { what: 'region', is: 'different', says: `${beyond === 1 ? '1 event lies' : `${beyond} events lie`} beyond its borders, where Logic doesn't play ${beyond === 1 ? 'it' : 'them'}` }] : found;
 }
 
 /** The buttons above the Event List that show or hide its kinds [measured]. */
@@ -283,30 +288,39 @@ export function placesOf(points: Lane['points'], between = true): { at: number; 
   return all.sort((a, b) => a.at - b.at);
 }
 
-/** Compares the knobs that a plug-in's window lists with what each should show, both in the plug-in's own words. */
+/**
+ * Compares the knobs that a plug-in's window lists with what each should show,
+ * both in the plug-in's own words. A knob that isn't in a list which can be read
+ * to its end is one that this plug-in doesn't have. That may matter or not, so
+ * those are named.
+ */
 export function soundFound(shown: { knobs: { name: string; shows?: string }[]; missing: number } | string, meant: Record<string, string> | undefined): Found {
   const what = 'sound';
   if (typeof shown === 'string') return { what, is: 'unknown', says: shown.replace(/\.$/, '') };
   if (!meant) return { what, is: 'unknown', says: 'nobody has said what its knobs should show' };
-  const [wrong, unseen]: [string[], string[]] = [[], []];
+  const [wrong, unseen, lacks]: [string[], string[], string[]] = [[], [], []];
   for (const [name, should] of Object.entries(meant)) {
     const found = shown.knobs.filter((knob) => knob.name === name);
-    if (found.length !== 1 || found[0]!.shows === undefined) unseen.push(name);
+    if (!found.length && !shown.missing && shown.knobs.length) lacks.push(name);
+    else if (found.length !== 1 || found[0]!.shows === undefined) unseen.push(name);
     else if (found[0]!.shows.trim() !== should.trim()) wrong.push(`${quoted(name, 40)} shows ${quoted(found[0]!.shows, 40)}, not ${quoted(should, 40)}`);
   }
   const all = Object.keys(meant).length;
   const lost = unseen.length ? `${unseen.length} of ${all} knobs can't be read, first ${quoted(unseen[0]!, 40)}` : '';
-  if (wrong.length) return { what, is: 'different', says: [`${wrong.length} of ${all} knobs: ${some(wrong)}`, lost].filter(Boolean).join('; ') };
-  return lost ? { what, is: 'unknown', says: `${all - unseen.length} knobs are right, but ${lost}` } : { what, is: 'the same', says: `${all} knobs` };
+  const without = lacks.length ? `it doesn't have ${lacks.length} that Patina names: ${some(lacks.map((name) => quoted(name, 40)), MANY)}` : '';
+  const right = all - wrong.length - unseen.length - lacks.length;
+  if (wrong.length) return { what, is: 'different', says: [`${wrong.length} of ${all} knobs: ${some(wrong)}`, lost, without].filter(Boolean).join('; ') };
+  if (lost || !right) return { what, is: 'unknown', says: [`${right} knobs are right`, lost, without].filter(Boolean).join('; ') };
+  return without ? { what, is: 'the same as far as this plug-in goes', says: `${right} knobs; ${without}` } : { what, is: 'the same', says: `${right} knobs` };
 }
 
 const ticks = (n: number) => `${n} ${n === 1 ? 'tick' : 'ticks'}`;
 const middle = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
-const some = (list: string[]) => [...list.slice(0, FEW), ...(list.length > FEW ? [`and ${list.length - FEW} more`] : [])].join(', ');
+const some = (list: string[], few = FEW) => [...list.slice(0, few), ...(list.length > few ? [`and ${list.length - few} more`] : [])].join(', ');
 const firstOf = (wrong: { at: number; says: string }[], time: string) => some([...wrong].sort((a, b) => a.at - b.at).map(({ at, says }) => `${placeOf(at, time)} ${says}`));
 
 /** "bar 2 beat 3.5". A tick or two beside a beat is said as such, because a line jumps there. */
-function placeOf(tick: number, time: string): string {
+export function placeOf(tick: number, time: string): string {
   const { beats, bar } = meter(time);
   const beat = (((tick % bar) + bar) % bar) / (bar / beats) + 1, rounded = Number(beat.toFixed(2));
   const beside = rounded === beat || !Number.isInteger(rounded) ? '' : beat < rounded ? 'just before ' : 'just after ';

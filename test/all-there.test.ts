@@ -20,9 +20,9 @@ const bend = (at: number, value: number): Message => ({ at, bytes: [0xe0, (value
 /** So a file says how far its pitch wheel goes, and then that nothing is set any more. */
 const WHEEL_GOES_12 = [[101, 0], [100, 0], [6, 12], [38, 0], [101, 127], [100, 127]].flatMap(([number, value]) => cc(number!, [0, value!]));
 
-interface Seen { messages?: Message[]; wanted?: Message[]; others?: Record<string, number>; hidden?: string[]; mute?: (Note | Message)[]; untold?: string[] }
-const against = (shown: Note[], meant: Note[] = riff(), { messages = [], wanted = [], others = {}, hidden = [], mute, untold = [] }: Seen = {}) =>
-  compare({ track: { notes: shown, messages, channels: [1] }, others, hidden, mute, untold }, { notes: meant, messages: wanted }, TIME);
+interface Seen { messages?: Message[]; wanted?: Message[]; others?: Record<string, number>; hidden?: string[]; mute?: (Note | Message)[]; untold?: string[]; beyond?: number }
+const against = (shown: Note[], meant: Note[] = riff(), { messages = [], wanted = [], others = {}, hidden = [], mute, untold = [], beyond }: Seen = {}) =>
+  compare({ track: { notes: shown, messages, channels: [1] }, others, hidden, mute, untold, beyond }, { notes: meant, messages: wanted }, TIME);
 const notes = (shown: Note[], meant?: Note[]) => against(shown, meant)[0]!;
 
 test('the same notes are the same, in whatever order they come', () => {
@@ -47,6 +47,14 @@ test('what is different is named with its place, and only the first few', () => 
   assert.equal(says((all) => all.map((n) => ({ ...n, start: n.start + 6720 }))), 'all 6720 ticks too late, otherwise right');
   assert.equal(says((all) => all.slice(1).map((n) => ({ ...n, start: n.start + 2 }))), 'all 2 ticks too late, 1 difference in 6 notes: bar 1 E1 is missing');
   assert.equal(says(() => []), '0 notes in Logic, 6 meant');
+});
+
+test('if a region was drawn shorter, that is said as the reason, and only if something is missing', () => {
+  assert.deepEqual(against(riff().slice(0, -1), riff(), { beyond: 1 }), [
+    { what: 'notes', is: 'different', says: '1 difference in 6 notes: bar 3 E2 is missing' },
+    { what: 'region', is: 'different', says: "1 event lies beyond its borders, where Logic doesn't play it" },
+  ]);
+  assert.deepEqual(against(riff(), riff(), { beyond: 2 }), [{ what: 'notes', is: 'the same', says: '6, with their lengths and velocities' }]);
 });
 
 test('a pedal is the same if it is down and up at the same places, however often that is said', () => {
@@ -163,7 +171,13 @@ test("a sound is the same if every knob says what it should, in the plug-in's ow
   const knobs = [{ name: 'Cutoff', shows: '640 Hz' }, { name: 'Wave', shows: 'Saw' }, { name: 'Drive', shows: '12 %' }, { name: 'Volume', shows: '0.0 dB' }];
   assert.deepEqual(soundFound({ knobs, missing: 0 }, meant), { what: 'sound', is: 'the same', says: '3 knobs' });
   assert.deepEqual(soundFound({ knobs, missing: 0 }, { ...meant, Wave: 'Square' }), { what: 'sound', is: 'different', says: '1 of 3 knobs: "Wave" shows "Saw", not "Square"' });
-  assert.deepEqual(soundFound({ knobs: knobs.slice(0, 2), missing: 2 }, meant), { what: 'sound', is: 'unknown', says: '2 knobs are right, but 1 of 3 knobs can\'t be read, first "Drive"' });
+  assert.deepEqual(soundFound({ knobs: knobs.slice(0, 2), missing: 2 }, meant), { what: 'sound', is: 'unknown', says: '2 knobs are right; 1 of 3 knobs can\'t be read, first "Drive"' });
+  const fewer = { what: 'sound', is: 'the same as far as this plug-in goes', says: '3 knobs; it doesn\'t have 2 that Patina names: "Tom Level", "Tom Decay"' };
+  const more = { ...meant, 'Tom Level': '0 %', 'Tom Decay': '0.2 s' };
+  assert.deepEqual(soundFound({ knobs, missing: 0 }, more), fewer);
+  assert.match(soundFound({ knobs, missing: 0 }, { ...more, Wave: 'Square' }).says, /^1 of 5 knobs: "Wave" shows "Saw", not "Square"; it doesn't have 2 /);
+  assert.equal(soundFound({ knobs, missing: 2 }, more).is, 'unknown', 'two knobs are in the list that nobody can read');
+  for (const none of [[], [{ name: 'Gain', shows: '0 dB' }]]) assert.equal(soundFound({ knobs: none, missing: 0 }, meant).is, 'unknown', 'that is no comparison');
   assert.equal(soundFound({ knobs, missing: 0 }, undefined).is, 'unknown');
   assert.equal(soundFound('Its window stayed closed.', meant).says, 'Its window stayed closed');
 });
