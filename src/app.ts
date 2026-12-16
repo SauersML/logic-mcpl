@@ -161,7 +161,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     }));
   }
   if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock, time: () => session().timeSignature,
-    drew: (line) => lines.drew(line) }));
+    drew: (line) => lines.drew(line), lookAt }));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),

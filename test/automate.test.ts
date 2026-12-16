@@ -17,7 +17,10 @@ async function studio(change: (logic: SimLogic) => void = () => {}, options: Sim
   change(logic);
   await logic.clock.pass(5000);
   const drawn = (track: number, lane: 'Volume' | 'Pan' = 'Volume') => logic.automation.line(logic.tracks[track - 1]!, lane).map(({ at, value }) => [at, value]);
-  return { ...all, drawn, line: (args: object = {}) => all.ask('logic_automate', { track: 2, name: 'Bass', what: 'volume', curve: '5-6 | -12 ~ | ~ 0 |', ...args }) };
+  const whole = (args: object = {}) => all.ask('logic_automate', { track: 2, name: 'Bass', what: 'volume', curve: '5-6 | -12 ~ | ~ 0 |', ...args });
+  /** What is said about the line, without the picture of the track. */
+  const line = async (args?: object) => (await whole(args)).split('\n\n')[0]!;
+  return { ...all, drawn, whole, line };
 }
 
 test('a climb, and the line meets the old one at both ends', async () => {
@@ -29,6 +32,16 @@ test('a climb, and the line meets the old one at both ends', async () => {
   assert.deepEqual(drawn(2, 'Pan'), [], 'only what was asked for gets points');
   assert.equal(logic.position, 2 * BAR, 'the playhead is back where the person had it');
   assert.equal(logic.automation.shown, true, 'and the person sees the line');
+  await hangUp();
+});
+
+test('the answer ends with the picture of the track', async () => {
+  const { whole, hangUp } = await studio();
+  assert.match(await whole({ curve: '13 0 ~ 17 -inf' }), /there\.\n\nTrack 2 "Bass"[^\n]*\n(?:  .*\n)*  lines: volume in bars 13-17, -∞ dB to 0\.0 dB\n/);
+  assert.match(await whole({ what: 'pan', curve: '1-2 | L30 _ R20 _ |\n5 | C |' }), /\n  lines: pan in bars 1-2, L30 to R20; pan in bar 5, C\n/);
+  const refused = await whole({ curve: '14 -6' });
+  assert.match(refused, /Nothing (?:was|has been) /);
+  assert.doesNotMatch(refused, /lines:/, 'a refusal has no picture');
   await hangUp();
 });
 
