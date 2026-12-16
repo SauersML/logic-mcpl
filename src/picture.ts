@@ -4,6 +4,7 @@
  * at once what came of its step. logic_look shows the same.
  */
 import type { Session, Track } from './logic.js';
+import { pitchName } from './notes.js';
 import { decibels, nameOf, panned, quoted } from './view.js';
 import type { Region, UiWire } from './wires.js';
 
@@ -16,7 +17,8 @@ export interface Known {
   /** The instrument in its slot, and which of its settings. */
   sound?: { instrument: string; setting?: string };
   effects?: string[];
-  notes?: { from: number; to: number; count: number; low: string; high: string }[];
+  /** `seen` says how far one could see, if not all of them may be there. */
+  notes?: { from: number; to: number; count: number; low: string; high: string; seen?: string }[];
   /** `from` and `to` are bars, `low` and `high` have their units: "-20.0 dB". */
   lines?: { what: string; from: number; to: number; low: string; high: string }[];
 }
@@ -30,8 +32,31 @@ export type LookAt = (track: { number: number; name?: string }, known?: Known) =
 export function eyesOn(ui: UiWire | undefined, session: () => Session): LookAt {
   return async ({ number, name }, known = {}) => {
     const track = session().tracks.find((one) => one.number === number && (name === undefined || one.name === name)) ?? { number, name };
-    return pictureOf(track, known, await regionsOn(ui, number));
+    const regions = await regionsOn(ui, number);
+    const notes = known.notes ?? await notesOn(ui, track, regions);
+    return typeof notes === 'string' ? pictureOf(track, known, regions, notes) : pictureOf(track, { ...known, ...(notes && { notes }) }, regions);
   };
+}
+
+/** The notes of a track, if the piano roll happens to show them. Otherwise why not, or undefined if it can't be read here. It opens nothing. */
+async function notesOn(ui: UiWire | undefined, track: Track, regions: Region[] | string): Promise<Known['notes'] | string> {
+  if (!ui?.roll || typeof regions === 'string') return undefined;
+  try {
+    const roll = await ui.roll(await ui.front());
+    if (!roll) return "the piano roll isn't open";
+    // It names the track without its number, and two can share a name.
+    if (!track.selected || roll.track !== track.name || !regions.some(({ name }) => name === roll.region)) return `the piano roll shows ${quoted(roll.region, 60)} on track ${quoted(roll.track, 60)}`;
+    if (!roll.notes.length) return 'the piano roll shows none';
+    const at = roll.notes.map((note) => Number(/^\s*(-?\d+) bars?\b/.exec(note.at)?.[1] ?? NaN));
+    if (at.some(Number.isNaN)) return "the piano roll says their place in a way we don't know";
+    const pitches = roll.notes.map(({ pitch }) => pitch);
+    return [{
+      from: Math.min(...at), to: Math.max(...at), count: at.length, low: pitchName(Math.min(...pitches)), high: pitchName(Math.max(...pitches)),
+      seen: `in ${quoted(roll.region, 60)}, as far as the piano roll shows them`,
+    }];
+  } catch (error) {
+    return (error instanceof Error ? error.message : String(error)).replace(/\.$/, '');
+  }
 }
 
 /** What can be seen of the regions, all or on one track, or why they can't be seen. */
@@ -50,7 +75,8 @@ export async function regionsOn(ui: UiWire | undefined, number?: number): Promis
 /** The most that is listed of one kind. */
 const MOST = 6;
 
-export function pictureOf(track: Track, known: Known, regions: Region[] | string): string {
+/** `noNotes` is why the notes weren't looked at, if there is more to say than that. */
+export function pictureOf(track: Track, known: Known, regions: Region[] | string, noNotes?: string): string {
   const { volumeDb, pan, mute, solo, armed } = track;
   const strip = [
     volumeDb !== undefined && `volume ${decibels(volumeDb)} dB`, pan !== undefined && `pan ${panned(pan)}`,
@@ -62,10 +88,10 @@ export function pictureOf(track: Track, known: Known, regions: Region[] | string
     ['sound', instrument || undefined],
     ['effects', listed(effects, (one) => quoted(one, 60))],
     ['regions', typeof regions === 'string' ? undefined : listed(regions, (one) => `${quoted(one.name, 60)} ${whereIs(one)}`)],
-    ['notes', listed(notes, ({ from, to, count, low, high }) => `${count} in ${bars(from, to)}${count === 0 ? '' : low === high ? `, all ${low}` : `, ${low} to ${high}`}`)],
+    ['notes', listed(notes, ({ from, to, count, low, high, seen }) => `${count} in ${bars(from, to)}${count === 0 ? '' : low === high ? `, all ${low}` : `, ${low} to ${high}`}${seen ? ` ${seen}` : ''}`)],
     ['lines', listed(lines, ({ what, from, to, low, high }) => `${what} in ${bars(from, to)}, ${low === high ? low : `${low} to ${high}`}`)],
   ];
-  const unseen = rows.filter(([, said]) => said === undefined).map(([what]) => (what === 'regions' ? `regions (${regions as string})` : what));
+  const unseen = rows.filter(([, said]) => said === undefined).map(([what]) => (what === 'regions' ? `regions (${regions as string})` : what === 'notes' && noNotes ? `notes (${noNotes})` : what));
   return [
     `Track ${track.number} ${nameOf(track)}${strip.length ? `: ${strip.join(', ')}` : ''}`,
     ...rows.flatMap(([what, said]) => (said === undefined ? [] : [`  ${what}: ${said}`])),

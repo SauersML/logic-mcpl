@@ -2,7 +2,7 @@
 import ctypes, os, struct, subprocess, sys, tempfile, threading, unittest
 
 sys.dont_write_bytecode = True
-from cardboard import CardboardMac, area, control_bar, header, helper, menu, rail, region, song, strip
+from cardboard import CardboardMac, area, control_bar, header, helper, menu, rail, region, roll, song, strip
 import dialog
 from menus import menus
 from windows import Mac, Refused, Unread, Windows
@@ -945,7 +945,23 @@ class Song(unittest.TestCase):
         first, *rest = [strip(str(n)) for n in range(30)]
         first["AXRole"] = lambda: self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField"}) or "AXLayoutItem"
         self.mixer(first, *rest)
-        self.fails(self.windows.peaks, "while the meters were read")
+        self.fails(self.windows.peaks, "while the window was read")
+
+    def test_the_notes_in_the_piano_roll(self):
+        self.window(area(("Nylon Fingered Guitar", [region("Eight notes")])), roll("Note at 1 bar 3 ticks , E1", "Note at 1 bar 2 beats 3 ticks , B1", "Note at 2 bars , F♯7", "Note at 12 bars 3 beats , B♭-1",
+                                                                                 "Note at 3 bars , C18,446,744,073,709,551,614", "Note at 3 bars , G8"))
+        self.assertEqual(self.windows.roll(HOME), {"region": "Eight notes", "track": "Nylon Fingered Guitar", "notes": [
+            {"at": "1 bar 3 ticks", "pitch": 40}, {"at": "1 bar 2 beats 3 ticks", "pitch": 47}, {"at": "2 bars", "pitch": 114}, {"at": "12 bars 3 beats", "pitch": 22}, {"at": "3 bars", "pitch": 0}, {"at": "3 bars", "pitch": 127}]})
+        self.window(area(("Keys", [])))
+        self.assertIsNone(self.windows.roll(HOME))
+
+    def test_a_piano_roll_that_speaks_differently_is_not_guessed_at(self):
+        for odd in ("Note at 1 bar", "Note at 1 bar , H1", "Note at 1 bar , A9", "Control at 1 bar , C1", None):
+            self.window(roll("Note at 1 bar , E1", odd))
+            self.fails(self.windows.roll, "place and its pitch as expected")
+        for legend in ((), ("3 regions",), ("Eight notes", "Nylon")):
+            self.window(roll("Note at 1 bar , E1", legend=legend))
+            self.fails(self.windows.roll, "which region it shows")
 
     def switches(self, **shown):
         """The control bar with these switches. In the bar that nobody sees they say nothing true."""
@@ -981,7 +997,7 @@ class Song(unittest.TestCase):
         self.fails(lambda seen: self.windows.pane(seen, "Mixer", True), "client has left")
 
     def test_nothing_is_read_from_another_song_or_behind_a_dialog(self):
-        for look in (self.windows.tempo, self.windows.regions, self.windows.peaks, self.windows.panes):
+        for look in (self.windows.tempo, self.windows.regions, self.windows.peaks, self.windows.panes, self.windows.roll):
             with self.assertRaisesRegex(Refused, "seen before"):
                 look({**HOME, "title": "Mine - Tracks"})
         self.assertNotIn("AXHelp", self.mac.asked)
