@@ -277,6 +277,8 @@ export interface StripUi {
    * a choice. Rejects if nothing was moved.
    */
   turn?(seen: Front, track: string, knob: { name: string; row: number }, to: number | string | boolean): Promise<{ knob?: PlugInKnob }>;
+  /** How this knob stands now in that same window. Opens nothing: it rejects if the window has gone, also if somebody has opened another one. */
+  still?(seen: Front, track: string, knob: { name: string; row: number }): Promise<{ knob: PlugInKnob }>;
   /** Closes that window. `drawn` as knobs() gave it. */
   shut?(seen: Front, track: string, drawn: boolean): Promise<void>;
 }

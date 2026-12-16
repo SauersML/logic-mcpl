@@ -28,8 +28,11 @@ const NEW = '/Music/Logic/Untitled.logicx';
 export class SimSongs implements DialogUi, Shelf {
   /** What is on the disk, by its path: a song, or a MIDI file. */
   readonly files = new Map<string, Times & { song?: SimSong; midi?: Uint8Array }>();
-  /** The open song has something that isn't saved. */
-  edited = false;
+  /** Called when `edited` changes. */
+  light?: () => void;
+  private changes = false;
+  /** Whether Logic writes a song again when nothing in it is new. Nobody has seen that yet, so that it does is a [guess]. */
+  rewrites = true;
   /** The folder that the save window begins with, and what its pop-up offers. */
   where = 'Bounces';
   folders = ['Bounces', 'Logic', 'Desktop'];
@@ -53,6 +56,17 @@ export class SimSongs implements DialogUi, Shelf {
 
   private get front(): Front {
     return this.inFront();
+  }
+
+  /** The open song has something that isn't saved. */
+  get edited(): boolean {
+    return this.changes;
+  }
+
+  set edited(on: boolean) {
+    if (on === this.changes) return;
+    this.changes = on;
+    this.light?.();
   }
 
   /** Puts something on the disk, made and written at this moment. */
@@ -105,6 +119,7 @@ export class SimSongs implements DialogUi, Shelf {
     if (/^Untitled/.test(this.front.title!)) return this.saveAs(); // it needs a name first [measured]
     if (this.shows) return this.to('question', this.shows);
     const file = this.files.get(this.front.project!.replace(/\/$/, ''));
+    if (!this.edited && !this.rewrites) return;
     this.edited = false;
     if (file && this.savesMs < Infinity) this.clock.after(this.savesMs, () => { file.written = this.clock.now(); });
   }

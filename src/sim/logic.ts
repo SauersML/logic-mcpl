@@ -249,6 +249,7 @@ export class SimLogic {
       this.place = 0;
       this.show();
     });
+    this.songs.light = () => this.show();
     this.regions = new SimList(this.clock, () => this.tracks, () => ({ bar: this.bar, division: (QUARTER * 4) / this.division }), () => this.audio, () => this.scores, (on) => this.inSight(on));
     this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show(), (track, knob, slot) => this.automation.number(track, knob, slot), (track, knob) => this.automation.drop(track, knob));
     this.sends = new SimSends(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (one) => this.select(one), (name) => strip({ name, kind: 'aux' }));
@@ -575,6 +576,7 @@ export class SimLogic {
     });
     lights.set(0x2a, true); // the knobs are pans
     lights.set(0x4a, true); // automation: read
+    lights.set(0x50, this.songs.edited); // on with a change [manual, seen once]; that saving puts it out is a [guess]
     lights.set(0x56, this.cycle.on);
     lights.set(0x59, this.click);
     lights.set(0x5d, running === 'stopped');

@@ -41,6 +41,8 @@ def knobs(windows, seen, slot, only=None, keep=False):
                     raise Unread("The plug-in's list of knobs went away before it was read")
                 what = read(windows.mac, table, only, lambda: calm(windows, strip.app))
                 stays = keep
+                if keep:
+                    windows.kept = windows.mac.window_number(window) or 0
                 return {**what, "drawn": bool(view)} if keep else what
             finally:
                 if view and not stays:
@@ -51,10 +53,40 @@ def shut(windows, seen, track, drawn):
     """Closes what knobs() has kept open, and before that shows the view that the person had: `drawn`."""
     with windows.mac.asking():
         pid, app = in_front(windows, seen)
-        for window in named(windows, Whose(app, track)):
+        for window in the_kept(windows, app, track):
             if drawn and (button := view_button(windows.mac, window)):
                 put_back(windows, pid, seen, button)
             close(windows, pid, window)
+        windows.kept = None
+
+
+def the_kept(windows, app, track):
+    """The window that knobs() has kept open, if it is still there and under this track's name. Not another one that somebody has opened since."""
+    if windows.kept is None:
+        return []
+    return [window for window in named(windows, Whose(app, track)) if windows.kept in (0, windows.mac.window_number(window))]
+
+
+def in_the_kept(windows, seen, track, knob):
+    """The list in that window, what this knob says there, and the parts it is made of."""
+    mac, (_, app) = windows.mac, in_front(windows, seen)
+    found = the_kept(windows, app, track)
+    table = the_list(mac, found[0]) if len(found) == 1 else None
+    if not table:
+        raise Refused("The plug-in's window isn't open any more, or doesn't show its list")
+    for _ in range(20):
+        now, parts = at_its_row(mac, table, knob)
+        if now:
+            return table, now, parts
+        windows.sleep(0.05)  # after a jump of the playhead the words may come later than the number
+    raise Refused(f"{knob['name']!r} isn't in its row any more")
+
+
+def still(windows, seen, track, knob):
+    """How this knob stands now, in the window that knobs() has kept open: {"knob": …}. Presses nothing and opens nothing."""
+    with windows.mac.asking():
+        _, now, _ = in_the_kept(windows, seen, track, knob)
+        return {"knob": {"name": knob["name"], "row": knob["row"], **now}}
 
 
 def turn(windows, seen, track, knob, to):
@@ -65,14 +97,7 @@ def turn(windows, seen, track, knob, to):
     step; the second one goes there at once, and the words follow [measured in 13.0.1 with Retro Synth]."""
     mac = windows.mac
     with mac.asking():
-        pid, app = in_front(windows, seen)
-        found = named(windows, Whose(app, track))
-        table = the_list(mac, found[0]) if len(found) == 1 else None
-        if not table:
-            raise Refused("The plug-in's window isn't open any more, or doesn't show its list")
-        now, parts = at_its_row(mac, table, knob)
-        if not now:
-            raise Refused(f"{knob['name']!r} isn't in its row any more")
+        table, now, parts = in_the_kept(windows, seen, track, knob)
         if now.get("enabled") is False:
             raise Refused(f"{knob['name']!r} is greyed out")
         if windows.leaving():

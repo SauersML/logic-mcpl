@@ -8,7 +8,7 @@ import { notNow, sameProject } from './tools/add-track.js';
 import { outOfSight } from './tracklist.js';
 import type { List } from './tracklist.js';
 import { quoted } from './view.js';
-import type { Clock, Front, Pane, UiWire } from './wires.js';
+import type { Clock, Front, Pane, UiWire, View } from './wires.js';
 
 /** How giveBack() ends if nobody needs to know about it. */
 export const AS_BEFORE = 'and the window is as it was before.';
@@ -104,6 +104,33 @@ export async function makeRoom({ ui, clock }: { ui: UiWire; clock: Clock }, fron
   return true;
 }
 
+type Seen = Partial<Record<Pane | View, boolean>>;
+
+/** What is different in Logic's window because of our tools, and stays so. For "as it was" of logic_show. */
+export class Changed {
+  /** How each part was before. */
+  private readonly before = new Map<Pane | View, boolean>();
+  private home: Front | undefined;
+
+  /** What to put back in this song. Another one has a window of its own. */
+  in(front: Front): Map<Pane | View, boolean> {
+    if (this.home && !sameProject(front, this.home)) this.before.clear();
+    this.home = front;
+    return this.before;
+  }
+
+  /** A call has left these parts like this. What couldn't be read before or after counts as unchanged. */
+  saw(front: Front, parts: (Pane | View)[], before: Seen, after: Seen): void {
+    const changed = this.in(front);
+    for (const one of parts) {
+      const [was, now] = [before[one], after[one]];
+      if (was === undefined || now === undefined || was === now) continue;
+      if (changed.get(one) === now) changed.delete(one);
+      else if (!changed.has(one)) changed.set(one, was);
+    }
+  }
+}
+
 /** Automation out of the way of the regions. */
 export interface Aside {
   /** Hides it if Logic shows it now. A tool calls this before it looks at the regions. Rejects if it can't be seen that it went. */
@@ -128,7 +155,7 @@ export function automationAside({ ui, clock }: { ui: UiWire; clock: Clock }, bus
     return await until(clock, MOVES_MS, undefined, async () => ((await shows(await ui.front())) === shown ? true : undefined)) ?? false;
   };
   const showAgain = async (home: Front): Promise<string> => {
-    const left = (why: string) => `Automation was hidden for this, and still is: ${why.replace(/\.$/, '')}. logic_show can show it again.`;
+    const left = (why: string) => `Automation was hidden for this, and may still be: ${why.replace(/\.$/, '')}. logic_show can show it again.`;
     try {
       const now = await ui.front();
       const why = busy() ?? notNow(now) ?? (sameProject(now, home) ? undefined : 'another project is in front now');
@@ -152,7 +179,7 @@ export function automationAside({ ui, clock }: { ui: UiWire; clock: Clock }, bus
       const [done] = await Promise.allSettled([work()]);
       const problem = hidden ? await showAgain(hidden) : '';
       if (done.status === 'fulfilled') return [done.value, problem].filter(Boolean).join('\n\n');
-      if (problem) throw new Error(`${(done.reason as Error).message} ${problem}`);
+      if (problem && done.reason instanceof Error) done.reason.message += ` ${problem}`; // still the same error: its class says whether anything was done
       throw done.reason;
     },
   };

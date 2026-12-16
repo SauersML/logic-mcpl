@@ -179,10 +179,7 @@ export class SimSlots implements StripUi {
   }
 
   async turn(seen: Front, track: string, { name, row }: { name: string; row: number }, to: number | string | boolean): Promise<{ knob?: PlugInKnob }> {
-    this.check(seen);
-    if (this.window?.track !== track) throw new Error("The plug-in's window isn't open any more. Nothing was turned.");
-    const { holds, effect } = this.window, now = this.selected(), knob = this.knobsOf[holds]!.knobs[row];
-    if (knob?.name !== name) throw new Error(`'${name}' isn't in its row any more. Nothing was turned.`);
+    const { holds, effect, knob } = this.inTheWindow(seen, track, { name, row }, ' Nothing was turned.'), now = this.selected();
     if (knob.enabled === false) throw new Error(`'${name}' is greyed out. Nothing was turned.`);
     this.moves.push(to);
     if (this.stubborn === 'turn') return {};
@@ -194,6 +191,19 @@ export class SimSlots implements StripUi {
       if (typeof to !== 'boolean' && knob.shows !== undefined) knob.shows = typeof to === 'number' ? this.words(holds, name, to) : to;
     }
     return { knob: this.rowsOf(now, holds, effect)[row]! };
+  }
+
+  async still(seen: Front, track: string, at: { name: string; row: number }): Promise<{ knob: PlugInKnob }> {
+    const { holds, effect } = this.inTheWindow(seen, track, at, '');
+    return { knob: this.rowsOf(this.selected(), holds, effect)[at.row]! };
+  }
+
+  private inTheWindow(seen: Front, track: string, { name, row }: { name: string; row: number }, nothing: string) {
+    this.check(seen);
+    if (this.window?.track !== track) throw new Error(`The plug-in's window isn't open any more.${nothing}`);
+    const knob = this.knobsOf[this.window.holds]!.knobs[row];
+    if (knob?.name !== name) throw new Error(`'${name}' isn't in its row any more.${nothing}`);
+    return { ...this.window, knob };
   }
 
   private words(plugin: string, name: string, value: number): string {
