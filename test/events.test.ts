@@ -149,6 +149,35 @@ test('in a cycle the bars don\'t tell how much was played', () => {
   assert.deepEqual(told(), ['Playback stopped: from bar 9, about 3 min 20 s, with cycle on.']);
 });
 
+test('a take ends with its project, and is told before it', () => {
+  for (const stopsFirst of [false, true]) {
+    const { state, track, transport, pass, told } = studio();
+    transport('recording');
+    pass(5);
+    track(1, { mute: true });
+    told();
+    if (stopsFirst) transport('stopped', '12 1 1 1');
+    pass(0.1);
+    state.forget();
+    state.heard('window', { song: { project: 'Day Tram' } });
+    pass(60);
+    assert.deepEqual(told(), [
+      'Track 1 "Kick": muted\nSome of this can be automation, not a person.',
+      stopsFirst ? 'Recording stopped: from bar 9 to bar 12.' : 'Recording stopped: from bar 9, about 5 s.',
+      'Project "Day Tram" is open now.',
+    ]);
+  }
+
+  const { state, transport, pass, told } = studio();
+  transport('recording');
+  pass(1);
+  told();
+  transport('stopped', '10 1 1 1', true); // we stopped it ourselves
+  state.forget();
+  pass(1);
+  assert.deepEqual(told(), []);
+});
+
 test('a take that was running before we listened has an end too', () => {
   const { state, transport, pass, told } = studio();
   state.forget();
