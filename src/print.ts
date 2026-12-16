@@ -382,11 +382,13 @@ const SENT: Array<{ shape: Shape; is: (bytes: number[]) => boolean; cent: number
   { shape: 'pedal', is: ([kind, number]) => kind === 0xb0 && number === 64, cent: 1 },
   { shape: 'bend', is: ([kind]) => kind === 0xe0, cent: 41 }, // of a semitone
 ];
-/** For a curve that somebody played: how far off its glides may be, in steps of the wheel or cents, until there are few enough points to read. */
+/** For a curve that somebody played: how far off its glides may be, in steps of the wheel or cents, and how many points of it one can read in a bar. */
 const LOOSE = [1, 2, 4, 8];
-const ENOUGH = 4;
+const ENOUGH = 12;
 /** And how far off it may be on average before it would be another curve. */
-const OFF = 4;
+const OFF = { bend: 2, other: 6 }; // cents, and steps of the 127
+/** Of all that are not farther off than this, the one with the fewest points is the best. */
+const CLOSE = 3;
 
 /**
  * The curves behind a part's messages, for `messages` in ticks from its first
@@ -406,20 +408,27 @@ export function curvesOf(messages: Message[], part: Pick<Part, 'from' | 'bars' |
     const mine = messages.filter(({ bytes }) => is(bytes));
     if (!mine.length) continue;
     const steps = stepsOf(shape, mine);
+    /** How far the text for these points is from what we have heard, on average, in steps of the wheel or cents. */
+    const off = (points: Point[]) => apart(shape, steps, written(shape, points, part), part) / cent;
     const ours = trace(shape, steps, 0, FINE, part);
-    if (ours.exact) {
+    if (ours.exact && off(ours.points) === 0) {
       curves.push({ shape, points: ours.points });
       if (half(mine)) about.push(shape);
       continue;
     }
     // Somebody played or drew it. Then its rough shape on coarse cells says more than each of its points.
-    const ways = LOOSE.map((loose) => trace(shape, steps, loose * cent, shape === 'pedal' ? 8 : 4, part).points);
-    const points = ways.find((way) => way.length <= ENOUGH * part.bars) ?? ways.at(-1)!;
-    const off = apart(shape, steps, points, part) / cent;
-    if (shape === 'pedal' || off <= OFF) {
-      curves.push({ shape, points });
+    const ways = (shape === 'pedal' ? [8] : [4, 8]).flatMap((cells) => LOOSE.map((loose) => {
+      const round = trace(shape, steps, loose * cent, cells, part).points.map((p) => ({ ...p, value: Number(p.value.toFixed(2)) }));
+      const drawn = round.map((p, i) => (p.glides && round[i + 1]?.value === p.value ? { ...p, glides: false } : p));
+      const points = standing(drawn, meter(part.time).bar / meter(part.time).beats / cells);
+      return { points, off: off(points) };
+    })).filter(({ points }) => shape === 'pedal' || points.length <= ENOUGH * part.bars);
+    const close = ways.filter(({ off }) => off <= CLOSE).sort((a, b) => a.points.length - b.points.length);
+    const best = close[0] ?? ways.sort((a, b) => a.off - b.off)[0];
+    if (best && (shape === 'pedal' || best.off <= OFF[shape === 'bend' ? 'bend' : 'other'])) {
+      curves.push({ shape, points: best.points });
       // A live take is a few ticks off, and that is not worth a word.
-      if (off > 1 || half(mine)) about.push(shape);
+      if (best.off > 1 || half(mine)) about.push(shape);
       continue;
     }
     const values = steps.map(({ raw }) => valueOf(shape, raw));
@@ -457,10 +466,27 @@ function stepsOf(shape: Shape, messages: Message[]): Step[] {
   return steps;
 }
 
-/** How far these points are from the steps they stand for, on average. */
+/** What comes of these points once they are written down and read again. */
+function written(shape: Shape, points: Point[], part: Pick<Part, 'from' | 'bars' | 'time'>): Point[] {
+  const note = { start: 0, length: meter(part.time).bar, pitch: 60, velocity: 90 };
+  const { curves } = parsePart(printPart({ ...part, notes: [note], curves: [{ shape, points }] }));
+  return curves?.[0]?.points ?? [{ at: 0, value: RANGES[shape].rest, glides: false }];
+}
+
+/** The same with a cell for each number to stand on before it glides on, as text needs it. */
+function standing(points: Point[], cell: number): Point[] {
+  return points.flatMap((p, i) => {
+    const [before, after] = [points[i - 1], points[i + 1]];
+    if (!p.glides || !after || (before && !before.glides && before.value === p.value)) return [p];
+    const still = { ...p, glides: false };
+    return after.at - p.at > cell ? [still, { ...p, at: p.at + cell }] : [still];
+  });
+}
+
+/** How far these points are from the steps they stand for, on average, for as long as anything moves. */
 function apart(shape: Shape, steps: Step[], points: Point[], { bars, time }: Pick<Part, 'bars' | 'time'>): number {
   const drawn = stepsOf(shape, messagesOf({ from: 1, bars, time, notes: [], curves: [{ shape, points }] }));
-  const over = bars * meter(time).bar;
+  const over = Math.min(bars * meter(time).bar, Math.max(steps.at(-1)!.at, drawn.at(-1)!.at) + STEP);
   let [i, k, sum, count] = [0, 0, 0, 0];
   for (let at = steps[0]!.at; at < over; at += STEP) {
     while (steps[i + 1] && steps[i + 1]!.at <= at) i++;
@@ -511,7 +537,9 @@ function trace(shape: Shape, steps: Step[], tolerance: number, cells: number, { 
         while (steps[k] && steps[k]!.at <= end) there = steps[k++]!.raw;
         const goal = valueOf(shape, there);
         const slope = (rawOf(shape, goal) - start) / (end - from);
-        const found = { at: end, value: goal, steps: k - next, level: level(end) };
+        // Text needs a cell between one glide and the next.
+        const tight = (steps[k] && end + fine >= steps[k]!.at ? 50 : 0) + (end === over ? 5 : 0); // and no number can stand after the last cell
+        const found = { at: end, value: goal, steps: k - next, level: level(end) + tight };
         if (slope >= low && slope < high && slope !== 0 && (!best || found.steps > best.steps || (found.steps === best.steps && found.level < best.level))) best = found;
       }
       while (steps[i] && steps[i]!.at <= tick) raw = steps[i++]!.raw;
@@ -532,7 +560,9 @@ function trace(shape: Shape, steps: Step[], tolerance: number, cells: number, { 
     }).sort((a, b) => b.rank - a.rank)[0];
     const froms: number[] = [];
     for (let from = Math.max(last.at + fine, nice(at - gap - STEP)); from < at; from += fine) froms.push(from);
-    const glide = shape === 'pedal' ? undefined : best(froms) ?? best([last.at]);
+    // Of a slow glide with only one step, one sees no more than its middle.
+    const anywhere = () => (tolerance > 0 || nice(at) === at ? undefined : best(Array.from({ length: Math.ceil((at - last.at) / fine) - 1 }, (_, k) => last.at + (k + 1) * fine)));
+    const glide = shape === 'pedal' ? undefined : best(froms) ?? best([last.at]) ?? anywhere();
     if (glide) {
       const { from, to } = glide;
       if (from === last.at) {

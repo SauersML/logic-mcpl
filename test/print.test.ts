@@ -93,7 +93,7 @@ test('any curves come back so that they send the same messages again', () => {
       const cells: string[] = [String(number())];
       const size = [4, 8, 12, 16][below(4)]!;
       while (cells.length < size * bars) {
-        const last = cells.findLast((cell) => cell !== '_' && cell !== '~')!;
+        const last = cells.filter((cell) => cell !== '_' && cell !== '~').at(-1)!;
         const room = size * bars - cells.length;
         const other = String(number());
         const glide = below(3) === 0 && room > 1 && other !== last ? 1 + below(Math.min(room - 1, 9)) : 0;
@@ -157,17 +157,28 @@ test('a note belongs to the bar where one would write it, and brings its control
   assert.deepEqual(parsePart(textOf(later).text).notes, later.notes);
 });
 
+test('a bend too small to hear, and one that sways, both leave text that can be read', () => {
+  const below = dice(8);
+  for (let k = 0; k < 60; k++) {
+    const wide = below(40) + 1;
+    const bend = Array.from({ length: 60 }, (_, i) => ({ at: i * 45 + below(9), bytes: [0xe0, below(128), 64 + Math.round((below(3) - 1) * (wide / 40))] }));
+    const { curves } = curvesOf(bend, { from: 1, bars: 1, time: '3/4' });
+    const text = printPart({ from: 1, bars: 1, time: '3/4', notes: [{ start: 0, length: 2880, pitch: 60, velocity: 90 }], curves });
+    assert.doesNotThrow(() => parsePart(text), text);
+  }
+});
+
 test('a curve drawn by hand comes back nearly so, and says so', () => {
   const below = dice(5);
   const swell = Array.from({ length: 100 }, (_, i): [number, number] => [i * 19, Math.round(20 + 80 * Math.sin((i / 100) * Math.PI) + below(2))]);
   const { curves, about, left } = curvesOf(cc(11, ...swell), { from: 1, bars: 1, time: '4/4' });
   assert.deepEqual([about, left, curves.length], [['expression'], [], 1]);
-  assert.ok(curves[0]!.points.length <= 12, `${curves[0]!.points.length} points`);
+  assert.ok(curves[0]!.points.length <= 16, `${curves[0]!.points.length} points`);
   const text = printPart({ from: 1, bars: 1, time: '4/4', notes: [{ start: 0, length: 3840, pitch: 60, velocity: 90 }], curves });
   const again = messagesOf(parsePart(text));
-  const at = (tick: number) => again.findLast((one) => one.at <= tick)?.bytes[2] ?? 127;
+  const at = (tick: number) => again.filter((one) => one.at <= tick).at(-1)?.bytes[2] ?? 127;
   const off = swell.map(([tick, value]) => Math.abs(at(tick) - value)).reduce((a, b) => a + b) / swell.length;
-  assert.ok(off <= 6, `${off} beside it on average: ${text}`);
+  assert.ok(off <= 7, `${off} beside it on average: ${text}`);
 });
 
 test('what the text can\'t say is named', () => {

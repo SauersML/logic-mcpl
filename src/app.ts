@@ -16,6 +16,7 @@ import { NewsStand } from './news.js';
 import { Panels } from './panel.js';
 import { eyesOn } from './picture.js';
 import { Server } from './server.js';
+import { OurSongs } from './songs.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
 import { addTrackTool } from './tools/add-track.js';
@@ -29,6 +30,7 @@ import { newSongTool } from './tools/new-song.js';
 import type { Shelf } from './tools/new-song.js';
 import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { pluginTool } from './tools/plugin.js';
+import { saveTool } from './tools/save.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { transportTool } from './tools/transport.js';
@@ -130,8 +132,9 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   }
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
-    server.add(newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
-      folder: songs.folder ?? join(homedir(), 'Music/Logic'), shelf: songs.shelf, saw,
+    const ours = new OurSongs();
+    server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf }, session, ours), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
+      folder: songs.folder ?? join(homedir(), 'Music/Logic'), shelf: songs.shelf, ours, saw,
       told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }),
     }));
   }

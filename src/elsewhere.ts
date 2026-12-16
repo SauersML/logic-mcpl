@@ -81,5 +81,6 @@ export const TOOLS: Record<string, string[]> = {
   logic_plugin: ['turn knob', 'plug-in settings', 'plugin parameters', 'filter cutoff', 'compressor threshold', 'which plug-ins', 'which effects'],
   logic_play_through: ['play song through', 'play whole song', 'how loud is each track', 'how loud is bar', 'hear bars', 'peak of each track', 'track levels', 'what clips', 'is anything clipping', 'which track is silent', 'does every track sound'],
   logic_new_song: ['new song', 'make song', 'make new song', 'start new song', 'new project', 'make new project', 'empty song', 'empty project', 'new song at another tempo'],
+  logic_save: ['save', 'save song', 'save project', 'save my work', 'keep changes'],
   logic_bounce: ['bounce', 'bounce song', 'bounce project', 'export song', 'mix down', 'mixdown', 'song as wav', 'song as audio file', 'loudness', 'how loud is song', 'how loud is mix', 'measure mix', 'peak of mix', 'listen to mix'],
 };
