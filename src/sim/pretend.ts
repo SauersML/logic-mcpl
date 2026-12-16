@@ -2,7 +2,8 @@
  * The simulated Logic for somebody who wants to try the tools: an empty song,
  * time that goes about ten times as fast, and bounces that are real little files. A
  * file holds each note as a plain tone, so its length and levels follow from
- * the song. How the song would sound in Logic, it can't tell. A tempo that
+ * the song, also where a volume or a pan moves. How the song would sound in
+ * Logic, it can't tell. A tempo that
  * changes is heard only there: what is played goes on at the first one.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -13,11 +14,13 @@ import { meter } from '../notes.js';
 import type { Shelf } from '../tools/new-song.js';
 import type { Wires } from '../wires.js';
 import { SimLogic } from './logic.js';
-import type { SimNote, Strip } from './logic.js';
+import type { SimNote } from './logic.js';
 
 /** So many ms pass there at once, and then so many here. Not by the real clock: on a busy Mac time there would run ahead of the disk. */
 const [THERE_MS, HERE_MS] = [200, 20];
 const RATE = 44_100;
+/** So many ticks from one look at a track's fader to the next: 5 ms at 120 bpm. */
+const LOOK = 10;
 /** An eighth. */
 const HANGS = 480;
 /** How loud one note at full velocity is. Eight of them fit. */
@@ -105,14 +108,26 @@ function timesOf({ songs, front, tempo }: SimLogic): { bar: number; placeOf(tick
 
 /** A WAVE file, 24 bit stereo, from the beginning of one bar to the beginning of another. */
 export function tones(logic: SimLogic, from: number, to: number): Buffer {
-  const { tracks, stereoOut } = logic;
+  const { tracks, stereoOut, automation } = logic;
   const { bar, placeOf } = timesOf(logic);
   const start = placeOf((from - 1) * bar);
   const mix = [0, 1].map(() => new Float32Array(Math.max(1, Math.round(placeOf((to - 1) * bar) - start))));
   const soloed = tracks.some(({ solo }) => solo);
   for (const track of tracks) {
     if (track.mute || (soloed && !track.solo)) continue;
-    const sides = levels(track).map((side) => side * 10 ** (stereoOut.volumeDb / 20));
+    // How loud the track is at each sample, left and right.
+    const sides = mix.map((side) => new Float32Array(side.length));
+    const master = 10 ** (stereoOut.volumeDb / 20);
+    let [place, was] = [0, levels(automation.at(track, (from - 1) * bar))];
+    for (let tick = (from - 1) * bar + LOOK; place < mix[0]!.length; tick += LOOK) {
+      const [next, now] = [placeOf(tick) - start, levels(automation.at(track, tick))];
+      const begun = place;
+      for (; place < next && place < mix[0]!.length; place++) {
+        const way = (place - begun) / (next - begun);
+        sides.forEach((side, i) => { side[place] = master * (was[i]! + (now[i]! - was[i]!) * way); });
+      }
+      was = now;
+    }
     for (const note of track.notes) {
       const begins = placeOf(note.at);
       tone(mix, sides, note, begins - start, placeOf(note.at + note.length) - begins);
@@ -137,12 +152,12 @@ export function tones(logic: SimLogic, from: number, to: number): Buffer {
 }
 
 /** Left and right. The far side gets quieter, as with Logic's balance [guess]. */
-function levels({ volumeDb, pan }: Strip): number[] {
+function levels({ volumeDb, pan }: { volumeDb: number; pan: number }): number[] {
   const level = 10 ** (volumeDb / 20);
   return [level * Math.min(1, 1 - pan / 64), level * Math.min(1, 1 + pan / 64)];
 }
 
-function tone(mix: Float32Array[], sides: number[], { pitch, velocity }: SimNote, at: number, length: number): void {
+function tone(mix: Float32Array[], sides: Float32Array[], { pitch, velocity }: SimNote, at: number, length: number): void {
   const turn = (2 * Math.PI * 440 * 2 ** ((pitch - 69) / 12)) / RATE;
   const fade = RATE / 100; // 10 ms at both ends, or it clicks
   for (let i = Math.max(0, Math.ceil(-at)); i < length; i++) {
@@ -151,6 +166,6 @@ function tone(mix: Float32Array[], sides: number[], { pitch, velocity }: SimNote
     if (place < 0) continue;
     const shape = Math.min(1, i / fade, (length - i) / fade) * Math.exp(-i / RATE);
     const x = TONE * (velocity / 127) * shape * Math.sin(turn * i);
-    for (const side of [0, 1]) mix[side]![place]! += x * sides[side]!;
+    for (const side of [0, 1]) mix[side]![place]! += x * sides[side]![place]!;
   }
 }
