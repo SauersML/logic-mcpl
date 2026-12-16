@@ -11,6 +11,7 @@
  * catch us contradicting what we already know.
  */
 
+import { basename } from 'node:path';
 import { GIVEN } from '../instruments.js';
 import type { Track } from '../logic.js';
 import type { Control, DialogUi, Front, MenuBar, MenuItem, Pane, Peak, Wires } from '../wires.js';
@@ -268,6 +269,11 @@ export class SimLogic {
           return 'pressed';
         },
         strip: this.slots,
+        offer: async (sound, { name }, song) => {
+          const place = ['logic-mcpl', song, basename(sound, '.aupreset')];
+          this.slots.offer(name, place.join(' > '));
+          return place;
+        },
         open: async (path, seen) => {
           this.mustBeInFront(seen);
           this.clock.after(200, () => this.songs.take(path));

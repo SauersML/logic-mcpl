@@ -2,7 +2,6 @@
  * Plays the parts that no tool of ours can play in the real Logic yet, so that
  * logic_open_patina_song can be tried with --pretend. All of it is a [guess].
  */
-import { basename } from 'node:path';
 import { readMidi } from '../midiread.js';
 import type { Front, Marks, Understudy } from '../wires.js';
 import type { SimLogic, Strip } from './logic.js';
@@ -27,11 +26,6 @@ export function understudyIn(logic: SimLogic, midi: (path: string) => Promise<Ui
     look: async (seen) => {
       const track = await chosen(seen);
       return { notes: track.notes.map(({ at, pitch }) => ({ at, pitch })), lines: lines.get(track) ?? [] };
-    },
-    offer: async (sound, { name }, song) => {
-      const place = ['logic-mcpl', song, basename(sound, '.aupreset')];
-      logic.slots.offer(name, place.join(' > '));
-      return place;
     },
     notes: async (seen, file, part) => {
       const track = await chosen(seen);

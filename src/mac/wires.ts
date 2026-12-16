@@ -157,6 +157,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       // It worked by hand with eight stems. Until logic_import_audio itself has been tried in the real Logic, it is only offered with --pretend.
       ...(untried.has('import') && { file: (seen: Control[], path: string) => ask<'pressed' | 'unknown'>({ do: 'pick', seen, path }, 'unknown') }),
     },
+    // presets.py, for logic_open_patina_song.
+    ...(untried.has('patina') && { offer: (sound: string, plugIn: { name: string }, song: string) => ask<string[]>({ do: 'keep', sound, plug_in: plugIn.name, inside: ['logic-mcpl', song] }) }),
     // logic_do.
     ...(untried.has('do') && { more: { menus: (seen: Front, only?: string[]) => ask<MenuBar>({ do: 'menus', seen, only }) } }),
   };

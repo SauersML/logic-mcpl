@@ -120,6 +120,12 @@ export interface UiWire {
    */
   open?(path: string, seen: Front): Promise<'pressed' | 'unknown'>;
   more?: MoreUi;
+  /**
+   * Puts a sound where the plug-in's own menu offers it, and says where in that
+   * menu it is. Nothing happens in the song, and Logic isn't asked. Rejects,
+   * saying why, if nothing was put there. A second time is no harm.
+   */
+  offer?(sound: string, plugIn: { name: string }, song: string): Promise<string[]>;
   /** Missing in the real Logic. */
   understudy?: Understudy;
   /** Missing where the slots of a channel strip can't be reached yet. */
@@ -231,8 +237,6 @@ export interface Marks {
  */
 export interface Understudy {
   look(seen: Front): Promise<Marks>;
-  /** Puts a sound where the plug-in's own menu offers it, and says where in that menu it is. Nothing happens in the song. */
-  offer(sound: string, plugIn: { makerName: string; name: string }, song: string): Promise<string[]>;
   /** Puts the part of this name out of a MIDI file onto it, as one region with that name, where it is in the file. */
   notes(seen: Front, file: string, part: string): Promise<'pressed' | 'unknown'>;
   /** Draws a line for a knob of its plug-in, straight from point to point. Rejects if there is one. */
