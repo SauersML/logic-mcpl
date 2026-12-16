@@ -72,8 +72,10 @@ export interface MoreUi {
    * tracks(), and like there, `all` is false if something came between. Left
    * out are menus within windows, the Apple menu, what other programs offer,
    * and the names of songs: those under Open Recent and in the Window menu.
+   * `empty` has the paths of submenus that show nothing while they are closed:
+   * what is in them, nobody knows from here.
    */
-  menus(seen: Front): Promise<{ items: MenuItem[]; all: boolean }>;
+  menus(seen: Front): Promise<MenuBar>;
   /**
    * Chooses a sound in the Library for the selected track: opens the Library
    * if it is closed, then its folders one by one, then the sound. `onto` is
@@ -85,6 +87,8 @@ export interface MoreUi {
    */
   chooseSound?(seen: Front, sound: { name: string; place: string[] }, onto: { number: number; name: string }): Promise<'chosen' | 'unknown'>;
 }
+
+export interface MenuBar { items: MenuItem[]; empty: string[][]; all: boolean }
 
 export interface MenuItem {
   /** As menu() takes it. */

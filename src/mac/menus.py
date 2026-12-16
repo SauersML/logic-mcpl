@@ -8,8 +8,8 @@ KEYS, WITHOUT_COMMAND = ((4, "⌃"), (2, "⌥"), (1, "⇧")), 8
 
 
 def menus(windows, seen):
-    """Every item that can be chosen by its path, and whether it can be now. It stops when someone types, when a window or a
-    menu opens or when the client leaves: then `all` is false."""
+    """Every item that can be chosen by its path, and whether it can be now. `empty` are the submenus that show nothing while
+    they are closed. It stops when someone types, when a window or a menu opens or when the client leaves: then `all` is false."""
     get = windows.mac.get
 
     def inside(item):
@@ -22,25 +22,29 @@ def menus(windows, seen):
         bar = get(get(app, "AXMenuBar"), "AXChildren") or []
         if "File" not in [get(item, "AXTitle") for item in bar]:
             raise Unread("the menu bar has no File menu, or Logic isn't in English")
-        # The Window menu lists the open windows, with the names of their songs.
-        hidden = {*PRIVATE, *(get(window, "AXTitle") for window in get(app, "AXWindows") or [])}
-        found, waiting = [], [([], True, bar)]
+        # The Window menu lists the open windows, with the names of their songs. In other menus the same words are commands.
+        open_windows = {get(window, "AXTitle") for window in get(app, "AXWindows") or []}
+        found, empty, waiting = [], [], [([], True, bar)]
         while waiting:
             if windows.keyboard(app).get("typing") is not False or windows.mac.window_numbers(pid) != windows.steady or windows.leaving():
                 break
             above, open_, items = waiting.pop()
-            deeper = []
+            deeper, hidden = [], {*PRIVATE, *(open_windows if above[:1] == ["Window"] else ())}
             for item in items:
                 title = get(item, "AXTitle")
                 if not title or title in hidden:  # a line between two groups has no title
                     continue
                 path, enabled = [*above, title], get(item, "AXEnabled")
                 if get(item, "AXChildren"):
-                    deeper.append((path, open_ and enabled is not False, inside(item)))
+                    below = inside(item)
+                    if below:
+                        deeper.append((path, open_ and enabled is not False, below))
+                    else:
+                        empty.append(path)
                 else:
                     found.append({"path": path, "on": open_ and enabled is True, **extras(get, item)})
             waiting += reversed(deeper)
-        return {"items": found, "all": not waiting}
+        return {"items": found, "empty": empty, "all": not waiting}
 
 
 def extras(get, item):

@@ -322,7 +322,7 @@ class MenuBar(unittest.TestCase):
     def test_paths_grey_ones_marks_and_shortcuts(self):
         read = self.read(menu("File", item("Save", False, AXMenuItemCmdChar="S", AXMenuItemCmdModifiers=0.0), item(""), menu("Bounce", item("Regions in Place…", AXMenuItemCmdChar="B", AXMenuItemCmdModifiers=4.0))),
                          menu("View", item("Mixer", AXMenuItemMarkChar="✓", AXMenuItemCmdChar="X", AXMenuItemCmdModifiers=8.0), item("Zoom", AXMenuItemCmdChar="Z", AXMenuItemCmdModifiers=7.0)))
-        self.assertEqual(read, {"all": True, "items": [
+        self.assertEqual(read, {"all": True, "empty": [], "items": [
             {"path": ["File", "Save"], "on": False, "keys": "⌘S"}, {"path": ["File", "Bounce", "Regions in Place…"], "on": True, "keys": "⌃⌘B"},
             {"path": ["View", "Mixer"], "on": True, "mark": "✓", "keys": "X"}, {"path": ["View", "Zoom"], "on": True, "keys": "⌃⌥⇧⌘Z"}]})
 
@@ -336,6 +336,15 @@ class MenuBar(unittest.TestCase):
                            menu("File", item("New"), menu("Open Recent", item("Secret Wedding Song.logicx"))), menu("Window", item("Bring All to Front"), item("Untitled - Tracks"), item("Lullaby for Two - Tracks")))
         self.assertEqual(found, ["Logic Pro > About Logic Pro", "File > New", "Window > Bring All to Front"])
 
+    def test_a_window_called_like_a_command_hides_it_nowhere_else(self):
+        self.mac.logic["AXWindows"] += [song("Mixer"), song("Snare")]
+        self.assertEqual(self.paths(menu("File"), menu("View", item("Mixer"), menu("Show", item("Snare"))), menu("Window", item("Open Mixer"), item("Mixer"), menu("Screensets", item("Snare")))),
+                         ["View > Mixer", "View > Show > Snare", "Window > Open Mixer"])
+
+    def test_a_submenu_that_shows_nothing_while_closed_is_named(self):
+        read = self.read(menu("File", item("New"), menu("Open Recent"), menu("Import")), menu("Window", menu("Screensets")))
+        self.assertEqual(read, {"all": True, "empty": [["File", "Import"], ["Window", "Screensets"]], "items": [{"path": ["File", "New"], "on": True}]})
+
     def test_it_stops_when_someone_types_a_menu_opens_or_the_client_leaves(self):
         def types(): self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField"}
         def opens(): self.mac.numbers = [1, 2]
@@ -343,7 +352,7 @@ class MenuBar(unittest.TestCase):
         for what in (types, opens, leaves):
             self.setUp()
             first = {"AXTitle": "New", "AXEnabled": lambda: what() or True}
-            self.assertEqual(self.read(menu("File", first), menu("Edit", item("Undo"))), {"all": False, "items": [{"path": ["File", "New"], "on": True}]}, what)
+            self.assertEqual(self.read(menu("File", first), menu("Edit", item("Undo"))), {"all": False, "empty": [], "items": [{"path": ["File", "New"], "on": True}]}, what)
 
     def test_nothing_is_pressed_and_nothing_read_without_need(self):
         self.read(menu("File", item("New")))
