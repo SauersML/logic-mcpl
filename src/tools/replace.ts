@@ -83,7 +83,7 @@ export async function replaceBars({ part: text, bars: asked, number, name, their
     const mine = wrote !== undefined && !unlike(wrote, listed, time);
     if (!mine && !theirs) {
       throw new Error(`${wrote ? `Somebody has changed ${quoted(old.name, 60)} since you wrote it` : `This server can't tell that ${quoted(old.name, 60)} is only yours: it hasn't written it since it started, or there are other notes in it, too`}. `
-        + 'If the person wants it changed, call again with theirs: true');
+        + `It can't be seen from here ${unseen(listed.untold)}. The new region has none of that: every note in it sounds, as it is written. If the person wants it changed, call again with theirs: true`);
     }
     const lanes = fresh.messages.map(laneOf);
     const kept = listed.track.messages.filter((one) => one.at >= start && one.at < end && !isPlaceholder(one) && !isSetting(one) && !lanes.includes(laneOf(one)));
@@ -132,7 +132,7 @@ export async function replaceBars({ part: text, bars: asked, number, name, their
     `Read back from Logic, all of it is right to the tick. The region is called ${is} now, and the old one is gone. Nothing was played.`,
     ringing ? `${capital(notes(ringing))} from before bar ${from} ${ringing === 1 ? 'rings' : 'ring'} on into it.` : '',
     kept.length ? `As before in ${/^bars/.test(where) ? 'these bars' : 'this bar'}, because the part has no line for ${kept.length === 1 ? 'it' : 'them'}: ${listOf(kept)}.` : '',
-    "If the old region had something set in Logic's Inspector, such as Transpose, Loop, Quantize or Mute, the new one doesn't have it: that can't be seen from here.",
+    `Of the old region it couldn't be seen ${unseen(listed.untold)}. The new one has none of that: every note in it sounds, as it is written.`,
     `To go back, undo in Logic until ${is} is gone.`,
     rub,
   ].filter(Boolean).join(' ') + `\n\n${await placing.lookAt({ number, name: track.name })}`;
@@ -148,5 +148,7 @@ export function nextName(name: string, regions: Region[], track?: string): strin
   }
 }
 
+/** Also of a region of ours: somebody may have muted a note in it since, and then it still looks as we wrote it. */
+const unseen = (untold: string[] = []) => listOf([...untold, 'whether the region itself is muted, transposed, looped or quantized']);
 const notes = (count: number) => (count === 1 ? '1 note' : `${count} notes`);
 const capital = (words: string) => words[0]!.toUpperCase() + words.slice(1);

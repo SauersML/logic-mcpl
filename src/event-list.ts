@@ -37,6 +37,8 @@ export interface Listed {
   hidden: string[];
   /** How many events lie beyond the borders of their region, where they are silent. */
   beyond?: number;
+  /** What nobody can see in the list, as pieces of a sentence: "whether notes in it are muted". */
+  untold?: string[];
   /** Whatever else nobody should overlook, in sentences. */
   says: string[];
 }

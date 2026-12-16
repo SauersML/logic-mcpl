@@ -1011,7 +1011,7 @@ export class SimLogic {
   private lay(score: Score): void {
     const { on, held, bar } = score;
     const later = <T extends { at: number }>(list: T[] = []) => list.map((one) => ({ ...one, at: one.at + Math.round((bar - 1) * this.bar) }));
-    const [notes, controls] = [later(held?.notes), later(held?.controls.filter(({ bytes }) => bytes[1] !== 110))]; // 110 only holds the place
+    const [notes, controls] = [later(held?.notes), later(held?.controls.filter(({ bytes: [status, number] }) => status !== 0xb0 || number !== 110))]; // 110 only holds the place
     on.notes.push(...notes);
     on.controls.push(...controls);
     score.laid = [...notes, ...controls];

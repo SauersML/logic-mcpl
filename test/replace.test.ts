@@ -8,7 +8,8 @@ import { together } from './together.js';
 const BAR = 3840;
 const PART = 'time 4/4\n1-4 | C3 E3 G3 E3 | F3 A3 C4 A3 | G3 B3 D4 B3 | C3 _ _ _ |\n1-3 pedal | down _ _ up |\n4 pedal | down |';
 const THIRD = 'time 4/4\n3 | D4:110 B3 G3 D3 |';
-const UNSEEN = "If the old region had something set in Logic's Inspector, such as Transpose, Loop, Quantize or Mute, the new one doesn't have it: that can't be seen from here.";
+/** What else can't be seen may come before it. */
+const UNSEEN = /couldn't be seen .*whether the region itself is muted, transposed, looped or quantized\. The new one has none of that: every note in it sounds, as it is written\. To go back, undo in Logic until "Piano 2" is gone\.$/;
 
 /** An agent, and a person's song in which track 2 is a piano. */
 async function studio(piano: NonNullable<SimOptions['tracks']>[number] = 'Piano') {
@@ -38,9 +39,11 @@ test('some bars are written anew, and all else is where it was, to the tick', as
   const before = sounds();
   pressed.splice(0);
   const said = await swap(THIRD, '3');
-  assert.equal(said.split('\n')[0], 'Bar 3 of "Piano" on track 2 "Piano" is written anew: 4 notes went, 4 came, and the other 9 are where they were. '
+  const [first] = said.split('\n') as [string];
+  assert.equal(first.split(' Of the old region it ')[0], 'Bar 3 of "Piano" on track 2 "Piano" is written anew: 4 notes went, 4 came, and the other 9 are where they were. '
     + 'Read back from Logic, all of it is right to the tick. The region is called "Piano 2" now, and the old one is gone. Nothing was played. '
-    + `As before in this bar, because the part has no line for it: pedal. ${UNSEEN} To go back, undo in Logic until "Piano 2" is gone.`);
+    + 'As before in this bar, because the part has no line for it: pedal.');
+  assert.match(first, UNSEEN);
   assert.match(said, /\n\nTrack 2 "Piano"/);
   assert.deepEqual([lie(), pitches(3)], [['Piano 2: 1 bar to 5 bars'], [74, 71, 67, 62]]);
   const others = (all: string[]) => all.filter((one) => !one.startsWith('3 note'));
@@ -64,7 +67,7 @@ test('a region that isn\'t ours needs a yes of its own, each time', async () => 
   const notes = [0, 1, 2, 3].map((bar) => ({ at: bar * BAR + 7, length: 900, pitch: 60 + bar, velocity: 77 }));
   const { swap, lie, sounds, pitches, hangUp } = await studio({ name: 'Piano', notes, regions: [{ name: 'Take', bar: 1, bars: 4 }] });
   const before = sounds();
-  const no = /^This server can't tell that "Take( 2)?" is only yours: .* If the person wants it changed, call again with theirs: true\. Nothing was changed\.$/;
+  const no = /^This server can't tell that "Take( 2)?" is only yours: .* It can't be seen from here .*whether the region itself is muted, transposed, looped or quantized\. The new region has none of that: .* If the person wants it changed, call again with theirs: true\. Nothing was changed\.$/;
   assert.match(await swap(THIRD, '3'), no);
   assert.deepEqual([lie(), sounds()], [['Take: 1 bar to 5 bars'], before]);
   assert.match(await swap(THIRD, '3', { theirs: true }), /^Bar 3 of "Take" on track 2 "Piano" is written anew: 1 note went, 4 came, and the other 3 are where they were\. /);
@@ -78,7 +81,7 @@ test('so does one of ours that somebody has worked on', async () => {
   await write(PART);
   logic.tracks[1]!.notes[5]!.pitch += 1;
   const before = sounds();
-  assert.equal(await swap(THIRD, '3'), 'Somebody has changed "Piano" since you wrote it. If the person wants it changed, call again with theirs: true. Nothing was changed.');
+  assert.match(await swap(THIRD, '3'), /^Somebody has changed "Piano" since you wrote it\. .* If the person wants it changed, call again with theirs: true\. Nothing was changed\.$/);
   assert.deepEqual([lie(), sounds()], [['Piano: 1 bar to 5 bars'], before]);
   await hangUp();
 });
@@ -145,6 +148,15 @@ test('an old region that doesn\'t go is never tried a second time, and the answe
   pressed.splice(0);
   assert.match(await swap(THIRD, '3'), /^The new region "Piano 2" is there and right, but the old one should go, and that isn't certain: .* Unknown: Edit > Delete was pressed once for the region "Piano" on track 2, .* As long as both are there, both sound\.$/);
   assert.deepEqual([lie().sort(), pressed.filter((one) => one === 'Delete').length], [['Piano 2: 1 bar to 5 bars', 'Piano: 1 bar to 5 bars'], 1]);
+  await hangUp();
+});
+
+test('where nothing can move the playhead, a part that was written for a later bar can be changed, too', async () => {
+  const { write, swap, lie, pitches, logic, hangUp } = await studio();
+  delete logic.wires.ui!.playhead;
+  assert.match(await write('5-6 | C3 E3 G3 E3 | F3 A3 C4 A3 |'), /bars 5-6: .* The region begins at bar 1, with silence before the notes/);
+  assert.match(await swap('time 4/4\n6 | G3 _ _ _ |', '6'), /^Bar 6 of "Piano" on track 2 "Piano" is written anew: 4 notes went, 1 came, and the other 4 are where they were\. /);
+  assert.deepEqual([lie(), pitches(5), pitches(6)], [['Piano 2: 1 bar to 7 bars'], [60, 64, 67, 64], [67]]);
   await hangUp();
 });
 

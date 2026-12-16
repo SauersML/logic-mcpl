@@ -119,6 +119,7 @@ export class SimSlots implements StripUi {
     Cutoff: (value) => (value / 500).toFixed(3), 'Output Volume': (value) => decibels(value), 'Oscillator 1 Shape': (value) => (value / 1000).toFixed(3),
     Dry: (value) => `${value} %`, Wet: (value) => `${value} %`,
     'Filter Cutoff': (value) => hertz(value), 'Filter Resonance': (value) => (value * 4).toFixed(2),
+    'Oscillator 3 Level': (value) => `${Math.round(value * 100)}%`, // so in its source
   };
   /** By what the slot says. A track where one was put in has its own `knobs` for those that a line can move. Some of Retro Synth's 70 knobs, as its list shows them in 13.0.1; two of one name is a [guess]. */
   readonly knobsOf: Record<string, PlugInKnobs> = {
@@ -205,6 +206,7 @@ function valueAt(place: number, low: number, high: number): number {
 const patina = (): PlugInKnobs => ({ missing: 0, knobs: [
   { name: 'Filter Cutoff', kind: 'Slider', value: Math.log(9000 / 20) / Math.log(1000), shows: '9.0 kHz', low: 0, high: 1, enabled: true },
   { name: 'Filter Resonance', kind: 'Slider', value: 0.05, shows: '0.20', low: 0, high: 1, enabled: true },
+  { name: 'Oscillator 3 Level', kind: 'Slider', value: 0, shows: '0%', low: 0, high: 1, enabled: true },
 ] });
 
 function hertz(place: number): string {
