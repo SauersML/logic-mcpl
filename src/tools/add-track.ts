@@ -2,6 +2,7 @@ import type { Track } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import type { Did } from '../ours.js';
+import { IN_SIGHT, makeRoom } from '../panes.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, UiWire, Wires } from '../wires.js';
@@ -137,6 +138,20 @@ function pause(clock: Clock, ms: number): Promise<void> {
 }
 
 export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixer?: Pick<Mixer, 'select'>): Tool {
+  /**
+   * Room in sight for one more track, and whether something was pressed for it. Logic lists only what is in sight, so if it scrolls to the
+   * new one, the list can be as long as before; and if the selected one is out of sight, nobody can tell where a new one would go.
+   */
+  const room = async (cancelled: AbortSignal): Promise<boolean> => {
+    const { ui, clock } = wires;
+    if (!ui) return false;
+    try {
+      const front = await ui.front();
+      return !notNow(front) && await makeRoom({ ui, clock }, front, await ui.tracks(front), 1, cancelled);
+    } catch {
+      return false; // addTrack says what is in the way
+    }
+  };
   return {
     name: 'logic_add_track',
     description: 'Add an empty software instrument track below the selected one, or at the end if none is selected, for the person to play or record on. For notes you write you need none: '
@@ -144,12 +159,15 @@ export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixe
       + (wires.ui?.strip ? 'logic_sound gives it another.' : 'choosing one is not possible yet, so tell the person if it matters.'),
     effect: 'edits',
     run: async (_args, cancelled) => {
-      const added = await addTrack(wires, cancelled, saw, mixer);
-      if ('unknown' in added) throw new Error(`Unknown: the menu item was pressed once, but ${added.unknown}. Look with logic_session before you try again, or there may be two.`);
+      const zoomed = await room(cancelled), also = zoomed ? ` ${IN_SIGHT}` : '';
+      const added = await addTrack(wires, cancelled, saw, mixer).catch((error: Error) => {
+        throw zoomed ? new Error(`${error.message.replace('Nothing was done.', 'No track was added.')}${also}`) : error;
+      });
+      if ('unknown' in added) throw new Error(`Unknown: the menu item was pressed once, but ${added.unknown}. Look with logic_session before you try again, or there may be two.${also}`);
       const { track: { number, name, selected }, first } = added;
       return `Track ${number}${name === undefined ? '' : ` ${quoted(name, 60)}`} is new and empty${selected ? ', and selected' : ''}. `
         + (first ? `None of the tracks that Logic shows was selected, so track ${first.number} ${quoted(first.name ?? '?', 60)} was selected first, and the new one is below it. ` : '')
-        + 'Its instrument was not chosen by us. Any track below it has moved down by one.';
+        + `Its instrument was not chosen by us. Any track below it has moved down by one.${also}`;
     },
   };
 }

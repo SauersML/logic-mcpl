@@ -125,6 +125,62 @@ test('nothing is pressed when someone types, a dialog is open, the menus are clo
   await assert.rejects(Promise.resolve(closed), /Accessibility isn't allowed/);
 });
 
+/** So many tracks in a window as low as a real one was, and scrolled as that one was with ten: the last is in sight, with 42 points below it. Logic scrolls there for a new one, too [guess]. */
+function low(count: number) {
+  const all = setUp(Array.from({ length: count }, (_, i) => `Mine ${i + 1}`)), { logic, wires } = all, { sight } = logic, { pane } = wires.ui;
+  const zooms: boolean[] = [];
+  const scroll = () => { if (!sight.fills) sight.from = Math.max(0, logic.tracks.length * sight.row + 42 - sight.height); };
+  sight.height = 916;
+  scroll();
+  logic.addTrack = () => { SimLogic.prototype.addTrack.call(logic); scroll(); };
+  wires.ui.pane = (seen, which, shown) => { if (which === 'Vertical Auto Zoom') zooms.push(shown); return pane!(seen, which, shown); };
+  return { ...all, zooms };
+}
+const ZOOMED = ' Vertical Auto Zoom is on now, so that Logic keeps all tracks in sight. The button of that name above the tracks turns it off.';
+
+test('the ninth track is seen to come, because Logic is made to keep all tracks in sight, and the answer says so once', async () => {
+  const { logic, add, names, presses, zooms } = low(7);
+  logic.select(logic.tracks.at(-1)!);
+  assert.match(String(await add()), /^Track 8 "Inst 8" is new and empty, and selected\..* moved down by one\.$/, 'eight have room');
+  assert.deepEqual(zooms, []);
+  const said = String(await add());
+  assert.match(said, /^Track 9 "Inst 9" is new and empty, and selected\./);
+  assert.ok(said.endsWith(`moved down by one.${ZOOMED}`), said);
+  assert.match(String(await add()), /^Track 10 "Inst 10" is new .* moved down by one\.$/, 'it is on already');
+  assert.deepEqual([names().length, presses(), zooms], [10, 3, [true]]);
+});
+
+test('without that button the ninth is there and can\'t be told, and it is asked for only once', async () => {
+  const { logic, unknown, names, presses, zooms } = low(8);
+  delete logic.sight.fills;
+  logic.select(logic.tracks.at(-1)!);
+  assert.match(await unknown(), /^Unknown: the menu item was pressed once, but no new track is in the list yet\. .* or there may be two\.$/);
+  assert.deepEqual([names().length, presses(), zooms], [9, 1, []]);
+});
+
+test('a new track goes below the selected one also if that was out of sight', async () => {
+  const { logic, add, names, zooms } = low(10);
+  logic.select(logic.tracks[0]!);
+  const said = String(await add());
+  assert.match(said, /^Track 2 "Inst 11" is new and empty, and selected\./);
+  assert.ok(said.endsWith(ZOOMED), said);
+  assert.deepEqual([names().slice(0, 3), zooms], [['Mine 1', 'Inst 11', 'Mine 2'], [true]]);
+});
+
+test('if no track comes of it, the answer says what is on now, and for a call that is refused anyway nothing is pressed', async () => {
+  const none = low(9);
+  none.logic.select(none.logic.stereoOut);
+  await assert.rejects(none.add(), (error: Error) => error.message.endsWith(`makes it one. No track was added.${ZOOMED}`) && !error.message.includes('Nothing was done'));
+  assert.deepEqual([none.names().length, none.presses(), none.zooms], [9, 0, [true]]);
+
+  const typing = low(9), cancelled = low(9);
+  typing.logic.front.typing = true;
+  cancelled.cancel.abort();
+  await assert.rejects(typing.add(), /Someone is typing in Logic\. Nothing was done\.$/);
+  await assert.rejects(cancelled.add(), /^Error: Cancelled\. Nothing was done\.$/);
+  for (const { names, presses, zooms } of [typing, cancelled]) assert.deepEqual([names().length, presses(), zooms], [9, 0, []]);
+});
+
 test('when the result can\'t be seen that is an error, "Unknown: ...", after one press', async () => {
   const slow = setUp(['Drums']);
   slow.logic.addTrack = () => {};

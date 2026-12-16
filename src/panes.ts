@@ -99,7 +99,7 @@ export const hides = (list: List): boolean => !!list.more || outOfSight(list) !=
  * a closed stack, so with one nothing is pressed.
  */
 export async function makeRoom({ ui, clock }: { ui: UiWire; clock: Clock }, front: Front, list: List, added: number, cancelled: AbortSignal): Promise<boolean> {
-  if (!list.all || list.shut?.length || (!hides(list) && list.tracks.length + added <= FIT) || !await keepInSight({ ui, clock }, front)) return false;
+  if (cancelled.aborted || !list.all || list.shut?.length || (!hides(list) && list.tracks.length + added <= FIT) || !await keepInSight({ ui, clock }, front)) return false;
   await until(clock, MOVES_MS, cancelled, async () => (hides(await ui.tracks(await ui.front())) ? undefined : true));
   return true;
 }
