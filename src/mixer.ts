@@ -130,6 +130,15 @@ export class Mixer {
     return { ...change, before: about(change.before), after: change.confirmed ? written : undefined, about: about(change.after) };
   }
 
+  /** Where a track's fader and pan stand now. With automation that is played, they follow it, also when the playhead is only put somewhere [guess]. */
+  levels(which: Which): Promise<{ volume?: number; pan?: number }> {
+    return this.desk.alone(async () => {
+      this.ready('volume');
+      const { fader, value } = this.surface.strip(await this.find(which));
+      return { volume: fader === undefined ? undefined : this.toDb(fader), pan: numberIn(value) };
+    });
+  }
+
   /** From -64 to 63. The desk can only turn a knob on, never say where to. */
   setPan(which: Which, pan: number): Promise<Moved<number>> {
     let step = 1; // of pan, for one click: a guess, and then what Logic showed

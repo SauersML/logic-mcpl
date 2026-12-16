@@ -64,8 +64,15 @@ export interface UiWire {
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
-  /** Puts the playhead at the beginning of this bar, on the terms of menu(). Look at the desk's position afterwards. */
-  playhead?(seen: Front, bar: number): Promise<'pressed' | 'unknown'>;
+  /** Puts the playhead at the beginning of this bar, or at a beat, sixteenth and tick in it, each from 1, on the terms of menu(). Look at the desk's position afterwards. */
+  playhead?(seen: Front, bar: number, beat?: number, sixteenth?: number, tick?: number): Promise<'pressed' | 'unknown'>;
+  /**
+   * Shows automation in the tracks area, and this parameter in the lane of the
+   * one selected track, on the terms of menu(). Says which one the lane shows
+   * afterwards, by the name it has there ("Volume"); undefined if that can't be
+   * read. It stays shown: the person is to see it.
+   */
+  lane?(seen: Front, parameter: string): Promise<string | undefined>;
   /** The regions in the tracks area, on the same terms: all that Logic tells of, or it rejects. Whether it tells of those that are scrolled out of sight, nobody has seen yet. */
   regions?(seen: Front): Promise<Region[]>;
   /** Missing where dialogs can't be worked yet. */

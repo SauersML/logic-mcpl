@@ -13,6 +13,7 @@
 
 import type { Track } from '../logic.js';
 import type { Front, Wires } from '../wires.js';
+import { SimAutomation, type Lane } from './automation.js';
 import { SimBounce } from './bounce.js';
 import { SimImport } from './import.js';
 import { readMidi, type HeldMidi } from './midi.js';
@@ -114,6 +115,9 @@ export class SimLogic {
   /** Where a MIDI file goes: onto a track that Logic makes for it, or onto the selected one. [guess], until the trial has shown it. */
   midiGoes: 'a track of its own' | 'the selected track' = 'a track of its own';
 
+  /** Its automation lines. */
+  readonly automation = new SimAutomation<Strip>((db) => toFader(db), (height) => toDb(height));
+
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
 
@@ -180,10 +184,16 @@ export class SimLogic {
           this.mustBeInFront(seen);
           return this.tempo;
         },
-        playhead: async (seen, bar) => {
+        lane: async (seen, parameter) => {
+          this.mustBeInFront(seen);
+          this.automation.shown = true;
+          if (parameter === 'Volume' || parameter === 'Pan') this.automation.lanes.set(this.selected, parameter satisfies Lane);
+          return this.automation.lanes.get(this.selected) ?? 'Volume';
+        },
+        playhead: async (seen, bar, beat = 1, sixteenth = 1, tick = 1) => {
           this.mustBeInFront(seen);
           this.clock.after(100, () => {
-            this.locate((bar - 1) * this.bar);
+            this.locate((bar - 1) * this.bar + (beat - 1) * QUARTER + (sixteenth - 1) * (QUARTER / 4) + tick - 1);
             this.timeShown = true; // as after any move [guess]
             this.show();
           });
@@ -220,6 +230,7 @@ export class SimLogic {
   locate(ticks: number): void {
     this.place = ticks;
     this.since = this.clock.now();
+    this.automation.follow(this.tracks, ticks);
     this.show();
   }
 
@@ -247,6 +258,7 @@ export class SimLogic {
       this.place = this.position;
       this.running = 'stopped';
     }
+    this.automation.follow(this.tracks, this.place);
     this.timeShown = true;
     this.show();
   }
@@ -560,6 +572,7 @@ export class SimLogic {
     this.ticking?.();
     const tick = () => {
       if (this.running === 'stopped') return;
+      this.automation.follow(this.tracks, this.position);
       this.show();
       this.ticking = this.clock.after(50, tick); // how often the time display moves: [guess]
     };
@@ -620,6 +633,7 @@ export class SimLogic {
       'Edit > Cut': () => this.cut(),
       'Edit > Paste': () => this.paste(),
       'Track > Delete Track': () => this.deleteTrack(),
+      'Mix > Create Track Automation > Create 1 Automation Point for Visible Parameter': () => this.automation.point(this.selected, this.place),
     };
     const does = items[path.join(' > ')];
     if (path.at(-1) === 'Audio File…' && !this.tracks.some(({ kind }) => kind === 'audio')) throw new Error(`The menu item ${path.join(' > ')} is greyed out. Nothing was pressed.`); // [measured]

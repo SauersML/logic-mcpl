@@ -256,7 +256,7 @@ test('what changes the recording itself says so, and what only looks at it does 
   const menus = ['Audio File Editor: Functions'];
   const tool = findTool(() => ({ commands: ['Fade-In', 'Fade-Out', 'Search Silence', 'Zoom', 'Zoom Horizontal In'].map((name) => ({ name, keys: [], menus: name.startsWith('Zoom') ? ['View'] : menus })) }), offers());
   const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
-  assert.match(answer('fade in'), /\n2\. Fade-In - menu Functions \(inside the Audio File Editor\)\. It changes the audio file itself, and so every region that uses it\n3\. Fade-Out - /);
+  assert.match(answer('fade in'), /\n1\. logic_automate\n[^]*\n3\. Fade-In - menu Functions \(inside the Audio File Editor\)\. It changes the audio file itself, and so every region that uses it\n4\. Fade-Out - /);
   assert.doesNotMatch(answer('search silence'), /changes the audio file/);
   assert.match(answer('zoom in'), /Not sure\./, '"in" is half of what was asked');
   assert.doesNotMatch(answer('zoom'), /Not sure\./);

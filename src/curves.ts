@@ -64,9 +64,19 @@ function valueOf(shape: Line, text: string): number {
   return value;
 }
 
+/** How the values of a line are read. */
+export interface Scale {
+  called: string;
+  /** Throws if it isn't one. */
+  read(text: string): number;
+  /** Where it goes back to when its line ends. Without one, the points just end. */
+  rest?: number;
+}
+
 /** The cells of all lines of one shape, as the points of a curve for a part from `origin` to `over`, in ticks of the song. In a part that is late, `origin` is that much earlier. Throws with every mistake, one a line. */
-export function pointsOf(shape: Line, cells: ShapeCell[], origin: number, over: number): Point[] {
-  const { low, high, rest } = RANGES[shape];
+export function pointsOf(line: Line | Scale, cells: ShapeCell[], origin: number, over: number): Point[] {
+  const { called: shape, read, rest }: Scale = typeof line === 'string' ? { called: line, read: (text) => valueOf(line, text), rest: RANGES[line].rest } : line;
+  const { low, high } = CONTROLS.pedal;
   /** Each mistake with the place where it comes first. In a range of bars, every bar has it. */
   const wrong = new Map<string, string>();
   const points: Point[] = [];
@@ -98,7 +108,7 @@ export function pointsOf(shape: Line, cells: ShapeCell[], origin: number, over: 
         if (gliding) throw new Error('there is a _ after a ~. Write the number that the ~ glides to');
         if (!last || before?.end !== start) throw new Error('the _ has nothing before it to stay on');
       } else {
-        const value = valueOf(shape, text);
+        const value = read(text);
         first ??= value;
         if (gliding && value === last?.value) throw new Error(`the ~ before this glides from ${value} to ${value}, so nothing moves. Put the number it should reach after it`);
         gliding = false;
@@ -108,7 +118,7 @@ export function pointsOf(shape: Line, cells: ShapeCell[], origin: number, over: 
         } else add(start, value);
       }
       // Like a note, a value ends with its line. At the end of the part it stays, or the last note's tail would jump.
-      if (after?.start !== end && end < over) add(end, rest);
+      if (rest !== undefined && after?.start !== end && end < over) add(end, rest);
     } catch (e) {
       const { message } = e as Error;
       if (!wrong.has(`${line} ${message}`)) wrong.set(`${line} ${message}`, `${at}: ${message}`);
@@ -117,7 +127,7 @@ export function pointsOf(shape: Line, cells: ShapeCell[], origin: number, over: 
   }
   if (wrong.size) throw new Error([...wrong.values()].join('\n'));
   // Whoever starts the song here again must not find what the end of the part has left behind.
-  if (points[0] && points[0].at > 0) points.unshift({ at: 0, value: rest, glides: false });
+  if (rest !== undefined && points[0] && points[0].at > 0) points.unshift({ at: 0, value: rest, glides: false });
   return points;
 }
 
