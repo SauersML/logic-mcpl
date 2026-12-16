@@ -52,6 +52,22 @@ test('with a plug-in\'s window in front nothing is begun, because the Edit menu 
   await hangUp();
 });
 
+test('while an editor is open nothing is cut, because that could be notes that a person has selected in it', async () => {
+  const { write, ask, hangUp, logic, names, scores } = await studio();
+  logic.pane('Editors', true);
+  const why = 'An editor is open below the tracks, such as the Piano Roll. Edit > Cut could take notes that are selected in it, so no part is moved then. Close it first; logic_show can do that, with shown: false.';
+  for (const answer of [await write(), await ask('logic_write_part', { part: PART })]) assert.equal(answer, `${why} Nothing was done.`);
+  assert.deepEqual([names(), logic.scores.length, logic.imports.contents.size], [['Strings', 'Piano', 'Bass'], 1, 0]);
+  logic.pane('Editors', false);
+  const ui = logic.wires.ui!;
+  const pressed: string[] = [];
+  const menu = ui.menu.bind(ui);
+  ui.menu = (path, seen) => { pressed.push(path.at(-1)!); if (path.includes('Import')) logic.pane('Editors', true); return menu(path, seen); };
+  assert.equal(await write(), `${why} The notes are in the song, but on a new track, 4 "GM Device 1", where they are silent.`);
+  assert.deepEqual([pressed, scores()], [['MIDI File…'], ['Melody: bars 1-4 on Piano, no notes', 'Piano: bars 5-6 on GM Device 1, 6 notes']]);
+  await hangUp();
+});
+
 test('while there may be tracks below the window nothing is begun, and if the new one lands there, the answer says so', async () => {
   const { write, ask, hangUp, logic, names } = await studio();
   const ui = logic.wires.ui!;

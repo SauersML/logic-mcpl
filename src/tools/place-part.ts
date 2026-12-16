@@ -33,8 +33,8 @@ const TEMPO = { asks: 'Also import tempo information?', no: { kind: 'Button', na
 const LOOK_EVERY_MS = 400;
 const PATIENCE_MS = 10_000;
 
-type PlaceUi = FilesUi & Required<Pick<UiWire, 'regions'>>;
-export const canPlace = (ui: UiWire | undefined): ui is PlaceUi => ui?.regions !== undefined && ui.dialog?.file !== undefined;
+type PlaceUi = FilesUi & Required<Pick<UiWire, 'regions' | 'panes'>>;
+export const canPlace = (ui: UiWire | undefined): ui is PlaceUi => ui?.regions !== undefined && ui.panes !== undefined && ui.dialog?.file !== undefined;
 
 /** Writes a MIDI file under a name that isn't taken yet, and says its whole path. */
 export type Keep = (title: string, bytes: Uint8Array) => Promise<string>;
@@ -101,10 +101,17 @@ export function notNowFor(front: Front): string | undefined {
 
 const BELOW = `${MAY_GO_ON}. The notes first come in on a new track at the very end, and we couldn't see it there. Someone has to scroll the tracks down to their end first`;
 
+/** With an editor open, Edit > Cut may mean the notes that are selected in it [guess], and those may be a person's. What can't be seen counts as open. */
+async function inTheWay(ui: PlaceUi, front: Front): Promise<string | undefined> {
+  const { Editors } = await ui.panes(front);
+  if (Editors === false) return undefined;
+  return `${Editors ? 'An editor is open below the tracks, such as the Piano Roll' : "It can't be seen whether an editor is open below the tracks"}. Edit > Cut could take notes that are selected in it, so no part is moved then. Close it first; logic_show can do that, with shown: false`;
+}
+
 /** The same before anything is begun, with a look at the list of tracks. */
-export async function notYet(ui: Pick<UiWire, 'front' | 'tracks'>): Promise<string | undefined> {
+export async function notYet(ui: PlaceUi): Promise<string | undefined> {
   const front = await ui.front();
-  return notNowFor(front) ?? ((await ui.tracks(front)).more ? BELOW : undefined);
+  return notNowFor(front) ?? ((await ui.tracks(front)).more ? BELOW : await inTheWay(ui, front));
 }
 
 /**
@@ -167,7 +174,8 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   // Nothing is pressed before all of this is clear.
   const first = await look().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
   saw(first.front, first.list, false);
-  if (first.list.more) throw new Error(`${BELOW}. Nothing was done.`);
+  const why = first.list.more ? BELOW : await inTheWay(ui, first.front).catch(reasonOf);
+  if (why) throw new Error(`${why}. Nothing was done.`);
   const target = findTrack({ transport: {}, tracks: first.tracks, allTracksSeen: true }, { number, name });
   const home = first.front;
   const there = first.regions.filter((region) => region.track === number && overlaps(region, from, until));
@@ -216,7 +224,12 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
         const picked = now.regions.filter(({ selected }) => selected !== false);
         return picked.length === 1 && picked[0]!.track === own.number && theSelected(now)?.number === own.number;
       };
+      const noEditor = async (front: Front) => {
+        const open = await inTheWay(ui, front);
+        if (open) throw new Error(open);
+      };
       if (!ours(last)) {
+        await noEditor(last.front);
         await ui.menu(LOGIC.deselect, last.front);
         await pause(LOOK_EVERY_MS);
         // A track that is selected already doesn't select its regions again.
@@ -224,6 +237,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
         await pick(mixer, own.number, own.name!, cancelled);
         last = await wait(home, (now) => (ours(now) ? now : 'other regions than ours are selected, or Logic doesn\'t say which'));
       }
+      await noEditor(last.front);
       await ui.menu(LOGIC.cut, last.front);
       left = `It isn't clear where the notes are. They are also in the file ${quoted(file, 300)}`;
       last = await wait(home, (now) => (sameRegions(shifted(first, own.number), now.regions) ? now : 'the notes are still where they came in, or something else has changed'));
