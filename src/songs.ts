@@ -62,6 +62,17 @@ const LARGEST = 20_000_000;
 /** In bytes. An agent can't be shown a larger one. */
 const LARGEST_PICTURE = 3_500_000;
 
+/** Where a song lies that is asked for by its name alone, in `folder`, or by its whole path. */
+export function songPath(folder: string, song: string): string {
+  const given = song.trim().replace(/\/+$/, '');
+  if (isAbsolute(given)) {
+    if (!given.endsWith('.logicx')) throw new Error(`${quoted(given, 300)} is no song of Logic's: their names end in .logicx. Nothing was done.`);
+    return given;
+  }
+  if (given.includes('/')) throw new Error('Give the name of a song alone, or its whole path. Nothing was done.');
+  return join(folder, `${given.replace(/\.logicx$/i, '')}.logicx`);
+}
+
 /** A MIDI file from the disk. Rejects, saying why. */
 export async function midiAt(path: string): Promise<Uint8Array> {
   if (!isAbsolute(path)) throw new Error('its path has to begin with "/"');

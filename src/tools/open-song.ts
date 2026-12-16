@@ -1,8 +1,8 @@
-import { basename, isAbsolute, join } from 'node:path';
+import { basename } from 'node:path';
 import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { Tool } from '../server.js';
-import { isSong, makeWay, openFile, openNow, tracksOf } from '../songs.js';
+import { isSong, makeWay, openFile, openNow, songPath, tracksOf } from '../songs.js';
 import type { OurSongs } from '../songs.js';
 import { duration, quoted } from '../view.js';
 import type { Clock, UiWire } from '../wires.js';
@@ -28,16 +28,6 @@ export function openSongTool({ ui, clock }: { ui: UiWire; clock: Clock }, sessio
 }): Tool {
   const stage = { ui, clock, disk: shelf };
 
-  const pathOf = (song: string): string => {
-    const given = song.trim().replace(/\/+$/, '');
-    if (isAbsolute(given)) {
-      if (!given.endsWith('.logicx')) throw new Error(`${quoted(given, 300)} is no song of Logic's: their names end in .logicx. Nothing was done.`);
-      return given;
-    }
-    if (given.includes('/')) throw new Error('Give the name of a song alone, or its whole path. Nothing was done.');
-    return join(folder, `${given.replace(/\.logicx$/i, '')}.logicx`);
-  };
-
   return {
     name: 'logic_open_song',
     description: 'Open a song that is there already: one of your own that you go on with, or one that the person has asked for. '
@@ -52,7 +42,7 @@ export function openSongTool({ ui, clock }: { ui: UiWire; clock: Clock }, sessio
     required: ['song'],
     run: async ({ song, again }: { song: string; again?: boolean }, cancelled) => {
       const untouched = (error: unknown): never => { throw new Error(`${reasonOf(error)}. Nothing was done.`); };
-      const path = pathOf(song), called = quoted(basename(path, '.logicx'), 100);
+      const path = songPath(folder, song), called = quoted(basename(path, '.logicx'), 100);
       const file = await shelf.times(path).catch(untouched);
       if (!file) throw new Error(`There is no song at ${quoted(path, 300)}. The person knows what it is called and where it lies. Nothing was done.`);
 

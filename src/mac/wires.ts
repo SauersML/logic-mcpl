@@ -14,7 +14,7 @@ const START_MS = 15_000;
 /** Guess. After this long without an end, the helper hangs. */
 const END_MS = 5000;
 /** No add-ons, settings or folders of this Mac's own Python: one word from them on stdout would come between the lines. */
-const BARE = ['-E', '-s', '-S', '-B'];
+export const BARE = ['-E', '-s', '-S', '-B'];
 /** setTimeout takes no more. */
 const LONGEST_MS = 2 ** 31 - 1;
 /** What they are called in Edit > Cut/Insert Time of Logic 13.0.1. The Region menu above the tracks has "Between" for the second one, too. */

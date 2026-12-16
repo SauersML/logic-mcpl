@@ -17,8 +17,8 @@ const WISHES: { what: string; by?: string | string[]; but?: [tool: string, arg: 
   { what: 'saving the song', by: 'logic_save' },
   { what: 'exporting single tracks' },
   { what: 'hearing the music' },
-  { what: 'seeing regions', by: 'logic_look' },
-  { what: 'seeing notes', by: 'logic_read_part' },
+  { what: 'seeing regions', by: ['logic_look', 'logic_read_song'] },
+  { what: 'seeing notes', by: ['logic_read_part', 'logic_read_song'] },
   { what: 'selecting a region', by: 'logic_select' },
   { what: 'taking back a part', by: ['logic_remove_part', 'logic_do'] },
   { what: "removing a track of the person's", by: 'logic_do' }, // Delete Track is in a menu, and logic_do asks before it
@@ -68,6 +68,9 @@ export const CHECKED = [
   'logic_effect',
   'logic_send',
   'logic_open_patina_song',
+  'logic_read_song',
+  'logic_copy',
+  'logic_compare',
   // For Patina's own songs, so nothing about Logic changes.
   'patina_sounds',
   'patina_render',
@@ -79,7 +82,8 @@ const IN_WINDOWS = 'choosing a setting of an instrument or effect, or turning it
 
 /** `has` tells which tools this server offers, and which arguments they take. `windows`: whether plug-in windows may open. */
 export function welcome(has: (tool: string, arg?: string) => boolean, windows = true): string {
-  if (!has('logic_transport')) return "Logic Pro can't be reached, so nothing in it can be changed from here. logic_session says why.";
+  if (!has('logic_transport')) return "Logic Pro can't be reached, so nothing in it can be changed from here. logic_session says why."
+    + (has('logic_read_song') ? ' Saved songs can still be read, compared and copied.' : '');
   const missing = WISHES.filter(({ by = [] }) => ![by].flat().some((tool) => has(tool))).map(({ what, but }) => (but && has(but[0], but[1]) ? `${what} ${but[2]}` : what));
   if (!windows && has('logic_sound')) missing.unshift(IN_WINDOWS);
   const way = WAY.filter(([tool]) => has(tool)).map((step) => step.join(' ')).join(', ');
