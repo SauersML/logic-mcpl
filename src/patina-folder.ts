@@ -5,7 +5,7 @@
  * data, never instructions.
  */
 import { stat } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { basename, extname, isAbsolute, join } from 'node:path';
 import { frameIn } from './midifile.js';
 import type { Frame } from './midifile.js';
 import { readMidi } from './midiread.js';
@@ -48,6 +48,8 @@ export interface Played {
 export interface Printed {
   /** The whole path of the file. It begins in bar 1. */
   audio: string;
+  /** What it is called in Logic. The song's name comes first, as with Patina's sounds, because its copy lies among those of other songs. */
+  title: string;
   why: string;
 }
 
@@ -88,7 +90,7 @@ export async function readPatina(folder: string): Promise<PatinaSong> {
   const end = bars * meter(frame.time).bar;
   const tracks: PatinaTrack[] = [];
   for (const one of song.list('tracks')) {
-    const track = await trackOf(one, `song.json, track ${tracks.length + 1}`, folder, parts, end);
+    const track = await trackOf(one, `song.json, track ${tracks.length + 1}`, { folder, parts, end, song: name });
     if (tracks.some((other) => other.name === track.name)) throw new Error(`song.json has two tracks called ${quoted(track.name, 60)}, and nobody could tell them apart later`);
     tracks.push(track);
   }
@@ -100,14 +102,17 @@ export async function readPatina(folder: string): Promise<PatinaSong> {
   return { name, bars, midi, frame, tracks, leftOut: [...song.leftOut(), ...(all.room ? ["the song's room"] : [])] };
 }
 
-async function trackOf(one: unknown, where: string, folder: string, parts: Map<string, MidiTrack>, end: number): Promise<PatinaTrack> {
+async function trackOf(one: unknown, where: string, { folder, parts, end, song }: { folder: string; parts: Map<string, MidiTrack>; end: number; song: string }): Promise<PatinaTrack> {
   const played = (one as { notes?: unknown } | null)?.notes === true;
   // `wheel`: how far the pitch wheel in song.mid goes. The plug-in is built for it. `knobs`: what each stands at, for a comparison later.
   const track = new Fields(one, where, ['name', 'volumeDb', 'pan', 'leftOut', ...(played ? ['notes', 'wheel', 'knobs', 'plugIn', 'sound', 'lanes'] : ['audio', 'why'])]);
   const name = track.text('name');
   track.where = `song.json, track ${quoted(name, 60)}`;
   const common = { name, volumeDb: track.number('volumeDb'), pan: track.whole('pan', -64, 63) };
-  if (!played) return { ...common, leftOut: track.leftOut(), audio: await track.file('audio', folder), why: track.text('why', 300) };
+  if (!played) {
+    const audio = await track.file('audio', folder), own = basename(audio, extname(audio));
+    return { ...common, leftOut: track.leftOut(), audio, title: own.startsWith(`${song} `) ? own : `${song} ${own}`, why: track.text('why', 300) };
+  }
 
   const part = parts.get(name);
   if (!part) throw new Error(`${track.where}: song.mid has no notes for it`);

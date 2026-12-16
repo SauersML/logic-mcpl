@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isPlayed, readPatina } from '../src/patina-folder.js';
-import { PARTS } from '../src/sim/import.js';
 import type { SimLogic, SimOptions } from '../src/sim/logic.js';
 import { laneOf } from '../src/sim/automation.js';
 import { midiAt } from '../src/songs.js';
@@ -23,7 +22,7 @@ async function visit(options?: SimOptions, prepare?: (logic: SimLogic) => void) 
   const visitor = await together('mcp', options, undefined, (one) => {
     logic = one;
     Object.assign(logic.songs, { midi, patina: async (folder: string) => (folder === path ? patina : Promise.reject(new Error("song.json can't be read: there is no such file"))) });
-    Object.assign(logic.imports, { folder: join(path, 'audio'), offers: [join(path, 'audio'), PARTS], bars: 4, disk: { [join(path, 'audio')]: ['rain.wav'] } });
+    logic.imports.bars = 4; // its window begins in Logic's own folder, offers no other one, and can't get to the song's
     prepare?.(logic);
   }, { listen });
   visitor.files.set(join(path, 'song.mid'), bytes);
@@ -50,7 +49,7 @@ const WHOLE = [
   { name: 'GM Device 1', volumeDb: 0, pan: 0, notes: 0, lines: [], files: ['Notes, bar 1'] }, // our one silent note, which makes Logic open the file
   { name: 'Pad and Sub pad', volumeDb: -4.2, pan: -8, notes: 12, instrument: 'Patina Test', setting: 'Pad and Sub pad', lines: [{ knob: 'Filter Cutoff', points: [[0, '640 Hz'], [13440, '900 Hz'], [26880, '480 Hz']] }], files: [] },
   { name: 'Pad and Sub sub', volumeDb: -6, pan: 0, notes: 8, instrument: 'Patina Test', setting: 'Pad and Sub sub', lines: [], volume: [[13439, -6], [13440, -6], [20160, -12.5]], files: [] },
-  { name: 'Audio 1', volumeDb: -12, pan: 20, notes: 0, lines: [], files: ['rain, bar 1'] },
+  { name: 'Audio 1', volumeDb: -12, pan: 20, notes: 0, lines: [], files: ['Pad and Sub rain, bar 1'] },
 ];
 
 test('a Patina song becomes a song in Logic, and the answer says what is on each track', async () => {
@@ -84,7 +83,7 @@ Track 3 "Pad and Sub sub": volume -6.0 dB, pan C
   8 notes are on track 3 "Pad and Sub sub", bars 1-4: one region, "sub", which opens in the Piano Roll. They were not played.
 Track 4 "Audio 1": volume -12.0 dB, pan R20
   effects: none
-  regions: "rain" bars 1-4
+  regions: "Pad and Sub rain" bars 1-4
   notes: none
   lines: none
   not looked at: sound
@@ -187,6 +186,22 @@ test('where the window is too low for all tracks, Logic is made to keep them in 
     assert.doesNotMatch(await open(), /Vertical Auto Zoom/, 'it is on already');
     await hangUp();
   }
+});
+
+test('a sound file that can\'t be copied to where Logic\'s window gets to stops it, and no track is made for it', async () => {
+  const { open, song, hangUp } = await visit(undefined, ({ imports }) => { Object.assign(imports, { near: async () => { throw new Error('There is another file there'); } }); });
+  assert.match(await open(), /^Only in part: .* Finished and saved: "pad", "sub"\. It stopped at "rain \(audio\)": There is another file there\. Once nothing is in the way, /);
+  assert.deepEqual(await song(), WHOLE.slice(0, 3));
+  await hangUp();
+});
+
+test('a sound file that a person has brought in by hand counts', async () => {
+  const { logic, open, hangUp } = await visit();
+  await open();
+  logic.audio.find(({ name }) => name === 'Pad and Sub rain')!.name = 'rain';
+  assert.match(await open(), /^"Pad and Sub" was open already, with 3 of these tracks in it\./);
+  assert.equal(logic.tracks.length, WHOLE.length);
+  await hangUp();
 });
 
 test('with many tracks they are kept in sight before one could come out of it, and with a closed stack nothing is pressed for it', async () => {

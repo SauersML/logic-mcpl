@@ -55,6 +55,13 @@ export class SimImport implements DialogUi {
     return path;
   };
 
+  /** As nearIn() in nearby.ts does it on a Mac. */
+  readonly near = async (_: string, name: string): Promise<string> => {
+    const there = this.disk[PARTS] ??= [];
+    if (!there.includes(name)) there.push(name);
+    return `${PARTS}/${name}`;
+  };
+
   async controls(): Promise<Control[] | undefined> {
     const button = (name: string): Control => ({ kind: 'Button', name, enabled: true });
     if (this.open === 'files') return [{ kind: 'PopUpButton', id: 'where popup', value: last(this.folder), enabled: true }, { ...button('Cancel'), id: 'CancelButton' }, { ...button(this.kind === 'audio' ? 'Open' : 'Import'), id: 'OKButton' }];

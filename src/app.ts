@@ -18,6 +18,8 @@ import { readTexts } from './mac/texts.js';
 import type { Texts } from './mac/texts.js';
 import { MackieSurface } from './mackie.js';
 import { Mixer } from './mixer.js';
+import { nearIn } from './nearby.js';
+import type { Near } from './nearby.js';
 import { NewsStand } from './news.js';
 import { OurTracks } from './ours.js';
 import { eyesOn } from './picture.js';
@@ -68,6 +70,8 @@ const SILENT = 'Logic has not said anything on the MIDI ports "logic-mcpl" yet. 
 
 /** Longer than a look takes. What is older than this was seen some other time. */
 const NEW_MS = 5000;
+/** Where everything lies that we bring into Logic. */
+const OURS = join(homedir(), 'Music/Logic/logic-mcpl parts');
 
 /**
  * Serves one client on these wires, real or simulated, until it leaves. Then
@@ -81,7 +85,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   /** Where bounces go; Logic's own folder for them if nothing is said. */
   bounces?: { folder?: string; disk?: Disk; about?: string };
   /** Keeps the MIDI files that Logic takes in; next to Logic's songs if nothing is said, because its window mostly stands there. */
-  parts?: { keep?: Keep; read?(path: string): Promise<Uint8Array> };
+  parts?: { keep?: Keep; read?(path: string): Promise<Uint8Array>; /** The same for the sound files of a Patina song. */ near?: Near };
   /** Where songs are saved; Logic's own folder for them if nothing is said. Without a shelf, no song can be made. */
   songs?: { folder?: string; shelf?: Shelf };
   /** How audio files are measured. */
@@ -175,7 +179,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
     transportTool(desk, list, session), addTrackTool(wires, saw, mixer),
-    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(join(homedir(), 'Music/Logic/logic-mcpl parts')), read: parts.read ?? ((path) => readFile(path)), lookAt, saw, ours: tracks, rename, time: () => session().timeSignature }) : writePartTool(wires, desk, session, saw, timed, mixer, tracks),
+    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(OURS), read: parts.read ?? ((path) => readFile(path)), lookAt, saw, ours: tracks, rename, time: () => session().timeSignature }) : writePartTool(wires, desk, session, saw, timed, mixer, tracks),
     findTool(texts, server, sounds),
   );
   if (wires.ui?.regions) server.add(lookTool({ ui: wires.ui, clock, server }, session, lookAt, look, songs.shelf));
@@ -201,7 +205,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
       cameWith: canRemove(wires.ui) ? (...came) => tracks.cameWith(...came) : undefined,
     }));
     const { patina } = songs.shelf;
-    if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), clock, session, refresh: lookNow, folder, disk: songs.shelf, read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
+    if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), clock, session, refresh: lookNow, folder, disk: songs.shelf, near: parts.near ?? nearIn(OURS), read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
   }
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen));
   if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, knobs, clock, time: () => session().timeSignature,
