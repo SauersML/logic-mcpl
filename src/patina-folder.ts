@@ -22,7 +22,7 @@ export interface PatinaSong {
   /** Tempos, time signature and markers. */
   frame: Frame;
   tracks: PatinaTrack[];
-  /** What Patina does to the whole song and Logic won't, in Patina's words. */
+  /** What Patina does to the whole song and Logic won't, in Patina's words. And its room, which nothing here can build yet. */
   leftOut: string[];
 }
 
@@ -60,7 +60,10 @@ export interface Lane {
   knob: string;
   id: string;
   unit?: string;
-  /** [tick from bar 1, value], one after the other. Between two of them it goes in a straight line, so a jump is two that are one tick apart. */
+  /**
+   * [tick from bar 1, value], one after the other. Between two of them it goes in a straight line, so a jump is two that are
+   * one tick apart. If the knob stands somewhere else before the first point, that is in here too, from tick 0 on.
+   */
   points: [at: number, value: number][];
 }
 
@@ -75,7 +78,7 @@ export async function readPatina(folder: string): Promise<PatinaSong> {
   if (!isAbsolute(folder)) throw new Error('Its path has to begin with "/"');
   const all = await contentsOf(join(folder, 'song.json'));
   if (all.version !== VERSION) throw new Error(`song.json is written in version ${JSON.stringify(all.version)}, and only version ${VERSION} is known here`);
-  const song = new Fields(all, 'song.json', ['version', 'name', 'bars', 'midi', 'tracks', 'leftOut']);
+  const song = new Fields(all, 'song.json', ['version', 'name', 'bars', 'midi', 'tracks', 'room', 'leftOut']);
   const name = song.text('name'), bars = song.whole('bars', 1, 9999);
   const midi = await song.file('midi', folder);
   const { frame, parts } = await partsOf(midi);
@@ -89,7 +92,9 @@ export async function readPatina(folder: string): Promise<PatinaSong> {
   if (tracks.length === 0) throw new Error('song.json has no tracks');
   const nobodys = [...parts.keys()].filter((part) => !tracks.some((track) => isPlayed(track) && track.name === part));
   if (nobodys.length) throw new Error(`song.mid has notes for ${nobodys.map((part) => quoted(part, 60)).join(', ')}, and song.json has no such track with notes`);
-  return { name, bars, midi, frame, tracks, leftOut: song.leftOut() };
+  if (all.room !== undefined && (typeof all.room !== 'object' || all.room === null)) song.wrong('room', 'an object');
+  // the reverb, echo, tape and so on that all tracks share: in Logic it would take a bus of its own
+  return { name, bars, midi, frame, tracks, leftOut: [...song.leftOut(), ...(all.room ? ["the song's room"] : [])] };
 }
 
 async function trackOf(one: unknown, where: string, folder: string, parts: Map<string, MidiTrack>, end: number): Promise<PatinaTrack> {
@@ -107,14 +112,18 @@ async function trackOf(one: unknown, where: string, folder: string, parts: Map<s
     const four = plugIn.text(key);
     return /^[ -~]{4}$/.test(four) ? four : plugIn.wrong(key, 'four letters');
   };
-  const lanes = track.list('lanes', []).map((lane, i) => new Fields(lane, `${track.where}, lane ${i + 1}`, ['knob', 'id', 'unit', 'points']));
+  const lanes = track.list('lanes', []).map((lane, i) => new Fields(lane, `${track.where}, lane ${i + 1}`, ['knob', 'id', 'unit', 'start', 'points']));
+  const lines = lanes.map((lane) => laneOf(lane, end)), short = lines.filter(({ points }) => points.length <= MOST_POINTS);
   return {
     ...common,
-    leftOut: track.leftOut(plugIn, ...lanes),
+    leftOut: [
+      ...track.leftOut(plugIn, ...lanes),
+      ...lines.filter((line) => !short.includes(line)).map(({ knob, points }) => `how ${quoted(knob, 40)} moves (${points.length} points, and a line here has at most ${MOST_POINTS})`),
+    ],
     notes: part.notes.length,
     plugIn: { type: code('type'), subtype: code('subtype'), maker: code('maker'), name: plugIn.text('name') },
     sound: await track.file('sound', folder),
-    lanes: lanes.map((lane) => laneOf(lane, end)),
+    lanes: short,
   };
 }
 
@@ -126,7 +135,9 @@ function laneOf(lane: Fields, end: number): Lane {
     if ((at as number) <= before || (at as number) > end) return lane.wrong('points', `ticks from 0 to ${end} that go up, which point ${i + 1} doesn't`);
     return [at as number, value] as [number, number];
   });
-  if (points.length === 0 || points.length > MOST_POINTS) return lane.wrong('points', `1 to ${MOST_POINTS} of them, and there are ${points.length}`);
+  if (!points.length) return lane.wrong('points', 'at least one');
+  const start = lane.values.start === undefined ? points[0]![1] : lane.number('start'), [first, value] = points[0]!;
+  if (first > 0 && start !== value) points.unshift([0, start], ...(first > 1 ? [[first - 1, start] as [number, number]] : []));
   const unit = lane.values.unit === undefined ? undefined : lane.text('unit');
   return { knob: lane.text('knob'), id: lane.text('id'), ...(unit !== undefined && { unit }), points };
 }
