@@ -45,6 +45,8 @@ export interface Strip {
   /** What its instrument slot says; null if it is empty, undefined if it has none. */
   instrument?: string | null;
   setting?: string;
+  /** Its name is still the one that Logic gave it. A setting then brings another [measured]. */
+  unnamed?: boolean;
   effects: string[];
   /** Controllers and bends that were recorded, in the order they came. That they are kept as notes are is a [guess]. */
   controls: { at: number; bytes: number[] }[];
@@ -160,7 +162,7 @@ export class SimLogic {
       this.place = 0;
       this.show();
     });
-    this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text));
+    this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show());
     const window = () => (this.songs.open ? this.songs : this.bounce);
     this.wires = {
       surface: {
@@ -615,7 +617,7 @@ export class SimLogic {
 
   /** Below the selected track [manual], and then selected; its name is a [guess]. */
   addTrack(): void {
-    const track = strip({ name: `Inst ${this.tracks.filter((one) => one.kind === 'instrument').length + 1}` });
+    const track = strip({ name: `Inst ${this.tracks.filter((one) => one.kind === 'instrument').length + 1}`, unnamed: true });
     const above = this.tracks.indexOf(this.selected);
     this.tracks.splice(above < 0 ? this.tracks.length : above + 1, 0, track);
     this.select(track);

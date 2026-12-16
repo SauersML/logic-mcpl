@@ -57,10 +57,24 @@ export function soundTool(
     return missing;
   }
 
+  /** Logic gives a track that still has a name from Logic the name of the setting [measured]. What it is called now, if that can be read. */
+  async function nameNow(number: number, holds: string): Promise<string | undefined> {
+    try {
+      const front = await ui.front(), { name } = await ui.strip.look(front);
+      const list = await ui.tracks(front).catch(() => undefined);
+      if (list) saw(front, list, true);
+      placed.note(front, { number, name }, holds);
+      return name;
+    } catch {
+      return undefined;
+    }
+  }
+
   return {
     name: 'logic_sound',
     description: 'Choose the sound of a software instrument track. logic_find with among: "sounds" tells which there are: copy its line as it stands. '
       + 'A sound is an instrument of Logic with one of its own settings. It selects the track. The notes and the effects stay as they are. '
+      + 'A track that still has its name from Logic gets the name of the sound. '
       + 'An Audio Unit works too, by its name in Logic\'s menu, but without its presets. Only while Logic is stopped. '
       + 'The answer says what the slot says afterwards. Nobody has listened: whether it fits, the person hears.',
     effect: 'edits',
@@ -103,22 +117,21 @@ export function soundTool(
         ({ now, strip } = came);
         placed.note(now, { number: asked.track, name: strip.name }, strip.instrument!);
       }
-      const renamed = strip.name === asked.name ? '' : ` The track is called ${quoted(strip.name, 60)} now.`;
+      const renamed = (name: string | undefined) => (name === undefined || name === asked.name ? '' : ` The track is called ${quoted(name, 60)} now.`);
       const short = letters(strip.instrument) === letters(wanted.name) ? '' : ` (its slot says ${quoted(strip.instrument!, 40)})`;
-      const instrument = `${track} has ${quoted(wanted.name, 60)}${short} ${there ? 'already' : 'now'}${there || held === null ? '' : `, in place of ${quoted(held, 40)}`}.${renamed}`;
+      const instrument = `${track} has ${quoted(wanted.name, 60)}${short} ${there ? 'already' : 'now'}${there || held === null ? '' : `, in place of ${quoted(held, 40)}`}.`;
       const silent = wanted.samples ? ' It plays recordings from a download of its own. If this Mac doesn\'t have them, it is silent.' : '';
-      if (!path) return `${instrument}${silent} Nobody has listened.`;
+      if (!path) return `${instrument}${renamed(strip.name)}${silent} Nobody has listened.`;
 
       if (cancelled.aborted) throw new Error(`${instrument} Then the call was cut off, before the setting was chosen.`);
       const name = path.at(-1)!;
       const { took, shows } = await ui.strip.load(now, { track: strip.name, holds: strip.instrument! }, path)
-        .catch((error: unknown) => { throw new Error(`${instrument} The setting was not loaded: ${whyOf(error).replace(/ ?Nothing was chosen\.$/, '').replace(/\.?$/, '.')}`); });
+        .catch((error: unknown) => { throw new Error(`${instrument}${renamed(strip.name)} The setting was not loaded: ${whyOf(error).replace(/ ?Nothing was chosen\.$/, '').replace(/\.?$/, '.')}`); });
+      const called = renamed(await nameNow(asked.track, strip.instrument!));
       if (letters(shows) !== letters(name)) {
-        throw new Error(`${instrument} Unknown: the setting ${quoted(name, 60)} was chosen once, but ${shows ? `the instrument's window says ${quoted(shows, 60)}` : `nobody could read what came of it${took === 'unknown' ? ', and Logic didn\'t answer' : ''}`}. Look before you try again.`);
+        throw new Error(`${instrument}${called} Unknown: the setting ${quoted(name, 60)} was chosen once, but ${shows ? `the instrument's window says ${quoted(shows, 60)}` : `nobody could read what came of it${took === 'unknown' ? ', and Logic didn\'t answer' : ''}`}. Look before you try again.`);
       }
-      const list = await ui.tracks(now).catch(() => undefined);
-      if (list) saw(now, list, false);
-      return `${instrument} Its setting is ${quoted(name, 60)}${path.length > 1 ? ` (${path.slice(0, -1).join(' > ')})` : ''}.${silent} Nobody has listened.`;
+      return `${instrument} Its setting is ${quoted(name, 60)}${path.length > 1 ? ` (${path.slice(0, -1).join(' > ')})` : ''}.${called}${silent} Nobody has listened.`;
     },
   };
 }

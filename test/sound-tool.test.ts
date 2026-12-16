@@ -85,10 +85,10 @@ test('a new track gets a guitar in one call, and nothing has to be said about wh
   const { logic, ask, hangUp } = await studio(['Steel']);
   assert.match(await ask('logic_add_track'), /^Track 2 "Inst 2" is new/);
   assert.equal(await ask('logic_sound', { ...DAWN, name: 'Inst 2' }),
-    'Track 2 "Inst 2" has "Sculpture" now, in place of "E-Piano". Its setting is "Nylon Fingered Guitar" (08 Plucked Instruments). Nobody has listened.');
-  assert.deepEqual([logic.tracks[1]!.instrument, logic.tracks[1]!.setting], ['Sculpture', 'Nylon Fingered Guitar']);
-  assert.match(await ask('logic_sound', { ...DAWN, name: 'Inst 2', sound: 'Solo Cello' }), /has "Sculpture" already\. Its setting is "Solo Cello"/);
-  assert.match(await ask('logic_sound', { track: 2, name: 'Inst 2', sound: 'ES2' }), /^Track 2 "Inst 2" has "ES2" now, in place of "Sculpture"\. Nobody has listened\.$/);
+    'Track 2 "Inst 2" has "Sculpture" now, in place of "E-Piano". Its setting is "Nylon Fingered Guitar" (08 Plucked Instruments). The track is called "Nylon Fingered Guitar" now. Nobody has listened.');
+  assert.deepEqual([logic.tracks[1]!.instrument, logic.tracks[1]!.setting, logic.tracks[1]!.name], ['Sculpture', 'Nylon Fingered Guitar', 'Nylon Fingered Guitar']);
+  assert.match(await ask('logic_sound', { ...DAWN, name: 'Nylon Fingered Guitar', sound: 'Solo Cello' }), /has "Sculpture" already\. Its setting is "Solo Cello"/);
+  assert.match(await ask('logic_sound', { track: 2, name: 'Solo Cello', sound: 'ES2' }), /^Track 2 "Solo Cello" has "ES2" now, in place of "Sculpture"\. Nobody has listened\.$/);
   await hangUp();
 });
 
