@@ -2,105 +2,124 @@
 +12 Semitones |  | Edit > Transpose
 -1 Semitone |  | Edit > Transpose
 Add Audio File… | Project Audio | Project Audio: File
-Add Mapping | Smart Controls |
-Add to Browser… | Tracks | File; File > Export
-Add to Tracks… | Windows Showing Audio Files | Project Audio: File
 All Following of Same Pitch |  | Edit > Select
 All Following of Same Track |  | Tracks: Edit > Select
 All Following |  | Edit > Select
 All Tracks as Audio Files… |  | File > Export
 All |  | Edit > Select Tracks; Edit > Select
 Analyze Key Signature |  | Session Player Editor: Chords
+And Replace All Tracks… |  | File > Bounce
+Append Track to Track List | Main Window Tracks and Various Editors |
 Apply Default Crossfade | Tracks | Tracks: Audio
+Apply Last Edited Fade Again | Tracks | Tracks: Audio
 Apply Normalize Region Gain Again | Tracks | Tracks: Functions
 Apply Normalize Region/Cell Gain Again | Tracks |
 Apply Region Key Signature to Project Key Signature | Various Windows |
+Apply Region Tempo to Project Tempo… | Tracks | Tracks: Edit > Tempo
 Assign Track Color… |  | Track
+Audio Crossfade Options for Merge… | Tracks |
 Audio Files As… |  | File > Export
 Audio File… |  | File > Import
-Audio |  | Edit > Select Tracks; Mixer: View > Scroll to
+Bars/Beats | Audio File Editor | Audio File Editor: View; Project Audio: View > Show Length as
 Bounce Project or Section… |  | File
-Bounce Regions in Place… | Tracks | Tracks: Edit > Bounce or Join
 Bounce Track in Place | Tracks |
 Bounce Tracks in Place | Tracks |
+Bounce… | Global |
 Clear/Recall Solo | Global |
-Color Regions by Track Color | Tracks | Tracks: Functions
-Color Regions/Cells by Track Color | Tracks | Tracks: Functions
-Color Tracks by Region Color | Tracks |
-Color Tracks by Region/Cell Color | Tracks |
 Configure Global Tracks… | Various Windows | Piano Roll: View; Score: View; View
+Control Bar |  | View
 Convert Folder Stack to Summing Stack | Tracks |
 Convert Loops to Regions | Tracks |
+Copy Section Between Locators (Global) | Tracks |
+Copy Section Between Locators (Selection) | Tracks |
 Copy Section Between Locators |  | Tracks: Edit > Cut/Insert Time
 Create Arrangement Marker | Global |
 Create Drummer Cell |  | Functions
 Create Drummer Region | Main Window Tracks and Various Editors |
 Create Drummer Region/Cell | Main Window Tracks and Various Editors |
 Create Folder Stack | Tracks |
-Create Group |  | Mix
 Create Key Signature Change | Main Window Tracks and Various Editors |
-Create MIDI Region/Cell | Main Window Tracks and Various Editors |
+Create Lane Set for GM Drums | Step Editor |
 Create Marker for Marquee Selection |  | Navigate
 Create Marker for Region Selection |  | Navigate
 Create Marker for Region/Marquee Selection | Global | Navigate
 Create Marker | Global | Navigate
+Create Smart Tempo Multitrack Set |  | Tracks: Edit > Tempo
 Create Summing Stack | Tracks |
+Create Take Folder |  | Record > Overlapping MIDI Recordings; Record > Overlapping Audio Recordings
 Create Tempo Change | Main Window Tracks and Various Editors |
 Create Time Signature Change | Main Window Tracks and Various Editors |
 Create Track Stack for Selected Channel Strips | Mixer | Mixer: Options
 Create Track Stack… | Tracks | Track
 Create Volume Fade-Out on Main Output | Tracks | Mix
 Create |  | Marker: Options
+Cut Section Between Locators (Global) | Tracks |
+Cut Section Between Locators (Selection) | Tracks |
 Cut Section Between Locators |  | Tracks: Region > Cut/Insert Time; Tracks: Edit > Cut/Insert Time
-Cut/Insert Time |  | Tracks: Region
 Delete All Automation on Selected Track |  | Mix > Delete Automation
 Delete All Automation on Selected Tracks | Tracks | Mix > Delete Automation
 Delete All Track Automation | Tracks | Mix > Delete Automation
 Delete Orphaned Automation on Selected Track |  | Mix > Delete Automation
+Delete Section Between Locators (Global) | Tracks |
+Delete Section Between Locators (Selection) | Tracks |
 Delete Unused Groups | Global |
 Delete Unused Track Alternatives | Tracks |
 Delete Unused Tracks |  | Track
 Delete Visible Automation on Selected Tracks | Tracks | Mix > Delete Automation
 Delete unused Tracks | Main Window Tracks and Various Editors |
+Dequantize | Main Window Tracks and Various Editors | Event List: Functions; Piano Roll: Functions; Score: Functions > Quantization
+Download All Available Sounds |  | Apple
+Download Essential Sounds |  | Apple
+Download Updated Sounds |  | Apple
+Drum Names |  | Piano Roll: View
+Drum Replacement/Doubling | Tracks |
 Drummer |  | Edit > Select Tracks
 Duplicate Track Alternative | Tracks |
 Events at Playhead |  | Edit > Split
 Export All MIDI Tracks as MIDI File… | Global |
 Export All Tracks as Audio Files… | Global |
+Export Selected Track(s) as MainStage Patch… | Global |
+Export Selected Track(s) as MainStage Set… | Global |
 Export Tracks as Audio Files… | Global |
+Extend Last Tempo in Selection to End | Beat Editor |
 Fade Tool | Various Windows |
 Fade-Out | Audio File Editor | Audio File Editor: Functions
 Flex Pitch Velocity Tool | Various Windows |
 Flex Pitch Vibrato Tool | Various Windows |
 Flex Pitch/Time |  | Tracks: Edit
+Folder Stack |  | Edit > Select Tracks
 Global Chords: Analyze Key Signature | Various Windows |
+Go to Beginning | Global |
 Go to End | Global |
 Go to Last Locate Position | Global |
 Go to Left Locator | Global |
+Go to Next Marker | Global |
 Go to Position… | Global |
+Go to |  | Audio File Editor: Edit
 Import Audio File… | Main Window Tracks and Various Editors | File
 Import Audio from Movie | Global | Option > Movie; File > Movie
 Import Marker from Audio File |  | Navigate
 Import Tempo Information from Audio File |  | Tracks: Edit > Tempo
 Import |  | File
-Insert Cells/Scene at Playhead |  | Tracks: Edit > Cut/Insert Time
-Insert Scene at Playhead |  | Tracks: Edit > Cut/Insert Time
+Include Mixer Undo Steps in Project Undo History | Mixer | Mixer: Edit
 Insert Silence Between Locators (Global) | Tracks |
 Insert Silence Between Locators (Selection) | Tracks |
 Insert Silence Between Locators |  | Tracks: Region > Cut/Insert Time
 Insert Silence at Locators |  | Tracks: Edit > Cut/Insert Time
-Join Regions and Fill Cell |  | Cell Editor: Edit > Bounce or Join
-Join Regions per Tracks / Fill Cell | Tracks |
-Join Regions per Tracks | Tracks |
 Join Regions |  | Tracks: Bounce or Join; Event List: Edit
 Join Regions/Notes | Main Window Tracks and Various Editors | Edit
+List Editors |  | View
 Loop Regions/Cells/Folders On/Off | Main Window Tracks and Various Editors |
 Loop Regions/Folders On/Off | Main Window Tracks and Various Editors |
 Loops to Regions |  | Tracks: Edit > Convert
 MIDI File… |  | File > Import
-Make Chord Region |  | Tracks: MIDI
+Make Groove Template | Tracks |
+Master Track |  | Track; Tracks: View > Filter
+Master/VCA |  | Mixer: View > Scroll to
+Mastering Assistant… | Global | Mix
+Metronome Click | Global |
+Mixer Undo | Global | Mixer: Edit
 Move File out of Project | Project Audio |
-Move Files out of Project | Project Audio |
 Move Locators Backwards by 1 Bar | Global |
 Move Locators/Loop Backwards by 1 Bar | Global |
 Move Loop Backwards by 1 Bar | Global |
@@ -119,21 +138,30 @@ New Track With Duplicate Settings |  | Track > New Track
 New Track with Duplicate Settings and Content | Main Window Tracks and Various Editors |
 New Track with Duplicate Settings | Main Window Tracks and Various Editors |
 New Tracks for Overlapped Regions | Tracks |
-New |  | Control Surface Setup; File
-New… |  | File
 Non-destructive Region Normalize (All) | Tracks | Tracks: Functions
 Non-destructive Region Normalize (Individually) | Tracks | Tracks: Functions
 Normalize Region Gain… | Tracks | Tracks: Functions
 Normalize Region/Cell Gain… | Tracks |
 Notes at Playhead |  | Piano Roll: Edit > Split
-One Track |  | Piano Roll: View
+Nudge Region/Event Length Right by 1 ms | Main Window Tracks and Various Editors |
+Nudge Region/Event Length Right by 10 ms | Main Window Tracks and Various Editors |
+Nudge Region/Event Position Left by 1 ms | Main Window Tracks and Various Editors |
+Nudge Region/Event Position Left by 10 ms | Main Window Tracks and Various Editors |
+Nudge Region/Event Position Left by Bar | Main Window Tracks and Various Editors |
+Nudge Region/Event Position Right by 1 ms | Main Window Tracks and Various Editors |
+Nudge Region/Event Position Right by 10 ms | Main Window Tracks and Various Editors |
+Nudge Region/Event/Marquee Position Left by Nudge Value | Main Window Tracks and Various Editors |
+Nudge Region/Event/Marquee Position Right by Nudge Value | Main Window Tracks and Various Editors |
 Open Piano Roll |  | Window
 Open Piano Roll… | Global |
-Play From Cycle |  | Play button
+Open Sound Library Manager… |  | Apple
+Pitch Bend | MIDI Monitor Window | MIDI Monitor: View
 Play Surface |  | Window
+Play from Beginning | Global |
 Play from Selection | Global |
 Play or Stop and Go to Last Locate Position | Global |
 Play | Global |
+Plug-in Undo | Global |
 Position… |  | Navigate > Go To…
 Project Files |  | View
 Project or Section… |  | File > Bounce
@@ -141,9 +169,13 @@ Quantize 1/16 Note | Main Window Tracks and Various Editors |
 Quantize 1/8 Note | Main Window Tracks and Various Editors |
 Quantize Events |  | Event List: Functions; Score: Functions > Quantization
 Quantize Notes |  | Piano Roll: Functions
+Quantize Off | Main Window Tracks and Various Editors |
 Quantize Selected Events | Main Window Tracks and Various Editors |
 Quantize Selected Regions/Cells/Events | Main Window Tracks and Various Editors |
+Quantize |  | Step Sequencer: Functions > Live Record Options > Quantize
 Refresh Freeze Files | Global |
+Region Automation: Pitch Bend | Various Windows |
+Region Automation: Volume | Various Windows |
 Region Chords: Analyze Key Signature | Various Windows |
 Region Gain +0.1 dB | Main Window Tracks and Various Editors |
 Region Gain +1 dB | Main Window Tracks and Various Editors |
@@ -151,6 +183,8 @@ Region Gain -0.1 dB | Main Window Tracks and Various Editors |
 Region Gain -1 dB | Main Window Tracks and Various Editors |
 Region Solo | Global |
 Regions at Playhead |  | Tracks: Edit > Split
+Reinstall Sound Library |  | Apple
+Remove Crossfades | Tracks |
 Remove Silence from Audio Region… | Tracks | Project Audio: Options; Tracks: Functions
 Remove Silence… |  | Tracks: Functions
 Rename Regions | Tracks | Tracks: Functions
@@ -161,6 +195,8 @@ Rename Track | Tracks | Track
 Rename… | Project Audio | File > Project
 Repeat Regions/Cells/Events | Main Window Tracks and Various Editors |
 Repeat Regions/Events Multiple Times… | Main Window Tracks and Various Editors |
+Repeat Section Between Locators (Global) | Tracks |
+Repeat Section Between Locators (Selection) | Tracks |
 Repeat Section Between Locators |  | Tracks: Region > Cut/Insert Time; Tracks: Edit > Cut/Insert Time
 Reverse On/Off | Main Window Tracks and Various Editors |
 Reverse | Audio File Editor | Audio File Editor: Functions
@@ -168,12 +204,14 @@ Save A Copy As… | Global | File
 Save A Copy of Audio File As… | Audio File Editor | Audio File Editor: Audio File
 Save A Plug-In Setting Copy As… | Global |
 Save As… |  | File
+Save Project as… | Global |
+Save and Clean Up Project | Global |
 Save | Global | File
-Scroll to Buses | Mixer |
+Scroll to Master/VCA | Mixer |
 Select All Following of Same Track/Pitch | Main Window Tracks and Various Editors |
 Select All Following | Main Window Tracks and Various Editors | Marker: Edit; SysEx Fader: Edit
-Select Audio Tracks | Tracks |
 Select Drummer Tracks | Tracks |
+Select Folder Stack Tracks | Tracks |
 Select Muted Channel Strips | Mixer | Mixer: Edit
 Select Muted Regions/Cells/Events | Main Window Tracks and Various Editors |
 Select Muted Regions/Events | Main Window Tracks and Various Editors |
@@ -181,17 +219,21 @@ Select Soloed Tracks | Tracks |
 Select Summing Stack Channel Strips | Mixer | Mixer: Edit
 Select Summing Stack Tracks | Tracks |
 Select Unused Tracks | Tracks |
+Selected Track(s) as MainStage Patch… |  | File > Export
+Selected Track(s) as MainStage Set… |  | File > Export
 Set All Tracks to Automation Off | Global |
+Set Average Tempo within each Bar | Beat Editor |
 Set Fade Tool | Various Windows |
 Set Flex Pitch Velocity Tool | Various Windows |
 Set Flex Pitch Vibrato Tool | Various Windows |
 Set Locators and Play | Global |
 Set Locators/Loop by Regions/Events/Marquee and Enable Cycle/Loop | Global |
 Set Locators/Loop by Regions/Events/Marquee | Global |
-Set Solo Tool | Various Windows |
+Settings: Guitar Tablature | Score Window |
 Show Automation Subtracks | Tracks |
 Show Automation |  | Mix
 Show Region Automation | Main Window Tracks and Various Editors |
+Show Tempo List |  | Tracks: Edit > Tempo
 Show Track Automation | Main Window Tracks and Various Editors |
 Show/Hide Automation | Main Window Tracks and Various Editors |
 Show/Hide Flex Pitch/Time | Tracks |
@@ -203,19 +245,32 @@ Show/Hide Track Stacks | Mixer |
 Silence | Audio File Editor | Audio File Editor: Functions
 Solo Tool | Various Windows |
 Soloed |  | Edit > Select Tracks
+Song to Music… |  | File > Share
+Split Regions at Locators |  | Tracks: Edit > Split
 Split Regions at Playhead |  | Tracks: Edit
+Split Regions/Events at Locators or Marquee Selection | Main Window Tracks and Various Editors |
 Split Regions/Events at Playhead Position | Main Window Tracks and Various Editors |
 Split Regions/Events at Rounded Playhead Position | Main Window Tracks and Various Editors |
 Stop and Go to Last Locate Position | Global | Stop button
 Summing Stack |  | Edit > Select Tracks
+Tempo Interpreter… |  | Tracks: Edit > Tempo
+Tempo Operations… |  | Tempo List: Options; Tracks: Edit > Tempo
+Toggle Play Surface | Global |
 Toggle Track Freeze | Tracks |
-Track Color |  | Mixer: View
+Toggle Track Master View | Smart Controls |
+Toggle Track On of all Tracks of Folder | Tracks |
+Toggle Track Solo | Tracks |
+Track Automation Event List… | Global |
 Track Stacks |  | Mixer: Collapsible
 Track in Place… |  | File > Bounce
+Track |  | Event List: View
 Tracks as Audio Files… |  | File > Export
 Tracks in Place… |  | File > Bounce
-Tracks |  | Tracks: View
 Transpose +1 Octave |  | Step Sequencer: Functions
 Transpose -1 Octave |  | Step Sequencer: Functions
+Transpose Chords +1 Semitone | Various Windows | Session Player Editor: Chords
+Transpose KeySignature/Chord/Region/Event +1 Semitone, Nudge Automation Up 1 Step or Move Marquee Selection Up 1 Track | Main Window Tracks and Various Editors |
 Transpose Region/Event +12 Semitone, Nudge Automation Up 10 Steps or Move Marquee Bottom Up 1 Track | Main Window Tracks and Various Editors |
+Transpose to Project Key |  | Step Sequencer: Functions
+Undo selected Channel Strips |  | Mixer: Edit
 Unused |  | Edit > Select Tracks

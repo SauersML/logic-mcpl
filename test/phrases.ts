@@ -1,3 +1,6 @@
+/** What changes over time. */
+const CURVE = ['a curve', 'Show Automation', 'Show/Hide Automation', 'Show Track Automation', 'Show/Hide Track Automation'];
+
 /**
  * What people type, and what they mean: each phrase with every answer that is
  * right. One of them has to be among the first three. The names are Logic's.
@@ -49,4 +52,42 @@ export const PHRASES: [said: string, ...right: string[]][] = [
   ['play the song', 'logic_transport'],
   ['which tracks are there', 'logic_session'],
   ['tune the vocals', 'Show/Hide Flex Pitch/Time', 'Flex Pitch/Time'],
+  // piccolo-parrot, who had seen neither the search nor these. At first 13 of them passed.
+  ['list tracks and regions', 'logic_session'],
+  ["what's in this song", 'logic_session'],
+  ['choose a warm pad sound', 'a sound'],
+  ['make it swell up and die down', ...CURVE],
+  ['delay track by a few milliseconds', 'Nudge Region/Event Position Right by 1 ms', 'Nudge Region/Event Position Right by 10 ms'],
+  ['make the bass more laid back', 'Nudge Region/Event Position Right by 1 ms', 'Nudge Region/Event Position Right by 10 ms'],
+  ['draw pitch bend', 'a curve'],
+  ['slide the note up like a guitar', 'a curve'],
+  ['volume automation for the chorus', ...CURVE],
+  ['the chorus needs to hit harder', 'Region Gain +1 dB', ...CURVE],
+  ['set tempo to 92', 'Create Tempo Change'],
+  ['slow down at the end', 'Create Tempo Change'],
+  ['automate send to delay', 'a send', ...CURVE],
+  ['echo just on the last word', 'an effect'],
+  ['show frequency spectrum', 'an effect'],
+  ['why does it sound so boomy', 'an effect'],
+  ['undo last edit', 'undo'],
+  ['oops go back', 'undo'],
+  ['bounce each track to its own wav', 'All Tracks as Audio Files…', 'Export All Tracks as Audio Files…'],
+  ['save it so I can send it to someone', 'Bounce Project or Section…', 'Project or Section…'],
+  ['cut out the bad bit in the middle', 'Delete Section Between Locators (Selection)', 'Delete Section Between Locators (Global)', 'Cut Section Between Locators (Selection)', 'Cut Section Between Locators (Global)', 'Split Regions/Events at Locators or Marquee Selection', 'Split Regions at Locators'],
+  ['make it loud like on spotify', 'Mastering Assistant…'],
+  ['change the piano to an organ', 'a sound'],
+  ['move everything up two notes', '+1 Semitone', '+12 Semitones'],
+  ['the singer is out of tune', 'Show/Hide Flex Pitch/Time', 'Flex Pitch/Time'],
+  ['copy the verse to the end', 'Copy Section Between Locators (Global)', 'Copy Section Between Locators (Selection)', 'Repeat Section Between Locators (Global)', 'Repeat Section Between Locators (Selection)'],
+  ['make the drums less robotic', 'Dequantize', 'Make Groove Template', 'Quantize Off'],
+  ['get rid of the hiss', 'an effect'],
+  ['turn off the clicking sound', 'logic_transport', 'Metronome Click'],
+  ['put the guitar more to the left', 'logic_set_track'],
+  ['record another try without losing the first one', 'logic_transport', 'Create Take Folder'],
+  ['glue these pieces together', 'Join Regions', 'Join Regions/Notes'],
+  ['play it backwards', 'Reverse On/Off'],
+  ['my voice is too quiet in some places', 'an effect', 'Normalize Region Gain…', ...CURVE],
+  ['put all the drums in one folder', 'Create Track Stack…', 'Create Folder Stack', 'Create Summing Stack'],
+  ['make some space at the beginning', 'Insert Silence Between Locators (Global)', 'Insert Silence Between Locators (Selection)', 'Insert Silence at Locators'],
+  ['change the key of the whole song', 'Create Key Signature Change'],
 ];

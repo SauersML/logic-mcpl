@@ -96,28 +96,38 @@ const SAME: [said: string, logic: string][] = [
   ['duplicate', 'repeat'], ['duplicate', 'duplicate settings'], ['copy', 'repeat'], ['times', 'multiple times'], ['move', 'nudge position'],
   ['open', 'show'], ['close', 'hide'], ['remove', 'delete'], ['get rid', 'delete'], ['erase', 'delete'], ['throw away', 'delete'],
   ['unmute', 'mute off'], ['unsolo', 'clear solo'], ['solos', 'clear solo'], ['take back', 'undo'], ['last thing', 'undo'],
+  ['cut out', 'delete section between locators'], ['cut out', 'cut section between locators'], ['set tempo', 'create tempo change'], ['copy section', 'copy section between locators'],
   ['render', 'bounce'], ['mix down', 'bounce'], ['mixdown', 'bounce project'], ['mp3', 'bounce project'], ['highlight', 'select'], ['bring in', 'import'], ['load', 'import'],
   // things
   ['stems', 'all tracks as audio files'], ['multitracks', 'all tracks as audio files'], ['wav', 'audio file'], ['song', 'project'], ['song', 'main output'],
   ['clip', 'region'], ['part', 'region'], ['parts', 'regions'], ['recording', 'audio region'], ['group', 'create track stack'], ['bus', 'create summing stack'],
   ['comp', 'take folder'], ['takes', 'take folder'], ['lyrics', 'note pad'], ['sheet music', 'score'], ['notation', 'score'], ['shortcuts', 'key commands'],
+  ['folder', 'folder stack'], ['pieces', 'regions'], ['each track', 'all tracks as audio files'], ['send to someone', 'bounce project'],
+  ['verse', 'section'], ['chorus', 'section'], ['bad bit', 'section between locators'], ['another try', 'take folder'], ['spotify', 'mastering'], ['loud', 'mastering'],
   ['metronome', 'metronome click'], ['midi', 'midi file'], ['tuning', 'flex pitch'], ['tune', 'flex pitch'], ['autotune', 'flex pitch'], ['notes', 'events'],
   ['loop', 'cycle'], ['drummer', 'drummer si'], ['bass player', 'bass player si'], ['color', 'assign color'], ['colour', 'assign color'], ['picture', 'icon'],
   // how much, where, when
   ['bpm', 'tempo'], ['speed', 'tempo'], ['slower', 'tempo'], ['faster', 'tempo'], ['slow down', 'create tempo change'], ['speed up', 'create tempo change'],
-  ['time', 'time signature'], ['meter', 'time signature'], ['key', 'key signature'], ['louder', 'gain +1 db'], ['quieter', 'gain -1 db'], ['level', 'gain'],
-  ['octave up', '+12 semitone'], ['up octave', '+12 semitone'], ['octave down', '-12 semitone'], ['down octave', '-12 semitone'],
-  ['timing', 'quantize'], ['tighten', 'quantize'], ['snap', 'quantize'], ['backwards', 'reverse'], ['everything', 'all'],
-  ['later', 'right'], ['earlier', 'left'], ['after', 'following'], ['before', 'previous'], ['empty bars', 'silence between locators'],
+  ['time', 'time signature'], ['meter', 'time signature'], ['key', 'key signature'], ['louder', 'gain +1 db'], ['harder', 'gain +1 db'], ['quieter', 'gain -1 db'], ['level', 'gain'],
+  ['notes up', 'transpose +1 semitone'], ['up two notes', 'transpose +1 semitone'], ['notes down', 'transpose -1 semitone'], ['down two notes', 'transpose -1 semitone'], ['octave up', 'transpose +12 semitone'], ['up octave', 'transpose +12 semitone'], ['octave down', 'transpose -12 semitone'], ['down octave', 'transpose -12 semitone'],
+  ['timing', 'quantize'], ['robotic', 'quantize off'], ['robotic', 'dequantize'], ['out tune', 'flex pitch'], ['milliseconds', 'ms'],
+  ['laid back', 'nudge position right ms'], ['behind beat', 'nudge position right ms'], ['delay track', 'nudge position right'], ['tighten', 'quantize'], ['snap', 'quantize'], ['backwards', 'reverse'], ['everything', 'all'],
+  ['later', 'right'], ['earlier', 'left'], ['after', 'following'], ['before', 'previous'], ['empty bars', 'silence between locators'], ['space', 'silence between locators'],
   ['section', 'section between locators'], ['to bar', 'to position'], ['jump', 'go'],
 ];
 /** Said by everyone and meaning little. The second list may still be part of a pair above. */
-const EMPTY = new Set('a an and are be by can could do i is it its just let me my of one please should so some that the them then there those us want we would you your'.split(' '));
-const VAGUE = new Set('at away back be change down for from get here how in into make off on out put set switch these this to toggle turn two up what whole with'.split(' '));
+const EMPTY = new Set('a an and are be by can could do does few i is it its just less let like me more my of one oops please should so some that the them then there those us want we why would you your'.split(' '));
+const VAGUE = new Set('at away back be change down for from get here how in into make off on out put set switch these this to turn two up what whole with'.split(' ').map(stem));
 /** Windows that most people rarely open. Their commands come later, unless the window is named. */
 const RARE = /score|environment|control surface|step |sampler|sysex|midi monitor|movie|hyper|drum machine|live loops|cell editor|audio file editor|project audio|mapped|beat editor|transform|event list|marker:/i;
 /** Whoever wants one of these says so. And "all automation on this track" must not find the one for all tracks. */
 const HARSH = /^(?:delete|remove|clear|reset|revert|replace|disable|close|quit)\b/i;
+
+/** Below this, no answer is better than a wrong one. */
+const ENOUGH = 0.3;
+
+/** `whole`: every word of its name was said, and not only guessed. */
+export interface Found<T> { thing: T; score: number; whole: boolean }
 
 /** Finds the best fits for plain words, best first; of two that fit as well, the one that was given first. A score is 1 at most. */
 export class Finder<T extends Findable> {
@@ -135,15 +145,15 @@ export class Finder<T extends Findable> {
     for (const page of this.pages) for (const word of new Set(page.name.flat())) this.seen.set(word, (this.seen.get(word) ?? 0) + 1);
   }
 
-  find(wish: string, count = 5): { thing: T; score: number }[] {
-    const best = new Map(this.things.map((thing) => [thing, 0.3])), justThis = /\b(?:this|these|selected)\b/i.test(wish);
+  find(wish: string, count = 5): Found<T>[] {
+    const best = new Map(this.things.map((thing) => [thing, { thing, score: ENOUGH, whole: false }])), justThis = /\b(?:this|these|selected)\b/i.test(wish);
     for (const [i, said] of wordings(wish).entries()) {
       for (const page of this.pages) {
         const score = this.score(said, page) * (i ? 0.97 : 1) * (justThis && page.harsh && /\ball\b(?!.*select)/i.test(page.thing.name) ? 0.7 : 1);
-        if (score > best.get(page.thing)!) best.set(page.thing, score);
+        if (score > best.get(page.thing)!.score) best.set(page.thing, { thing: page.thing, score, whole: i === 0 && page.name.every((either) => either.some((one) => VAGUE.has(one) || said.includes(one))) });
       }
     }
-    const all = [...best].map(([thing, score]) => ({ thing, score })).filter(({ score }) => score > 0.3).sort((a, b) => b.score - a.score);
+    const all = [...best.values()].filter(({ score }) => score > ENOUGH).sort((a, b) => b.score - a.score);
     return all.filter(({ score }) => score > all[0]!.score / 2).slice(0, count);
   }
 
@@ -170,7 +180,7 @@ export class Finder<T extends Findable> {
   /** Rare words say more. A number is mostly about how, not what. */
   private weight(word: string): number {
     const weight = Math.log(2 + this.pages.length / (1 + (this.seen.get(word) ?? 0)));
-    return VAGUE.has(word) ? weight / 4 : /^\d+$/.test(word) ? weight / 4 : this.seen.has(word) ? weight : weight / 2;
+    return VAGUE.has(word) || /^\d+$/.test(word) ? weight / 4 : weight;
   }
 }
 
@@ -206,8 +216,8 @@ function plain(text: string): string {
 
 /** "Split Regions/Events" is [[split], [region, event]]. Fractions and signs stay whole. */
 function choices(text: string): string[][] {
-  return plain(text).split(/ |(?<=[a-z])-/).map((word) => (/\d/.test(word) ? [word] : word.split('/')).filter((one) => one && !EMPTY.has(one)).map(stem))
-    .filter((either) => either.length > 0 && !either.includes('off') && !either.includes('toggle'));
+  return plain(text).split(/ |(?<=[a-z])-/).map((word) => (/\d/.test(word) ? [word] : word.split('/')).filter((one) => one && !EMPTY.has(one)))
+    .filter((either) => either.length > 0 && !either.includes('off') && !either.includes('toggle')).map((either) => either.map(stem));
 }
 
 function words(text: string): string[] {

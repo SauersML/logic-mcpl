@@ -82,6 +82,7 @@ test('what deletes is found by whoever asks for it, and never more than that', (
   const first = (said: string) => finder.find(said)[0]?.thing.name;
   assert.equal(first('add a marker here'), 'Create Marker');
   assert.equal(first('delete all automation on this track'), 'Delete All Automation on Selected Track');
+  assert.equal(finder.find('make it wider').length, 0, 'everybody says "make"');
 });
 
 test('says where a command is, puts the same ones together, and sends nobody to a tool that is missing', () => {
@@ -99,6 +100,13 @@ test('says where a command is, puts the same ones together, and sends nobody to 
   assert.match(ask('flibbertigibbet'), /^Nothing fits among the /);
 });
 
+test('our own tools come first when they are meant, and only then', () => {
+  const tool = findTool(() => ({ commands: some }), (name) => name in TOOLS);
+  const answer = (said: string) => tool.run({ for: said }, new AbortController().signal) as string;
+  for (const said of ['play', 'pause the song', 'stop', 'record', 'start recording']) assert.match(answer(said), /\n1\. logic_transport\n/, said);
+  for (const said of ['copy this to another track', 'add a marker here']) assert.doesNotMatch(answer(said), /logic_/, said);
+});
+
 test('without a Logic it says so', () => {
-  assert.throws(() => readTexts('/no/such.app'), /^Error: The names of Logic's commands can't be read: ENOENT/);
+  assert.throws(() => readTexts('/no/such.app'), /^Error: There is no \/no\/such\.app on this computer/);
 });

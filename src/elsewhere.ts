@@ -12,37 +12,47 @@ export interface Elsewhere extends Findable {
 
 const BY_HAND = 'No tool here can do that yet, so ask the person.';
 
+/** Each thing with a verb or two, as people ask for it. */
+const wishes = (things: string, ...verbs: string[]) => things.split(', ').flatMap((thing) => [thing, ...verbs.map((verb) => `${verb} ${thing}`)]);
+
 export const ELSEWHERE: Elsewhere[] = [
   {
     name: 'an effect',
-    also: ['effect', 'plug-in', 'plugin', 'reverb', 'delay', 'echo', 'eq', 'equalizer', 'compressor', 'compression', 'limiter', 'distortion', 'chorus effect', 'de-esser']
-      .flatMap((effect) => [effect, `insert ${effect}`, `add ${effect}`]),
+    also: [
+      ...wishes('effect, plug-in, plugin, reverb, delay, echo, eq, equalizer, compressor, compression, sidechain, limiter, distortion, chorus effect, de-esser', 'insert', 'add'),
+      ...wishes('boomy, muddy, harsh, hiss, noise, frequency spectrum, too quiet in places, uneven volume'),
+    ],
     help: `Not a command: an effect goes into an empty Audio FX slot of the track's channel strip, in the Mixer. ${BY_HAND}`,
   },
   {
     name: 'a sound',
-    also: ['sound', 'choose sound', 'choose instrument', 'instrument sound', 'preset', 'choose preset', 'patch', 'load patch'],
+    also: wishes('sound, instrument, preset, patch, piano, organ, pad, strings, bass sound, synth, drum kit', 'choose', 'change'),
     help: `Not a command: the selected track's sound is chosen in the Library ("Show/Hide Library"). ${BY_HAND}`,
   },
   {
     name: 'a send',
-    also: ['send', 'send to bus', 'send to aux', 'add send', 'route to bus', 'output to bus'],
+    also: wishes('send, send to bus, send to aux, send level, output to bus', 'add', 'automate'),
     help: `Not a command: a send goes into an empty Sends slot of the track's channel strip, in the Mixer. ${BY_HAND}`,
   },
   {
+    name: 'a curve',
+    also: wishes('automation, volume automation, volume curve, swell, swell up and down, fade in, pitch bend, slide note, vibrato, change over time', 'draw'),
+    help: `Not a command: whatever changes over time is drawn on the track, once "Show/Hide Automation" has made the curves visible. ${BY_HAND}`,
+  },
+  {
     name: 'undo',
-    also: ['undo last step', 'take back last thing', 'step back'],
-    help: 'In Logic\'s Edit menu. It takes back the last step, whoever made it, so it may be the person\'s. No tool here does it: '
+    also: ['undo last step', 'undo last edit', 'take back last thing', 'go back', 'step back'],
+    help: "In Logic's Edit menu. It takes back the last step, whoever made it, so it may be the person's. No tool here does it: "
       + 'set back what you changed, or ask the person.',
   },
 ];
 
 /** Words for our own tools. Only those that this server really has are found. */
 export const TOOLS: Record<string, string[]> = {
-  logic_session: ['which tracks', 'list tracks', 'track names', 'what is in the song', 'session at a glance', 'what happened'],
-  logic_transport: ['play', 'stop', 'play song', 'start playing', 'stop playing', 'pause', 'cycle on', 'cycle off', 'click on', 'click off', 'metronome on', 'metronome off'],
+  logic_session: ['which tracks', 'list tracks', 'tracks and regions', 'track names', 'what\'s in song', 'what is in the song', 'session at a glance', 'what happened'],
+  logic_transport: ['play', 'stop', 'play song', 'start playing', 'stop playing', 'pause', 'record', 'record take', 'record another try', 'start recording', 'stop recording', 'go to start', 'go to beginning', 'cycle on', 'cycle off', 'click on', 'click off', 'metronome on', 'metronome off', 'clicking sound off'],
   logic_listen: ['events', 'leave alone', 'be quiet', 'notify'],
   logic_add_track: ['add instrument track', 'new software instrument track', 'add track'],
   logic_write_part: ['write notes', 'write part', 'write melody', 'write chords', 'add chords', 'bass line', 'drum beat', 'midi notes'],
-  logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'mute track', 'solo track', 'fader'],
+  logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'pan left', 'pan right', 'more to left', 'more to right', 'mute track', 'solo track', 'fader'],
 };

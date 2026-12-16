@@ -1,5 +1,5 @@
 /** Reads the names of Logic's commands from the Logic Pro on this Mac. Logic itself isn't asked, and nothing is kept on disk. */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readCommands } from '../commands.js';
 import type { Command } from '../commands.js';
@@ -12,6 +12,7 @@ export interface Texts {
 
 /** Throws, with a sentence for the agent, if there is no Logic or its files look different. */
 export function readTexts(app = '/Applications/Logic Pro.app'): Texts {
+  if (!existsSync(app)) throw new Error(`There is no ${app} on this computer, so nobody can look up what Logic's commands are called.`);
   const file = (path: string, encoding: 'utf8' | 'utf16le') => readFileSync(join(app, 'Contents', path), encoding);
   let texts: Texts;
   try {

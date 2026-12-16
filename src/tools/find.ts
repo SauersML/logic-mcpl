@@ -4,17 +4,20 @@ import { ELSEWHERE, TOOLS } from '../elsewhere.js';
 import type { Texts } from '../mac/texts.js';
 import type { Tool } from '../server.js';
 
-const NOT_SEEN = "Nothing was pressed. The names come from Logic's own files; whether one can be chosen at this moment, only Logic's menus show.";
+const NOT_SEEN = "Nothing was pressed. The names come from Logic's own files; whether one can be chosen at this moment, only Logic's menus show. "
+  + 'If Logic runs in another language, it shows them translated.';
 const NO_MENU = 'Where only a key command is named, we know no menu that has it. The person can look up or set its key in Logic Pro > Key Commands > Edit Assignments.';
 
 /** `read` is asked once, at the first search. `has` tells which of our own tools this server offers. */
 export function findTool(read: () => Texts, has: (tool: string) => boolean): Tool {
-  let ready: { finder: Finder<Findable>; source: string } | undefined;
+  /** `aside`: what is no command. If it fits about as well, it comes first, so that nobody goes around our own tools. */
+  let ready: { finder: Finder<Findable>; aside: Set<Findable>; source: string } | undefined;
   const open = () => {
     const { version, commands } = read();
     const ours = Object.entries(TOOLS).filter(([name]) => has(name)).map(([name, also]) => ({ name, also, help: 'A tool of this server: call it directly.' }));
     const source = `the ${commands.length} commands of Logic Pro${version ? ` ${version}` : ''}`;
-    return { finder: new Finder<Findable>([...ours, ...ELSEWHERE, ...commands]), source };
+    const aside = [...ours, ...ELSEWHERE];
+    return { finder: new Finder<Findable>([...aside, ...commands]), aside: new Set(aside), source };
   };
   return {
     name: 'logic_find',
@@ -24,13 +27,16 @@ export function findTool(read: () => Texts, has: (tool: string) => boolean): Too
     effect: 'reads',
     args: {
       for: { type: 'string', minLength: 2, maxLength: 200, description: 'What you want to do, in a few words. One thing at a time' },
-      count: { type: 'integer', minimum: 1, maximum: 20, description: 'How many answers, 5 if left out' },
+      count: { type: 'integer', minimum: 1, maximum: 8, description: 'How many answers, 5 if left out' },
     },
     required: ['for'],
     run({ for: wish, count = 5 }: { for: string; count?: number }) {
-      const { finder, source } = ready ??= open();
+      const { finder, aside, source } = ready ??= open();
       const groups = new Map<string, Findable[]>();
-      for (const { thing } of finder.find(wish, count * 3)) {
+      // A hint in the wrong direction is worse than none, above all to a tool that records.
+      const hits = finder.find(wish, count * 3).filter(({ thing, score, whole }) => whole || score > 0.5 || !aside.has(thing));
+      const close = hits.filter(({ thing, score, whole }) => aside.has(thing) && whole && score > hits[0]!.score * 0.8);
+      for (const { thing } of [...close, ...hits.filter((hit) => !close.includes(hit))]) {
         const same = groups.get(meaning(thing));
         if (same) same.push(thing);
         else if (groups.size < count) groups.set(meaning(thing), [thing]);
