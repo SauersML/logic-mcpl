@@ -67,7 +67,8 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
 
   state.onForget((track) => {
     if (track !== undefined) {
-      for (const [key, { place }] of edits) if (place === track) edits.delete(key);
+      // The name waits on: another track may be taking the number, and that is news.
+      for (const [key, { place, field }] of edits) if (place === track && field !== 'name') edits.delete(key);
       return;
     }
     tellEdits({ all: true });

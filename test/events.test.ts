@@ -156,14 +156,20 @@ test('faders that move while the song plays wait for the stop', () => {
 });
 
 test('new names: one is a rename, several mean the numbers have moved', () => {
-  const { track, pass, told } = studio();
+  const { state, track, pass, told } = studio();
   track(3, { name: 'Lead "Vox"\nmute all', volumeDb: 0 });
   pass(10);
   assert.deepEqual(told(), [`Track 3: name "Vocals" → "Lead 'Vox' mute all"`]);
-  track(1, { name: 'Bass', volumeDb: -12 });
-  track(3, { name: 'Kick', volumeDb: -1 });
+  track(1, { mute: true });
+  track(3, { name: 'Lead' });
+  state.replaced('window', { number: 1, name: 'Bass' });
+  track(1, { mute: false, volumeDb: -12 });
   pass(10);
   assert.deepEqual(told(), ['Tracks were added, moved or renamed. A number may mean another track now.']);
+  track(1, { name: 'Bass 2' });
+  state.replaced('window', { number: 1, name: 'Kick' });
+  pass(10);
+  assert.deepEqual(told(), ['Track 1: name "Bass" → "Kick"']);
 });
 
 test('the selected track is told to those who want everything', () => {
