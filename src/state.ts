@@ -27,6 +27,10 @@ export interface Change {
   after: unknown;
   /** Not ours doesn't mean a person did it: automation moves faders too. */
   ours: boolean;
+  /** We couldn't see it for a while in between, so it may have changed long before now. */
+  gap?: true;
+  /** For a name: not a new name, but another track at this number. */
+  replaced?: true;
 }
 
 export class State {
@@ -34,6 +38,7 @@ export class State {
   /** `last` outlives a time of not knowing, as while a dialog covers the lights. */
   private readonly told = new Map<string, { from: Source; at: number; last: unknown }>();
   private readonly listeners: ((change: Change) => void)[] = [];
+  private readonly forgetting: ((track?: number) => void)[] = [];
 
   constructor(private readonly clock: Clock) {}
 
@@ -43,14 +48,20 @@ export class State {
    * `ours`: this is what we just asked for.
    */
   heard(from: Source, facts: Facts, { ours = false } = {}): void {
+    this.take(from, facts, { ours });
+  }
+
+  private take(from: Source, facts: Facts, how: Pick<Change, 'ours' | 'replaced'>): void {
     const at = this.clock.now();
     const changes: Change[] = [];
     for (const { place, field, value } of each(facts)) {
       const key = `${place} ${field}`;
       const before = this.told.get(key)?.last;
+      const gap = this.at(place)[field] === undefined;
       this.at(place)[field] = value;
       this.told.set(key, { from, at, last: value === undefined ? before : value });
-      if (before !== undefined && value !== undefined && !Object.is(before, value)) changes.push({ place, field, before, after: value, ours });
+      if (before === undefined || value === undefined || Object.is(before, value)) continue;
+      changes.push({ place, field, before, after: value, ...how, ...(gap && !how.replaced && { gap }) });
     }
     for (const change of changes) for (const listener of this.listeners) listener(change);
   }
@@ -60,12 +71,12 @@ export class State {
    * deleted. Nothing we knew about the number holds any more, so its name is
    * the only thing that counts as changed.
    */
-  replaced(from: Source, track: Partial<Track> & { number: number }): void {
+  replaced(from: Source, track: Partial<Track> & { number: number }, { ours = false } = {}): void {
     const key = `${track.number} name`;
     const last = this.told.get(key)?.last;
     this.forget(track.number);
     if (track.name !== undefined) this.told.set(key, { from, at: this.clock.now(), last });
-    this.heard(from, { track });
+    this.take(from, { track }, { ours, replaced: true });
   }
 
   /** Who told us, and how many milliseconds ago. */
@@ -74,8 +85,14 @@ export class State {
     return told && { from: told.from, age: this.clock.now() - told.at };
   }
 
-  /** Forget one track that is gone, or everything, as when another project opens. Nobody is told of a change. */
+  /** The last value we knew, even if we can't see it now. */
+  last(place: Place, field: string): unknown {
+    return this.told.get(`${place} ${field}`)?.last;
+  }
+
+  /** Forget one track that is gone, or everything, as when another project opens. This is not reported as changes. */
   forget(track?: number): void {
+    for (const listener of this.forgetting) listener(track);
     const { session, told } = this;
     session.tracks = session.tracks.filter((t) => track !== undefined && t.number !== track);
     for (const key of told.keys()) if (track === undefined || key.startsWith(`${track} `)) told.delete(key);
@@ -86,6 +103,11 @@ export class State {
 
   onChange(listener: (change: Change) => void): void {
     this.listeners.push(listener);
+  }
+
+  /** Called just before a track, or everything, is forgotten: the last moment to read it. */
+  onForget(listener: (track?: number) => void): void {
+    this.forgetting.push(listener);
   }
 
   private at(place: Place): Record<string, unknown> {

@@ -50,6 +50,8 @@ export class Desk {
   private lastTime?: string;
   /** Logic has shown nothing but the take that `record` began, or a dialog over it. */
   private ourTake = false;
+  /** The selected strip and its letters, as `readyToRecord` last saw them. */
+  private picked?: string;
   /** Stops the timer that waits for the clock's last digit. */
   private whole = () => {};
   private seen: Transport = {};
@@ -126,27 +128,43 @@ export class Desk {
     });
   }
 
+  /** From our confirmed `record` until Logic shows that it stopped or only plays, whoever did that. A take after it isn't ours. */
+  get takeIsOurs(): boolean {
+    return this.ourTake;
+  }
+
+  /**
+   * Waits until the desk can tell what is armed in view, and presses nothing.
+   * Rejects if a take can't start now. Call this first, then read the list of
+   * tracks, then call `record`: the desk shows only eight tracks, and one that
+   * is armed out of view after the list was read would be recorded too.
+   */
+  readyToRecord(): Promise<void> {
+    return this.alone(async () => {
+      const patience = this.clock.now() + PATIENCE_MS;
+      let look = this.lookBeforeTake();
+      while (look.unclear) {
+        if (this.clock.now() >= patience) throw refused(look.unclear);
+        await this.until(() => false, LOOK_AGAIN_MS);
+        look = this.lookBeforeTake();
+      }
+      this.picked = look.picked;
+    });
+  }
+
   /**
    * From stopped into a take, onto the selected track. Refuses if another strip
-   * is armed, and waits a little while it can't tell. But the desk shows only
-   * eight: whoever calls this must know that no other track is armed.
+   * in view is armed or may be, and if the selected strip isn't as `readyToRecord`
+   * saw it. What the desk can't see, the caller must know: that no track out of
+   * view is armed, and that the selected one is empty where the take will go.
    */
   async record(): Promise<Change<Transport['state']>> {
-    let picked: string | undefined;
     const change = await this.change('record', () => this.state, 'recording', () => {
-      this.ready();
-      if (this.state !== 'stopped') throw refused('A take starts only from stopped, and Logic is playing');
-      if (this.surface.isLit('replace') !== false) throw refused('REPLACE may be on: then a take wipes what was there');
-      const strips = Array.from({ length: STRIPS }, (_, strip) => this.surface.strip(strip));
-      const at = strips.findIndex((strip) => strip.selected);
-      if (strips.filter((strip) => strip.selected).length !== 1) throw refused("The desk doesn't show the selected track");
-      const now = `${at} ${strips[at]?.label}`;
-      picked ??= now;
-      if (now !== picked) throw refused('Another track was selected while we waited');
-      const others = strips.filter((_, strip) => strip !== at).map((strip) => strip.armed);
-      if (others.includes(true)) throw refused('Another track is armed');
-      return others.includes(undefined) ? "The desk can't tell whether another track is armed" : undefined;
+      const { unclear, picked } = this.lookBeforeTake();
+      if (unclear) throw refused(unclear);
+      if (this.picked !== undefined && picked !== this.picked) throw refused("The selected strip isn't the same any more, or shows another name");
     });
+    this.picked = undefined;
     this.ourTake = change.confirmed;
     return change;
   }
@@ -157,11 +175,14 @@ export class Desk {
       this.ready();
       if (this.state !== 'stopped') throw refused('Logic is playing');
       if (this.surface.isLit('cycle') !== false) throw refused("Cycle is on or may be, and then stop doesn't lead to bar 1. Switch it off first");
+      if (this.surface.isLit('smpte')) throw refused("The desk's clock shows time, not bars, so it couldn't tell when it is at bar 1");
       this.refuseIfLate('stop');
       const before = this.surface.position;
       if (before === START) return { before, after: before, confirmed: true };
       this.asked.set('position', { value: START, until: this.clock.now() + OURS_MS });
       this.surface.press('stop');
+      // The stop light was on before, so only the clock can answer.
+      void this.bar('stop', this.until(() => this.surface.position === START, Infinity));
       const confirmed = await this.shown(() => this.state === 'stopped' && this.surface.position === START);
       return { before, after: this.surface.position, confirmed };
     });
@@ -234,18 +255,25 @@ export class Desk {
     if (this.state === 'recording' && !evenInTake) throw refused('A take is running');
   }
 
-  /**
-   * Rejects if nothing was pressed. `confirmed: false` means pressed, but Logic
-   * never showed the result. `ready` throws if it must not be, and names what
-   * may still clear up by itself. It always has the last look before the press.
-   */
-  private change<T>(button: Button, read: () => T | undefined, wanted: T, ready: () => string | void = () => this.ready()): Promise<Change<T>> {
+  /** Throws if no take can start now. `unclear` is what may still clear up by itself, `picked` the selected strip and its letters. */
+  private lookBeforeTake(): { unclear: string | undefined; picked: string } {
+    this.ready();
+    if (this.state !== 'stopped') throw refused('A take starts only from stopped, and Logic is playing');
+    this.refuseIfLate('record');
+    if (this.surface.isLit('replace') !== false) throw refused('REPLACE may be on: then a take wipes what was there');
+    const strips = Array.from({ length: STRIPS }, (_, strip) => this.surface.strip(strip));
+    const at = strips.findIndex((strip) => strip.selected);
+    if (strips.filter((strip) => strip.selected).length !== 1) throw refused("The desk doesn't show the selected track");
+    const others = strips.filter((_, strip) => strip !== at).map((strip) => strip.armed);
+    if (others.includes(true)) throw refused('Another track is armed');
+    const unclear = others.includes(undefined) ? "The desk can't tell whether another track is armed" : undefined;
+    return { unclear, picked: `${at} ${strips[at]?.label}` };
+  }
+
+  /** Rejects if nothing was pressed. `confirmed: false` means pressed, but Logic never showed the result. */
+  private change<T>(button: Button, read: () => T | undefined, wanted: T, ready = () => this.ready()): Promise<Change<T>> {
     return this.alone(async () => {
-      const patience = this.clock.now() + PATIENCE_MS;
-      for (let unclear = ready(); unclear; unclear = ready()) {
-        if (this.clock.now() >= patience) throw refused(unclear);
-        await this.until(() => false, LOOK_AGAIN_MS);
-      }
+      ready();
       const before = read();
       if (before === undefined) throw refused(`Logic hasn't said whether ${button} is on`);
       // Asked first: "already stopped" is no comfort if a late Play then starts the music.
@@ -257,7 +285,7 @@ export class Desk {
       this.asked.set(field, { value: wanted, until: this.clock.now() + OURS_MS });
       this.surface.press(button);
       const confirmed = await this.shown(() => read() === wanted);
-      if (!confirmed) void this.awaitAnswer(button, lit);
+      if (!confirmed) void this.bar(button, this.otherLight(button, lit));
       // With all lights out, "off" is not what Logic shows, it shows nothing.
       return { before, after: this.state === undefined ? undefined : read(), confirmed };
     });
@@ -268,12 +296,17 @@ export class Desk {
     if (late) throw refused(`Logic hasn't answered the last press of ${late} yet, and it may still act on it`);
   }
 
-  /** Bars the button until its light is no longer as it was at the press. The same light sent again is no answer. */
-  private async awaitAnswer(button: Button, lit: boolean | undefined): Promise<void> {
+  /** Nothing that this button undoes, or that undoes it, is pressed until Logic has answered. */
+  private async bar(button: Button, answer: Promise<unknown>): Promise<void> {
     this.unanswered.add(button);
-    let answered = false;
-    while (!answered) answered = await this.shown(() => this.surface.isLit(button) === !lit, Infinity);
+    await answer;
     this.unanswered.delete(button);
+  }
+
+  /** When the button's light is no longer as it was at the press. The same light sent again is no answer. */
+  private async otherLight(button: Button, lit: boolean | undefined): Promise<void> {
+    let changed = false;
+    while (!changed) changed = await this.shown(() => this.surface.isLit(button) === !lit, Infinity);
   }
 
   private tellTime(): void {
