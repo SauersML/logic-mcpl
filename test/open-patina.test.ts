@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isPlayed, readPatina } from '../src/patina-folder.js';
+import { PARTS } from '../src/sim/import.js';
 import type { SimLogic, SimOptions } from '../src/sim/logic.js';
 import { laneOf } from '../src/sim/automation.js';
-import { understudyIn } from '../src/sim/understudy.js';
 import { midiAt } from '../src/songs.js';
 import type { Sound } from '../src/sound.js';
 import { together } from './together.js';
@@ -16,18 +16,17 @@ const [patina, bytes] = await Promise.all([readPatina(path), midiAt(join(path, '
 const midi = async () => bytes;
 const HOME = '/Music/Logic/Pad and Sub.logicx';
 
-/** An agent at a Logic that has the understudy, as with --pretend. */
+/** An agent at a Logic that can do all of it, as with --pretend. */
 async function visit(options?: SimOptions, prepare?: (logic: SimLogic) => void) {
   let logic!: SimLogic;
   const listen = async (files: string[]) => ({ each: files.map(() => SOUND), peakDb: SOUND.peakDb });
   const visitor = await together('mcp', options, undefined, (one) => {
     logic = one;
     Object.assign(logic.songs, { midi, patina: async (folder: string) => (folder === path ? patina : Promise.reject(new Error("song.json can't be read: there is no such file"))) });
-    logic.wires.ui!.understudy = understudyIn(logic, midi);
-    Object.assign(logic.imports, { folder: join(path, 'audio'), bars: 4, disk: { [join(path, 'audio')]: ['rain.wav'] } });
+    Object.assign(logic.imports, { folder: join(path, 'audio'), offers: [join(path, 'audio'), PARTS], bars: 4, disk: { [join(path, 'audio')]: ['rain.wav'] } });
     prepare?.(logic);
   }, { listen });
-  const understudy = logic.wires.ui!.understudy!;
+  visitor.files.set(join(path, 'song.mid'), bytes);
   /** All that a person would find in the song. */
   const song = async () => {
     const { selected } = logic, tracks = [];
@@ -41,9 +40,11 @@ async function visit(options?: SimOptions, prepare?: (logic: SimLogic) => void) 
     logic.selected = selected;
     return tracks;
   };
-  return { ...visitor, understudy, song, open: (more: object = {}) => visitor.ask('logic_open_patina_song', { path, ...more }) };
+  return { ...visitor, song, open: (more: object = {}) => visitor.ask('logic_open_patina_song', { path, ...more }) };
 }
 
+const MIDI = 'File > Import > MIDI File…';
+const wires = (logic: SimLogic) => logic.wires.ui!;
 const SOUND: Sound = { seconds: 11, channels: 2, sampleRate: 44_100, peakDb: -9, lufs: -20, picture: '▁▃▅▇' };
 const WHOLE = [
   { name: 'GM Device 1', volumeDb: 0, pan: 0, notes: 0, lines: [], files: [] },
@@ -68,16 +69,18 @@ test('a Patina song becomes a song in Logic, and the answer says what is on each
   assert.equal(tracks, `Track 2 "Pad and Sub pad": volume -4.2 dB, pan L8
   sound: "Patina Test" with "Pad and Sub pad"
   effects: none
-  regions: "Pad and Sub pad" bars 1-4
-  notes: 12 in bars 1-4, A1 to G3
+  regions: "pad" bars 1-4
   lines: "Filter Cutoff" in bars 1-4, 480 Hz to 900 Hz
+  not looked at: notes
+  12 notes, with pedal and bend, are on track 2 "Pad and Sub pad", bars 1-4: one region, "pad", which opens in the Piano Roll. They were not played. It asks for a pitch wheel that goes 2 semitones each way. Not every instrument follows that, so listen to a bend.
   left out: "reverb_send 0.3", "stereo 1.5"
 Track 3 "Pad and Sub sub": volume -6.0 dB, pan C
   sound: "Patina Test" with "Pad and Sub sub"
   effects: none
-  regions: "Pad and Sub sub" bars 1-4
-  notes: 8 in bars 1-4, C0 to B0
+  regions: "sub" bars 1-4
   lines: volume in bars 3-4, -12.5 dB to -6.0 dB
+  not looked at: notes
+  8 notes are on track 3 "Pad and Sub sub", bars 1-4: one region, "sub", which opens in the Piano Roll. They were not played.
 Track 4 "Audio 1": volume -12.0 dB, pan R20
   effects: none
   regions: "rain" bars 1-4
@@ -95,12 +98,12 @@ test('wherever it stops, a second call goes on from there and doubles nothing', 
   type Does = (...args: unknown[]) => Promise<unknown>;
   const IMPORT = 'File > Import > Audio File…';
   for (const [part, times] of [
-    ['Track > New Software Instrument Track', 2], ['insert', 2], ['load', 2], ['notes', 2], ['Track > New Audio Track', 1], [IMPORT, 1], ['File > Save', 3],
+    ['Track > New Software Instrument Track', 2], ['insert', 2], ['load', 2], [MIDI, 2], ['Edit > Cut', 2], ['Track > Delete Track', 2], ['Edit > Paste', 2], ['Track > New Audio Track', 1], [IMPORT, 1], ['File > Save', 3],
   ] as const) {
     for (let nth = 1; nth <= times; nth++) for (const late of [false, true]) {
       const what = `${part} ${nth}${late ? ', late' : ''}`;
       const { logic, open, song, hangUp } = await visit(undefined, ({ wires, clock, front }) => {
-        const ui = wires.ui!, name = part.includes(' > ') ? 'menu' : part, on = [ui, ui.understudy, ui.strip].find((one) => name in one!) as unknown as Record<string, Does>;
+        const ui = wires.ui!, name = part.includes(' > ') ? 'menu' : part, on = [ui, ui.strip].find((one) => name in one!) as unknown as Record<string, Does>;
         const does = on[name]!.bind(on);
         let count = 0;
         // The nth time, nothing is done. Or it is done, and Logic shows it only after we have given up.
@@ -116,30 +119,54 @@ test('wherever it stops, a second call goes on from there and doubles nothing', 
       if (late) {
         await logic.clock.pass(41_000);
         // Its window has come by now, and only a person closes it.
-        if (part === IMPORT) {
+        if (part === IMPORT || part === MIDI) {
           assert.match(await open(), /A dialog is open in Logic/);
           await logic.imports.press((await logic.imports.controls())!, 1);
           await logic.clock.pass(1000);
         }
       }
-      const second = await open();
+      let second = await open();
+      // The notes are on the track that Logic has made for them, and only a person deletes something with notes on it.
+      if (part === 'Edit > Cut' && !late) {
+        assert.match(second, /Track [23] is ready for its notes, and they are on track [34] "GM Device 1", from the try that stopped\. Once the person has deleted track [34], they can be written again/, what);
+        logic.selected = logic.tracks.at(-1)!;
+        await wires(logic).menu(['Track', 'Delete Track'], logic.front);
+        await logic.clock.pass(1000);
+        const asked = (await wires(logic).dialog!.controls(logic.front))!;
+        await wires(logic).dialog!.press(asked, asked.findIndex(({ name }) => name === 'Delete'));
+        await logic.clock.pass(1000);
+        second = await open();
+      }
       assert.match(second, /^"Pad and Sub" was open already, with [0-3] of these tracks in it\.\nAll 3 tracks/, `${what}: ${second}`);
-      // logic_import_audio makes a track of its own each time. An empty one that is left from before is told.
-      const empty = (one: { name: string; files: string[] }) => /^Audio/.test(one.name) && !one.files.length;
-      const there = await song();
+      // logic_import_audio makes a track of its own each time, and Logic one for each MIDI file. An empty one that is left from before is told.
+      const there = await song(), empty = (one: (typeof there)[number]) => one !== there[0] && /^(?:Audio|GM Device) \d$/.test(one.name) && !one.files.length && !one.notes;
       assert.deepEqual(there.filter((one) => !empty(one)).map((one) => ({ ...one, name: one.name.replace('Audio 2', 'Audio 1') })), WHOLE, what);
-      assert.equal(second.includes('"Audio 1" is empty and not from Patina'), there.some(empty), `${what}: ${second}`);
+      assert.equal(/"(?:Audio 1|GM Device 1)" is empty and not from Patina/.test(second), there.some(empty), `${what}: ${second}`);
       assert.equal(logic.songs.edited, false, what);
       await hangUp();
     }
   }
 });
 
+test("notes that were left on Logic's own track aren't taken for a finished one, also if the sound gave no name", async () => {
+  const { open, song, hangUp } = await visit(undefined, (logic) => {
+    const ui = logic.wires.ui!, { menu } = ui, load = ui.strip!.load.bind(ui.strip);
+    ui.strip!.load = (...args) => { delete logic.selected.unnamed; return load(...args); };
+    ui.menu = async (path, seen) => (path.join(' > ') === 'Edit > Cut' ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : menu(path, seen));
+  });
+  await open();
+  assert.deepEqual((await song()).slice(1).map(({ name, notes }) => [name, notes]), [['Inst 1', 0], ['GM Device 1', 12]]);
+  assert.match(await open(), /^Only in part: .* It stopped at "pad": Track 2 is ready for its notes, and they are on track 3 "GM Device 1", from the try that stopped\./);
+  await hangUp();
+});
+
 test('it says which tracks are ready, where it stopped and what is left', async () => {
-  const { understudy, open, hangUp } = await visit();
-  const { notes } = understudy;
-  understudy.notes = async (seen, file, part) => (part === 'sub' ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : notes(seen, file, part));
-  assert.equal(await open(), 'Only in part: "Pad and Sub" is open in Logic. Finished and saved: "pad". It stopped at "sub": The menu item is greyed out. Not begun: "rain (audio)". '
+  const { open, hangUp } = await visit(undefined, ({ wires }) => {
+    const ui = wires.ui!, { menu } = ui;
+    let files = 0;
+    ui.menu = async (path, seen) => (path.join(' > ') === MIDI && ++files === 2 ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : menu(path, seen));
+  });
+  assert.equal(await open(), 'Only in part: "Pad and Sub" is open in Logic. Finished and saved: "pad". It stopped at "sub": The menu item is greyed out. Nothing has changed in the song. Not begun: "rain (audio)". '
     + 'Once nothing is in the way, call this again with the same path, and it goes on from there.');
   await hangUp();
 });
@@ -157,13 +184,13 @@ const offered = (said: string): object => JSON.parse(/logic_automate (\{.*?\})(?
 test("a knob's line that was not begun costs only the line, and the answer has all that logic_automate needs", async () => {
   const { ask, open, song, hangUp } = await visit(undefined, refuses(1));
   const said = await open();
-  assert.match(said, /All 3 tracks[^]*Track 2 "Pad and Sub pad"[^]*  lines: none\n  left out: [^\n]*"how 'Filter Cutoff' moves \(The menu item is greyed out\. Nothing was drawn\.[^"]*\)"\n  to draw it once that is mended: logic_automate [^\n]*\nTrack 3/);
+  assert.match(said, /All 3 tracks[^]*Track 2 "Pad and Sub pad"[^]*  lines: none\n  not looked at: notes\n  12 notes[^\n]*\n  left out: [^\n]*"how 'Filter Cutoff' moves \(The menu item is greyed out\. Nothing was drawn\.[^"]*\)"\n  to draw it once that is mended: logic_automate [^\n]*\nTrack 3/);
   assert.deepEqual((await song())[1]!.lines, []);
   assert.deepEqual(offered(said), { track: 2, name: 'Pad and Sub pad', what: 'Filter Cutoff', plugin: 'Patina Test', curve: 'time 7/4\n1.1 640 Hz ~ 3.1 900 Hz ~ 5.1 480 Hz' });
   assert.match(await ask('logic_automate', offered(said)), /^The knob "Filter Cutoff" \("Patina Test"\) of track 2 "Pad and Sub pad" moves now/);
   assert.deepEqual(await song(), WHOLE);
   const again = await open();
-  assert.match(again, /  not looked at: lines\n  was there already, and what was on it was left as it is\n  "Filter Cutoff" moved already\. That line was left as it is, and nobody has compared it with Patina's\n/);
+  assert.match(again, /  not looked at: notes, lines\n  was there already, and what was on it was left as it is\n  "Filter Cutoff" moved already\. That line was left as it is, and nobody has compared it with Patina's\n/);
   assert.deepEqual(await song(), WHOLE);
   await hangUp();
 });
@@ -221,7 +248,7 @@ test('where Logic has no room for a volume line, it is cut there, and said', asy
   assert.ok(isPlayed(sub!));
   const loud = { ...patina, tracks: [pad!, { ...sub, lanes: [{ on: 'strip' as const, knob: 'volume', id: 'vol', points: [[0, -90], [6720, 9.5]] as [number, number][] }] }] };
   const { open, song, hangUp } = await visit(undefined, (logic) => Object.assign(logic.songs, { patina: async () => loud }));
-  assert.match(await open(), /Track 3 "Pad and Sub sub": volume -∞ dB, pan C\n(?:.*\n){4}  lines: volume in bars 1-2, -∞ dB to \+6\.0 dB\n  left out: "its volume above 6 dB, because Logic's fader ends there"/);
+  assert.match(await open(), /Track 3 "Pad and Sub sub": volume -∞ dB, pan C\n(?:.*\n){3}  lines: volume in bars 1-2, -∞ dB to \+6\.0 dB\n  not looked at: notes\n  8 notes.*\n  left out: "its volume above 6 dB, because Logic's fader ends there"/);
   assert.deepEqual((await song())[2]!.volume!.map(([at]) => at), [0, 6720]);
   await hangUp();
 });
@@ -234,7 +261,7 @@ test('a third call changes nothing, and leaves what the person has changed', asy
   logic.show();
   const said = await open();
   assert.deepEqual((await song()).map(({ name, volumeDb, notes }) => [name, volumeDb, notes]), [['GM Device 1', 0, 0], ['Pad and Sub pad', -9, 11], ['Pad and Sub sub', -6, 8], ['Audio 1', -12, 0]]);
-  assert.match(said, /  was there already, and what was on it was left as it is\n  not as in Patina: it has 12 notes there; it is at -4\.2 dB there/);
+  assert.match(said, /  was there already, and what was on it was left as it is\n  not as in Patina: it is at -4\.2 dB there\n/);
   await hangUp();
 });
 
@@ -251,6 +278,14 @@ test('a song that was begun before this server started needs a word for it', asy
   await hangUp();
 });
 
+test('where no sound file can be brought in, the rest is laid out, and it says where the file is', async () => {
+  const { logic, open, song, hangUp } = await visit(undefined, ({ wires }) => { delete wires.ui!.dialog!.file; });
+  const said = await open();
+  assert.match(said, /\n2 of the 3 tracks of Patina's song are in it now, and it is saved\. Nobody has listened to it\.\n"rain \(audio\)" isn't in it: it comes as a sound file, and nothing here can bring one in yet\. The person can drag it to the beginning of bar 1, below the last track: "\/.*\/pad-and-sub\/audio\/rain\.wav"\n\nTrack 2 /);
+  assert.deepEqual([await song(), logic.songs.edited], [WHOLE.slice(0, 3), false]);
+  await hangUp();
+});
+
 test('nothing is begun with a folder that is not whole, or over a song that is there', async () => {
   const { logic, ask, open, offered, hangUp } = await visit();
   assert.match(await ask('logic_open_patina_song', { path: join(path, 'sounds') }), /can't be laid out: song\.json can't be read: .* Nothing was done\.$/);
@@ -260,7 +295,7 @@ test('nothing is begun with a folder that is not whole, or over a song that is t
   assert.ok((await offered()).includes('logic_open_patina_song'));
   await hangUp();
   const real = await together('mcp');
-  assert.ok(!(await real.offered()).includes('logic_open_patina_song'), 'only with an understudy');
+  assert.ok(!(await real.offered()).includes('logic_open_patina_song'), 'only where sounds can be offered');
   await real.hangUp();
 });
 
