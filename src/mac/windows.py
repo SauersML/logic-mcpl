@@ -75,7 +75,8 @@ class Mac:
             (ax, "AXUIElementPerformAction", c_int32, c_void_p, c_void_p),
             (ax, "AXUIElementSetAttributeValue", c_int32, c_void_p, c_void_p, c_void_p),
             (ax, "AXUIElementSetMessagingTimeout", c_int32, c_void_p, c_float),
-            (ax, "AXValueGetValue", c_bool, c_void_p, c_uint32, c_void_p),
+            (ax, "AXValueGetValue", c_bool, c_void_p, c_uint32, c_void_p), (ax, "AXValueGetTypeID", c_long), (ax, "AXValueGetType", c_uint32, c_void_p),
+            (ax, "AXUIElementCopyMultipleAttributeValues", c_int32, c_void_p, c_void_p, c_uint32, POINTER(c_void_p)),
             (ax, "CGSessionCopyCurrentDictionary", c_void_p), (ax, "CGPreflightScreenCaptureAccess", c_bool),
             (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32),
             (ax, "CGEventSourceSecondsSinceLastEventType", c_double, c_int32, c_uint32),
@@ -135,6 +136,27 @@ class Mac:
         if error:
             raise Unread(f"Logic did not say what {attribute} is (error {error})", error)
         return self.value(self.own(out.value))
+
+    def many(self, element, attributes):
+        """Several attributes with one question to Logic, for long lists. {attribute: as get() says it}. What Logic can't say is an Unread, not raised."""
+        keeping = ctypes.addressof(c_void_p.in_dll(self.cf, "kCFTypeArrayCallBacks"))
+        names = self.own(self.cf.CFArrayCreate(None, (c_void_p * len(attributes))(*map(self.name, attributes)), len(attributes), keeping))
+        out = c_void_p()
+        error = self.ax.AXUIElementCopyMultipleAttributeValues(element, names, 0, byref(out))
+        if error:
+            raise Unread(f"Logic did not say what {', '.join(attributes)} are (error {error})", error)
+        answers = self.own(out.value)
+        return {name: self.answered(name, self.cf.CFArrayGetValueAtIndex(answers, i)) for i, name in enumerate(attributes)}
+
+    def answered(self, attribute, ref):
+        """In such an answer an error stands in the place of the value."""
+        if ref and self.cf.CFGetTypeID(ref) == self.ax.AXValueGetTypeID() and self.ax.AXValueGetType(ref) == 5:  # kAXValueTypeAXError
+            error = c_int32()
+            self.ax.AXValueGetValue(ref, 5, byref(error))
+            if error.value in (-25205, -25212):
+                return None
+            return Unread(f"Logic did not say what {attribute} is (error {error.value})", error.value)
+        return self.value(ref)
 
     def height(self, element):
         """Where it begins and ends on the screen, from the top and in points, or None."""

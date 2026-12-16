@@ -1,12 +1,11 @@
 /**
- * Whose volume or pan moves because logic_automate has drawn a line. Logic
+ * What moves on which track because logic_automate has drawn a line. Logic
  * doesn't tell us, and of a line that a person has drawn we know nothing. So
  * what isn't here may still move. It is forgotten when this server ends.
  */
-import type { Moving } from './automation.js';
 import type { Track } from './logic.js';
 
-interface Drawn { project?: string; number: number; name: string; what: Moving }
+interface Drawn { project?: string; number: number; name: string; what: string }
 
 export class Lines {
   private readonly drawn: Drawn[] = [];
@@ -16,9 +15,9 @@ export class Lines {
   }
 
   /** A new track above it changes a track's number, so its name is enough if no other has it. */
-  of({ number, name }: Track, { project, tracks }: { project?: string; tracks: Track[] }): Moving[] {
+  of({ number, name }: Track, { project, tracks }: { project?: string; tracks: Track[] }): string[] {
     const alone = tracks.filter((track) => track.name === name).length === 1;
     const mine = this.drawn.filter((line) => line.project === project && line.name === name && (alone || line.number === number));
-    return (['volume', 'pan'] as const).filter((what) => mine.some((line) => line.what === what));
+    return [...new Set(mine.map(({ what }) => what))].sort((a, b) => Number(b === 'volume') - Number(a === 'volume') || Number(b === 'pan') - Number(a === 'pan'));
   }
 }

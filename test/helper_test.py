@@ -92,6 +92,27 @@ class Programs(unittest.TestCase):
             child.kill()
         self.assertEqual(mac.program(2 ** 31 - 1), "")
 
+    def test_many_attributes_in_one_answer(self):
+        """Real objects of macOS, in an answer made up here: no program is asked."""
+        mac = Mac()
+        error, array = mac.ax.AXValueCreate, mac.cf.CFArrayCreate
+        error.restype, error.argtypes = ctypes.c_void_p, [ctypes.c_uint32, ctypes.c_void_p]
+        said = [mac.name("Cutoff:"), *(error(5, ctypes.byref(ctypes.c_int32(number))) for number in (-25212, -25200))]
+        keeping = ctypes.addressof(ctypes.c_void_p.in_dll(mac.cf, "kCFTypeArrayCallBacks"))
+
+        class Answers:
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+            def AXUIElementCopyMultipleAttributeValues(self, element, names, options, out):
+                out._obj.value = array(None, (ctypes.c_void_p * 3)(*said), 3, keeping)
+                return 0
+        real, mac.ax = mac.ax, Answers()
+        with mac.asking():
+            found = mac.many(None, ("AXValue", "AXHelp", "AXMinValue"))
+        self.assertEqual((found["AXValue"], found["AXHelp"]), ("Cutoff:", None))
+        self.assertEqual(found["AXMinValue"].error, -25200)
+
 
 class Condition(unittest.TestCase):
     def test_it_asks_only_macos_and_names_who_is_slow(self):
@@ -501,6 +522,10 @@ class MenuBar(unittest.TestCase):
             self.setUp()
             first = {"AXTitle": "New", "AXEnabled": lambda: what() or True}
             self.assertEqual(self.read(menu("File", first), menu("Edit", item("Undo"))), {"all": False, "empty": [], "items": [{"path": ["File", "New"], "on": True}]}, what)
+
+    def test_only_the_menus_that_were_asked_for(self):
+        self.mac.logic["AXMenuBar"] = {"AXChildren": [menu("File", item("New")), menu("Edit", item("Undo Cut")), menu("View", item("Zoom"))]}
+        self.assertEqual([one["path"] for one in menus(self.windows, HOME, ["Edit", "Help"])["items"]], [["Edit", "Undo Cut"]])
 
     def test_nothing_is_pressed_and_nothing_read_without_need(self):
         self.read(menu("File", item("New")))

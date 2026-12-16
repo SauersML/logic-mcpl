@@ -3,26 +3,33 @@
  * that moves. That a fader follows its line when the playhead is only put
  * somewhere, that it can be moved away from it while Logic is stopped, and that
  * the new point takes the fader's place then, are each a [guess]. That a line
- * begins and ends level with its first and last point is one, too.
+ * begins and ends level with its first and last point is one, too. And so is
+ * that a knob's line has the name that its plug-in shows.
  */
 export interface SimPoint { at: number; value: number }
-export type Lane = 'Volume' | 'Pan';
+/** "Volume", "Pan", or a plug-in and its knob: "Retro Synth > Cutoff". */
+export type Lane = string;
+export const laneOf = ({ plugin, name }: Pick<SimKnob, 'plugin' | 'name'>): Lane => `${plugin} > ${name}`;
 
+/** A knob of a plug-in. `place` runs from 0 to 1, and `shows` is what the plug-in writes for a place. */
+export interface SimKnob { plugin: string; name: string; place: number; shows(place: number): string }
 interface Moved { volumeDb: number; pan: number }
 
-export class SimAutomation<T extends Moved> {
+export class SimAutomation<T extends Moved & { knobs?: SimKnob[] }> {
   /** View > Show Automation. */
   shown = false;
   /** What each track's lane shows; "Volume" until someone chooses another [guess]. */
   readonly lanes = new Map<T, Lane>();
-  private readonly drawn = new Map<T, Record<Lane, SimPoint[]>>();
+  private readonly drawn = new Map<T, Map<Lane, SimPoint[]>>();
 
   /** `up` and `down`: from dB to the height of a fader and back. A slope is straight in the lane, so in heights [guess]. */
   constructor(private readonly up: (db: number) => number, private readonly down: (height: number) => number) {}
 
   line(track: T, lane: Lane): SimPoint[] {
-    if (!this.drawn.has(track)) this.drawn.set(track, { Volume: [], Pan: [] });
-    return this.drawn.get(track)![lane];
+    if (!this.drawn.has(track)) this.drawn.set(track, new Map());
+    const lines = this.drawn.get(track)!;
+    if (!lines.has(lane)) lines.set(lane, []);
+    return lines.get(lane)!;
   }
 
   /** Create 1 Automation Point for Visible Parameter. */
@@ -31,13 +38,16 @@ export class SimAutomation<T extends Moved> {
     const line = this.line(track, lane);
     const old = line.findIndex((one) => one.at === at);
     if (old >= 0) line.splice(old, 1);
-    line.push({ at, value: lane === 'Volume' ? track.volumeDb : track.pan });
+    line.push({ at, value: lane === 'Volume' ? track.volumeDb : lane === 'Pan' ? track.pan : track.knobs!.find((knob) => laneOf(knob) === lane)!.place });
     line.sort((a, b) => a.at - b.at);
   }
 
-  /** Faders and pans go to where their lines are at this tick. */
+  /** Faders, pans and knobs go to where their lines are at this tick. */
   follow(tracks: T[], at: number): void {
-    for (const track of tracks) Object.assign(track, this.at(track, at));
+    for (const track of tracks) {
+      Object.assign(track, this.at(track, at));
+      for (const knob of track.knobs ?? []) knob.place = this.height(this.line(track, laneOf(knob)), at, (place) => place) ?? knob.place;
+    }
   }
 
   /** Where a track's fader and pan are at this tick. What has no line stays where it is. */
