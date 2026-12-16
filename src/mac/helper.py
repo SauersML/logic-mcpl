@@ -182,20 +182,22 @@ class Ports:
         self.midi.MIDIClientDispose(self.client)
 
 
-def condition(mac, greeted):
-    """What may stand between us and Logic. This asks only macOS, never Logic."""
+def condition(mac, greeters):
+    """What may stand between us and Logic. This asks only macOS, never Logic. `greeters`: which Logics ran when we were
+    greeted. One that was started later, without a Mackie Control, hasn't greeted us."""
     with mac.asking():
         logics = mac.logics()
         programs = [("Logic Pro", pid) for pid in logics] + [("logic-mcpl", os.getppid()), ("logic-mcpl's helper", os.getpid())]
-        return {"running": len(logics), "greeted": greeted.is_set(), "locked": mac.screen_locked(), "allowed": bool(mac.allowed()),
+        return {"running": len(logics), "greeted": any(pid in greeters for pid in logics),
+                "locked": mac.screen_locked(), "allowed": bool(mac.allowed()),
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-def answer(windows, order, greeted):
+def answer(windows, order, greeters):
     """What to say to one order about Logic's windows."""
     try:
         if order["do"] == "check":
-            return {"result": condition(windows.mac, greeted)}
+            return {"result": condition(windows.mac, greeters)}
         if order["do"] == "front":
             return {"result": windows.front()}
         if order["do"] == "tracks":
@@ -235,10 +237,11 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
 
-    mac, greeted = make_mac(), threading.Event()
+    mac, greeted, greeters = make_mac(), threading.Event(), []
 
     def heard(port, message, at):
         if port == "surface" and message == WHO_ARE_YOU:
+            greeters[:] = mac.logics()
             greeted.set()
         tell(**{"from": port, "bytes": message.hex(), "at": at})
 
@@ -255,7 +258,7 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
         windows = Windows(mac, leaving.is_set)
         while not leaving.is_set():
             order = orders.get()
-            tell(id=order["id"], **answer(windows, order, greeted))
+            tell(id=order["id"], **answer(windows, order, greeters))
 
     threading.Thread(target=look, daemon=True).start()
     try:

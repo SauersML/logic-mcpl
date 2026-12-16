@@ -83,12 +83,17 @@ class Knocking(unittest.TestCase):
 
 class Condition(unittest.TestCase):
     def test_it_asks_only_macos_and_names_who_is_slow(self):
-        mac, greeted = CardboardMac(), threading.Event()
-        self.assertEqual(helper.condition(mac, greeted), {"running": 1, "greeted": False, "locked": False, "allowed": True, "lowered": ["Logic Pro"]})
-        mac.pids, mac.slow, mac.locked = [], [os.getpid()], True
-        greeted.set()
-        self.assertEqual(helper.condition(mac, greeted), {"running": 0, "greeted": True, "locked": True, "allowed": True, "lowered": ["logic-mcpl's helper"]})
+        mac = CardboardMac()
+        self.assertEqual(helper.condition(mac, []), {"running": 1, "greeted": False, "locked": False, "allowed": True, "lowered": ["Logic Pro"]})
+        mac.slow, mac.locked = [os.getpid()], True
+        self.assertEqual(helper.condition(mac, [77]), {"running": 1, "greeted": True, "locked": True, "allowed": True, "lowered": ["logic-mcpl's helper"]})
         self.assertEqual(mac.asked, [])
+
+    def test_a_greeting_counts_only_while_that_logic_runs(self):
+        mac = CardboardMac()
+        for running in ([], [78]):
+            mac.pids = running
+            self.assertIs(helper.condition(mac, [77])["greeted"], False)
 
 
 HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog": None}
