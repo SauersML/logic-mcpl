@@ -5,6 +5,7 @@
  */
 import { canBeOne } from './instruments.js';
 import type { FoundKnob, Knobs } from './movers.js';
+import { once } from './readings.js';
 import { quoted } from './view.js';
 import { fulfil, type Fulfilled, type Stand } from './wishes.js';
 import type { Front, PlugInKnob, PlugInKnobs, PlugInSlot, Strip, StripUi, UiWire } from './wires.js';
@@ -48,7 +49,7 @@ async function turned(ui: Turnable, seen: Front, track: string, halt: Halt, knob
   if (typeof value !== 'number' || low === undefined || high === undefined || !(high > low)) throw new Error(`Logic doesn't say how far ${quoted(knob.name, 60)} goes. Nothing was turned.`);
   // Logic's own knobs count in whole steps, Output Volume from 0 to 84 [measured]. One of another maker can stand on a whole number by chance.
   const whole = [value, low, high].every(Number.isInteger) && high - low > 1;
-  const stand = (one: PlugInKnob): Standing => ({ knob: one, shows: one.shows ?? String(one.value), place: ((one.value as number) - low) / (high - low) });
+  const stand = (one: PlugInKnob): Standing => ({ knob: one, shows: once(one.shows ?? String(one.value)), place: ((one.value as number) - low) / (high - low) });
   const { before, after, ...rest } = await fulfil<Standing>({
     now: stand(knob), ...whole && { step: 1 / (high - low) },
     async turn(place) {
@@ -209,7 +210,7 @@ export function placeOf({ value, low, high }: PlugInKnob): string | undefined {
 /** What it says, in Logic's words as far as it has any. */
 export function says(knob: PlugInKnob): string {
   const { kind, value, shows } = knob, place = placeOf(knob);
-  if (shows !== undefined) return printed(shows, 40);
+  if (shows !== undefined) return printed(once(shows), 40);
   if (typeof value === 'boolean') return value ? 'on' : 'off';
   if (place !== undefined) return `at ${place} of its range`;
   return value === undefined ? `Logic doesn't say (${kind})` : printed(String(value), 40);

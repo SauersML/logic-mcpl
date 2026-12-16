@@ -7,7 +7,7 @@ import { onTheStrip, type Knobs } from '../src/movers.js';
 import { Lines } from '../src/lines.js';
 import { songName } from '../src/tracklist.js';
 import { eyesOn } from '../src/picture.js';
-import { fits, likeThese, read } from '../src/readings.js';
+import { fits, likeThese, once, read } from '../src/readings.js';
 import type { SimKnob } from '../src/sim/automation.js';
 import { SimLogic } from '../src/sim/logic.js';
 import { automateTool, drawLine, HalfALine } from '../src/tools/automate.js';
@@ -231,7 +231,10 @@ test('a lane on the track\'s own fader and pan, where no knob can be turned yet'
 
 test('a plug-in\'s words and our numbers', () => {
   assert.deepEqual(['1.2 kHz', '-6,5 dB', '45%', '-∞ dB', '300 ms'].map((text) => read(text)?.value), [1200, -6.5, 45, -Infinity, 0.3]);
-  for (const text of ['Square', '1/8', '2:1 Soft', '']) assert.equal(read(text), undefined, text);
+  for (const text of ['Square', '1/8', '2:1 Soft', '', '3 Hz ms', 'LP 24dB Lush']) assert.equal(read(text), undefined, text);
+  assert.deepEqual(['1.0 ms sec', '1.8 kHz Hz', '12.0 ct cent', '-0.5 oct oct', '2 s sec'].map((text) => read(text)?.value), [0.001, 1800, 12, -0.5, 2]);
+  assert.deepEqual(['1.0 ms sec', '16 Hz Hz', '3 Hz ms', 'LP 24dB Lush', '0.0 st'].map(once), ['1.0 ms', '16 Hz', '3 Hz ms', 'LP 24dB Lush', '0.0 st']);
+  assert.deepEqual([likeThese('1.0 ms sec').say(0.008), fits('8.0 ms sec', '8'), fits('8.0 ms sec', '8.0 ms'), fits('16 Hz Hz', '16 ms')], ['8 ms', true, true, false]);
   assert.deepEqual([likeThese('1.2 kHz').say(900), likeThese('640 Hz').say(1200.5), likeThese('45%').say(7), likeThese('-6.0 dB').say(-Infinity), likeThese('12').say(3)], ['0.9 kHz', '1200.5 Hz', '7%', '-∞ dB', '3']);
   assert.deepEqual([['1.2 kHz', '1200 Hz'], ['1.2 kHz', '1240'], ['1.2 kHz', '1.24'], ['45 %', '45'], ['45 %', '46 %'], ['Square', 'square'], ['640 Hz', '640 %']].map(([shows, wish]) => fits(shows!, wish!)), [true, false, true, true, false, true, false]);
   const scale = knobScale('Attack', '12 ms');
