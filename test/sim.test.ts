@@ -220,7 +220,7 @@ for (const first of ['display', 'lights'] as const) {
 
     log.length = 0;
     logic.openDialog('Do you want to save the changes?', ["Don't Save", 'Cancel', 'Save'], 'Caution');
-    assert.deepEqual(log, []); // never at once
+    assert.equal(log.length, 0); // never at once
     await logic.clock.pass(100);
     assert.deepEqual(lit(0, 0x73), []); // also STOP: this is not "playing", and not "stopped"
     assert.equal(kind(), 'CAUTION');
