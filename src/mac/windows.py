@@ -20,6 +20,9 @@ SWITCHES = {"Mute": "mute", "Solo": "solo", "Record Enable": "armed"}
 # The tracks area holds an AXLayoutArea for each track, called like its header, and one more. A region is an AXLayoutItem in
 # it. Only its help text says where it is: 'Region starts at 1 bar  and ends at 71 bars , Audio region. An editable ...'
 # [measured in 13.0.1, with audio regions].
+# What a channel strip says about its meter [measured in 13.0.1]. That the clip light says "on" is a guess.
+METER, PEAK, CLIPS = "peak level meter", re.compile(r"peak level meter(?:, ([+-]?\d+(?:\.\d+)?) dB)?"), {"signal clipping on": True, "signal clipping off": False}
+
 AREA, REGION = "Tracks contents", re.compile(r"Region starts at (.+?)\s+and ends at (.+?)\s*,[^,.]* region\.", re.DOTALL)
 # With these errors macOS never handed the press to Logic: a bad argument, Accessibility not allowed. No other error says
 # so for sure: a pop-up button answered -25205, "no such attribute", and opened [measured].
@@ -349,6 +352,43 @@ class Windows:
             if before != outline():
                 raise Unread("the regions changed while they were read")
             return found
+
+    def peaks(self, seen):
+        """Every strip of the Mixer in the front window, in Logic's order. The strips in the inspector aren't part of it."""
+        get = self.mac.get
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            app = self.mac.app(pid)
+            waiting = [part for part in get(self.main(app), "AXChildren") or [] if get(part, "AXDescription") != "Inspector" and get(part, "AXTitle") != "Inspector"]
+            strips, left = [], 6000
+            while waiting:
+                part, left = waiting.pop(0), left - 1
+                if left < 0:
+                    raise Unread("the window holds too much to find every strip in it")
+                if left % 10 == 0 and (self.keyboard(app).get("typing") is not False or self.mac.window_numbers(pid) != self.steady or self.leaving()):
+                    raise Unread("someone began to type, or a window came or went, while the meters were read")
+                role = get(part, "AXRole")
+                if role in ("AXTable", "AXOutline", "AXBrowser") or (role == "AXGroup" and (get(part, "AXDescription") or "").strip() in (AREA, RAIL)):
+                    continue
+                inside = get(part, "AXChildren") or []
+                if role != "AXLayoutItem":
+                    waiting += inside
+                    continue
+                for meter in inside:
+                    if get(meter, "AXDescription") == METER:
+                        strips.append(self.peak(part, meter))
+                        break
+            if not strips:
+                raise Unread("the front window shows no Mixer, or Logic isn't in English")
+            return strips
+
+    def peak(self, strip, meter):
+        get = self.mac.get
+        name, said, clips = get(strip, "AXDescription") or get(strip, "AXTitle"), PEAK.fullmatch(get(meter, "AXTitle") or ""), CLIPS.get(get(meter, "AXValue"))
+        if not isinstance(name, str) or not said or clips is None:
+            raise Unread("a channel strip doesn't say its name and its peak as expected")
+        return {"name": name, "clipped": clips, **({"db": float(said[1])} if said[1] else {})}
 
     def main(self, app):
         """The window in front."""

@@ -71,6 +71,12 @@ def area(*lanes):
     return {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXGroup", "AXDescription": "Tracks contents", "AXChildren": [*inside, {"AXRole": "AXLayoutArea"}]}]}
 
 
+def strip(name, peak=None, clips="off"):
+    """A channel strip, with the parts and texts seen in Logic 13.0.1."""
+    meter = {"AXRole": "AXButton", "AXTitle": "peak level meter" + (f", {peak} dB" if peak else ""), "AXDescription": "peak level meter", "AXValue": f"signal clipping {clips}"}
+    return {"AXRole": "AXLayoutItem", "AXDescription": name, "AXChildren": [{"AXRole": "AXTextField", "AXDescription": "name", "AXValue": name}, meter]}
+
+
 def control_bar(mode="Beats & Project", tempo=140.0):
     """Tempo is only in some display modes. The other bar of that name has no height, and presses there do nothing."""
     shown = [] if tempo is None else [{"AXRole": "AXStaticText", "AXDescription": "Tempo", "AXValue": "Tempo"}, {"AXRole": "AXSlider", "AXDescription": "Tempo", "AXValue": tempo}]
