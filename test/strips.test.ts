@@ -40,6 +40,12 @@ test('nine of one name: certain from the first strip to the first output, or whe
   assert.deepEqual(numbersOf(eight(unlit, 0), listOf(nine, 4), false), Array(8).fill(_));
 });
 
+test('a track whose selection could not be read is not taken for the selected one', () => {
+  const lit = [{ label: 'Keys', selected: true }]; // it can be another "Keys", one that the window doesn't show
+  assert.deepEqual(numbersOf(lit, [{ number: 1, name: 'Keys' }], false), [_]);
+  assert.deepEqual(numbersOf(lit, [{ number: 1, name: 'Keys', selected: true }], false), [1]);
+});
+
 test('twins between two names of their own are certain only if none is missing or too many', () => {
   const song = ['Kick', DC, DC, DC, 'Bass'];
   assert.deepEqual(numbersOf(stripsOf(song), listOf(song), false), [_, 2, 3, 4, _]);

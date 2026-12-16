@@ -24,6 +24,9 @@ interface Pin { strip: number; number: number; alone?: boolean }
  * The track number of each strip, or undefined where it isn't certain.
  * `tracks` must be the whole list that Logic's window shows, and `strips` some
  * that stand side by side. `fromFirst`: the first of them is the first of all.
+ *
+ * Both must be from the same moment. If somebody selects another track after
+ * the list was read, the light can make one twin look like the other.
  */
 export function numbersOf(strips: SeenStrip[], tracks: Track[], fromFirst: boolean): (number | undefined)[] {
   const certain: (number | undefined)[] = strips.map(() => undefined);
@@ -60,7 +63,7 @@ function findPins(strips: SeenStrip[], tracks: Track[], fromFirst: boolean): Pin
   for (const [i, strip] of strips.entries()) {
     const could = tracks.filter((track) => couldBe(strip, track));
     const [only] = could.length === 1 ? could : [];
-    if (only) pins.push({ strip: i, number: only.number, alone: oneLit && strip.selected });
+    if (only) pins.push({ strip: i, number: only.number, alone: oneLit && strip.selected && only.selected });
     // An output, or a track that isn't in the list. The count agrees only for the first output.
     else if (!tracks.some((track) => fits(strip.label, track.name))) pins.push({ strip: i, number: behindLast });
   }
