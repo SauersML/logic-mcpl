@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { copyFile, mkdir, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { quoted } from './view.js';
 
@@ -19,6 +19,7 @@ export type Near = (file: string, name: string) => Promise<string>;
 
 export function nearIn(folder: string): Near {
   return async (file, name) => {
+    if (basename(name) !== name) throw new Error(`A file can't be called ${quoted(name, 100)}`); // it comes from song.json, and must not lead out of our folder
     await mkdir(folder, { recursive: true });
     const path = join(folder, name);
     try {

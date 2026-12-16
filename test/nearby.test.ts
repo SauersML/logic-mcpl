@@ -14,6 +14,7 @@ test('a file gets a copy in our folder, once, and never in the place of another 
   assert.equal(await near(rain, 'Storm rain.wav'), join(ours, 'Storm rain.wav'), 'the same again');
   await assert.rejects(near(snow, 'Storm rain.wav'), /^Error: There is another file "Storm rain\.wav" already in ".*ours", and it stays as it is\. The person can move it away$/);
   await assert.rejects(near(join(home, 'gone.wav'), 'Storm gone.wav'), /ENOENT/);
-  assert.deepEqual(await readdir(ours), ['Storm rain.wav']);
+  await assert.rejects(near(rain, '../Storm rain.wav'), /can't be called/);
+  assert.deepEqual([await readdir(ours), await readdir(join(home, 'songs'))], [['Storm rain.wav'], ['ours']]);
   assert.deepEqual([await readFile(join(ours, 'Storm rain.wav'), 'utf8'), await readFile(rain, 'utf8')], ['drip', 'drip']);
 });

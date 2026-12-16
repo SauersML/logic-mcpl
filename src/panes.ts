@@ -77,7 +77,7 @@ export async function keepInSight({ ui, clock }: { ui: UiWire; clock: Clock }, f
   if (!views || !pane) return false;
   const on = async (now: Front) => (await views(now).catch(() => undefined))?.[zoom];
   if (await on(front) !== false) return false;
-  await pane(front, zoom, true);
+  if (await pane(front, zoom, true).catch(() => undefined) === undefined) return false; // whoever called looks what is in the way
   return await until(clock, MOVES_MS, undefined, async () => (await on(await ui.front()) || undefined)) ?? false;
 }
 

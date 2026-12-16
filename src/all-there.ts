@@ -310,7 +310,7 @@ function placeOf(tick: number, time: string): string {
   const { beats, bar } = meter(time);
   const beat = (((tick % bar) + bar) % bar) / (bar / beats) + 1, rounded = Number(beat.toFixed(2));
   const beside = rounded === beat || !Number.isInteger(rounded) ? '' : beat < rounded ? 'just before ' : 'just after ';
-  const number = Math.floor(tick / bar) + 1 + (rounded > beats ? 1 : 0), inBar = rounded > beats ? 1 : rounded;
+  const next = rounded >= beats + 1, number = Math.floor(tick / bar) + 1 + (next ? 1 : 0), inBar = next ? 1 : rounded;
   return `${beside}bar ${number}${inBar === 1 ? '' : ` beat ${inBar}`}`;
 }
 

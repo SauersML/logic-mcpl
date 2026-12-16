@@ -42,6 +42,7 @@ test('what is different is named with its place, and only the first few', () => 
   assert.equal(says((all) => { all[1]!.start += 3; }), '1 difference in 6 notes: bar 1 beat 2 G1 3 ticks too late');
   assert.equal(says((all) => { all[2]!.length = 479; all[2]!.velocity = 64; }), '1 difference in 6 notes: bar 1 beat 3.5 E1 479 ticks long, not 480 and velocity 64, not 90');
   assert.equal(says((all) => [...all, { start: 3840, length: 9, pitch: 70, velocity: 1 }]), '1 difference in 6 notes: bar 1 beat 5 A#3 is too many');
+  assert.equal(says((all) => [...all, { start: 6240, length: 9, pitch: 70, velocity: 1 }]), '1 difference in 6 notes: bar 1 beat 7.5 A#3 is too many', 'the last beat is not the next bar yet');
   assert.equal(says((all) => all.map((n) => ({ ...n, velocity: 1 }))), '6 differences in 6 notes: bar 1 E1 velocity 1, not 90, bar 1 beat 2 G1 velocity 1, not 90, bar 1 beat 3.5 E1 velocity 1, not 90, and 3 more');
   assert.equal(says((all) => all.map((n) => ({ ...n, start: n.start + 6720 }))), 'all 6720 ticks too late, otherwise right');
   assert.equal(says((all) => all.slice(1).map((n) => ({ ...n, start: n.start + 2 }))), 'all 2 ticks too late, 1 difference in 6 notes: bar 1 E1 is missing');
