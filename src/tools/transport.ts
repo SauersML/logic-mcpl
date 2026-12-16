@@ -1,35 +1,66 @@
 import type { Desk } from '../desk.js';
+import type { Session } from '../logic.js';
 import type { Tool } from '../server.js';
+import type { TrackList } from '../tracklist.js';
+import { nameOf } from '../view.js';
 
 /** One press for each call, so that there is never half an answer. */
 const ACTIONS = {
   play: ['Playing', (desk: Desk) => desk.play()],
-  stop: ['Stopped', (desk: Desk) => desk.stop()],
+  stop: ['Stopped', (desk: Desk, endTake: boolean) => desk.stop({ endTake })],
+  record: ['Recording', (desk: Desk) => desk.record()],
   'cycle on': ['Cycle on', (desk: Desk) => desk.setCycle(true)],
   'cycle off': ['Cycle off', (desk: Desk) => desk.setCycle(false)],
   'click on': ['Click on', (desk: Desk) => desk.setClick(true)],
   'click off': ['Click off', (desk: Desk) => desk.setClick(false)],
 } as const;
 
-export function transportTool(desk: Desk): Tool {
+interface Args { action: keyof typeof ACTIONS; endTake?: boolean }
+
+export function transportTool(desk: Desk, list: TrackList, session: () => Session): Tool {
   return {
     name: 'logic_transport',
-    description: 'Play or stop, and switch the cycle or the metronome click on and off. Plays from where the playhead stands. '
-      + 'What is so already is left alone. It never records, and it does not stop a take. '
+    description: 'Play, stop or record, and switch the cycle or the metronome click on and off. Plays from where the playhead stands. '
+      + 'What is so already is left alone. '
+      + 'record begins a take on the selected track, and only there: use it when the person asked for a recording. '
+      + 'stop does not end a take, unless you add endTake. '
       + 'If someone else stops what you started, you get an event for it, provided your client takes events.',
     effect: 'edits',
-    args: { action: { enum: Object.keys(ACTIONS) } },
+    args: {
+      action: { enum: Object.keys(ACTIONS) },
+      endTake: { type: 'boolean', description: 'Only with stop: also end a take that is running, whoever began it. For when the person wants the take to end' },
+    },
     required: ['action'],
-    duringTake: ({ action }) => action === 'stop', // doesn't wait for other edits; the desk refuses to end a take
-    async run({ action }: { action: keyof typeof ACTIONS }) {
+    duringTake: ({ action }: Args) => action === 'stop', // doesn't wait for other edits; the desk refuses to end a take
+    async run({ action, endTake = false }: Args, cancelled) {
+      const onto = action === 'record' ? await onlyTrack(list, session) : undefined;
+      if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
+
       const [done, press] = ACTIONS[action];
-      const { before, after, confirmed } = await press(desk);
+      const { before, after, confirmed } = await press(desk, endTake);
       if (!confirmed) {
         return `Unknown: "${action}" was pressed once, and Logic hasn't shown that it happened. It still may. Look with logic_session before you try again.`;
       }
+      if (onto) return `Recording on ${onto}. It goes on until someone stops it, or you do with endTake: true.`;
       const { position } = desk.transport;
       const where = action === 'stop' && position !== undefined ? ` at ${position}` : '';
-      return before === after ? `${done} already${where}. Nothing was pressed.` : `${done}${where}.`;
+      if (before === after) return `${done} already${where}. Nothing was pressed.`;
+      return `${done}${where}.${before === 'recording' ? ' The take has ended.' : ''}`;
     },
   };
+}
+
+/** The one track a take would go to. The desk sees only eight, so this looks at them all, in Logic's window. */
+async function onlyTrack(list: TrackList, session: () => Session): Promise<string> {
+  const problem = await list.read();
+  if (problem) throw new Error(`${problem} Another track may be armed, and would be recorded too. Nothing was done.`);
+  const { tracks } = session();
+  const [selected, ...more] = tracks.filter((t) => t.selected);
+  if (!selected || more.length) throw new Error('A take needs exactly one selected track. Nothing was done.');
+  const others = tracks.filter((t) => t !== selected && t.armed !== false);
+  if (others.length) {
+    const names = others.slice(0, 5).map((t) => `${t.number} ${nameOf(t)}${t.armed ? '' : ' (not known)'}`).join(', ');
+    throw new Error(`Other tracks are armed, and would be recorded too: ${names}${others.length > 5 ? ` and ${others.length - 5} more` : ''}. Nothing was done.`);
+  }
+  return `${selected.number} ${nameOf(selected)}`;
 }

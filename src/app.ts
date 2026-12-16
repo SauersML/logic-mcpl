@@ -45,7 +45,7 @@ export async function serve(conn: McplConnection, wires?: Wires, { log, listenin
     const problem = await server.between(() => list.read(), () => list.old('An edit is under way'));
     return [problem, news.collect(flush)];
   };
-  server.add(sessionTool(session, refresh), transportTool(desk), listenTool(news, () => server.mayPush));
+  server.add(sessionTool(session, refresh), transportTool(desk, list, session), listenTool(news, () => server.mayPush));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   try {
     surface.hello();
