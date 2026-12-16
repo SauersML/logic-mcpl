@@ -4,9 +4,9 @@ Looking can do harm: asked about its windows while a person renames a track, Log
 them, and once it crashed when it was asked while a window was opening. So the keyboard focus is read first, nothing
 more if someone is typing, and never while windows come and go. Nothing here runs on a timer.
 """
-import ctypes, re, time
+import ctypes, re, struct, time
 from contextlib import contextmanager
-from ctypes import POINTER, byref, c_bool, c_char_p, c_double, c_float, c_int32, c_long, c_uint32, c_void_p
+from ctypes import POINTER, byref, c_bool, c_char_p, c_double, c_float, c_int32, c_long, c_uint32, c_uint64, c_void_p
 from urllib.parse import unquote, urlparse
 
 TEXT_FIELDS = ("AXTextField", "AXTextArea", "AXComboBox")
@@ -135,6 +135,14 @@ class Mac:
             if length > 0 and path.raw[:length].endswith((b"/Contents/MacOS/Logic Pro", b"/Contents/MacOS/Logic Pro X")):
                 found.append(pid)
         return found
+
+    def lowered(self, pid):
+        """Whether this program stands behind all others: its task has priority 4, where others have 16 even when idle
+        [measured with taskpolicy -b and -c background, from inside and outside]. None if that can't be read."""
+        room = ctypes.create_string_buffer(96)  # struct proc_taskinfo of sys/proc_info.h, with the priority at its end
+        if self.system.proc_pidinfo(pid, 4, c_uint64(0), room, 96) != 96:
+            return None
+        return struct.unpack_from("<i", room, 92)[0] <= 4
 
     def app(self, pid):
         element = self.own(self.ax.AXUIElementCreateApplication(pid))

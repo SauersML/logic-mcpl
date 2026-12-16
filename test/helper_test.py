@@ -1,5 +1,5 @@
 """What helper.py works out by itself. mac.test.ts runs this; it needs no Mac."""
-import ctypes, struct, sys, threading, unittest
+import ctypes, os, struct, sys, threading, unittest
 
 sys.dont_write_bytecode = True
 from cardboard import CardboardMac, header, helper, rail, song
@@ -63,6 +63,16 @@ class Knocking(unittest.TestCase):
     def test_twice_if_it_stays_silent_and_never_more(self):
         self.assertEqual(self.knock(greets_at=2), ["open", "close", "wait", "open"])
         self.assertEqual(self.knock(greets_at=None), ["open", "close", "wait", "open"])
+
+
+class Condition(unittest.TestCase):
+    def test_it_asks_only_macos_and_names_who_is_slow(self):
+        mac, greeted = CardboardMac(), threading.Event()
+        self.assertEqual(helper.condition(mac, greeted), {"running": 1, "greeted": False, "locked": False, "allowed": True, "lowered": ["Logic Pro"]})
+        mac.pids, mac.slow, mac.locked = [], [os.getpid()], True
+        greeted.set()
+        self.assertEqual(helper.condition(mac, greeted), {"running": 0, "greeted": True, "locked": True, "allowed": True, "lowered": ["logic-mcpl's helper"]})
+        self.assertEqual(mac.asked, [])
 
 
 HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog": None}

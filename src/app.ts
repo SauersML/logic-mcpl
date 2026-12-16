@@ -8,6 +8,7 @@ import { MackieSurface } from './mackie.js';
 import { NewsStand } from './news.js';
 import { Server } from './server.js';
 import { State } from './state.js';
+import { checkTool } from './tools/check.js';
 import { listenTool } from './tools/listen.js';
 import { sessionTool } from './tools/session.js';
 import { transportTool } from './tools/transport.js';
@@ -31,9 +32,12 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
   let gone = 'problem' in wires ? wires.problem : undefined;
   const about = (session: () => Session) => ({ version: '0.0.1', whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
-  if ('problem' in wires) return new Server(about(() => nothing)).add(sessionTool(() => nothing, async () => [gone])).serve(conn);
+  if ('problem' in wires) {
+    const { problem } = wires;
+    return new Server(about(() => nothing)).add(sessionTool(() => nothing, async () => [problem]), checkTool(async () => problem)).serve(conn);
+  }
 
-  const { clock } = wires;
+  const { clock, check } = wires;
   const surface = new MackieSurface(wires.surface, () => clock.now());
   const desk = new Desk(surface, clock);
   const state = new State(clock);
@@ -50,12 +54,14 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     gone = why;
     news.tell({ text: why, tags: ['logic:trouble'], level: 'quiet' });
   });
+  const look = () => server.between(() => list.read(), () => list.old('An edit is under way'));
   const refresh = async () => {
     if (gone) return [gone, news.collect(flush)];
-    const problem = await server.between(() => list.read(), () => list.old('An edit is under way'));
+    const problem = await look();
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
   server.add(sessionTool(session, refresh), transportTool(desk, list, session), listenTool(news, () => server.mayPush));
+  if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   try {
     surface.hello();
