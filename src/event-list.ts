@@ -35,6 +35,8 @@ export interface Listed {
   left: string[];
   /** The kinds that somebody has hidden there: nobody can tell whether there are any. */
   hidden: string[];
+  /** How many events lie beyond the borders of their region, where they are silent. */
+  beyond?: number;
   /** Whatever else nobody should overlook, in sentences. */
   says: string[];
 }
@@ -159,6 +161,7 @@ function gathered(read: { region: Lying; list: EventList }[], time: string): Lis
     track,
     left: [...others].map(([kind, count]) => `${count} ${count === 1 ? 'event' : 'events'} of the kind ${quoted(kind, 40)}`),
     hidden: [...hidden],
+    beyond,
     says: [
       hidden.size ? `Somebody has hidden ${[...hidden].map((kind) => quoted(kind)).join(', ')} in Logic's Event List, so it can't be told whether there are any.` : '',
       beyond ? `${beyond === 1 ? '1 event lies' : `${beyond} events lie`} beyond the borders of the region, where Logic doesn't play ${beyond === 1 ? 'it' : 'them'}. Not in the text.` : '',

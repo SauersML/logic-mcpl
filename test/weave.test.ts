@@ -150,6 +150,7 @@ test('if anything would be lost, nothing is woven, and it says what', () => {
     [{ left: ['12 events of the kind "Pitch Bend"'] }, '2 | C4 |', /^Error: The region "Piano" can't be written anew without losing something: there are 12 events of the kind "Pitch Bend" in it, and those can't be read yet$/],
     [{ hidden: ['Controller'] }, '2 | C4 |', /somebody has hidden "Controller" in Logic's Event List/],
     [{ track: { notes: tones, messages: [], channels: [1, 2] } }, '2 | C4 |', /its notes are on 2 MIDI channels/],
+    [{ beyond: 2 }, '2 | C4 |', /: 2 events lie beyond its borders, silent, and those would be gone$/],
     [{}, '2-3 | C4 | D4 |', /^Error: Only bar 2 should change, and the new part has a note in bar 3$/],
   ];
   for (const [more, text, why] of cases) assert.throws(() => put(region(1, 4, tones, [], more), text, 2, 1), why);

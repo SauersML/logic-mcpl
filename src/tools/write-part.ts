@@ -9,6 +9,7 @@ import { NOTATION, parsePart, pitchName } from '../notes.js';
 import type { OurTracks } from '../ours.js';
 import { automationAside } from '../panes.js';
 import { playPart, type Played } from '../play.js';
+import { Written } from '../rubs.js';
 import type { Tool } from '../server.js';
 import { MAY_GO_ON, outOfSight } from '../tracklist.js';
 import { quoted } from '../view.js';
@@ -18,6 +19,7 @@ import type { Saw } from './add-track.js';
 import { notYet, placeScore, scoreOf } from './place-part.js';
 import type { Placing, Score } from './place-part.js';
 import { canRemove } from './remove-part.js';
+import { canReplace, replaceBars } from './replace.js';
 import { canShow } from './show.js';
 
 /** A part that ends after this bar is only recorded if the agent has said that it can wait. */
@@ -169,10 +171,12 @@ function bars({ from, bars: count }: Part): string {
   return count === 1 ? `bar ${from}` : `bars ${from}-${from + count - 1}`;
 }
 
-interface Wish { part: string; from?: string; track?: number; name?: string; bar?: number; onTop?: boolean }
+interface Wish { part: string; from?: string; track?: number; name?: string; bar?: number; onTop?: boolean; replace?: string; theirs?: boolean }
 
 /** Writes parts into the song without playing them: onto a track that is there, or onto a new one. */
-export function placePartTool(placing: Placing): Tool {
+export function placePartTool(means: Placing): Tool {
+  const placing = { written: new Written(), ...means }, { ui } = placing;
+  const swapping = canReplace(ui) ? { ...placing, ui } : undefined;
   const read = async ({ part, from, bar }: Wish): Promise<Score> => {
     if (from === undefined) {
       return { ...scoreOf(parsePart(part)), ...(bar !== undefined && { from: bar }) };
@@ -194,6 +198,7 @@ export function placePartTool(placing: Placing): Tool {
     description: 'Write notes into the song, as a region that the person can open in the Piano Roll. They go onto an instrument track that is there, with its sound; '
       + "without `track` they get a new one below the selected track, with the sound Logic gives new tracks. Nothing is played, so a long part doesn't take longer. "
       + 'Logic must be stopped. If something lies in those bars already, nothing happens unless you say onTop. One part is for one track. '
+      + (swapping ? 'To change some bars of what is there, say which with `replace`: all else in that region stays as it was, to the tick. ' : '')
       + 'Write the notes yourself, or take them from a MIDI file with `from`: its tempo and markers stay out of the song.\n\n'
       + NOTATION,
     effect: 'edits',
@@ -205,16 +210,31 @@ export function placePartTool(placing: Placing): Tool {
       name: { type: 'string', minLength: 1, description: 'With `track`: its name, as a check, because numbers change when tracks are moved. Without: what the new part is to be called' },
       bar: { type: 'integer', minimum: 1, description: 'Moves the whole part so that it begins at this bar. Left out, it lies where its own bar numbers say' },
       onTop: { type: 'boolean', description: 'true adds the notes although something lies in those bars already. Both sound then' },
+      ...(swapping && {
+        replace: { type: 'string', minLength: 1, description: '"9-16", or "9" for one bar: in these bars `part` takes the place of the notes that are there. A pedal, swell or other controller stays, unless the part has a line for it. Needs `track` and `name`' },
+        theirs: { type: 'boolean', description: "With `replace`: true if the person wants it, although the region isn't yours, or somebody has worked on it since" },
+      }),
     },
     required: ['part'],
     run: async (wish: Wish, cancelled) => {
-      const { track, name, onTop } = wish;
+      const { track, name, onTop, replace } = wish;
+      if (replace !== undefined && swapping) {
+        if (track === undefined || name === undefined) throw new Error('With replace, say track and name, too: where the region lies. Nothing was done.');
+        if (wish.from !== undefined || wish.bar !== undefined || onTop) throw new Error('With replace, the part is text with its own bar numbers, and nothing comes on top of anything. Leave from, bar and onTop out. Nothing was done.');
+        return aside.during(() => replaceBars({ part: wish.part, bars: replace, number: track, name, theirs: wish.theirs }, swapping, aside, running, cancelled));
+      }
+      if (wish.theirs !== undefined) throw new Error('theirs only goes with replace. Nothing was done.');
       const title = wish.from === undefined ? undefined : wish.part;
       if (track !== undefined && name === undefined) throw new Error(`Track ${track} needs its name too, as a check. Nothing was done.`);
       const score = await read(wish).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
       return aside.during(async () => {
         await aside.hide().catch((error) => { throw new Error(`${reasonOf(error)}. No notes were written.`); });
-        if (track !== undefined) return placeScore(score, title ?? name!, { number: track, name: name!, onTop }, placing, cancelled);
+        if (track !== undefined) {
+          return placeScore(score, title ?? name!, { number: track, name: name!, onTop }, placing, cancelled).catch((error: Error) => {
+            if (swapping && wish.from === undefined && error.message.endsWith('onTop: true.')) throw new Error(`${error.message} To put them in place of what is there, say which bars with replace.`);
+            throw error;
+          });
+        }
         const why = running() ?? await notYet(placing.ui);
         if (why) throw new Error(`${why}. Nothing was done.`);
         const added = await addTrack(placing, cancelled, placing.saw, placing.mixer);

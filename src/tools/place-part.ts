@@ -3,10 +3,13 @@ import { join } from 'node:path';
 import type { Desk } from '../desk.js';
 import type { Part, Track } from '../logic.js';
 import { writeMidi } from '../midifile.js';
+import { readMidi } from '../midiread.js';
 import type { Mixer } from '../mixer.js';
 import type { Did, OurTracks } from '../ours.js';
+import { meter } from '../notes.js';
 import type { LookAt } from '../picture.js';
 import { editorInTheWay, newcomers, sameRegions, theOnlyOne } from '../regions.js';
+import type { Written } from '../rubs.js';
 import { MAY_GO_ON } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
@@ -70,6 +73,10 @@ export interface Placing {
   saw?: Saw;
   /** Hears of each region that we lay onto a track, so that it can be taken back. */
   ours?: OurTracks;
+  /** Hears of each part, says where it rubs against another, and knows afterwards what we wrote. */
+  written?: Written;
+  /** The song's time signature, if Logic has told it. */
+  time?: () => string | undefined;
 }
 
 interface Song { front: Front; list: Awaited<ReturnType<UiWire['tracks']>>; tracks: Track[]; regions: Region[] }
@@ -96,6 +103,8 @@ export interface Placed {
   track: Track;
   /** What lay in those bars before. */
   under: Region[];
+  /** The song as it is now. */
+  song: { tracks: Track[]; regions: Region[] };
 }
 
 /** Why Logic must be left alone, for us: with a plug-in's window in front, its Edit menu has nothing for regions. */
@@ -278,34 +287,38 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     if (!end.exact || end.bar !== until) throw new Error(`They should end where bar ${until} begins. Perhaps the song is in another time signature than the notes`);
 
     tracks?.laid(number, region, `a part in ${bars}`);
-    return { region, track: target, under: there };
+    return { region, track: target, under: there, song: last };
   } catch (error) {
     throw new Error(`${reasonOf(error)}. ${left}.`);
   }
 }
 
 /** A part before it is known what Logic will call it, with what there is to say about it. */
-export interface Score extends Omit<Load, 'bytes' | 'name'> { file(name: string): Uint8Array; notes: number; moves: string[]; remarks?: string[] }
+export interface Score extends Omit<Load, 'bytes' | 'name'> { file(name: string): Uint8Array; notes: number; moves: string[]; remarks?: string[]; /** How long a bar is, in ticks. */ bar: number }
 
 export function scoreOf(part: Part): Score {
   if (part.notes.length === 0 && !part.curves?.length) throw new Error('The part has no notes');
-  return { file: (name) => writeMidi(part, { name, pad: true }), from: part.from, bars: part.bars, notes: part.notes.length, moves: part.curves?.map(({ shape, called = shape }) => called) ?? [] };
+  return { file: (name) => writeMidi(part, { name, pad: true }), from: part.from, bars: part.bars, notes: part.notes.length, moves: part.curves?.map(({ shape, called = shape }) => called) ?? [], bar: meter(part.time).bar };
 }
 
 /** Notes onto a track that is there, as a region with this name, and the answer for the agent. */
 export async function placeScore(score: Score, name: string, goal: Goal, placing: Placing, cancelled: AbortSignal): Promise<string> {
-  const { from, bars, notes, moves, remarks = [] } = score;
-  const { track, under } = await placeRegion({ bytes: score.file(name), name, from, bars }, goal, placing, cancelled);
+  const { from, bars, notes, moves, remarks = [], bar } = score;
+  const bytes = score.file(name), held = readMidi(bytes).tracks[0]!, origin = (from - 1) * bar;
+  const { region, track, under, song } = await placeRegion({ bytes, name, from, bars }, goal, placing, cancelled);
   const count = notes === 1 ? '1 note' : `${notes} notes`;
   return [
     `${count}${moves.length ? `, with ${listed(moves)},` : ''} ${notes === 1 ? 'is' : 'are'} on track ${track.number} ${quoted(track.name ?? goal.name, 60)}, ${barsOf(score)}: one region, ${name === goal.name ? '' : `${quoted(name, 60)}, `}which opens in the Piano Roll. They were not played.`,
     under.length ? `They lie on top of ${told(under)}, and both sound.` : '',
     ...remarks,
+    placing.written?.add(region, {
+      notes: held.notes.map((note) => ({ ...note, start: note.start + origin })), messages: held.messages.map((one) => ({ ...one, at: one.at + origin })),
+    }, song, bar),
   ].filter(Boolean).join(' ') + `\n\n${await placing.lookAt({ number: track.number, name: track.name })}`;
 }
 
-const listed = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join());
-const barsOf = ({ from, bars }: { from: number; bars: number }) => (bars === 1 ? `bar ${from}` : `bars ${from}-${from + bars - 1}`);
+export const listed = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join());
+export const barsOf = ({ from, bars }: { from: number; bars: number }) => (bars === 1 ? `bar ${from}` : `bars ${from}-${from + bars - 1}`);
 
 /** What an import has brought: one region, and the track that Logic has made for it, if it did. */
 function arrival(before: Song, now: Song): { now: Song; track?: Track } | string {
@@ -366,6 +379,6 @@ function told(regions: Region[]): string {
   return regions.slice(0, 6).map((region) => `${quoted(region.name, 60)}, ${placeOf(region)}`).join('; ') + more;
 }
 
-function reasonOf(error: unknown): string {
+export function reasonOf(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/\.?( (Nothing was (done|pressed|changed)|The file was not opened))?\.?$/, '');
 }

@@ -98,7 +98,7 @@ test('automation steps aside while a part is written, and is there again afterwa
   const pressed = lines(logic);
   assert.match(await write(), /^6 notes, .*They were not played\.\n\nTrack 2 "Piano".*\n  regions: "Melody" bars 1-4; "Piano" bars 5-6\n/s);
   assert.deepEqual([pressed, logic.automation.shown, scores().length], [[false, true], true, 2]);
-  assert.match(await write(), /^Track 2 "Piano" has something in bars 5-6 already: .* Nothing was done\. .*onTop: true\.$/);
+  assert.match(await write(), /^Track 2 "Piano" has something in bars 5-6 already: .* Nothing was done\. .*onTop: true\. To put them in place of what is there, say which bars with replace\.$/);
   assert.deepEqual([pressed, logic.automation.shown], [[false, true, false, true], true]); // also when it is refused
   assert.match(await write({ name: undefined }), /needs its name too/);
   assert.equal(pressed.length, 4, 'nor for a call that is wrong in itself');
@@ -160,7 +160,7 @@ test('bar moves the whole part, also to bar 1', async () => {
 
 test('bars that are taken stay as they are, unless the agent says on top', async () => {
   const { write, hangUp, scores, logic } = await studio();
-  assert.equal(await write({ bar: 4 }), 'Track 2 "Piano" has something in bars 4-5 already: "Melody", bars 1-4. Nothing was done. To add the notes on top of it, call again with onTop: true.');
+  assert.equal(await write({ bar: 4 }), 'Track 2 "Piano" has something in bars 4-5 already: "Melody", bars 1-4. Nothing was done. To add the notes on top of it, call again with onTop: true. To put them in place of what is there, say which bars with replace.');
   assert.equal(scores().length, 1);
   assert.equal(logic.imports.contents.size, 0);
   assert.match(await write({ bar: 4, onTop: true }), /bars 4-5: .* They lie on top of "Melody", bars 1-4, and both sound\.\n\n/);

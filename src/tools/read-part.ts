@@ -97,7 +97,7 @@ export function readPartTool(ui: Listing, clock: Clock, session: () => Session, 
   };
 }
 
-function rangeOf(bars: string): { from: number; to: number } {
+export function rangeOf(bars: string): { from: number; to: number } {
   const said = /^\s*(?:bars?\s*)?(\d+)(?:\s*(?:-|–|to)\s*(\d+))?\s*$/i.exec(bars);
   if (!said) throw new Error(`bars: ${quoted(bars, 40)} can't be read. Write it like "9-16", or "9" for one bar. Nothing was done.`);
   const [from, to] = [Number(said[1]), Number(said[2] ?? said[1])];

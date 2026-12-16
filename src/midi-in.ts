@@ -15,6 +15,8 @@ export interface Taken {
   from: number;
   bars: number;
   notes: number;
+  /** How long a bar is, in ticks. */
+  bar: number;
   /** What moves beside the notes, in words. */
   moves: string[];
   /** What an agent should know about it, in whole sentences. */
@@ -59,7 +61,7 @@ export function takeTrack(bytes: Uint8Array, wanted: string, { fromBar1 = false 
   const wheel = wheelIn(kept);
   const owns = ['volume', 'pan'].filter((one) => kept.some((message) => whatOf(message) === one)); // the fader: [measured]
   return {
-    file: (name) => fileOf({ name, events: eventsOf(notes, kept, end), end }), from: first + 1, bars, notes: notes.length,
+    file: (name) => fileOf({ name, events: eventsOf(notes, kept, end), end }), from: first + 1, bars, notes: notes.length, bar,
     moves: [...new Set(kept.filter((one) => wheel === undefined || !isSetting(one)).map(whatOf))],
     remarks: [
       ...(times.length ? [] : ['The file names no time signature, so its bars were counted as 4/4.']),
@@ -91,7 +93,7 @@ function wheelIn(messages: Message[]): number | undefined {
   return range;
 }
 
-function whatOf({ bytes: [status, number = 0] }: Message): string {
+export function whatOf({ bytes: [status, number = 0] }: Message): string {
   if (status === 0xb0) return CONTROLLERS[number] ?? `controller ${number}`;
   return status === 0xe0 ? 'bend' : 'aftertouch';
 }
