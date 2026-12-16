@@ -1,10 +1,10 @@
-import type { Change } from '../logic.js';
+import type { Change, Track } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer, Moved, Volume } from '../mixer.js';
 import type { Tool } from '../server.js';
-import { decibels, panned, quoted } from '../view.js';
+import { decibels, nameOf, panned, quoted } from '../view.js';
 
-interface Asked { number: number; name: string; volumeDb?: number; pan?: number; mute?: boolean; solo?: boolean }
+interface Asked { number: number; name: string; select?: true; volumeDb?: number; pan?: number; mute?: boolean; solo?: boolean }
 
 /** Says what Logic shows now. Throws if that isn't what was asked for. */
 type Step = [what: string, set: () => Promise<string>];
@@ -12,13 +12,14 @@ type Step = [what: string, set: () => Promise<string>];
 export function setTrackTool(mixer: Mixer): Tool {
   return {
     name: 'logic_set_track',
-    description: "Set one track's volume, pan, mute or solo, several at once if you like. Takes a few seconds for each. "
-      + 'Only while Logic is stopped. In projects with more than eight tracks it works for the selected track and some around it. '
+    description: "Set one track's volume, pan, mute or solo, or select it, several at once if you like. Takes a few seconds for each. "
+      + 'Only while Logic is stopped. In projects with more than eight tracks it works for the selected track and some around it, so select it first. '
       + "If the person moves the same fader, it stays where they put it. The volume isn't written to the track's automation.",
     effect: 'edits',
     args: {
       number: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
+      select: { enum: [true], description: 'Makes it the one selected track, in place of the one the person had selected. Comes before the rest' },
       volumeDb: { type: 'number', minimum: -60, maximum: 6, description: '0 is where a new track stands. For silence use mute' },
       pan: { type: 'integer', minimum: -64, maximum: 63, description: '-64 is left, 0 the middle, 63 right' },
       mute: { type: 'boolean' },
@@ -28,7 +29,7 @@ export function setTrackTool(mixer: Mixer): Tool {
     run: async (asked: Asked, cancelled) => {
       const track = `Track ${asked.number} ${quoted(asked.name, 60)}`;
       const steps = stepsFor(asked, mixer, cancelled);
-      if (steps.length === 0) throw new Error('Give at least one of volumeDb, pan, mute and solo. Nothing was done.');
+      if (steps.length === 0) throw new Error('Give at least one of select, volumeDb, pan, mute and solo. Nothing was done.');
       const said: string[] = [];
       for (const [i, [, set]] of steps.entries()) {
         try {
@@ -52,16 +53,24 @@ export function setTrackTool(mixer: Mixer): Tool {
 class Unsure extends Error {}
 
 /** A solo ends first and begins last: while one is on, the desk can't tell what is muted. */
-function stepsFor({ number, name, volumeDb, pan, mute, solo }: Asked, mixer: Mixer, cancelled: AbortSignal): Step[] {
+function stepsFor({ number, name, select, volumeDb, pan, mute, solo }: Asked, mixer: Mixer, cancelled: AbortSignal): Step[] {
   const which = { number, name, cancelled };
   const steps: Step[] = [];
   const soloStep: Step = ['solo', async () => switched(await mixer.setSolo(which, solo!), 'solo', ['not soloed', 'soloed'])];
+  if (select) steps.push(['select', async () => chosen(await mixer.select(which))]);
   if (solo === false) steps.push(soloStep);
   if (volumeDb !== undefined) steps.push(['volume', async () => volume(await mixer.setVolume(which, volumeDb), volumeDb)]);
   if (pan !== undefined) steps.push(['pan', async () => turned(await mixer.setPan(which, pan), pan)]);
   if (mute !== undefined) steps.push(['mute', async () => switched(await mixer.setMute(which, mute), 'mute', ['not muted', 'muted'])]);
   if (solo === true) steps.push(soloStep);
   return steps;
+}
+
+function chosen({ before, after, confirmed }: Change<Track>): string {
+  if (confirmed) return before === after ? 'selected already' : 'selected';
+  throw new Unsure(after
+    ? `Track ${after.number} ${nameOf(after)} is the selected one now, not this one. Someone may have clicked it, or the desk's letters were misleading.`
+    : "Unknown: select was pressed once, and the track list doesn't show which track is selected now. Look with logic_session before you try again.");
 }
 
 function volume({ before, after, about, confirmed, why }: Volume, wanted: number): string {

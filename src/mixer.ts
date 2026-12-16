@@ -17,7 +17,7 @@ import type { Desk } from './desk.js';
 import type { Change, Track } from './logic.js';
 import { ECHO_STEP, FADER_TOP, STRIPS, STRIP_BUTTON } from './mackie.js';
 import type { Heard, MackieSurface, Strip } from './mackie.js';
-import { numbersOf } from './strips.js';
+import { likelyStrip, numbersOf } from './strips.js';
 import { notNow } from './tools/add-track.js';
 import { findTrack } from './view.js';
 import type { Clock, UiWire } from './wires.js';
@@ -27,6 +27,8 @@ const SETTLE_MS = 5000;
 /** How often we look for the strip before we give up, and how long we wait in between. The names may be covered. */
 const LOOKS = 4;
 const LOOK_AGAIN_MS = 1000;
+/** The same after a step to another bank: for two seconds we don't believe the letters. */
+const LOOKS_NEXT = 3;
 /** Guess. How much later than its window Logic changes the desk. In Logic 13 text came after 16 ms, a light after 80. */
 const DRAWN_MS = 150;
 /** Guess. A fader that moved this recently may still be in somebody's hand. */
@@ -83,7 +85,7 @@ export class Mixer {
   /** When a fader last moved without us, by strip. */
   private readonly moved = new Map<number, number>();
   /** Until when Logic may still act on a push that it hasn't answered. */
-  private readonly late = new Map<Control, number>();
+  private readonly late = new Map<Control | 'select', number>();
   private heights: Height[] = [{ ours: 0, logic: 0 }];
 
   constructor(
@@ -155,6 +157,64 @@ export class Mixer {
     return this.switch(which, 'solo', on, ({ solo }) => solo);
   }
 
+  /**
+   * Makes this the one selected track. Letters of its own are enough to try it: a wrong selection changes no sound, and
+   * Logic's list says afterwards which track it is. `after` is what the list says then. Never tried a second time, and not
+   * at all if somebody selects a track while we are still looking for this one.
+   */
+  select(which: Which): Promise<Change<Track>> {
+    return this.desk.alone(async () => {
+      this.ready('select');
+      const { tracks } = await this.list();
+      const wanted = findTrack({ transport: {}, tracks, allTracksSeen: true }, which);
+      const before = theSelected(tracks);
+      if (before === wanted) return { before, after: before, confirmed: true };
+
+      const others = (now: Track[]) => theSelected(now)?.number !== before?.number;
+      const { strip, tracks: now } = await this.seek(which, Math.ceil(tracks.at(-1)!.number / STRIPS) + 1, others);
+      if (others(now)) {
+        const theirs = theSelected(now);
+        if (theirs?.number === wanted.number && theirs.name === wanted.name) return { before, after: theirs, confirmed: true };
+        throw refused('Somebody has just selected another track');
+      }
+      this.ready('select');
+      if (which.cancelled?.aborted) throw refused('Cancelled');
+      this.surface.pressStrip('select', strip);
+      await this.settled(() => this.strips().every(({ selected }, i) => selected === (i === strip)));
+      const after = await this.list().then((list) => theSelected(list.tracks), () => undefined);
+      const confirmed = after?.number === wanted.number && after.name === wanted.name;
+      if (!confirmed) this.late.set('select', this.clock.now() + LATE_MS);
+      return { before, after, confirmed };
+    });
+  }
+
+  /**
+   * A strip worth a try, in this bank or, step by step, in the others. If there is none, the desk goes back to where it was.
+   * Ends early if `others` says that somebody has selected a track: then the desk is where they want it.
+   */
+  private async seek(which: Which, banks: number, others: (tracks: Track[]) => boolean): Promise<Look> {
+    const start = this.labels();
+    let seen = await this.look(which, likely);
+    const done = () => seen.strip >= 0 || others(seen.tracks);
+    for (const way of ['bankLeft', 'bankRight'] as const) {
+      for (let i = 0; !done() && i < banks && await this.step(way, which); i++) seen = await this.look(which, likely, LOOKS_NEXT);
+    }
+    if (done()) return seen;
+    for (let i = 0; i < banks && this.labels() !== start && await this.step('bankLeft', which); i++);
+    throw refused("The desk can't tell in any of its banks which strip is this track. Select it in Logic by hand");
+  }
+
+  /** One bank further. False if the letters stay the same: then there is none, or nobody could tell. */
+  private async step(way: 'bankLeft' | 'bankRight', { cancelled }: Which): Promise<boolean> {
+    this.ready('select');
+    if (cancelled?.aborted) throw refused('Cancelled');
+    const before = this.labels();
+    this.surface.press(way);
+    const moved = await this.desk.until(() => this.labels() !== before, LOOK_AGAIN_MS);
+    await this.desk.until(() => false, DRAWN_MS); // two quick presses would be one
+    return moved;
+  }
+
   private switch(which: Which, button: 'mute' | 'solo', on: boolean, read: (strip: Strip) => boolean | undefined): Promise<Change<boolean>> {
     return this.push(which, button, {
       read: (strip) => read(this.surface.strip(strip)),
@@ -214,6 +274,13 @@ export class Mixer {
 
   /** Which strip is this track, at this moment? Rejects unless the order of the strips proves it. */
   private async find(which: Which): Promise<number> {
+    const { strip } = await this.look(which, proven);
+    if (strip < 0) throw refused("The desk can't tell for certain which of its strips is this track. Select the track in Logic and ask again");
+    return strip;
+  }
+
+  /** Compares Logic's list with the strips in view, until `choose` finds one. -1 if it never did. */
+  private async look(which: Which, choose: Choose, times = LOOKS): Promise<Look> {
     for (let look = 1; ; look++) {
       const { stirs } = this;
       const { tracks, shut = [] } = await this.list();
@@ -225,9 +292,8 @@ export class Mixer {
       // The list can know of a click that isn't on the desk yet. They are from the same moment if nothing comes for a while.
       await this.desk.until(() => this.stirs !== stirs, DRAWN_MS);
       const still = this.stirs === stirs && this.surface.layout !== undefined;
-      const strip = still ? numbersOf(this.strips(), tracks, whole).indexOf(number) : -1;
-      if (strip >= 0) return strip;
-      if (look === LOOKS) throw refused("The desk can't tell for certain which of its strips is this track. Select the track in Logic and ask again");
+      const strip = still ? choose(this.strips(), tracks, whole, number) : -1;
+      if (strip >= 0 || look === times) return { strip, tracks };
       await this.desk.until(() => false, LOOK_AGAIN_MS);
     }
   }
@@ -243,9 +309,10 @@ export class Mixer {
   }
 
   /** Throws unless it is safe to push, and the desk is on its page of names, volumes and pans. */
-  private ready(control: Control): void {
+  private ready(control: Control | 'select'): void {
     this.desk.ready();
     if (this.desk.transport.state === 'playing') {
+      if (control === 'select') throw refused('Logic is playing');
       throw refused("While Logic plays, this can write over the track's automation, and we can't see whether that is on. It works once playback has stopped");
     }
     // On other pages, or with FLIP on, a fader can be a pan, a send or an EQ (manual, "Fader Behavior in Other Modes").
@@ -272,6 +339,10 @@ export class Mixer {
 
   private strips(): Strip[] {
     return Array.from({ length: STRIPS }, (_, strip) => this.surface.strip(strip));
+  }
+
+  private labels(): string {
+    return this.strips().map(({ label }) => label).join();
   }
 
   private names(): string {
@@ -314,6 +385,20 @@ const UNREAD: Record<Control, string> = {
   mute: "While any track is soloed, Logic lights the mute light of all others too, so the desk can't tell which are muted. End the solo first",
   solo: "Logic hasn't shown whether this track is soloed",
 };
+
+interface Look { strip: number; tracks: Track[] }
+type Choose = (strips: Strip[], tracks: Track[], whole: boolean, number: number) => number;
+const proven: Choose = (strips, tracks, whole, number) => numbersOf(strips, tracks, whole).indexOf(number);
+const likely: Choose = (strips, tracks, whole, number) => {
+  const strip = proven(strips, tracks, whole, number);
+  return strip >= 0 ? strip : likelyStrip(strips, tracks, number);
+};
+
+/** The one selected track, if it is one. */
+function theSelected(tracks: Track[]): Track | undefined {
+  const [track, ...more] = tracks.filter((one) => one.selected);
+  return more.length ? undefined : track;
+}
 
 const isSelect = (heard: Heard) => heard.kind === 'light' && heard.id >= STRIP_BUTTON.select && heard.id < STRIP_BUTTON.select + STRIPS;
 const numberIn = (text: string) => (/^[+-]?\d+$/.test(text) ? Number(text) : undefined);
