@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import type { Clock, Front, MidiWire, UiWire, Wires } from '../wires.js';
+import type { Clock, Condition, Front, MidiWire, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -18,7 +18,7 @@ const LONGEST_MS = 2 ** 31 - 1;
 
 type FromHelper = { ready: true; windows: boolean } | { failed: string } | { from: 'surface' | 'keys'; bytes: string; at: number }
   | { id: number; result: unknown } | { id: number; error: string };
-/** What the caller of front() or menu() waits for. `lost`: the helper went before it answered. */
+/** What the caller of front(), menu() and so on waits for. `lost`: the helper went before it answered. */
 interface Asked { answer(result: unknown): void; refuse(why: string): void; lost(why: string): void }
 
 /**
@@ -129,13 +129,14 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
   const ui: UiWire = {
     front: () => ask<Front>({ do: 'front' }),
     menu: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'menu', path, seen }, 'unknown'),
-    tracks: async () => { throw new Error("reading the track headers of the real Logic isn't built yet"); },
+    tracks: (seen) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen }),
   };
   return {
     surface: port('surface'),
     keys: port('keys'),
     ...(canLook && { ui }),
     clock,
+    check: () => ask<Condition>({ do: 'check' }),
     onGone: (listener) => void listeners.push(listener),
     async close() {
       closing = true;

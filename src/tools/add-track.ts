@@ -52,10 +52,10 @@ async function lookFor(ui: UiWire, before: Track[], home: Front, saw: Saw): Prom
     const why = notNow(now);
     if (why) return `the track list was left alone. ${why}`;
     if (!sameProject(now, home)) return 'another project is in front now';
-    const { tracks, all } = await ui.tracks(now);
-    if (!all) return "the track list couldn't be read to its end";
-    const found = newcomer(before, tracks);
-    if (typeof found !== 'string') saw(now, { tracks, all }, true);
+    const list = await ui.tracks(now);
+    if (!list.all) return "the track list couldn't be read to its end";
+    const found = newcomer(before, list.tracks);
+    if (typeof found !== 'string') saw(now, list, true);
     return found;
   } catch (error) {
     return `the track list can't be read (${error instanceof Error ? error.message : String(error)})`;
@@ -100,7 +100,8 @@ function pause(clock: Clock, ms: number): Promise<void> {
 export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw): Tool {
   return {
     name: 'logic_add_track',
-    description: 'Add an empty software instrument track below the selected one. It gets the instrument Logic gives new tracks; '
+    description: 'Add an empty software instrument track below the selected one, for the person to play or record on. For notes you write you need none: '
+      + 'logic_write_part makes a track of its own. The new track gets the instrument Logic gives new tracks; '
       + 'choosing one is not possible yet, so tell the person if it matters.',
     effect: 'edits',
     run: async (_args, cancelled) => {

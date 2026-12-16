@@ -1,9 +1,10 @@
 name: CI
 
+# Not for pull requests: many repositories share few machines. Whoever merges runs types and tests first.
 on:
   push:
     branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
