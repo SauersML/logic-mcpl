@@ -140,7 +140,9 @@ export class Desk {
         const from = this.surface.position;
         this.asked.set('position', { value: START, until: this.clock.now() + OURS_MS });
         this.surface.press('stop');
-        if (!(await this.shown(() => this.surface.position !== undefined && this.surface.position !== from))) break;
+        // Only while stopped: if somebody presses play now, a second stop would take that away.
+        const moved = () => this.state === 'stopped' && this.surface.position !== undefined && this.surface.position !== from;
+        if (!(await this.shown(moved))) break;
       }
       const after = this.surface.position;
       return { before, after, confirmed: after === START };

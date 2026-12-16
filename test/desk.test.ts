@@ -403,3 +403,18 @@ test('a take of ours that ends by way of "playing" is still ended by us', async 
   assert.deepEqual(await finish(stopping), { before: 'recording', after: 'stopped', confirmed: true });
   assert.deepEqual(told, [[{ state: 'playing' }, true], [{ state: 'stopped' }, true]]);
 });
+
+test('on the way to bar 1 we do not stop a person who presses play', async () => {
+  const { desk, logic, pressed, finish } = studio();
+  logic.say(0x90, LIGHT.beats, 0x7f);
+  logic.clock('  9 1 1  1');
+  logic.press = () => {
+    logic.press = () => logic.show({ play: false, stop: true });
+    logic.clock('  5 1 1  1'); // cycle is on, so the first press goes to its start
+    logic.show({ play: true, stop: false });
+    logic.clock('  5 1 1 20');
+  };
+  assert.equal((await finish(desk.toStart())).confirmed, false);
+  assert.deepEqual(pressed, ['stop']);
+  assert.equal(desk.transport.state, 'playing');
+});
