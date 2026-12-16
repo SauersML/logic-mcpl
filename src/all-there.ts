@@ -23,19 +23,28 @@ export interface Found {
   is: 'the same' | 'different' | 'unknown';
   /** How many, where the first differences are, or why nobody knows. */
   says: string;
+  /** What Logic's list doesn't tell of what was compared here: "whether notes in it are muted". */
+  untold?: string[];
 }
 
 /** In ticks from the beginning of the song. For a track that came out of a MIDI file, that is `track` of takeTrack(), and not all that the file has. */
 type Meant = Pick<MidiTrack, 'notes' | 'messages'>;
-type Shown = Pick<Listed, 'track' | 'others' | 'hidden'>;
+type Shown = Pick<Listed, 'track' | 'others' | 'hidden' | 'untold' | 'mute'>;
 
 /** So many differences are named. */
 const FEW = 3;
 /** A note of the same pitch no further away than this is the same one, moved. */
 const NEARBY = 120;
 
-/** One line for a track. */
-export const lineOf = (track: string, found: Found[]): string => `${quoted(track, 60)}: ${found.map(({ what, is, says }) => `${what} ${is}${says && ` (${says})`}`).join('; ') || 'nothing was compared'}.`;
+/** One line for a track. At its end it says what nobody could see. */
+export const lineOf = (track: string, found: Found[]): string => linesOf([[track, found]], ' ');
+
+/** A line for each track of a song, and at the end, once for all of them, what nobody could see. */
+export function linesOf(tracks: [name: string, found: Found[]][], between = '\n'): string {
+  const lines = tracks.map(([name, found]) => `${quoted(name, 60)}: ${found.map(({ what, is, says }) => `${what} ${is}${says && ` (${says})`}`).join('; ') || 'nothing was compared'}.`);
+  const untold = [...new Set(tracks.flatMap(([, found]) => found.flatMap((one) => one.untold ?? [])))];
+  return [...lines, ...(untold.length ? [`Logic's list doesn't tell ${untold.join(', or ')}.`] : [])].join(between);
+}
 
 /** Reads a track out of Logic's Event List and compares it. What keeps it from reading makes everything unknown; it doesn't throw. */
 export async function notesThere(logic: { ui: Listing; clock: Clock }, home: Front, track: number, meant: Meant, time: string, busy: () => string | undefined, cancelled: AbortSignal): Promise<Found[]> {
@@ -48,17 +57,36 @@ export async function notesThere(logic: { ui: Listing; clock: Clock }, home: Fro
   return compare(shown, meant, time);
 }
 
-export function compare({ track, others, hidden }: Shown, meant: Meant, time: string): Found[] {
-  const shown: Shown = { track: { ...track, messages: track.messages.filter((message) => !isPlaceholder(message)) }, others, hidden };
-  const kinds = new Map([...kindsOf(meant.messages), ...kindsOf(shown.track.messages)].map((kind) => [kind.name, kind]));
-  const wheel = Object.keys(others).some((kind) => /bend/i.test(kind));
-  if (wheel) kinds.set(WHEEL.name, WHEEL);
-  return [notesFound(shown.track.notes, meant.notes, time), ...[...kinds.values()].map((kind) => movesFound(kind, shown, meant, time))];
+export function compare({ track, ...rest }: Shown, meant: Meant, time: string): Found[] {
+  const shown: Shown = { track: { ...track, messages: track.messages.filter((message) => !isPlaceholder(message)) }, ...rest };
+  const kinds = [...new Map([...kindsOf(meant.messages), ...kindsOf(shown.track.messages.filter((one) => !rest.mute?.includes(one)))].map((kind) => [kind.name, kind])).values()];
+  // What was neither meant nor read must not go unsaid either.
+  const more = Object.entries(rest.others).filter(([name]) => !kinds.some((kind) => !kind.known && mayBe(name, kind.button)));
+  const covered = rest.hidden.filter((name) => name !== NOTES && !kinds.some(({ button }) => mayBe(name, button)));
+  return [
+    notesFound(shown, meant.notes, time), ...kinds.map((kind) => movesFound(kind, shown, meant, time)),
+    ...more.map(([name, count]): Found => ({ what: quoted(name, 40), is: 'different', says: `${count} in Logic, none meant` })),
+    ...covered.map((name): Found => ({ what: quoted(name, 40), is: 'unknown', says: hiddenBy([name]) })),
+  ];
 }
+
+/** The buttons above the Event List that show or hide its kinds [measured]. */
+const NOTES = 'Notes';
+const BUTTONS = [NOTES, 'Controller', 'Pitch Bend', 'Aftertouch', 'Poly Aftertouch', 'Progr. Change', 'Syst. Exclusive'];
+/** Whether events that the list calls so may be of the kind with this button. A name that we don't know may be anything. */
+const mayBe = (name: string, button: string) => name === button || !BUTTONS.includes(name);
+const hiddenBy = (names: string[]) => `somebody has hidden ${names.map((one) => quoted(one, 40)).join(', ')} in Logic's Event List`;
 
 interface Pair { meant: Note; shown: Note }
 
-function notesFound(shown: Note[], meant: Note[], time: string): Found {
+function notesFound({ track, hidden, untold, mute = [] }: Shown, meant: Note[], time: string): Found {
+  const covered = hidden.filter((name) => mayBe(name, NOTES));
+  if (covered.length) return { what: 'notes', is: 'unknown', says: hiddenBy(covered) };
+  const found = notesLike(track.notes, meant, mute, time);
+  return track.notes.length && untold.length ? { ...found, untold } : found;
+}
+
+function notesLike(shown: Note[], meant: Note[], mute: (Note | Message)[], time: string): Found {
   const what = 'notes';
   const many = (n: number) => `${n} ${n === 1 ? 'note' : 'notes'}`;
   if (!shown.length || !meant.length) {
@@ -77,6 +105,7 @@ function notesFound(shown: Note[], meant: Note[], time: string): Found {
       off && `${ticks(Math.abs(off))} too ${off > 0 ? 'late' : 'early'}`,
       s.length !== m.length && `${ticks(s.length)} long, not ${m.length}`,
       s.velocity !== m.velocity && `velocity ${s.velocity}, not ${m.velocity}`,
+      mute.includes(s) && 'muted',
     ].filter(Boolean);
     if (is.length) wrong.push({ at: m.start, says: `${name(m)} ${is.join(' and ')}` });
   }
@@ -116,6 +145,8 @@ interface Kind {
   name: string;
   is(bytes: number[]): boolean;
   value(bytes: number[]): number;
+  /** The button above the Event List that shows or hides it. */
+  button: string;
   /** What holds as long as nothing was sent. */
   rest?: number;
   /** The Event List tells its values in a way we know. */
@@ -124,10 +155,12 @@ interface Kind {
   together?: true;
 }
 
-const WHEEL: Kind = { name: 'pitch wheel', is: ([status]) => status === 0xe0, value: ([, low = 0, high = 0]) => low + high * 128 - 8192, rest: 0 };
+const WHEEL: Kind = { name: 'pitch wheel', button: 'Pitch Bend', is: ([status]) => status === 0xe0, value: ([, low = 0, high = 0]) => low + high * 128 - 8192, rest: 0 };
 /** How far the pitch wheel goes, and the like. */
-const SETTINGS: Kind = { name: 'settings of the instrument', is: (bytes) => isSetting({ at: 0, bytes }), value: ([, , value = 0]) => value, known: true, together: true };
+const SETTINGS: Kind = { name: 'settings of the instrument', button: 'Controller', is: (bytes) => isSetting({ at: 0, bytes }), value: ([, , value = 0]) => value, known: true, together: true };
 const NAMES: Record<number, [name: string, rest?: number]> = { 1: ['modulation', 0], 7: ['volume (controller 7)'], 10: ['pan (controller 10)'], 11: ['expression', 127], 64: ['pedal', 0] };
+
+const OTHERS: Record<number, [name: string, button: string]> = { 0xa0: ['aftertouch for single notes', 'Poly Aftertouch'], 0xc0: ['program change', 'Progr. Change'], 0xd0: ['aftertouch', 'Aftertouch'] };
 
 function kindsOf(messages: Message[]): Kind[] {
   const kinds = new Map<string, Kind>();
@@ -137,30 +170,34 @@ function kindsOf(messages: Message[]): Kind[] {
     else if (isSetting(message)) kinds.set(SETTINGS.name, SETTINGS);
     else if (status === 0xb0) {
       const [name, rest] = NAMES[number] ?? [`controller ${number}`];
-      kinds.set(name, { name, rest, known: true, is: ([kind, which]) => kind === 0xb0 && which === number, value: ([, , value = 0]) => value });
+      kinds.set(name, { name, button: 'Controller', rest, known: true, is: ([kind, which]) => kind === 0xb0 && which === number, value: ([, , value = 0]) => value });
     } else {
-      const name = ({ 0xa0: 'aftertouch for single notes', 0xc0: 'program change', 0xd0: 'aftertouch' } as Record<number, string>)[status] ?? 'other data';
-      kinds.set(name, { name, is: ([kind]) => kind === status, value: ([, a = 0, b = 0]) => a + b * 128 });
+      const [name, button] = OTHERS[status] ?? ['other data', 'Syst. Exclusive'];
+      kinds.set(name, { name, button, is: ([kind]) => kind === status, value: ([, a = 0, b = 0]) => a + b * 128 });
     }
   }
   return [...kinds.values()];
 }
 
-/** Compares what holds from each change to the next, from the first note on: whether a value was sent twice, or when before that, makes no difference. */
-function movesFound(kind: Kind, { track, others, hidden }: Shown, meant: Meant, time: string): Found {
+/**
+ * Compares what holds from each change to the next, from the first note on: whether a value was sent twice, or when before that, makes
+ * no difference. If some of it can't be seen, nothing is the same, and only a value that Logic's list does show can be a wrong one.
+ */
+function movesFound(kind: Kind, { track, others, hidden, mute = [] }: Shown, meant: Meant, time: string): Found {
   const what = kind.name;
-  const [there, wanted] = [track.messages, meant.messages].map((all) => all.filter(({ bytes }) => kind.is(bytes)).sort((a, b) => a.at - b.at)) as [Message[], Message[]];
-  if (!there.length) {
-    if (hidden.length) return { what, is: 'unknown', says: `somebody has hidden ${hidden.map((one) => quoted(one)).join(', ')} in Logic's Event List` };
-    const unread = Object.values(others).reduce((a, b) => a + b, 0);
-    if (!kind.known && unread) return { what, is: wanted.length ? 'unknown' : 'different', says: `Logic's list has ${unread} events that can't be read yet, ${wanted.length} meant` };
-    if (!kind.known) return { what, is: 'different', says: `none in Logic, ${wanted.length} meant` };
-  }
+  const [all, wanted] = [track.messages, meant.messages].map((list) => list.filter(({ bytes }) => kind.is(bytes)).sort((a, b) => a.at - b.at)) as [Message[], Message[]];
+  const there = all.filter((one) => !mute.includes(one)); // Logic doesn't play the others
+  const different = (says: string): Found => ({ what, is: 'different', says: [says, all.length > there.length ? `${all.length - there.length} muted` : '', unseen].filter(Boolean).join('; ') });
+  const covered = hidden.filter((name) => mayBe(name, kind.button));
+  const unread = kind.known ? 0 : Object.entries(others).reduce((sum, [name, count]) => sum + (mayBe(name, kind.button) ? count : 0), 0);
+  const unseen = covered.length ? hiddenBy(covered) : unread ? `Logic's list has ${unread} ${unread === 1 ? 'event' : 'events'} that can't be read yet, ${wanted.length} meant` : '';
+  if (unseen && (!there.length || kind.together)) return { what, is: 'unknown', says: unseen };
+  if (!there.length && !kind.known) return different(`none in Logic, ${wanted.length} meant`);
   if (kind.together) {
     // Logic's list may show what was sent at the same tick in another order [guess], so the order isn't compared.
-    const [sent, asked] = [there, wanted].map((all) => all.map(({ bytes: [, number, value] }) => `${number} ${value}`).sort().join());
+    const [sent, asked] = [there, wanted].map((list) => list.map(({ bytes: [, number, value] }) => `${number} ${value}`).sort().join());
     if (sent === asked) return { what, is: 'the same', says: `${wanted.length}` };
-    return { what, is: 'different', says: there.length === wanted.length ? `${there.length}, but not those that were meant` : `${there.length} in Logic, ${wanted.length} meant` };
+    return different(there.length === wanted.length ? `${there.length}, but not those that were meant` : `${there.length} in Logic, ${wanted.length} meant`);
   }
   const at = (list: Message[], tick: number) => {
     const last = list.filter((one) => one.at <= tick).at(-1);
@@ -172,12 +209,13 @@ function movesFound(kind: Kind, { track, others, hidden }: Shown, meant: Meant, 
   let before = '';
   for (const tick of places) {
     const [is, should] = [at(there, tick), at(wanted, tick)];
-    const now = is === should ? '' : `${is ?? 'nothing'}, not ${should ?? 'anything'}`;
+    const sure = !unseen || there.some((one) => one.at === tick);
+    const now = is === should || !sure ? '' : `${is ?? 'nothing'}, not ${should ?? 'anything'}`;
     if (now && now !== before) wrong.push({ at: tick, says: now });
     before = now;
   }
-  if (!wrong.length) return { what, is: 'the same', says: `${wanted.length}` };
-  return { what, is: 'different', says: `in ${wrong.length} ${wrong.length === 1 ? 'place' : 'places'}: ${firstOf(wrong, time)}` };
+  if (wrong.length) return different(`in ${wrong.length} ${wrong.length === 1 ? 'place' : 'places'}: ${firstOf(wrong, time)}`);
+  return unseen ? { what, is: 'unknown', says: unseen } : { what, is: 'the same', says: `${wanted.length}` };
 }
 
 /**

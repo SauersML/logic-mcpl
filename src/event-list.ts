@@ -4,7 +4,8 @@
  * are selected one after the other. Nothing in the song changes.
  */
 import { AS_BEFORE, openPane } from './panes.js';
-import type { MidiTrack } from './midiread.js';
+import type { Note } from './logic.js';
+import type { Message, MidiTrack } from './midiread.js';
 import { meter } from './notes.js';
 import { sameRegion } from './regions.js';
 import { until } from './songs.js';
@@ -38,6 +39,8 @@ export interface Listed {
   hidden: string[];
   /** What is in there and no MIDI file can carry, as far as it can be seen: "1 muted event (bar 3)". */
   lost: string[];
+  /** Those notes and messages of `track` that are muted, as far as it can be seen: the same objects. */
+  mute?: (Note | Message)[];
   /** The same, as far as nobody can see it, for a sentence with "It can't be seen": "whether notes in it are muted". */
   untold: string[];
   /** Whatever else nobody should overlook, in sentences. */
@@ -151,11 +154,12 @@ function gathered(read: { region: Lying; list: EventList }[], time: string): Lis
   const hidden = new Set<string>();
   let beyond = 0;
   const muted: number[] = []; // the bar of each
+  const mute: (Note | Message)[] = [];
   for (const { region: { from, to }, list } of read) {
     for (const kind of list.hidden) hidden.add(kind);
     for (const row of list.rows) {
       const { kind, at, channel = 1, number = 0, value = 0, length, muted: silent } = row;
-      const start = tickOf(at, time);
+      const start = tickOf(at, time), [notes, messages] = [track.notes.length, track.messages.length];
       if (silent && within(start, from, to)) muted.push(at[0]!);
       if (!within(start, from, to)) beyond++; // a border was drawn in over it: it is still there, and silent [manual]
       else if (kind === 'Note') track.notes.push({ start, length: ticksIn(length!, time), pitch: number, velocity: value });
@@ -163,13 +167,14 @@ function gathered(read: { region: Lying; list: EventList }[], time: string): Lis
       else if (kind === 'Pitch Bend' && row.value !== undefined) track.messages.push({ at: start, bytes: [0xe0, number, value] });
       else others.set(kind, (others.get(kind) ?? 0) + 1);
       if (kind === 'Note' && !track.channels.includes(channel)) track.channels.push(channel);
+      if (silent) mute.push(...track.notes.slice(notes), ...track.messages.slice(messages));
     }
   }
   track.notes.sort((a, b) => a.start - b.start);
   track.messages.sort((a, b) => a.at - b.at);
   const lost = muted.length ? [muted.length === 1 ? `1 muted event (bar ${muted[0]})` : `${muted.length} muted events (the first in bar ${Math.min(...muted)})`] : [];
   return {
-    track, lost,
+    track, lost, mute,
     untold: muted.length ? UNTOLD.slice(1) : UNTOLD, // where one can be seen, the others can, too
     left: [...others].map(([kind, count]) => `${count} ${count === 1 ? 'event' : 'events'} of the kind ${quoted(kind, 40)}`),
     others: Object.fromEntries(others),

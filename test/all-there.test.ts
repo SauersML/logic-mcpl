@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compare, lineOf, lineThere, notesThere, placesOf, soundFound } from '../src/all-there.js';
+import { compare, lineOf, lineThere, linesOf, notesThere, placesOf, soundFound } from '../src/all-there.js';
 import type { Lane } from '../src/automation.js';
 import { messagesOf } from '../src/curves.js';
 import { canList } from '../src/event-list.js';
@@ -20,7 +20,9 @@ const bend = (at: number, value: number): Message => ({ at, bytes: [0xe0, (value
 /** So a file says how far its pitch wheel goes, and then that nothing is set any more. */
 const WHEEL_GOES_12 = [[101, 0], [100, 0], [6, 12], [38, 0], [101, 127], [100, 127]].flatMap(([number, value]) => cc(number!, [0, value!]));
 
-const against = (shown: Note[], meant: Note[] = riff(), { messages = [], wanted = [], others = {}, hidden = [] }: { messages?: Message[]; wanted?: Message[]; others?: Record<string, number>; hidden?: string[] } = {}) => compare({ track: { notes: shown, messages, channels: [1] }, others, hidden }, { notes: meant, messages: wanted }, TIME);
+interface Seen { messages?: Message[]; wanted?: Message[]; others?: Record<string, number>; hidden?: string[]; mute?: (Note | Message)[]; untold?: string[] }
+const against = (shown: Note[], meant: Note[] = riff(), { messages = [], wanted = [], others = {}, hidden = [], mute, untold = [] }: Seen = {}) =>
+  compare({ track: { notes: shown, messages, channels: [1] }, others, hidden, mute, untold }, { notes: meant, messages: wanted }, TIME);
 const notes = (shown: Note[], meant?: Note[]) => against(shown, meant)[0]!;
 
 test('the same notes are the same, in whatever order they come', () => {
@@ -77,6 +79,47 @@ test('what cannot be read is unknown, and never the same', () => {
   assert.equal(against(riff(), riff(), { wanted, messages: [bend(0, 0), bend(960, 300)] })[1]!.is, 'the same'); // once they can be read
 });
 
+test('hidden notes are unknown, whether some were meant or none', () => {
+  const unknown = { what: 'notes', is: 'unknown', says: 'somebody has hidden "Notes" in Logic\'s Event List' };
+  for (const [shown, meant] of [[[], riff()], [[], []], [riff(), riff()]] as const) assert.deepEqual(against([...shown], [...meant], { hidden: ['Notes'] }), [unknown]);
+});
+
+test('of bends that can be read only in part none is the same, and only one that can be read is wrong', () => {
+  const wanted = [bend(0, 0), bend(960, 300), bend(1920, 0), bend(2880, 500)];
+  const wheel = (messages: Message[], others: Record<string, number>) => against(riff(), riff(), { wanted, messages, others })[1]!;
+  const three = wanted.slice(0, 3), left = "Logic's list has 1 event that can't be read yet, 4 meant";
+  assert.deepEqual(wheel(wanted, { 'Pitch Bend': 1 }), { what: 'pitch wheel', is: 'unknown', says: left }, 'all four are right, and there is one more');
+  assert.deepEqual(wheel(three, { 'Pitch Bend': 1 }), { what: 'pitch wheel', is: 'unknown', says: left }, 'the one that is missing may be the one that nobody can read');
+  assert.deepEqual(wheel(three, { PitchBd: 1 }).is, 'unknown', 'a name that we do not know may be anything');
+  assert.deepEqual(wheel([bend(0, 0), bend(960, 301), bend(1920, 0)], { 'Pitch Bend': 1 }), { what: 'pitch wheel', is: 'different', says: `in 1 place: bar 1 beat 2 301, not 300; ${left}` });
+  assert.equal(wheel(wanted, { Aftertouch: 1 }).is, 'the same', 'that is something else');
+});
+
+test('what was not meant is not passed over because it is hidden or cannot be read', () => {
+  assert.deepEqual(against(riff(), riff(), { others: { Aftertouch: 3 } }).slice(1), [{ what: '"Aftertouch"', is: 'different', says: '3 in Logic, none meant' }]);
+  assert.deepEqual(against(riff(), riff(), { hidden: ['Controller'] }).slice(1), [{ what: '"Controller"', is: 'unknown', says: 'somebody has hidden "Controller" in Logic\'s Event List' }]);
+  const pedal = cc(64, [0, 127], [960, 0]);
+  assert.deepEqual(against(riff(), riff(), { wanted: pedal, messages: pedal, hidden: ['Aftertouch'] }).map(({ is }) => is), ['the same', 'the same', 'unknown'], 'a pedal that can be seen is not in doubt');
+  assert.equal(against(riff(), riff(), { wanted: pedal, messages: pedal, hidden: ['Controller'] })[1]!.is, 'unknown', 'hidden while a later region was read');
+});
+
+test('a muted note is different, with its place, and a muted controller moves nothing', () => {
+  const shown = riff();
+  assert.deepEqual(against(shown, riff(), { mute: [shown[3]!] })[0], { what: 'notes', is: 'different', says: '1 difference in 6 notes: bar 2 B1 muted' });
+  const pedal = cc(64, [960, 127], [1920, 0]);
+  assert.deepEqual(against(riff(), riff(), { wanted: cc(64, [960, 127], [1920, 0]), messages: pedal, mute: [pedal[0]!] })[1], { what: 'pedal', is: 'different', says: 'in 1 place: bar 1 beat 2 0, not 127; 1 muted' });
+  assert.equal(against(riff(), riff(), { messages: pedal, mute: pedal }).length, 1, 'muted and never meant: nobody hears it');
+});
+
+test("what Logic's list doesn't tell is said once, for one track and for a whole song", () => {
+  const untold = ['whether notes in it are muted', 'whether notes in it have articulations'];
+  const [sub, pad, rest] = [against(riff(), riff(), { untold }), against(riff(), riff(), { untold }), against([], [], { untold })];
+  const right = 'notes the same (6, with their lengths and velocities).', end = "Logic's list doesn't tell whether notes in it are muted, or whether notes in it have articulations.";
+  assert.equal(lineOf('sub', sub), `"sub": ${right} ${end}`);
+  assert.equal(linesOf([['sub', sub], ['pad', pad], ['rest', rest]]), `"sub": ${right}\n"pad": ${right}\n"rest": notes the same (none).\n${end}`);
+  assert.equal(lineOf('rest', rest), '"rest": notes the same (none).', 'where there are no notes, none is muted');
+});
+
 /** A knob as logic_automate finds it. */
 const knob = (name: string, shows: string) => theKnob({ find: async (track, called) => ({ track, plugin: 'Patina', name: called, shows }), set: async () => ({ done: true, shows }) }, 'sub', name);
 
@@ -124,6 +167,8 @@ test("a sound is the same if every knob says what it should, in the plug-in's ow
   assert.equal(soundFound('Its window stayed closed.', meant).says, 'Its window stayed closed');
 });
 
+const UNTOLD = "Logic's list doesn't tell whether notes in it are muted, or whether notes in it have articulations.";
+
 test('read out of the pretended Logic, one line for a track', async () => {
   const text = 'time 7/4\n1 | E1 . G1 . E1 . B1 |\n2 | E2 _ _ _ _ _ _ |\n1-2 pedal | down |';
   const part = parsePart(text);
@@ -138,9 +183,14 @@ test('read out of the pretended Logic, one line for a track', async () => {
     while (!over) await logic.clock.pass(100);
     return work;
   };
-  assert.equal(lineOf('sub', await pass(look(1))), '"sub": notes the same (5, with their lengths and velocities); pedal different (in 2 places: bar 1 0, not 127, bar 2 beat 1.09 0, not 127).'); // it is pressed anew in bar 2
+  const pedal = 'pedal different (in 2 places: bar 1 0, not 127, bar 2 beat 1.09 0, not 127).'; // it is pressed anew in bar 2
+  assert.equal(lineOf('sub', await pass(look(1))), `"sub": notes the same (5, with their lengths and velocities); ${pedal} ${UNTOLD}`);
   assert.equal(lineOf('pad', (await pass(look(2))).slice(0, 1)), '"pad": notes different (0 notes in Logic, 5 meant).');
   assert.match(lineOf('sub', await pass(look(1, '4/4'))), /^"sub": notes unknown \(.*4\/4.*\); pedal unknown\.$/);
+  logic.regions.muted = [6720];
+  assert.equal(lineOf('sub', await pass(look(1))), `"sub": notes different (1 difference in 5 notes: bar 2 E2 muted); ${pedal} Logic's list doesn't tell whether notes in it have articulations.`);
+  logic.regions.hidden = ['Notes'];
+  assert.match(lineOf('sub', await pass(look(1))), /^"sub": notes unknown \(Somebody has hidden the notes in Logic's Event List\. .*\); pedal unknown\.$/);
   assert.equal(logic.panes['List Editors'], false);
   await hangUp();
 });
@@ -157,6 +207,6 @@ test('a part out of a MIDI file is the same in Logic, although it begins later t
   const { ui } = logic.wires;
   assert.ok(canList(ui));
   const found = await logic.clock.finish(notesThere({ ui, clock: logic.clock }, await ui.front(), 2, takeTrack(song, 'lead').track, '4/4', () => undefined, new AbortController().signal), 600_000);
-  assert.equal(lineOf('lead', found), '"lead": notes the same (2, with their lengths and velocities); settings of the instrument the same (6); pitch wheel the same (3); expression the same (2); pedal the same (2).');
+  assert.equal(lineOf('lead', found), '"lead": notes the same (2, with their lengths and velocities); settings of the instrument the same (6); pitch wheel the same (3); expression the same (2); pedal the same (2). ' + UNTOLD);
   await hangUp();
 });
