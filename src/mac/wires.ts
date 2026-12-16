@@ -136,6 +136,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
   const ui: UiWire = {
     front: () => ask<Front>({ do: 'front' }),
     menu: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'menu', path, seen }, 'unknown'),
+    // A script has pressed this button in the real Logic, and the window opened. This code itself hasn't been run there yet.
+    bounce: (seen) => ask<'pressed' | 'unknown' | 'none'>({ do: 'bounce', seen }, 'unknown'),
     back: async () => (await ask<string | null>({ do: 'back' })) ?? undefined,
     person: () => ask<boolean>({ do: 'person' }),
     tracks: (seen) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen }),

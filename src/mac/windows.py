@@ -294,6 +294,13 @@ class Mac:
         length = self.system.proc_pidpath(pid, path, 4096)
         return path.raw[:max(length, 0)].decode(errors="replace")
 
+    def age(self, pid):
+        """For how many seconds this program has been running; endless if that can't be read."""
+        room = ctypes.create_string_buffer(136)  # struct proc_bsdinfo of sys/proc_info.h, with the time of its start at the end
+        if self.system.proc_pidinfo(pid, 3, c_uint64(0), room, 136) != 136:
+            return float("inf")
+        return time.time() - struct.unpack_from("<Q", room, 120)[0]
+
     def hand_over(self, pid, path):
         """Has macOS open a file with this very Logic, as a double click in Finder would. -g leaves whatever is in front there:
         somebody who types elsewhere would else type key commands into Logic. Whether macOS said yes; a no proves nothing."""

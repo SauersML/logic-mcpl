@@ -57,6 +57,14 @@ export interface UiWire {
    */
   menu(path: string[], seen: Front): Promise<'pressed' | 'unknown'>;
   /**
+   * Opens the Bounce window with the button "bounce" on the channel strip
+   * "Stereo Out", in the inspector or in the Mixer, on the terms of menu().
+   * Behind other programs Logic comes to the front for only 33 ms then
+   * [measured]; with the menu item it stays there. "none" means that neither
+   * shows that strip now, and nothing was pressed.
+   */
+  bounce(seen: Front): Promise<'pressed' | 'unknown' | 'none'>;
+  /**
    * Once a tool is done: if Logic was in the background and has come to the
    * front by itself, the program that was there before has been put back at
    * once. This says for how long Logic was there, whether a key went down

@@ -107,6 +107,24 @@ class Slots(unittest.TestCase):
                 slots.output(self.windows, FRONT)
         self.assertEqual(self.mac.pressed, [])
 
+    def test_the_bounce_window_opens_with_the_button_on_the_stereo_output(self):
+        window = self.mac.logic["AXWindows"][0]
+        right = window["AXChildren"][0]["AXChildren"][0]["AXChildren"][0]
+        parts = lambda name: [strip(name, "3.9")["AXChildren"][0], button("mute"), button("bounce")]  # Logic calls it greyed out behind other programs
+        self.mac.error = -25204  # as in Logic 13.0.1 on 16 December 2026: no answer in time, and the window opened
+        for name, says in (("Stereo Out", "unknown"), ("Output 3-4", "none")):
+            right["AXChildren"] = parts(name)
+            self.assertEqual(slots.bounce(self.windows, FRONT), says)
+        self.assertEqual(self.mac.pressed, ["bounce"])
+        mixer = {"AXRole": "AXGroup", "AXDescription": "Mixer", "AXChildren": [{**right, "AXChildren": parts(name)} for name in ("Output 3-4", "Stereo Out")]}
+        for shown in ([*window["AXChildren"], mixer], [mixer]):  # the last: with the inspector closed
+            window["AXChildren"] = shown
+            self.assertEqual(slots.bounce(self.windows, FRONT), "unknown")
+        self.assertEqual(self.mac.pressed, ["bounce"] * 3)
+        with self.assertRaisesRegex(Refused, "not what was seen before"):
+            slots.bounce(self.windows, {**FRONT, "title": "Porch - Tracks"})
+        self.assertEqual(self.mac.pressed, ["bounce"] * 3)
+
     def test_an_audio_track_has_no_instrument_slot(self):
         self.strip["AXChildren"] = [one for one in self.strip["AXChildren"] if one is not self.piano and one.get("AXDescription") != "MIDI plug-in"]
         self.assertEqual(slots.look(self.windows, FRONT), {"name": "Nylon", "effects": ["Comp", "Chroma"]})

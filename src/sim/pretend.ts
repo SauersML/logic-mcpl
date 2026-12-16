@@ -76,6 +76,8 @@ export function pretendLogic(folder: string, settings = readSettings): { logic: 
 
   let written = 0;
   const ui = wires.ui!;
+  /** What its window says when it opens: as far as the regions go [guess]. */
+  const whole = () => { bounce.settings['End:'] = `${lastBar(logic) + 1} 1 1 1`; };
   return {
     logic,
     songs: { folder: '/Music/Logic', shelf: Object.assign(logic.songs, { midi: midiAt, patina: laid }) },
@@ -86,8 +88,12 @@ export function pretendLogic(folder: string, settings = readSettings): { logic: 
       ui: {
         ...ui,
         menu: (path, seen) => {
-          if (path[0] === 'File' && path[1] === 'Bounce') bounce.settings['End:'] = `${lastBar(logic) + 1} 1 1 1`; // as far as the regions go [guess]
+          if (path[0] === 'File' && path[1] === 'Bounce') whole();
           return ui.menu(path, seen);
+        },
+        bounce: (seen) => {
+          whole();
+          return ui.bounce(seen);
         },
       },
       close: async () => {

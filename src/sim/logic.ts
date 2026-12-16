@@ -191,6 +191,8 @@ export class SimLogic {
   /** Logic is in front, and a person has their hand on the mouse. */
   person = false;
 
+  /** Whether the inspector shows the strip Stereo Out. With some tracks selected it shows a bus there. */
+  outputInSight = true;
   /** Which parts of the window are open. Only one of them at a time [guess]. */
   readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'List Editors': false, 'Smart Controls': false };
   /** What the editor shows if a track with notes is selected. */
@@ -296,6 +298,13 @@ export class SimLogic {
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
       ui: {
         front: async () => this.look(), menu: (path, seen) => this.menu(path, seen),
+        bounce: async (seen) => {
+          this.mustBeInFront(seen);
+          if (this.front.dialog !== null) throw new Error('A dialog is open in Logic. Nothing was pressed.');
+          if (!this.outputInSight && !this.panes.Mixer) return 'none';
+          this.clock.after(200, () => this.bounce.start());
+          return 'unknown'; // the real one doesn't answer in time, because the window opens meanwhile [measured]
+        },
         back: async () => (this.stays ? "Logic came to the front by itself and is still there: the program that was there before doesn't come back." : undefined),
         person: async () => this.person,
         tracks: async (seen) => {

@@ -106,6 +106,13 @@ class Background(unittest.TestCase):
         self.assertEqual(self.ask("menu", path=path), {"result": "pressed"})  # they are in Logic themselves
         self.assertLess(self.time - waited, 2)
 
+    def test_the_button_bounce_needs_only_a_short_pause(self):
+        with mock.patch.object(helper, "done", lambda *_: self.comes() or {"result": "unknown"}):
+            self.mac.touched = 0.6
+            self.assertEqual((self.ask("bounce"), self.mac.front_program()), ({"result": "unknown"}, OTHER))
+            self.mac.touched = 0.1
+            self.assertRegex(self.ask("bounce")["error"], r'^The button "bounce" brings Logic to the front for a moment, and in 20 seconds .* for 0\.5 s\. A key could have gone into Logic\. Nothing was pressed\.$')
+
     def test_what_did_it_once_is_known_from_then_on(self):
         self.ask("menu", path=["File", "New"])
         self.assertNotIn("File > New", self.front.comes)
@@ -132,6 +139,32 @@ class Background(unittest.TestCase):
         self.comes()
         self.front.look()
         self.assertEqual(self.mac.front_program(), LOGIC)
+
+    def test_a_song_that_opens_is_watched_for_longer(self):
+        with mock.patch.object(helper, "done", lambda *_: {"result": "pressed"}):
+            self.ask("open", path="/Users/x/Porch.logicx")
+            self.ask("front")  # that doesn't make it shorter
+        self.time += 50
+        self.comes()
+        self.front.look()
+        self.assertEqual(self.mac.front_program(), OTHER)
+
+    def test_a_logic_that_is_only_starting_is_watched_as_well(self):
+        """It comes about 12 seconds after its start, for up to 5 seconds, although `open -g` was to leave it behind [measured]."""
+        nobody = lambda: self.mac.other.update(AXFrontmost=False)  # the person has started Logic: it is the one in front, and has no window yet
+        for what, running, prepare, ends in (("just started", 5, self.goes, OTHER), ("it ran before", 3600, self.goes, LOGIC), ("the person started it", 5, nobody, LOGIC)):
+            with self.subTest(what):
+                turns = iter((False, True))
+                self.front = Front(self.mac, lambda: next(turns), self.pass_time, lambda: self.time)
+                self.goes()
+                prepare()
+                self.mac.running = running
+                self.front.starts()
+                self.front.watch()  # once round
+                self.time += 40
+                self.comes()
+                self.front.look()
+                self.assertEqual(self.mac.front_program(), ends)
 
     def test_who_chooses_logic_has_it(self):
         self.front.before("New")

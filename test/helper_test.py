@@ -89,8 +89,9 @@ class Programs(unittest.TestCase):
         mac = Mac()
         with subprocess.Popen(["/bin/sleep", "20"]) as child:
             self.assertEqual(mac.program(child.pid), "/bin/sleep")
+            self.assertTrue(-1 < mac.age(child.pid) < 15, mac.age(child.pid))
             child.kill()
-        self.assertEqual(mac.program(2 ** 31 - 1), "")
+        self.assertEqual((mac.program(2 ** 31 - 1), mac.age(2 ** 31 - 1)), ("", float("inf")))
 
     def test_many_attributes_in_one_answer(self):
         """Real objects of macOS, in an answer made up here: no program is asked."""

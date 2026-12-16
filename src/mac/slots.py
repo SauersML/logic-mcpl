@@ -12,6 +12,7 @@ from windows import BEHIND, METER, NOT_PRESSED, Halfway, Refused, Unread
 
 # How Logic's help begins for each part. It comes from Apple's own list of these texts, so it is English only.
 STRIP, OUTPUT = "Left inspector channel strip.", "Right inspector channel strip."
+WHOLE = "Stereo Out"  # the name of the strip that the whole song goes through [measured in two songs]
 EMPTY_AUDIO, EMPTY_MIDI, EMPTY_INSTRUMENT = "Audio Effect slot.", "MIDI Effect slot.", "Instrument slot."  # the last: a guess, nobody has seen an empty one
 # These stand in the same menus, above what can be chosen there [measured]. No name of a sound may ever lead to one of them.
 # "Drum Machine Designer" stands with the instruments, but brings tracks of its own.
@@ -40,6 +41,37 @@ def output(windows, seen):
         if "bounce" not in parts or not meter:
             raise Unread("The right strip in the inspector shows no output, or no meter")
         return windows.peak(list(parts.values()), meter)
+
+
+def bounce(windows, seen):
+    """Opens the Bounce window with the button on the strip of the stereo output, in the inspector or else in the Mixer. "none" if neither shows
+    that strip now, and then nothing was pressed. Else as insert(): Logic 13.0.1 answers with an error while the window opens [measured].
+
+    This works behind other programs, too, although Logic calls the button greyed out there. It comes to the front for 33 ms then [measured]."""
+    with windows.mac.asking():
+        pid, app = in_front(windows, seen)
+        button = whole_song(windows, pid, app)
+        if not button:
+            return "none"
+        windows.must_be_in_front(pid, seen)  # finding it took a while
+        if windows.leaving():
+            raise Refused("The client has left")
+        return pressed(windows.mac.press(button), 'the button "bounce"')
+
+
+def whole_song(windows, pid, app):
+    """The Bounce button of the stereo output, or None if its strip isn't in sight. Another output's button would leave out what goes elsewhere."""
+    get = windows.mac.get
+
+    def on(strip):
+        parts = get(strip, "AXChildren") or []
+        name = next((get(part, "AXValue") for part in parts if get(part, "AXRole") == "AXTextField" and called(get, part) == "name"), None)
+        return next((part for part in parts if get(part, "AXRole") == "AXButton" and called(get, part) == "bounce"), None) if name == WHOLE else None
+    inspector = [part for part in get(windows.main(app), "AXChildren") or [] if called(get, part) == "Inspector"]
+    strip = first(get, inspector, lambda part: get(part, "AXRole") == "AXLayoutItem" and on(part))
+    if strip:
+        return on(strip)
+    return next((button for role, part, _ in windows.parts(pid) if role == "AXLayoutItem" and (button := on(part))), None)
 
 
 def insert(windows, seen, slot, item):

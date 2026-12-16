@@ -18,6 +18,7 @@ One JSON object on each line.
           {"id": 7, "do": "open", "path": "/Music/A.logicx", "seen": {what front answered}}
           {"id": 8, "do": "photo", "seen": {what front answered}}
           {"id": 9, "do": "peaks", "seen": {what front answered}}, or "output" for the output alone, without the Mixer
+          {"id": 9, "do": "bounce", "seen": {what front answered}}   opens the Bounce window with the output's own button
           {"id": 10, "do": "panes", "seen": {what front answered}}
           {"id": 13, "do": "views", "seen": {what front answered}}
           {"id": 19, "do": "drag", "seen": {what front answered}}
@@ -49,7 +50,7 @@ from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint
 
 sys.dont_write_bytecode = True  # nothing appears beside this program
 import by_path, dialog, lanes, playhead, plug_in, presets, sends, slots, tracks_menu
-from front import Front
+from front import BUTTON, Front
 from menus import menus
 from windows import Halfway, Mac, Refused, Unread, Windows
 
@@ -223,7 +224,7 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-PRESSES = ("menu", "track", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
+PRESSES = ("menu", "bounce", "track", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
 
 
 NOT_LOGIC = ("check", "offer")  # these never ask Logic
@@ -238,7 +239,7 @@ def answer(windows, order, greeters, front=None):
         return {"result": bool(beside(front.person)) if front else False}
     if not front or do in NOT_LOGIC:
         return done(windows, order, greeters)
-    name = (" > ".join(order["path"]) if do == "menu" else order.get("name") or do) if do in PRESSES else None
+    name = (" > ".join(order["path"]) if do == "menu" else BUTTON if do == "bounce" else order.get("name") or do) if do in PRESSES else None
     try:
         front.gap(name)
     except Refused as why:
@@ -303,8 +304,8 @@ def done(windows, order, greeters):
             return {"result": windows.open(order["path"], order["seen"])}
         if order["do"] == "lane":
             return {"result": lanes.show(windows, order["seen"], order["parameter"], order.get("plugin"), order.get("slot"))}
-        if order["do"] == "output":
-            return {"result": slots.output(windows, order["seen"])}
+        if order["do"] in ("output", "bounce"):
+            return {"result": getattr(slots, order["do"])(windows, order["seen"])}
         if order["do"] == "strip":
             return {"result": slots.look(windows, order["seen"])}
         if order["do"] == "knobs":
@@ -373,12 +374,14 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
 
-    mac, greeted, greeters = make_mac(), threading.Event(), []
+    mac, greeted, greeters, leaving = make_mac(), threading.Event(), [], threading.Event()
+    front = Front(make_mac(), leaving.is_set)
 
     def heard(port, message, at):
         if port == "surface" and message == WHO_ARE_YOU:
             greeters[:] = mac.logics()
             greeted.set()
+            front.starts()
         tell(**{"from": port, "bytes": message.hex(), "at": at})
 
     ports = make_ports(heard)
@@ -388,7 +391,7 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
         tell(failed=str(why))
         return 1
     held = {port: Held() for port in PORTS}
-    orders, leaving = queue.SimpleQueue(), threading.Event()
+    orders = queue.SimpleQueue()
 
     def look():  # beside the MIDI, because Logic may take seconds to answer
         windows = Windows(mac, leaving.is_set)
@@ -396,7 +399,6 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
             order = orders.get()
             tell(id=order["id"], **answer(windows, order, greeters, front))
 
-    front = Front(make_mac(), leaving.is_set)
     for job in (look, front.watch):
         threading.Thread(target=job, daemon=True).start()
     try:

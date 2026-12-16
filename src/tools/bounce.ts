@@ -4,10 +4,12 @@ import type { Bounced, Disk, Target } from '../bounce.js';
 import { notAtRest, unsaid } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { NewsStand } from '../news.js';
+import { AS_BEFORE, openPane } from '../panes.js';
+import type { Lent } from '../panes.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
-import type { Clock, Control, DialogUi, UiWire } from '../wires.js';
-import { notNow } from './add-track.js';
+import type { Clock, Control, DialogUi, Front, UiWire } from '../wires.js';
+import { notNow, sameProject } from './add-track.js';
 
 /** When to look for a window after the press that opens it, in ms. Guess. */
 const LOOKS = [500, 1000, 2000];
@@ -27,6 +29,7 @@ const ALOUD_MS = 30 * 60_000;
  * rest is from Logic's own files.
  */
 const LOGIC = {
+  /** Only if the person is in Logic already: behind other programs this item brings Logic to the front [measured]. */
   menu: ['File', 'Bounce', 'Project or Section…'],
   /**
    * How the file should be: complete, as loud as the mix is, and nothing else
@@ -328,8 +331,11 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
       await make!(folder).catch((error) => { throw new Error(`The folder ${quoted(folder, 300)} isn't there, and it can't be made: ${reasonOf(error)}. Nothing was done.`); });
       made = `The folder ${quoted(folder, 300)} wasn't there, so we made it.`;
     }
+    const lent: Lent[] = [];
+    /** Puts away the Mixer, if it was opened for this, and says so only if it didn't go. */
+    const giveBack = async () => (await lent.pop()?.giveBack().then((said) => (said.endsWith(AS_BEFORE) ? '' : said))) ?? '';
     // It rejects if nothing was pressed; the window tells the rest.
-    await ui.menu(LOGIC.menu, seen).catch((error) => { throw made ? new Error(`${reasonOf(error)}. Nothing was bounced. ${made}`) : error; });
+    await openIt(seen, lent).catch(async (error) => { throw new Error([`${reasonOf(error)}. Nothing was bounced.`, made, await giveBack()].filter(Boolean).join(' ')); });
 
     forget.abort();
     forget = new AbortController();
@@ -354,14 +360,29 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
           ? 'We bounced nothing, but a window may still be open in Logic, and then nothing else works there. Send the call again: if it is still our window, that closes it first.'
           : `Nothing was bounced, and ${state === 'closed' ? 'the window is closed again' : 'no window is open in Logic'}.`,
         ...(cancelled.aborted ? [] : [`${capital(next)}.`]),
-        ...(made ? [made] : []),
+        ...[made, await giveBack()].filter(Boolean),
       ].join(' '));
     }
     const file = watch(how.aloud ? ALOUD_MS : undefined); // in real time a file may take as long as the song to come
     const done = await Promise.race([file, pause(clock, Math.max(0, began + WAIT_MS - clock.now()))]);
-    if (done) return [described(done), ...notes].join('\n');
-    tellLater(file, goal, notes);
-    return [`Logic is still bouncing ${quoted(name, 100)}, or we can't see yet that it is done. You will hear when it is. Don't bounce it again.`, ...notes].join('\n');
+    if (!done) tellLater(file, goal, notes);
+    const first = done ? described(done) : `Logic is still bouncing ${quoted(name, 100)}, or we can't see yet that it is done. You will hear when it is. Don't bounce it again.`;
+    return [first, ...notes, await giveBack()].filter(Boolean).join('\n');
+  };
+
+  /** Presses what opens the Bounce window. `lent` gets the Mixer, if that had to be opened for its button. */
+  const openIt = async (seen: Front, lent: Lent[]): Promise<void> => {
+    if (await ui.bounce(seen) !== 'none') return;
+    if (!seen.background) {
+      await ui.menu(LOGIC.menu, seen);
+      return;
+    }
+    lent.push(await openPane({ ui, clock }, seen, 'Mixer', () => notAtRest(session().transport)));
+    const now = await ui.front();
+    if (!sameProject(now, seen)) throw new Error('Another project is in front in Logic now');
+    if (await ui.bounce(now) === 'none') {
+      throw new Error(`Behind other programs the Bounce window opens only with the button "bounce" on the channel strip "Stereo Out", and neither the inspector nor the Mixer shows that. ${LOGIC.menu.join(' > ')} would bring Logic to the front`);
+    }
   };
 
   const tellLater = (file: Promise<Bounced>, goal: Target, notes: string[]) => {

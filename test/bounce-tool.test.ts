@@ -146,6 +146,49 @@ test('a Bounce window that comes too late is put away by the next call', async (
   await hangUp();
 });
 
+test('behind other programs only the button on the output opens the window, and never the menu', async () => {
+  const { ask, hangUp, logic, bounce } = await studio();
+  const ui = logic.wires.ui!, { menu, bounce: button } = ui, chosen: string[] = [];
+  ui.menu = (path, seen) => { chosen.push(path.join(' > ')); return menu(path, seen); };
+  logic.behind = true;
+  assert.match(await ask('logic_bounce', { name: 'One', lastBar: 34 }), /^Bounced to /);
+
+  // The inspector shows a bus, so the Mixer is opened for its button, and closed again.
+  logic.outputInSight = false;
+  logic.panes.Editors = true;
+  const answer = await ask('logic_bounce', { name: 'Two', lastBar: 34 });
+  assert.match(answer, /^Bounced to /);
+  assert.doesNotMatch(answer, /Mixer/);
+  assert.deepEqual([logic.panes.Mixer, logic.panes.Editors, bounce.made.length], [false, true, 2]);
+
+  // Also if the bounce comes to nothing.
+  bounce.stubborn = 'Normalize:';
+  assert.match(await ask('logic_bounce', { name: 'Three', lastBar: 34 }), /^"Normalize:" should be "Off"[^]* and the window is closed again\. [^]*\.$/);
+  assert.deepEqual([logic.panes.Mixer, logic.panes.Editors, bounce.made.length], [false, true, 2]);
+  bounce.stubborn = undefined;
+
+  // Such a song may have no strip of that name.
+  ui.bounce = async () => 'none';
+  assert.equal(await ask('logic_bounce', { name: 'Four', lastBar: 34 }), 'Behind other programs the Bounce window opens only with the button "bounce" on the channel strip "Stereo Out", '
+    + 'and neither the inspector nor the Mixer shows that. File > Bounce > Project or Section… would bring Logic to the front. Nothing was bounced.');
+  assert.deepEqual([chosen, bounce.open, logic.panes.Mixer, logic.panes.Editors], [[], undefined, false, true]);
+
+  // Who is in Logic has it in front already, so there the menu does as well.
+  logic.behind = false;
+  assert.match(await ask('logic_bounce', { name: 'Five', lastBar: 34 }), /^Bounced to /);
+  assert.deepEqual(chosen, ['File > Bounce > Project or Section…']);
+  ui.bounce = button;
+  await hangUp();
+});
+
+test('if Logic is still bouncing, the Mixer that was opened for it stays, and that is said', async () => {
+  const { ask, hangUp, logic, bounce } = await studio();
+  Object.assign(logic, { behind: true, outputInSight: false });
+  bounce.takesMs = 90_000;
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^Logic is still bouncing "Porch Light"[^]*\nThe Mixer was opened for this, and is still open: A dialog is open in Logic, /);
+  await hangUp();
+});
+
 test('a window that is not ours is never put away', async () => {
   const { ask, hangUp, logic, bounce } = await studio();
   bounce.start = () => { logic.front.dialog = 'Save the changes?'; };
@@ -215,7 +258,7 @@ test("Logic's own folder for bounces is made if it isn't there, and that is said
   await fails.hangUp();
 
   const grey = await fresh();
-  grey.logic.wires.ui!.menu = async () => { throw new Error('That is greyed out. Nothing was done.'); };
+  grey.logic.wires.ui!.bounce = async () => { throw new Error('That is greyed out. Nothing was done.'); };
   assert.equal(await grey.ask('logic_bounce', { name: 'Porch Light' }), `That is greyed out. Nothing was bounced. The folder "${home}" wasn't there, so we made it.`);
   await grey.hangUp();
 
