@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { MackieSurface } from '../src/mackie.js';
 import { together } from './together.js';
 
 test('the agent plays, the person presses stop, and the agent hears it', async () => {
@@ -159,22 +160,21 @@ for (const first of ['display', 'lights'] as const) {
   });
 }
 
-test('when the client leaves, nothing is held and the wires are closed', async () => {
+test('when the client leaves, the wires are closed, and not one more message goes to the song', async () => {
   const { logic, hangUp } = await together('mcpl');
   const { surface } = logic.wires;
   const last: string[] = [];
   const { send } = surface;
   surface.send = (message) => { last.push(Buffer.from(message).toString('hex')); send(message); };
   await hangUp();
-  assert.ok(last.includes('904700') && last.includes('906800'), 'OPTION and the first fader are let go');
+  assert.deepEqual(last, []);
   assert.throws(() => send(Uint8Array.of(0x90, 0x5e, 0x7f)), /after the wires were closed/);
 });
 
-test('the wires are closed even if letting go fails', async () => {
+test('the wires are closed even if letting go fails', async (t) => {
   const { logic, hangUp } = await together('mcpl');
-  const { surface } = logic.wires;
-  const { send } = surface;
-  surface.send = () => { throw new Error('The port is gone'); };
+  const { send } = logic.wires.surface;
+  t.mock.method(MackieSurface.prototype, 'letGo', () => { throw new Error('The port is gone'); }); // it sends only if a finger is on a fader
   await assert.rejects(hangUp(), /The port is gone/);
   assert.throws(() => send(Uint8Array.of(0x90, 0x5e, 0x7f)), /after the wires were closed/);
 });
