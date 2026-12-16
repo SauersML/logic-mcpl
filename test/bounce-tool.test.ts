@@ -163,12 +163,19 @@ test('a window that is not ours is never put away', async () => {
 });
 
 test('one track alone, if it is soloed and that is asked for', async () => {
-  const { ask, hangUp, bounce } = await studio();
+  const { ask, hangUp, logic, bounce } = await studio();
   assert.match(await ask('logic_bounce', { name: 'Bass', lastBar: 34, soloed: true }), /^No track is soloed, so the whole song would be in the file; .*Nothing was done\.$/);
   assert.equal(bounce.open, undefined);
   await ask('logic_set_track', { track: 2, name: 'Bass', solo: true });
   assert.match(await ask('logic_bounce', { name: 'Bass', lastBar: 34 }), /^A track is soloed, .* or send soloed: true if you want just that\. Nothing was done\.$/);
   assert.match(await ask('logic_bounce', { name: 'Bass', lastBar: 34, soloed: true }), /^Bounced to "\/Music\/Logic\/Bounces\/Bass\.wav"[^]*\nOnly what is soloed is in the file: 2 "Bass"\. The solo is still on\. Once the file is there, end it with logic_set_track\./);
+
+  // Without a name that can be read, the number has to do.
+  const ui = logic.wires.ui!, tracks = ui.tracks.bind(ui);
+  ui.tracks = async () => { throw new Error('Someone is typing in Logic.'); };
+  assert.match(await ask('logic_bounce', { name: 'Bass 2', lastBar: 34, soloed: true }), /^Bounced to [^]*\nOnly what is soloed is in the file: track 2\. The solo is still on\./);
+  ui.tracks = tracks;
+
   await ask('logic_set_track', { track: 2, name: 'Bass', solo: false });
   const whole = await ask('logic_bounce', { name: 'All', lastBar: 34 });
   assert.match(whole, /^Bounced to /);

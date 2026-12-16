@@ -5,7 +5,7 @@ import { notAtRest, unsaid } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { NewsStand } from '../news.js';
 import type { Tool } from '../server.js';
-import { nameOf, quoted } from '../view.js';
+import { quoted } from '../view.js';
 import type { Clock, Control, DialogUi, UiWire } from '../wires.js';
 import { notNow } from './add-track.js';
 
@@ -317,6 +317,8 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     const seen = await ui.front();
     const later = notNow(seen);
     if (later) throw new Error(`${later}. Nothing was done.`);
+    // The session may know that a track is soloed and not what it is called, if nobody has looked at the list yet.
+    const listed = how.soloed ? await ui.tracks(seen).then(({ tracks }) => tracks, () => []) : [];
     if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
     let made = '';
     if (missing) {
@@ -332,7 +334,10 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     const watch = (patience?: number) => finished(goal, clock, AbortSignal.any([cancelled, left, signal]), disk, patience).catch((error) => {
       throw new Error(`${reasonOf(error)}.${/ no file called /.test(reasonOf(error)) ? elsewhere(folder, seen.project) : ''}`);
     });
-    const alone = how.soloed ? session().tracks.filter(({ solo }) => solo).map((track) => `${track.number} ${nameOf(track)}`) : [];
+    const alone = how.soloed ? session().tracks.filter(({ solo }) => solo).map(({ number, name: known }) => {
+      const called = listed.find((one) => one.number === number)?.name ?? known;
+      return called === undefined ? `track ${number}` : `${number} ${quoted(called)}`;
+    }) : [];
     const notes = [about, made, how.soloed && `Only what is soloed is in the file${alone.length ? `: ${alone.join(', ')}` : ''}. The solo is still on. Once the file is there, end it with logic_set_track.`].filter(Boolean) as string[];
     try {
       notes.push(...await press(goal, how, { dialog, clock, cancelled }, disk));
