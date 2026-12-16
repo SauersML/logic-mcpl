@@ -22,16 +22,16 @@ test('the first song', async () => {
   assert.match(await ask('logic_session'), /tempo \?[^]*■ Stopped[^]*\n1 +"Humming"[^]*\n2 +"Guitar"/);
 
   // A bass, then drums. Each gets a track of its own, below the last one, and the guitar moves down.
-  assert.match(await ask('logic_write_part', { part: BASS }), /^Played 40 notes, E1 to A1, into bars 1-8 of the new track 2 "Inst 3", at 100 bpm\./);
-  assert.match(await ask('logic_write_part', { part: DRUMS }), /^Played 104 notes, C1 to F#1, into bars 1-8 of the new track 3 "Inst 4", at 100 bpm\./);
+  assert.match(await ask('logic_write_part', { part: BASS }), /^40 notes are on track 2 "Inst 3", bars 1-8: one region, /);
+  assert.match(await ask('logic_write_part', { part: DRUMS }), /^104 notes are on track 3 "Inst 4", bars 1-8: one region, /);
   assert.deepEqual(heard(), []); // it knows what it did itself
 
   // Not yet: choosing the instruments. The answers say so, and the person picks them.
   // Not yet: levels and pans.
 
   // "Have a listen."
-  assert.match(await ask('logic_session'), /100 bpm \(measured \d+ s ago\)[^]*■ Stopped at 9 [^]*\n1 +"Humming"[^]*\n2 +"Inst 3"[^]*\n3 +"Inst 4"[^]*\n4 +"Guitar"/);
-  assert.equal(await ask('logic_transport', { action: 'to start' }), 'At bar 1.');
+  assert.match(await ask('logic_session'), /tempo \?[^]*■ Stopped at 1 [^]*\n1 +"Humming"[^]*\n2 +"Inst 3"[^]*\n3 +"Inst 4"[^]*\n4 +"Guitar"/);
+  assert.equal(await ask('logic_transport', { action: 'to start' }), 'At bar 1 already. Nothing was pressed.');
   assert.equal(await ask('logic_transport', { action: 'play' }), 'Playing.');
   await logic.clock.pass(8 * 4 * 600);
   logic.stop(); // the person has heard enough
@@ -51,6 +51,6 @@ test('the first song', async () => {
     const written = inOrder(parsePart(part).notes.map(({ start, pitch }) => ({ at: start, pitch })));
     const played = inOrder(track!.notes.map(({ at, pitch }) => ({ at, pitch })));
     assert.deepEqual(played.map(({ pitch }) => pitch), written.map(({ pitch }) => pitch));
-    assert.ok(played.every(({ at }, i) => Math.abs(at - written[i]!.at) <= (written[i]!.at ? 3 : 10))); // the very first beat is 5 ms late on purpose
+    assert.deepEqual(played, written); // to the tick, because nothing was played
   }
 });

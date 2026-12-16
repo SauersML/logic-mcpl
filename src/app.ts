@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { McplConnection } from '@animalabs/mcpl-core';
@@ -46,7 +47,9 @@ import { setTrackTool } from './tools/set-track.js';
 import { canShow, showTool } from './tools/show.js';
 import { Placed, soundTool } from './tools/sound.js';
 import { transportTool } from './tools/transport.js';
-import { writePartTool } from './tools/write-part.js';
+import { canPlace, keepIn } from './tools/place-part.js';
+import type { Keep } from './tools/place-part.js';
+import { placePartTool, writePartTool } from './tools/write-part.js';
 import type { Timed } from './tools/write-part.js';
 import { TrackList } from './tracklist.js';
 import { welcome } from './welcome.js';
@@ -63,12 +66,14 @@ const NEW_MS = 5000;
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, listen, texts = readTexts, sounds = () => [...withPacks(readSounds()), ...settingsAsSounds()], settings = readSettings, patina, before = '' }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, parts = {}, listen, texts = readTexts, sounds = () => [...withPacks(readSounds()), ...settingsAsSounds()], settings = readSettings, patina, before = '' }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
   /** Where bounces go; Logic's own folder for them if nothing is said. */
   bounces?: { folder?: string; disk?: Disk; about?: string };
+  /** Keeps the MIDI files that Logic takes in; next to Logic's songs if nothing is said, because its window mostly stands there. */
+  parts?: { keep?: Keep; read?(path: string): Promise<Uint8Array> };
   /** Where songs are saved; Logic's own folder for them if nothing is said. Without a shelf, no song can be made. */
   songs?: { folder?: string; shelf?: Shelf };
   /** How audio files are measured. */
@@ -154,7 +159,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
-    transportTool(desk, list, session), addTrackTool(wires, saw, mixer), writePartTool(wires, desk, session, saw, timed, mixer),
+    transportTool(desk, list, session), addTrackTool(wires, saw, mixer),
+    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(join(homedir(), 'Music/Logic/logic-mcpl parts')), read: parts.read ?? ((path) => readFile(path)), lookAt, saw }) : writePartTool(wires, desk, session, saw, timed, mixer),
     findTool(texts, server, sounds),
   );
   if (wires.ui?.regions) server.add(lookTool(wires.ui, session, lookAt, look));

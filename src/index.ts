@@ -43,9 +43,9 @@ onSignal(() => conn.close());
 
 if (word === '--pretend') {
   // A folder of its own each time: its songs are new each time, too, and the names of old bounces would be taken.
-  const { wires, bounces, songs } = pretendLogic(mkdtempSync(join(tmpdir(), 'logic-mcpl-pretend-')));
+  const { wires, bounces, songs, parts } = pretendLogic(mkdtempSync(join(tmpdir(), 'logic-mcpl-pretend-')));
   log(`This Logic is only pretended. Its bounces go to ${bounces.folder}`);
-  await serve(conn, wires, { log, listening, bounces, songs, patina, before: PRETENDED });
+  await serve(conn, wires, { log, listening, bounces, songs, parts, patina, before: PRETENDED });
 } else {
   await serve(conn, await reachLogic(), { log, listening, bounces: { folder: process.env.LOGIC_MCPL_BOUNCES }, songs: { shelf }, patina });
 }

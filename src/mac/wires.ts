@@ -127,8 +127,9 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       tell({ id: asks, ...order });
     });
   };
-  /** What nobody has tried in the real Logic yet is only for whoever tries it: LOGIC_MCPL_UNTRIED=sound,import. With --pretend everything is there. */
+  /** What nobody has tried in the real Logic yet is only for whoever tries it: LOGIC_MCPL_UNTRIED=sound,notes. With --pretend everything is there. */
   const untried = new Set((process.env.LOGIC_MCPL_UNTRIED ?? '').split(','));
+  const pick = (seen: Control[], path: string) => ask<'pressed' | 'unknown'>({ do: 'pick', seen, path }, 'unknown');
   const ui: UiWire = {
     front: () => ask<Front>({ do: 'front' }),
     menu: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'menu', path, seen }, 'unknown'),
@@ -155,7 +156,9 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       set: (seen, which, to) => ask<'pressed' | 'unknown'>({ do: 'change', seen, which, to }, 'unknown'),
       press: (seen, which) => ask<'pressed' | 'unknown'>({ do: 'push', seen, which }, 'unknown'),
       // It worked by hand with eight stems. Until logic_import_audio itself has been tried in the real Logic, it is only offered with --pretend.
-      ...(untried.has('import') && { file: (seen: Control[], path: string) => ask<'pressed' | 'unknown'>({ do: 'pick', seen, path }, 'unknown') }),
+      ...(untried.has('import') && { file: pick }),
+      // logic_write_part, onto a track that is there. By hand it worked with eight notes [measured].
+      ...(untried.has('notes') && { midiFile: pick }),
     },
     // logic_do.
     ...(untried.has('do') && { more: { menus: (seen: Front, only?: string[]) => ask<MenuBar>({ do: 'menus', seen, only }) } }),

@@ -30,6 +30,8 @@ export interface Front {
   title?: string;
   /** The text of an open dialog; null if there is none. */
   dialog?: string | null;
+  /** True if a plug-in's window is in front of the song's. Then the Edit menu is another one, without Select, and Undo is the plug-in's (seen in Logic 13). */
+  plugIn?: boolean;
 }
 
 /** Logic's menus and windows, through macOS Accessibility. */
@@ -247,7 +249,7 @@ export interface Region {
   end: string;
   /** The number of its track. Missing if Logic doesn't say. */
   track?: number;
-  /** Missing if Logic doesn't say. */
+  /** Whether Edit > Cut would take it along. Missing if Logic doesn't say. */
   selected?: boolean;
 }
 
@@ -321,6 +323,8 @@ export interface DialogUi {
    * folder than before. What else is in a folder is never told.
    */
   file?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
+  /** The same for a MIDI file. It stands apart because each of the two is only offered once it has been tried in the real Logic. */
+  midiFile?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
 }
 
 /** What may stand between us and Logic on this Mac. */
