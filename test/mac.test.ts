@@ -80,13 +80,27 @@ test('when the helper dies, everybody hears why, and sending says it too', async
   await wires.close();
 });
 
-test('front and menu go through, and a refusal says that nothing was pressed', async () => {
+test('front, menu and tracks go through, and a refusal says that nothing was pressed', async () => {
   const wires = await cardboard();
   const front = await wires.ui!.front();
   assert.deepEqual(front, { typing: false, project: null, title: 'Untitled - Tracks', dialog: null });
   assert.equal(await wires.ui!.menu(['File', 'New'], front), 'pressed');
+  const off = { mute: false, solo: false };
+  assert.deepEqual(await wires.ui!.tracks(front), { all: true, shut: [], tracks: [
+    { number: 1, name: 'Drums', selected: true, armed: false, ...off }, { number: 2, name: 'Bass', selected: false, armed: true, ...off },
+  ] });
+  await assert.rejects(wires.ui!.tracks({ ...front, title: 'Mine - Tracks' }), /not what was seen before \(title\)$/);
   await assert.rejects(wires.ui!.menu(['File', 'Save'], front), /File > Save is greyed out\. Nothing was pressed\.$/);
   await assert.rejects(wires.ui!.menu(['File', 'New'], { ...front, title: undefined }), /\(title\)\. Nothing was pressed\.$/);
+  await wires.close();
+});
+
+test('the condition of this Mac goes through, and asks nothing of Logic', async () => {
+  const wires = await cardboard();
+  const now = { running: 1, greeted: false, locked: false, allowed: true, lowered: ['Logic Pro'] };
+  assert.deepEqual(await wires.check!(), now);
+  wires.surface.send(Uint8Array.of(0xf0, 0, 0, 0x66, 0x14, 0, 0xf7)); // cardboard says it back, and so Logic greets us
+  assert.deepEqual(await wires.check!(), { ...now, greeted: true });
   await wires.close();
 });
 

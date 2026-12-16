@@ -8,6 +8,8 @@ One JSON object on each line.
     in    {"to": "surface", "bytes": "905e7f", "at": 81234.5}
           {"id": 1, "do": "front"}
           {"id": 2, "do": "menu", "path": ["File", "New"], "seen": {what front answered}}
+          {"id": 3, "do": "tracks", "seen": {what front answered}}
+          {"id": 4, "do": "check"}
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
           {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
@@ -27,6 +29,7 @@ PORTS = {
     "surface": ("logic-mcpl", (0x4C4D4350, 0x4C4D4351)),
     "keys": ("logic-mcpl keys", (0x4C4D4352, 0x4C4D4353)),
 }
+WHO_ARE_YOU = bytes.fromhex("f00000661400f7")  # with this Logic begins its greeting
 TAKEN = "Another program has our MIDI ports, perhaps a second logic-mcpl or check_logic.py. Only one at a time can talk to Logic."
 
 
@@ -179,20 +182,47 @@ class Ports:
         self.midi.MIDIClientDispose(self.client)
 
 
-def answer(windows, order):
+def condition(mac, greeters):
+    """What may stand between us and Logic. This asks only macOS, never Logic. `greeters`: which Logics ran when we were
+    greeted. One that was started later, without a Mackie Control, hasn't greeted us."""
+    with mac.asking():
+        logics = mac.logics()
+        programs = [("Logic Pro", pid) for pid in logics] + [("logic-mcpl", os.getppid()), ("logic-mcpl's helper", os.getpid())]
+        return {"running": len(logics), "greeted": any(pid in greeters for pid in logics),
+                "locked": mac.screen_locked(), "allowed": bool(mac.allowed()),
+                "lowered": [name for name, pid in programs if mac.lowered(pid)]}
+
+
+def answer(windows, order, greeters):
     """What to say to one order about Logic's windows."""
     try:
+        if order["do"] == "check":
+            return {"result": condition(windows.mac, greeters)}
         if order["do"] == "front":
             return {"result": windows.front()}
+        if order["do"] == "tracks":
+            return {"result": windows.tracks(order["seen"])}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
-        return {"error": str(why) if order["do"] == "front" else f"{why}. Nothing was pressed."}
+        return {"error": f"{why}. Nothing was pressed." if order["do"] == "menu" else str(why)}
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()
         return {"result": "unknown"} if order["do"] == "menu" else {"error": "the helper program made a mistake"}
 
 
-def main(make_ports=Ports, make_mac=Mac):
+def knock(ports, logic_runs, greeted, patience=1.0, sleep=time.sleep):
+    """Open the ports so that Logic notices. If they were gone for only a moment, as when a client restarts us, it doesn't,
+    and then it says nothing about the song. After half a second it does [measured]. It greets within 0.35 s."""
+    ports.open()
+    if logic_runs() and not greeted.wait(patience):
+        ports.close()
+        greeted.clear()  # it may have come just as we closed
+        sleep(patience)
+        ports.open()
+        greeted.wait(patience)  # so that the first look already knows the song
+
+
+def main(make_ports=Ports, make_mac=Mac, patience=1.0):
     writing = threading.Lock()  # CoreMIDI calls from a thread of its own
 
     def tell(**what):
@@ -207,20 +237,28 @@ def main(make_ports=Ports, make_mac=Mac):
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
 
-    ports = make_ports(lambda port, message, at: tell(**{"from": port, "bytes": message.hex(), "at": at}))
+    mac, greeted, greeters = make_mac(), threading.Event(), []
+
+    def heard(port, message, at):
+        if port == "surface" and message == WHO_ARE_YOU:
+            greeters[:] = mac.logics()
+            greeted.set()
+        tell(**{"from": port, "bytes": message.hex(), "at": at})
+
+    ports = make_ports(heard)
     try:
-        ports.open()
+        knock(ports, mac.logics, greeted, patience)
     except Failed as why:
         tell(failed=str(why))
         return 1
     held = {port: Held() for port in PORTS}
-    mac, orders, leaving = make_mac(), queue.SimpleQueue(), threading.Event()
+    orders, leaving = queue.SimpleQueue(), threading.Event()
 
     def look():  # beside the MIDI, because Logic may take seconds to answer
         windows = Windows(mac, leaving.is_set)
         while not leaving.is_set():
             order = orders.get()
-            tell(id=order["id"], **answer(windows, order))
+            tell(id=order["id"], **answer(windows, order, greeters))
 
     threading.Thread(target=look, daemon=True).start()
     try:

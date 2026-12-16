@@ -157,8 +157,8 @@ const SHIFTS: number[] = [BUTTON.bankLeft, BUTTON.bankRight, BUTTON.channelLeft,
 /** Guess. By then Logic has moved the strips. It may not say so: if all letters stay the same, perhaps nothing is written. */
 const SHIFT_MS = 2000;
 
-/** An echo comes back this close to what we sent: the desk's faders count in steps of 16. */
-export const ECHO_STEP = 16;
+/** Guess. An echo comes back this close to what we sent: the desk's faders count in steps of 16, and Logic may keep only tenths of a dB. */
+export const ECHO_STEP = 40;
 /** Guess. Real Logic will tell. */
 const ECHO_MS = 1000;
 /** Logic makes the light of an armed track blink by switching it, about 0.7 s dark (seen in Logic 12.3). */
@@ -187,20 +187,21 @@ export class MackieSurface {
   private readonly sent = new Map<number, { value: number; until: number }>();
   /** The faders we are touching. */
   private readonly fingers = new Set<number>();
-  private readonly listeners: ((heard: Heard, ours: boolean) => void)[] = [];
+  private readonly listeners: ((heard: Heard, ours: boolean, at: number) => void)[] = [];
   private written = 0;
   private shiftedAt = -Infinity;
 
   constructor(private readonly wire: MidiWire, private readonly now: () => number = Date.now) {
-    wire.onMessage((message) => this.hear(decode(message)));
+    wire.onMessage((message, at) => this.hear(decode(message), at ?? this.now()));
   }
 
   /**
    * Called after each message has been taken in. `ours` is true for a fader
    * that only reports back our own move. False does not mean a person: Logic
    * also moves faders for automation, and when the strips show other tracks.
+   * `at` is when Logic sent it, which can be some time ago.
    */
-  onHeard(listener: (heard: Heard, ours: boolean) => void): void {
+  onHeard(listener: (heard: Heard, ours: boolean, at: number) => void): void {
     this.listeners.push(listener);
   }
 
@@ -258,6 +259,11 @@ export class MackieSurface {
     const clock = this.clock.replaceAll('.', '');
     const parts = [clock.slice(0, 3), clock.slice(3, 5), clock.slice(5, 7), clock.slice(7)].map((part) => part.trim());
     return parts.every((part) => /^-?\d+$/.test(part)) ? parts.map(Number).join(' ') : undefined;
+  }
+
+  /** The 56 letters under the names, seven to a strip. A longer message runs on under the next one. */
+  get lowerRow(): string {
+    return this.letters.slice(56).join('');
   }
 
   /** The text of the dialog Logic is showing. While it is open all lights are out and mean nothing. */
@@ -337,7 +343,7 @@ export class MackieSurface {
     }
   }
 
-  private hear(heard: Heard): void {
+  private hear(heard: Heard, at: number): void {
     let ours = false;
     switch (heard.kind) {
       case 'fader': {
@@ -383,6 +389,6 @@ export class MackieSurface {
         this.wire.send(say.welcome(heard.serial === SERIAL && answerTo(RIDDLE).join() === heard.answer.join()));
         break;
     }
-    for (const listener of this.listeners) listener(heard, ours);
+    for (const listener of this.listeners) listener(heard, ours, at);
   }
 }

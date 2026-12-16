@@ -1,8 +1,8 @@
 """What helper.py works out by itself. mac.test.ts runs this; it needs no Mac."""
-import ctypes, struct, sys, unittest
+import ctypes, os, struct, sys, threading, unittest
 
 sys.dont_write_bytecode = True
-from cardboard import CardboardMac, helper, song
+from cardboard import CardboardMac, header, helper, rail, song
 from windows import Refused, Unread, Windows
 
 
@@ -37,6 +37,63 @@ class Pieces(unittest.TestCase):
         one = helper.write_packet(5, b"\x90\x3c\x40")
         room = ctypes.create_string_buffer(one, len(one) + 16)
         self.assertEqual(list(helper.read_packets(ctypes.addressof(room), True)), [(5, b"\x90\x3c\x40")])
+
+
+class Knocking(unittest.TestCase):
+    def knock(self, greets_at, runs=True, late=False):
+        """What happens, one after another, if Logic greets the opening with this number. `late`: just as we close."""
+        done = []
+
+        class Greeted(threading.Event):
+            def wait(self, seconds):
+                if self.is_set():
+                    done.append("known already")
+                elif done.count("open") == greets_at:
+                    self.set()
+                    done.append("greeted")
+                else:
+                    done.append("silence")
+                return self.is_set()
+
+        class Door:
+            def open(self):
+                done.append("open")
+
+            def close(self):
+                done.append("close")
+                if late:
+                    greeted.set()
+
+        greeted = Greeted()
+        helper.knock(Door(), lambda: runs, greeted, sleep=lambda seconds: done.append("pause"))
+        return done
+
+    def test_once_if_logic_greets_or_is_not_there(self):
+        self.assertEqual(self.knock(greets_at=1), ["open", "greeted"])
+        self.assertEqual(self.knock(greets_at=None, runs=False), ["open"])
+
+    def test_twice_if_it_stays_silent_and_never_more(self):
+        again = ["open", "silence", "close", "pause", "open"]
+        self.assertEqual(self.knock(greets_at=2), [*again, "greeted"])
+        self.assertEqual(self.knock(greets_at=None), [*again, "silence"])
+
+    def test_a_greeting_that_comes_as_we_close_does_not_count(self):
+        self.assertEqual(self.knock(greets_at=2, late=True)[-1], "greeted")
+
+
+class Condition(unittest.TestCase):
+    def test_it_asks_only_macos_and_names_who_is_slow(self):
+        mac = CardboardMac()
+        self.assertEqual(helper.condition(mac, []), {"running": 1, "greeted": False, "locked": False, "allowed": True, "lowered": ["Logic Pro"]})
+        mac.slow, mac.locked = [os.getpid()], True
+        self.assertEqual(helper.condition(mac, [77]), {"running": 1, "greeted": True, "locked": True, "allowed": True, "lowered": ["logic-mcpl's helper"]})
+        self.assertEqual(mac.asked, [])
+
+    def test_a_greeting_counts_only_while_that_logic_runs(self):
+        mac = CardboardMac()
+        for running in ([], [78]):
+            mac.pids = running
+            self.assertIs(helper.condition(mac, [77])["greeted"], False)
 
 
 HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog": None}
@@ -158,6 +215,88 @@ class Looking(unittest.TestCase):
     def test_a_client_that_has_left_presses_nothing(self):
         self.gone = True
         self.refused("client has left")
+
+
+class Headers(unittest.TestCase):
+    def setUp(self):
+        self.mac = CardboardMac()
+        self.windows = Windows(self.mac, sleep=self.pass_time, now=lambda: self.time)
+        self.time = 0.0
+
+    def pass_time(self, seconds):
+        self.time += seconds
+
+    def show(self, *headers, **more):
+        self.mac.logic["AXWindows"] = [{"AXRole": "AXWindow", "AXModal": False, "AXMain": False}, {**song(), "AXChildren": [rail(*headers, **more)]}]
+        return self.windows.tracks(HOME)
+
+    def test_number_name_and_switches(self):
+        read = self.show(header(1, "Drums"), header(2, "Say “Track 9” twice", mute=1), header(3, "Größe\n2", armed=1), selected=1)
+        off = {"mute": False, "solo": False, "armed": False, "selected": False}
+        self.assertEqual(read, {"all": True, "shut": [], "tracks": [
+            {**off, "number": 1, "name": "Drums"},
+            {**off, "number": 2, "name": "Say “Track 9” twice", "mute": True, "selected": True},
+            {**off, "number": 3, "name": "Größe\n2", "armed": True},
+        ]})
+
+    def test_what_a_solo_hides_is_left_out(self):
+        one, two = self.show(header(1, "Drums", solo=1), header(2, "Bass", mute=-1))["tracks"]
+        self.assertNotIn("mute", one)
+        self.assertNotIn("mute", two)
+        self.assertIs(one["solo"], True)
+
+    def test_a_switch_that_is_not_shown_is_left_out(self):
+        bare = header(1, "Drums")
+        bare["AXChildren"] = [child for child in bare["AXChildren"] if child.get("AXDescription") != "Record Enable"]
+        self.assertNotIn("armed", self.show(bare)["tracks"][0])
+
+    def test_closed_stacks_are_named(self):
+        read = self.show(header(1, "Strings", stack=1), header(2, "Cello"), header(3, "Brass", stack=0), header(9, "Choir", stack=0))
+        self.assertEqual(read["shut"], [3, 9])
+        self.assertEqual([track["number"] for track in read["tracks"]], [1, 2, 3, 9])
+
+    def test_it_stops_when_someone_types_or_a_window_opens(self):
+        for happens in (lambda: self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField"}), lambda: self.mac.numbers.append(2)):
+            self.setUp()
+            first = header(1, "Drums")
+            children = first["AXChildren"]
+            first["AXChildren"] = lambda: happens() or children
+            read = self.show(first, header(2, "Bass"))
+            self.assertEqual(([track["name"] for track in read["tracks"]], read["all"]), (["Drums"], False))
+
+    def test_tracks_that_move_meanwhile_are_not_mixed_up(self):
+        one, two = header(1, "Drums"), header(2, "Bass")
+        children = two["AXChildren"]
+        two["AXChildren"] = lambda: one.update(AXDescription="Track 1 “Bass”") or children
+        with self.assertRaisesRegex(Unread, "changed while they were read"):
+            self.show(one, two)
+
+    def test_tracks_of_one_name_that_change_places_are_noticed_by_the_selection(self):
+        one, two = header(1, "Deluxe Classic"), header(2, "Deluxe Classic", armed=1)
+        children = two["AXChildren"]
+
+        def dragged():
+            group = self.mac.logic["AXWindows"][1]["AXChildren"][0]
+            while group.get("AXDescription") != "Tracks header":
+                group = group["AXChildren"][-1]
+            group["AXSelectedChildren"] = [two]
+            return children
+
+        two["AXChildren"] = dragged
+        with self.assertRaisesRegex(Unread, "changed while they were read"):
+            self.show(one, two)
+
+    def test_without_a_selection_none_is_claimed(self):
+        self.assertNotIn("selected", self.show(header(1, "Drums"), selected=5)["tracks"][0])
+
+    def test_no_list_is_never_an_empty_list(self):
+        self.assertEqual(self.show(), {"tracks": [], "all": True, "shut": []})
+        for windows, why in (([song()], "no track headers"), ([], "not what was seen before")):
+            self.mac.logic["AXWindows"] = windows
+            with self.assertRaisesRegex((Unread, Refused), why):
+                self.windows.tracks(HOME)
+        with self.assertRaisesRegex(Unread, "as expected"):
+            self.show({"AXRole": "AXLayoutItem", "AXDescription": "Spur 1 „Bass“"})
 
 
 if __name__ == "__main__":

@@ -57,10 +57,24 @@ export interface UiWire {
    * as front(), never on a timer; it rejects as menu() does if something else
    * is in front. `all` means that it was read to the last header; it is false
    * when, say, someone started typing. What could not be read is left out.
-   * A track in a closed stack has no header [guess]: if the numbers have gaps,
-   * there are tracks that nobody can see here, whatever `all` says.
+   * A track in a closed stack has no header: if the numbers have gaps, there
+   * are tracks that nobody can see here, whatever `all` says. `shut` has the
+   * numbers of the closed stacks: at the end of the list there is no gap.
    */
-  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean }>;
+  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
+}
+
+/** What may stand between us and Logic on this Mac. */
+export interface Condition {
+  /** How many Logic Pros are running. */
+  running: number;
+  /** Whether Logic has greeted our surface since we opened its ports. */
+  greeted: boolean;
+  locked: boolean;
+  /** Whether the person allows Accessibility for the app that started us. */
+  allowed: boolean;
+  /** The programs, of Logic and ours, that something on this Mac has put behind all others. */
+  lowered: string[];
 }
 
 /** Time, so that tests can step it by hand and never really wait. */
@@ -79,6 +93,8 @@ export interface Wires {
   /** Missing when the user has not allowed Accessibility. */
   ui?: UiWire;
   clock: Clock;
+  /** Asks only macOS, never Logic. Missing in the simulator. */
+  check?(): Promise<Condition>;
   /** Called if Logic can't be reached any more, with sentences for the agent. From then on send() throws them. */
   onGone?(listener: (why: string) => void): void;
   close(): Promise<void>;
