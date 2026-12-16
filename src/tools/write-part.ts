@@ -4,7 +4,7 @@ import { playPart, type OnTime, type Played } from '../play.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
-import { addTrack } from './add-track.js';
+import { addTrack, notNow, sameProject } from './add-track.js';
 
 /**
  * What recording needs from the control surface. A call rejects if it pressed
@@ -15,7 +15,9 @@ export interface Deck {
   readonly onTime: OnTime;
   /** Bar 1, from standstill. */
   toStart(): Promise<Pick<Change<unknown>, 'confirmed'>>;
-  /** From standstill. It waits by itself while the surface has just been drawn and nobody can tell what is armed. */
+  /** Waits until the surface can tell what is armed among the strips it shows, and presses nothing. */
+  readyToRecord(): Promise<void>;
+  /** From standstill, at once. */
   record(): Promise<Pick<Change<unknown>, 'confirmed'>>;
   /** From our confirmed record() until Logic shows that it stopped or only plays, whoever did that. A take after it isn't ours. */
   readonly takeIsOurs: boolean;
@@ -37,9 +39,10 @@ export async function writePart(part: Part, wires: Wires, deck: Deck, cancelled:
   const why = notReady(deck.transport);
   if (why) throw new Error(`${why}. Nothing was done.`);
   const seen = await ui.front();
-  if (seen.typing) throw new Error('Someone is typing in Logic. Nothing was done.');
+  const later = notNow(seen);
+  if (later) throw new Error(`${later}. Nothing was done.`);
   const { tracks } = await ui.tracks(seen);
-  const listening = othersListening(tracks);
+  const listening = othersListening(tracks) ?? withoutHeader(tracks);
   if (listening) throw new Error(`${listening}. Nothing was done.`);
 
   const added = await addTrack(wires, cancelled);
@@ -52,15 +55,17 @@ export async function writePart(part: Part, wires: Wires, deck: Deck, cancelled:
 
   // Everything above took a while. Look once more, right before the take.
   const now = await ui.front().catch(refused);
-  if (now.project !== seen.project) throw empty('Another project is in front now');
-  if (now.typing || now.dialog) throw empty(now.typing ? 'Someone is typing in Logic' : `A dialog is open in Logic: ${quoted(now.dialog!, 200)}`);
+  if (!sameProject(now, seen)) throw empty('Another project is in front now');
+  const wait = notNow(now);
+  if (wait) throw empty(wait);
   const start = await deck.toStart().catch(refused);
   if (!start.confirmed) throw empty("Logic didn't show that it went to bar 1");
+  await deck.readyToRecord().catch(refused); // first, so that nothing waits between the list and the press
   const list = await ui.tracks(now).catch(refused);
   if (!list.all) throw empty("The track list couldn't be read to its end");
   const [selected, ...more] = list.tracks.filter((one) => one.selected);
   if (!selected || more.length || selected.number !== track.number || selected.name !== track.name) throw empty("It isn't the one selected track, so the notes would go elsewhere");
-  const other = othersListening(list.tracks.filter((one) => one !== selected)) ?? notReady(deck.transport);
+  const other = othersListening(list.tracks.filter((one) => one !== selected)) ?? withoutHeader(list.tracks) ?? notReady(deck.transport);
   if (other) throw empty(other);
   if (cancelled.aborted) throw empty('Cancelled');
   const take = await deck.record().catch(refused);
@@ -128,6 +133,18 @@ function othersListening(tracks: Track[]): string | undefined {
   return known
     ? `Armed: ${names}. The notes would be recorded there too; disarm first`
     : `It isn't known whether these are armed, and then the notes would be recorded there too: ${names}`;
+}
+
+/** Such tracks leave gaps in the numbers. At the end of the list nobody would notice. */
+function withoutHeader(tracks: Track[]): string | undefined {
+  const gaps: string[] = [];
+  let next = 1;
+  for (const { number } of tracks) {
+    if (number > next) gaps.push(number - next === 1 ? `${next}` : `${next}-${number - 1}`);
+    next = number + 1;
+  }
+  if (gaps.length === 0) return undefined;
+  return `Logic's window doesn't show these tracks: ${gaps.join(', ')}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
 }
 
 function bars({ from, bars: count }: Part): string {
