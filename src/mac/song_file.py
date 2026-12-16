@@ -18,8 +18,8 @@ number is at 6 in the head, for some kinds with a second one at 10 and a third o
           always empty, at 204 its channel, and at 212, as a negative number of 2 bytes, the row of the region or of the
           channel's automation that it belongs to. An older Logic wrote the rows at 0, too: 0x10000 + 814, and 60 for each.
           Logic 13 writes 0x10400 there. In a song where these numbers were too small, Logic dropped the last tracks as it
-          opened it, and put their regions on the first one. That it keeps all of them when the numbers are right is a [guess]:
-          they are right in every song that Logic saved, and go up when it adds a track itself.
+          opened it, and put their regions on the first one. With all of them right it kept every track, 27 new ones among them
+          [measured once, in a song of the older form]. With only the number at 0 right it didn't.
     EvSq  with the number 8 in group 23: which list has the automation of a channel. Bit 0 at 15: there is some in it. A point
           has at 0 what it belongs to, 0x50 for the strip, at 12 what it moves there, 7 for the volume, and at 8 the value, as
           fine as the fader's. Logic goes straight from one point to the next [guess: straight in these values]. These lists
