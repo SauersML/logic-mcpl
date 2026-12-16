@@ -97,8 +97,8 @@ export function soundTool(
       const { instrument: wanted, path, nearest } = meant;
       if (session().transport.state !== 'stopped') throw new Error('A new instrument could interrupt what is playing. Stop first. Nothing was done.');
       const which = { number: asked.track, name: asked.name, cancelled };
-      const { after, confirmed } = await mixer.select(which).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} Nothing was done.`); });
-      if (!confirmed) throw new Error(`The track couldn't be selected${after ? `: track ${after.number} is` : ''}. No instrument was chosen.`);
+      const { after: chosen, confirmed } = await mixer.select(which).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} Nothing was done.`); });
+      if (!confirmed) throw new Error(`The track couldn't be selected${chosen ? `: track ${chosen.number} is` : ''}. No instrument was chosen.`);
 
       const seen = await ui.front();
       const why = notNow(seen);

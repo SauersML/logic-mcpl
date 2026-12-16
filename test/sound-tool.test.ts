@@ -146,7 +146,7 @@ test('it says so if nobody can tell what came of it', async () => {
   logic.slots.stubborn = 'insert';
   assert.match(await ask('logic_sound', { ...DAWN, replaces: 'E-Piano' }), /^Unknown: "Sculpture" was chosen once for Track 2 "Nylon", but the slot of "Nylon" says "E-Piano"\. It may still come/);
   logic.slots.stubborn = 'load';
-  assert.match(await ask('logic_sound', { ...DAWN, replaces: 'E-Piano' }), /has "Sculpture" .* now, in place of "E-Piano"\. Unknown: the setting "Nylon Fingered Guitar" was chosen once, but the instrument's window says "Default Preset"/);
+  assert.match(await ask('logic_sound', { ...DAWN, replaces: 'E-Piano' }), /has "Sculpture" now, in place of "E-Piano"\. Unknown: the setting "Nylon Fingered Guitar" was chosen once, but the instrument's window says "Default Preset"/);
   logic.slots.stubborn = undefined;
   logic.slots.asks = 'Additional content is available. Download?';
   assert.match(await ask('logic_sound', { track: 2, name: 'Nylon', sound: 'Alchemy' }), /^Unknown: "Alchemy" was chosen once .*, but a dialog is open in Logic: "Additional content is available\. Download\?"\. Leave that to the person/);

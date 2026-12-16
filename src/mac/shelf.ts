@@ -13,7 +13,7 @@ import { mkdtemp, readFile, readdir, rmdir, unlink, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { songDisk } from '../songs.js';
+import { midiAt, songDisk } from '../songs.js';
 import type { Shelf } from '../tools/new-song.js';
 
 export const shelf: Shelf = {
@@ -32,6 +32,8 @@ export const shelf: Shelf = {
     await unlink(path);
     await rmdir(dirname(path));
   },
+
+  midi: midiAt,
 
   async read(path, markers) {
     const inside = join(path, 'Alternatives', '000'); // a new song has only this one
@@ -62,9 +64,9 @@ const BAR_1 = 38_400;
  * The song's tempos. A list of events begins with "qSvE", and its length is 28
  * bytes further on. The events begin after 36: a tempo has 32 bytes, with 0x60
  * first, its tick at 4 and its bpm, times 10,000, at 16 [measured in three
- * songs of one tempo each; the ticks also with nine markers]. That a song with
- * more has them one after the other is a [guess]. If there are several such
- * lists, the longest counts. Undefined if there is none that reads like this.
+ * songs of one tempo each, and in one with 228, one after the other]. If there
+ * are several such lists, the longest counts. Undefined if there is none that
+ * reads like this.
  */
 export function temposIn(data: Buffer): { at: number; bpm: number }[] | undefined {
   let best: { at: number; bpm: number }[] | undefined;
