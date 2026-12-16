@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Instrument, Setting } from '../src/instruments.js';
 import type { SimLogic } from '../src/sim/logic.js';
+import { onTheMac } from './on-the-mac.js';
 import { together } from './together.js';
 
 const SETTINGS: Record<string, Setting[]> = {
@@ -10,7 +11,7 @@ const SETTINGS: Record<string, Setting[]> = {
   'Tape Delay': [{ name: '1/8 Note Dotted', place: [] }],
 };
 const settings = ({ name }: Instrument) => SETTINGS[name] ?? [];
-const start = (tracks: NonNullable<Parameters<typeof together>[1]>['tracks'] = ['Guitar', 'Piano', 'Cello', 'Drums']) => together('mcp', { tracks }, undefined, undefined, { settings, texts: () => ({ commands: [] }) });
+const start = (tracks: NonNullable<Parameters<typeof together>[1]>['tracks'] = ['Guitar', 'Piano', 'Cello', 'Drums'], asThere?: Parameters<typeof together>[3]) => together('mcp', { tracks }, undefined, asThere, { settings, texts: () => ({ commands: [] }) });
 const [GUITAR, PIANO, CELLO] = ['Guitar', 'Piano', 'Cello'].map((name, i) => ({ track: i + 1, name })) as [{ track: number; name: string }, { track: number; name: string }, { track: number; name: string }];
 const ROOM = 'ChromaVerb > Ambiences > Small Ambience';
 /** What each track sends where. */
@@ -110,5 +111,16 @@ test('it finds every track again in a long song, and the strip of the bus confus
   assert.match(await ask('logic_set_track', { track: 12, name: 'Part 12', select: true, volumeDb: -8 }), /selected, volume -8\.0 dB/);
   assert.deepEqual([logic.tracks[11]!.volumeDb, logic.sends.auxes[0]!.volumeDb], [-8, 0]);
   assert.doesNotMatch(await ask('logic_session'), /Aux 1/, 'the list is of tracks');
+  await hangUp();
+});
+
+test('on a Mac it is there once its locks are open, and does the same', async () => {
+  const locked = await start(['Guitar'], await onTheMac('effects,turn'));
+  assert.ok(!(await locked.offered()).includes('logic_send'));
+  await locked.hangUp();
+  const { logic, ask, offered, hangUp } = await start(['Guitar'], await onTheMac('sends,effects,turn'));
+  assert.ok((await offered()).includes('logic_send'));
+  assert.match(await ask('logic_send', { to: ROOM, tracks: [{ ...GUITAR, db: -15 }] }), /Its Dry is at 0 %, so only the room comes out\. Track 1 "Guitar" sends -15\.0 dB to Bus 1\. Nobody has listened\.$/);
+  assert.deepEqual(sends(logic), ['Bus 1 -15']);
   await hangUp();
 });
