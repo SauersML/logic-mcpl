@@ -28,7 +28,8 @@ export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
   {
     name: 'a sound',
     also: wishes('sound, instrument, preset, patch, piano, organ, pad, strings, bass sound, synth, drum kit', 'choose', 'change'),
-    help: `Not a command: to see which sounds there are, ask again with among: "sounds". Logic gives one to the selected track in its Browser, which the Library button in the control bar opens: right-click on the sound, then Replace Patch. ${BY_HAND}`,
+    help: has('logic_sound') ? `logic_sound gives a track an instrument and one of its settings. Which there are: ask again with among: "sounds". Logic's ready-made patches, with their effects, are chosen by hand in its Browser: right-click on one, then Replace Patch.`
+      : `Not a command: to see which sounds there are, ask again with among: "sounds". Logic gives one to the selected track in its Browser, which the Library button in the control bar opens: right-click on the sound, then Replace Patch. ${BY_HAND}`,
   },
   {
     name: 'a send',
@@ -77,5 +78,6 @@ export const TOOLS: Record<string, string[]> = {
   logic_add_track: ['make drums', 'add instrument track', 'new software instrument track', 'add track'],
   logic_write_part: ['write notes', 'write part', 'write melody', 'write chords', 'add chords', 'bass line', 'drum beat', 'midi notes'],
   logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'pan left', 'pan right', 'more to left', 'more to right', 'mute track', 'solo track', 'fader'],
+  logic_sound: ['choose instrument', 'change instrument', 'choose sound', 'load preset', 'load plug-in setting', 'software instrument slot', 'instrument slot'],
   logic_bounce: ['bounce', 'bounce song', 'bounce project', 'export song', 'mix down', 'mixdown', 'song as wav', 'song as audio file', 'loudness', 'how loud is song', 'how loud is mix', 'measure mix', 'peak of mix', 'listen to mix'],
 };

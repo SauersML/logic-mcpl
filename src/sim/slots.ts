@@ -1,0 +1,67 @@
+/**
+ * The instrument slot of the selected track, its menu, and the settings in the
+ * instrument's window. The menu, and that it is all there at once, was
+ * [measured] in Logic 13.0.1; the short names are from Logic's own program.
+ * That a new instrument begins with "Default Preset", and all times, are a [guess].
+ */
+import type { Clock, Front, Loaded, Slot, Strip, StripUi } from '../wires.js';
+import type { Strip as SimStrip } from './logic.js';
+
+const MENU: Record<string, string> = {
+  'Drums > Drum Synth': 'DrumSynth', 'Studio Instruments > Studio Piano': 'Studio Piano', 'Synthesizer > Alchemy': 'Alchemy', 'Synthesizer > ES2': 'ES2',
+  'Synthesizer > Retro Synth': 'RetroSyn', 'Synthesizer > Sculpture': 'Sculpt', 'Vintage Keys > Vintage Electric Piano': 'E-Piano', 'AU Instruments > Sauers > Patina': 'Patina',
+};
+const SETTINGS: Record<string, string[]> = {
+  Sculpt: ['08 Plucked Instruments > Nylon Fingered Guitar', '08 Plucked Instruments > Tiny Plucks', '09 Bowed Instruments > Solo Cello', '14 Surround Synth > Tiny Plucks'],
+  RetroSyn: ['04 Synth Strings > Simple Analog Strings'], 'E-Piano': ['Deluxe Classic', 'Suitcase Mk II'],
+};
+
+export class SimSlots implements StripUi {
+  /** What was chosen in a menu, in order. */
+  readonly chosen: string[] = [];
+  /** This doesn't happen, although it was pressed. */
+  stubborn?: 'insert' | 'load';
+  /** Logic asks this after an instrument was chosen, such as whether to download its sounds. */
+  asks?: string;
+
+  /** `check` rejects unless what was seen is still in front. `ask` opens a dialog. */
+  constructor(private readonly clock: Clock, private readonly check: (seen: Front) => void, private readonly selected: () => SimStrip, private readonly ask: (text: string) => void) {}
+
+  async look(seen: Front): Promise<Strip> {
+    this.check(seen);
+    const { name, instrument, effects } = this.selected();
+    return { name, effects: [...effects], ...instrument !== undefined && { instrument } };
+  }
+
+  async insert(seen: Front, slot: Slot, item: string[]): Promise<'pressed'> {
+    const track = this.same(seen, slot), path = only(Object.keys(MENU), item);
+    this.chosen.push(path);
+    if (this.stubborn !== 'insert') {
+      this.clock.after(800, () => {
+        Object.assign(track, { instrument: MENU[path], setting: 'Default Preset' });
+        if (this.asks) this.ask(this.asks);
+      });
+    }
+    return 'pressed';
+  }
+
+  async load(seen: Front, slot: Slot, item: string[]): Promise<Loaded> {
+    const track = this.same(seen, slot), path = only(SETTINGS[track.instrument ?? ''] ?? [], item);
+    this.chosen.push(path);
+    if (this.stubborn !== 'load') track.setting = path.split(' > ').at(-1);
+    return { took: 'pressed', shows: track.setting ?? 'Default Preset' };
+  }
+
+  private same(seen: Front, { track, holds }: Slot): SimStrip {
+    this.check(seen);
+    const now = this.selected();
+    if (now.name !== track || now.instrument !== holds) throw new Error(`The instrument slot shows ${now.instrument}, not ${holds}. Nothing was chosen.`);
+    return now;
+  }
+}
+
+function only(paths: string[], item: string[]): string {
+  const end = item.join(' > '), found = paths.filter((path) => path === end || path.endsWith(` > ${end}`));
+  if (found.length !== 1) throw new Error(`The menu has ${found.length ? 'more than one' : 'no'} '${end}'. Nothing was chosen.`);
+  return found[0]!;
+}

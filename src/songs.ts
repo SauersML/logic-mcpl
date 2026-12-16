@@ -1,0 +1,181 @@
+/**
+ * Saving, closing and opening a song: three steps that several tools need.
+ * Each presses once. None is believed until the disk or the file of the window
+ * in front shows it, because a title proves nothing: Logic calls every song
+ * without a name "Untitled".
+ *
+ * A script of ours did all three in Logic 13.0.1. What Logic asks when a song
+ * isn't saved, we know only from its own files.
+ */
+import { readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { notNow, sameProject } from './tools/add-track.js';
+import { songName } from './tracklist.js';
+import { quoted } from './view.js';
+import type { Clock, Control, Front, UiWire } from './wires.js';
+
+const LOGIC = {
+  save: ['File', 'Save'],
+  close: ['File', 'Close Project'],
+  cancel: 'Cancel',
+  /** A song without a name of its own has a file all the same. When it closes, Logic asks, and may delete that [measured]. */
+  unnamed: /^Untitled\b/,
+};
+
+/** Guesses. Saving and closing took a second or two, and opening less than four [measured, once or twice each]. A big song takes longer. */
+const SAVES_MS = 30_000;
+const CLOSES_MS = 15_000;
+const OPENS_MS = 30_000;
+
+/** When a file or a song was made and last written, in ms, only for comparing them with each other. A song without anything in it yet was written at 0. */
+export interface Times { born: number; written: number }
+
+export interface SongDisk {
+  /** Undefined if nothing is there. */
+  times(path: string): Promise<Times | undefined>;
+}
+
+/** A song is a folder. What is in it when it is saved, is in one file for each of its alternatives [measured]. */
+export const songDisk: SongDisk = {
+  async times(path) {
+    const missing = (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined;
+      throw error;
+    };
+    const all = await stat(path).catch(missing);
+    if (!all?.isDirectory()) return all && { born: all.birthtimeMs, written: all.mtimeMs };
+    const folder = join(path, 'Alternatives');
+    const files = await Promise.all((await readdir(folder).catch(missing) ?? []).map((name) => stat(join(folder, name, 'ProjectData')).catch(() => undefined)));
+    const written = files.flatMap((file) => (file ? [file.mtimeMs] : []));
+    return { born: all.birthtimeMs, written: Math.max(0, ...written) };
+  },
+};
+
+export interface Stage { ui: UiWire; clock: Clock; disk: SongDisk }
+
+/**
+ * The song in front: its name, null if none is open, or undefined if that
+ * can't be told. Behind a window such as "Control Surface Setup" there could
+ * be one.
+ */
+export function songIn(front: Front): string | null | undefined {
+  if (notNow(front) || front.project === undefined || front.title === undefined) return undefined;
+  if (front.project === null && !front.title.includes(' - ')) return front.title === '' ? null : undefined;
+  return songName(front);
+}
+
+/** Saves the song in front where it already is. Resolves once the disk has it. Presses nothing else, whatever Logic asks. */
+export async function saveSong({ ui, clock, disk }: Stage, seen: Front, cancelled: AbortSignal): Promise<void> {
+  const name = open(seen);
+  const path = seen.project && plain(seen.project);
+  const before = path && !LOGIC.unnamed.test(songName(seen)!) ? await disk.times(path) : undefined;
+  if (!path || !before) throw new Error(`${name} has never been saved under a name of its own, so the person has to do that. Nothing was done.`);
+  stopIf(cancelled);
+  await ui.menu(LOGIC.save, seen); // it rejects if nothing was pressed; the disk tells the rest
+  let last = 0;
+  let asked: string | null | undefined;
+  const done = await until(clock, SAVES_MS, cancelled, async () => {
+    asked = await ui.front().then((front) => front.dialog, () => undefined);
+    const written = (await disk.times(path))?.written ?? 0;
+    const still = written === last;
+    last = written;
+    return written > before.written && still && !asked ? true : undefined; // the same twice: it isn't being written any more
+  });
+  if (done) return;
+  if (asked) throw new Error(`Unknown: ${name} should be saved, and now Logic shows a window: ${quoted(asked, 300)} We pressed nothing in it. The person has to look.`);
+  throw new Error(`Unknown: Save was pressed once for ${name}, but its file is ${last > before.written ? 'still changing' : 'as old as before. Perhaps there was nothing to save'}. Ask the person to look before you go on.`);
+}
+
+/**
+ * Closes the song in front, but only if Logic asks nothing. Then nothing can
+ * have been lost. If it asks, it gets Cancel and never another answer, and
+ * this rejects. Returns what is in front afterwards: no song, or another one.
+ */
+export async function closeSong({ ui, clock }: Stage, seen: Front, cancelled: AbortSignal): Promise<Front> {
+  const name = open(seen);
+  stopIf(cancelled);
+  await ui.menu(LOGIC.close, seen);
+  let asks: Control[] | undefined;
+  const now = await until(clock, CLOSES_MS, cancelled, async () => {
+    const front = await ui.front();
+    asks = await question(ui, front);
+    if (asks) return front;
+    // Another window of Logic's in front says nothing about the song. Another song does.
+    const left = songIn(front);
+    return left === null || (left !== undefined && front.project && plain(front.project) !== plain(seen.project ?? '')) ? front : undefined;
+  });
+  if (!now) throw new Error(`Unknown: ${name} was asked once to close, and it can't be seen that it has. Look with logic_session before you try again.`);
+  if (!asks) return now;
+  const asked = quoted(now.dialog!, 300);
+  const cancel = asks.filter(isButton).filter((button) => button.name === LOGIC.cancel);
+  if (cancel.length === 1) {
+    await ui.dialog!.press(asks, asks.indexOf(cancel[0]!)).catch(() => {});
+    const back = await until(clock, CLOSES_MS, undefined, async () => {
+      const front = await ui.front();
+      return front.dialog === null && sameProject(front, seen) ? true : undefined;
+    });
+    if (back) throw new Error(`${name} is still open, because Logic asked: ${asked} We answered Cancel, since only the person can decide that. Ask them. Nothing was done.`);
+  }
+  throw new Error(`Logic asks something because ${name} should close: ${asked} Only the person can decide that, and nothing else works in Logic until then. Ask them.`);
+}
+
+/**
+ * Opens a song, or lets Logic make a new one of a MIDI file. Only while none
+ * is open: then Logic asks nothing [measured]. Returns what is in front once it is that song for
+ * certain: by its file, or, for a MIDI file, because its own is younger.
+ */
+export async function openFile({ ui, clock, disk }: Stage, path: string, seen: Front, cancelled: AbortSignal): Promise<Front> {
+  if (!ui.open) throw new Error("Files can't be opened in Logic from here yet. Nothing was done.");
+  if (songIn(seen) !== null) throw new Error(`A file is opened only while no song is open, and ${seen.title ? `${quoted(seen.title, 100)} is in front` : "that can't be seen"}. Nothing was done.`);
+  const file = await disk.times(path);
+  if (!file) throw new Error(`There is nothing to open at ${quoted(path, 300)}. Nothing was done.`);
+  stopIf(cancelled);
+  await ui.open(path, seen);
+  const isIt = async (project: string) => (/\.logicx$/i.test(plain(path)) ? plain(project) === plain(path) : ((await disk.times(project))?.born ?? 0) >= file.born);
+  let last: Front = {};
+  let asks: Control[] | undefined;
+  const now = await until(clock, OPENS_MS, cancelled, async () => {
+    last = await ui.front();
+    asks = await question(ui, last);
+    return asks || (songIn(last) && last.project && await isIt(plain(last.project))) ? last : undefined;
+  });
+  if (now && !asks) return now;
+  if (last.dialog) throw new Error(`Unknown: ${quoted(path, 300)} should open, and now Logic shows a window: ${quoted(last.dialog, 300)} We pressed nothing in it, and nothing else works until it is gone. The person has to look.`);
+  const other = songIn(last);
+  if (other) throw new Error(`Unknown: ${quoted(other, 100)} is open now, and that isn't what we opened. We left it alone. Ask the person.`);
+  throw new Error(`Unknown: Logic was asked once to open ${quoted(path, 300)}, and nothing has come. It still may. Look with logic_session before you try again.`);
+}
+
+/** Asks again, less and less often, until there is an answer or the time is up. What can't be read now may be there in a moment. */
+export async function until<T>(clock: Clock, ms: number, cancelled: AbortSignal | undefined, ask: () => Promise<T | undefined>): Promise<T | undefined> {
+  const end = clock.now() + ms;
+  for (let wait = 500; !cancelled?.aborted && clock.now() < end; wait = Math.min(wait * 1.5, 4000)) {
+    await new Promise<void>((resolve) => clock.after(Math.min(wait, end - clock.now()), resolve));
+    const answer = await ask().catch(() => undefined);
+    if (answer !== undefined) return answer;
+  }
+  return undefined;
+}
+
+/** What is in the dialog in front, if it waits for an answer. One with no button but Cancel shows how far Logic is [guess], and that Cancel would break it off. */
+async function question({ dialog }: UiWire, front: Front): Promise<Control[] | undefined> {
+  if (!front.dialog) return undefined;
+  const list = await dialog?.controls();
+  return list?.some((control) => isButton(control) && control.name !== LOGIC.cancel) ? list : undefined;
+}
+
+const isButton = ({ kind, name }: Control) => kind === 'Button' && !!name;
+
+/** The name of the song in front, for a sentence. */
+function open(front: Front): string {
+  const name = songIn(front);
+  if (name) return quoted(name, 100);
+  throw new Error(`${notNow(front) ?? (name === null ? 'No song is open in Logic' : "It can't be seen which song is open in Logic")}. Nothing was done.`);
+}
+
+function stopIf(cancelled: AbortSignal): void {
+  if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
+}
+
+/** A song's path as we compare it: macOS may end it with a slash, and can write an "é" in two ways. */
+const plain = (path: string) => path.replace(/\/+$/, '').normalize('NFC');

@@ -19,12 +19,14 @@ export const diskOf = (logic: () => SimLogic | undefined, sound: Sound, old: str
   measure: async () => sound,
 });
 
+type Served = NonNullable<Parameters<typeof serve>[2]>;
+
 /** An agent and a person at the same simulated Logic. The agent has only what a client has. */
-export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { tracks: ['Drums', 'Bass'], tempo: 120 }, bounces?: NonNullable<Parameters<typeof serve>[2]>['bounces']) {
+export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { tracks: ['Drums', 'Bass'], tempo: 120 }, bounces?: Served['bounces'], more: Served = {}) {
   const logic = new SimLogic(options);
   const up = new PassThrough();
   const down = new PassThrough();
-  const served = serve(McplConnection.fromStreams(up, down), logic.wires, { bounces });
+  const served = serve(McplConnection.fromStreams(up, down), logic.wires, { bounces, ...more });
   const host = McplConnection.fromStreams(down, up);
   const events: PushEventParams[] = [];
   host.on('request', (request) => {

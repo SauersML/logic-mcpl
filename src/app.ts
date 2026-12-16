@@ -7,7 +7,9 @@ import { gather } from './events.js';
 import type { Listening } from './events.js';
 import { whyNoEdits } from './logic.js';
 import type { Session } from './logic.js';
+import type { Instrument, Setting } from './instruments.js';
 import { readSounds } from './mac/patches.js';
+import { readSettings, settingsAsSounds } from './mac/settings.js';
 import { readTexts } from './mac/texts.js';
 import type { Texts } from './mac/texts.js';
 import { MackieSurface } from './mackie.js';
@@ -24,6 +26,7 @@ import { findTool } from './tools/find.js';
 import { listenTool } from './tools/listen.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
+import { Placed, soundTool } from './tools/sound.js';
 import { transportTool } from './tools/transport.js';
 import { writePartTool } from './tools/write-part.js';
 import type { Timed } from './tools/write-part.js';
@@ -39,7 +42,7 @@ const SILENT = 'Logic has not said anything on the MIDI ports "logic-mcpl" yet. 
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, texts = readTexts, sounds = readSounds }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, texts = readTexts, sounds = () => [...readSounds(), ...settingsAsSounds()], settings = readSettings }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
@@ -49,6 +52,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   texts?(): Texts;
   /** Which sounds there are. */
   sounds?(): Sound[];
+  /** Which settings an instrument has. */
+  settings?(instrument: Instrument): Setting[];
 } = {}): Promise<void> {
   const nothing: Session = { transport: {}, tracks: [] };
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
@@ -83,7 +88,12 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const problem = await look();
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
-  const saw: Saw = (front, tracks, ours) => list.saw(front, tracks, ours);
+  const placed = new Placed();
+  const saw: Saw = (front, tracks, ours) => {
+    list.saw(front, tracks, ours);
+    const fresh = ours && tracks.tracks.find((track) => track.selected);
+    if (fresh) placed.note(front, fresh);
+  };
   // Logic never tells us the tempo, but its clock shows it while we play.
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
@@ -98,7 +108,9 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   }
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
-  server.add(setTrackTool(new Mixer(surface, desk, wires.ui, clock)));
+  const mixer = new Mixer(surface, desk, wires.ui, clock);
+  server.add(setTrackTool(mixer));
+  if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, saw));
   try {
     surface.hello();
     await server.serve(conn);

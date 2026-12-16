@@ -126,8 +126,8 @@ class Strip:
 
 def find_strip(windows, app):
     """In the inspector of the song's window, level by level."""
-    get, window = windows.mac.get, windows.song_window(app)
-    inspector = [part for part in get(window, "AXChildren") or [] if called(get, part) == "Inspector"] if window else []
+    get = windows.mac.get
+    inspector = [part for part in get(windows.main(app), "AXChildren") or [] if called(get, part) == "Inspector"]
     if not inspector:
         raise Unread("The song's window shows no inspector (View > Show Inspector)")
     strip = first(get, inspector, lambda part: get(part, "AXRole") == "AXLayoutItem" and (get(part, "AXHelp") or "").startswith(STRIP))

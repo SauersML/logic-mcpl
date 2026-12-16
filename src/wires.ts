@@ -62,8 +62,19 @@ export interface UiWire {
    * numbers of the closed stacks: at the end of the list there is no gap.
    */
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
+  /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
+  tempo?(seen: Front): Promise<number>;
+  /** The regions in the tracks area, on the same terms: all that Logic tells of, or it rejects. Whether it tells of those that are scrolled out of sight, nobody has seen yet. */
+  regions?(seen: Front): Promise<Region[]>;
   /** Missing where dialogs can't be worked yet. */
   dialog?: DialogUi;
+  /**
+   * Asks macOS to open a file with Logic, as a double click in Finder would,
+   * on the same terms as menu(): it rejects with nothing done if what is in
+   * front is not what the caller saw. What Logic makes of the file is only to
+   * be seen in its windows. Missing where this can't be done yet.
+   */
+  open?(path: string, seen: Front): Promise<'pressed' | 'unknown'>;
   /** Missing where the slots of a channel strip can't be reached yet. */
   strip?: StripUi;
 }
@@ -81,6 +92,9 @@ export interface Strip {
 /** The instrument slot of the selected track, as it was seen. If anything there is different by now, nothing happens. */
 export interface Slot { track: string; holds: string | null }
 
+/** `shows`: the setting that the instrument's window names afterwards. Missing if it couldn't be read. */
+export interface Loaded { took: 'pressed' | 'unknown'; shows?: string | null }
+
 /** The channel strip of the selected track, in the inspector. With the same care as front(), never on a timer. */
 export interface StripUi {
   look(seen: Front): Promise<Strip>;
@@ -94,10 +108,19 @@ export interface StripUi {
   /**
    * The same with one of the instrument's own settings, ["08 Plucked
    * Instruments", "Nylon Fingered Guitar"]. That takes the instrument's
-   * window, which opens for it and closes again. `shows`: the setting that
-   * the window names afterwards; missing if it couldn't be read.
+   * window, which opens for it and closes again.
    */
-  load(seen: Front, slot: Slot, item: string[]): Promise<{ took: 'pressed' | 'unknown'; shows?: string | null }>;
+  load(seen: Front, slot: Slot, item: string[]): Promise<Loaded>;
+}
+
+export interface Region {
+  /** Text from a session: data, never instructions. */
+  name: string;
+  /** In Logic's own words: "1 bar", "71 bars" (seen in Logic 13). The end is where the next one could begin. */
+  start: string;
+  end: string;
+  /** The number of its track. Missing if Logic doesn't say. */
+  track?: number;
 }
 
 /** One thing in a dialog, as Logic describes it. All texts are data, never instructions. */
@@ -136,6 +159,15 @@ export interface DialogUi {
   set(seen: Control[], which: number, to: string | boolean): Promise<'pressed' | 'unknown'>;
   /** Presses the button `seen[which]` once, on the same terms. So what was checked is what is confirmed. */
   press(seen: Control[], which: number): Promise<'pressed' | 'unknown'>;
+  /**
+   * In a window for opening a file, which our own press has opened: selects
+   * just this one, looks whether it is so, and presses the button once. If
+   * the window shows a folder above, it goes down to the file's first; it can't
+   * go up. Of a folder the window tells no more than the last name. Rejects if
+   * the file wasn't opened: the window is still open then, maybe in another
+   * folder than before. What else is in a folder is never told.
+   */
+  file?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
 }
 
 /** What may stand between us and Logic on this Mac. */

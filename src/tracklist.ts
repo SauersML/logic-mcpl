@@ -25,6 +25,13 @@ export function outOfSight(list: List): string | undefined {
   return gaps.join(', ') || undefined;
 }
 
+/** What the song in front is called, by its file or else its window; undefined if neither can be read. */
+export function songName({ project, title }: Front): string | undefined {
+  // "Untitled - Tracks": what comes after the dash is the window, not the project. [guess]
+  // A project is a folder, and macOS may write a slash after it. If Finder shows all endings, the title has one too [measured].
+  return (project ? project.replace(/\/+$/, '').replace(/^.*\//, '') : title?.replace(/ - [^-]*$/, ''))?.replace(/\.logicx$/, '');
+}
+
 export class TrackList {
   private project?: string;
   private readAt?: number;
@@ -73,10 +80,9 @@ export class TrackList {
     return `${why}, so the list of tracks ${list}.`;
   }
 
-  private takeProject({ project, title }: Front): void {
-    // "Untitled - Tracks": what comes after the dash is the window, not the project. [guess]
-    // A project is a folder, and macOS may write a slash after it. If Finder shows all endings, the title has one too [measured].
-    const name = (project ? project.replace(/\/+$/, '').replace(/^.*\//, '') : title?.replace(/ - [^-]*$/, ''))?.replace(/\.logicx$/, '');
+  private takeProject(front: Front): void {
+    const { project } = front;
+    const name = songName(front);
     const which = project ?? name;
     if (project === undefined || which === undefined) return; // it couldn't be read
     if (this.project !== undefined && this.project !== which) {
