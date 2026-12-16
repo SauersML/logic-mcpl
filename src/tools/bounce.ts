@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import { described, disk as realDisk, finished, target } from '../bounce.js';
-import type { Disk, Target } from '../bounce.js';
+import type { Bounced, Disk, Target } from '../bounce.js';
 import type { Session } from '../logic.js';
 import type { NewsStand } from '../news.js';
 import type { Tool } from '../server.js';
@@ -203,7 +203,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     return [`Logic is still bouncing ${quoted(name, 100)}, or we can't see yet that it is done. You will hear when it is. Don't bounce it again.`, ...notes].join('\n');
   };
 
-  const tellLater = (file: Promise<{ path: string } & Parameters<typeof described>[0]>, goal: Target, notes: string[]) => {
+  const tellLater = (file: Promise<Bounced>, goal: Target, notes: string[]) => {
     const mine = forget.signal;
     file.then(
       (done) => news.tell({ text: [described(done), ...notes].join('\n'), tags: ['logic:bounce'], level: 'quiet' }),

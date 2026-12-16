@@ -78,7 +78,7 @@ test('a pause in the writing is not the end, and neither is a file that grows wh
 
 test('nothing, or half a file, is unknown and never done', async () => {
   const nothing = folder(['Something else.wav', 'Porch Light 2.wav', 'Porch Light.logicx']);
-  assert.equal(await nothing.wait(), 'Unknown: no file called "Porch Light" has come into "/Bounces", and nothing has happened there for 60 s. It may still come. Look in Logic before you try again.');
+  assert.equal(await nothing.wait(), 'Unknown: no file called "Porch Light" has come into "/Bounces", and nothing has happened there for 60 s. It may still come. Ask the person whether Logic is still bouncing before you try again.');
   const half = folder();
   half.write('Porch Light.wav', 1000, 10, false);
   assert.match(String(await half.wait()), /^Unknown: "\/Bounces\/Porch Light\.wav" is there, but it is not complete, and nothing has happened there for 60 s\./);
@@ -88,6 +88,36 @@ test('nothing, or half a file, is unknown and never done', async () => {
   const away = folder();
   away.clock.after(2000, () => { away.fake.list = async () => { throw new Error('gone'); }; });
   assert.match(String(await away.wait()), /^Unknown: .* the folder can't be read any more\./);
+});
+
+test('what is said of an unfinished bounce is what was seen last', async () => {
+  const growing = (then: (all: ReturnType<typeof folder>) => void) => {
+    const all = folder();
+    for (let at = 1000; at <= 30_000; at += 500) all.write('Porch Light.wav', at, at, false);
+    all.clock.after(10_100, () => then(all));
+    return all.wait();
+  };
+  const there = '"/Bounces/Porch Light.wav" is there, but nobody can tell yet whether it is complete';
+  const careful = "Logic may still be writing it, so don't use it yet.";
+  assert.equal(await growing(({ cancel }) => cancel.abort()), `Cancelled, so nobody watches any more. Unknown: ${there}. ${careful}`);
+  const gone = `Unknown: ${there}, and now the folder can't be read any more. ${careful} Ask the person whether Logic is still bouncing before you try again.`;
+  assert.equal(await growing(({ fake }) => { fake.list = async () => { throw new Error('EIO'); }; }), gone);
+  assert.equal(await growing(({ fake }) => { fake.look = async () => { throw new Error('EACCES: permission denied'); }; }), gone);
+
+  const taken = folder();
+  taken.write('Porch Light.wav', 1000, 10, false);
+  taken.clock.after(9000, () => taken.there.delete('Porch Light.wav'));
+  assert.match(String(await taken.wait()), /^Unknown: no file called "Porch Light" has come into "\/Bounces", .* It may still come\./);
+});
+
+test('a WAVE file that nobody can read has to rest as long as the other formats', async () => {
+  const { clock, write, wait, fake } = folder();
+  fake.measure = async () => { throw new Error('This kind of WAVE file is not known here'); };
+  write('Porch Light.wav', 1000, 10);
+  write('Porch Light.wav', 8000, 20);
+  const done = await wait();
+  assert.ok(typeof done === 'object' && clock.now() >= 18_000, `${clock.now()}`);
+  assert.match(described(done), /This kind of WAVE file is not known here\. Nor whether it is complete, only that it has stayed the same for 10 s\.$/);
 });
 
 test('several formats, or the two halves of a split file, are one bounce', async () => {
@@ -112,7 +142,7 @@ test('the answer says where, how long and how loud, and warns', () => {
   assert.match(said({ peakDb: 0 }), /Peak 0\.0 dB, .* probably distorted there\. Lower the tracks/);
   assert.match(said({ peakDb: -Infinity, lufs: undefined }), /But it is silent from beginning to end\.$/);
   assert.match(said({ seconds: 59.41, channels: 1 }), /: 59\.4 s, mono/);
-  assert.equal(said('only WAVE files can be read', ['/B/Porch Light.mp3']), 'Bounced to "/B/Porch Light.wav". How long and how loud it is, nobody can tell from here: only WAVE files can be read. With it came "/B/Porch Light.mp3".');
+  assert.equal(said('only WAVE files can be read', ['/B/Porch Light.mp3']), 'Bounced to "/B/Porch Light.wav". How long and how loud it is, nobody can tell from here: only WAVE files can be read. Nor whether it is complete, only that it has stayed the same for 10 s. With it came "/B/Porch Light.mp3".');
 });
 
 test('on a real disk: a WAVE file that is written in two halves', async () => {

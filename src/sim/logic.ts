@@ -558,7 +558,11 @@ export class SimLogic {
   private async menu(path: string[], seen: Front): Promise<'pressed'> {
     this.mustBeInFront(seen);
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic, so its menus are greyed out. Nothing was pressed.'); // [guess]
-    const does = { 'Track > New Software Instrument Track': () => this.addTrack(), 'File > Bounce > Project or Section…': () => this.bounce.start() }[path.join(' > ')];
+    const items: Record<string, () => void> = {
+      'Track > New Software Instrument Track': () => this.addTrack(),
+      'File > Bounce > Project or Section…': () => this.bounce.start(),
+    };
+    const does = items[path.join(' > ')];
     if (!does) throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
     this.clock.after(200, does); // Logic takes its time after a press [guess]
     return 'pressed';

@@ -73,7 +73,7 @@ export class SimBounce implements DialogUi {
     return 'pressed';
   }
 
-  async press(seen: Control[], which: number): Promise<'pressed'> {
+  async press(seen: Control[], which: number): Promise<'pressed' | 'unknown'> {
     const { name } = await this.found(seen, which);
     this.clock.after(300, () => {
       if (name === 'OK') {

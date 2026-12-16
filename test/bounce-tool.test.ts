@@ -127,7 +127,7 @@ test('without an answer to a press nothing is pressed twice', async () => {
   bounce.press = async (seen, which) => {
     pressed.push(seen[which]!.name);
     await press(seen, which);
-    return 'unknown' as 'pressed';
+    return 'unknown';
   };
   assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Bounced to /);
   assert.deepEqual(pressed, ['OK', 'Bounce']);
