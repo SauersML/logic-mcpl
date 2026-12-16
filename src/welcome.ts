@@ -48,6 +48,7 @@ export const CHECKED = [
   'logic_bounce',
   'logic_sound',
   'logic_new_song',
+  'logic_open_song',
   'logic_look',
   'logic_play_through',
   'logic_save',

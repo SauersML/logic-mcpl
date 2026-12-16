@@ -24,7 +24,7 @@ That is a Logic made of cardboard, with an empty song in it. Nothing real is tou
 2. `logic_write_part`: notes as text, on a new track or on one that is there.
 3. `logic_sound`: a sound for that track. `logic_find` knows which there are.
 
-Then more of 2 and 3, `logic_set_track` for the levels, `logic_play_through` to see how loud it all is, and `logic_bounce` for the file. In a song that is there already, begin with `logic_session`, which only looks.
+Then more of 2 and 3, `logic_set_track` for the levels, `logic_play_through` to see how loud it all is, and `logic_bounce` for the file. In a song that is there already, begin with `logic_session`, which only looks. `logic_open_song` opens one that you want to go on with.
 
 The names of sounds come from Logic's own files: on a computer without Logic, your agent can choose an instrument, but none of its settings.
 

@@ -30,6 +30,9 @@ export class SimSongs implements DialogUi, Shelf {
   readonly files = new Map<string, Times & { song?: SimSong; midi?: Uint8Array }>();
   /** Called when `edited` changes. */
   light?: () => void;
+  /** What is in the open song at this moment. What it returns brings that back, once the song is open again. */
+  content?: () => () => void;
+  private readonly kept = new Map<string, () => void>();
   private changes = false;
   /** Whether Logic writes a song again when nothing in it is new. Nobody has seen that yet, so that it does is a [guess]. */
   rewrites = true;
@@ -118,10 +121,14 @@ export class SimSongs implements DialogUi, Shelf {
   save(): void {
     if (/^Untitled/.test(this.front.title!)) return this.saveAs(); // it needs a name first [measured]
     if (this.shows) return this.to('question', this.shows);
-    const file = this.files.get(this.front.project!.replace(/\/$/, ''));
+    const path = this.front.project!.replace(/\/$/, ''), file = this.files.get(path);
     if (!this.edited && !this.rewrites) return;
     this.edited = false;
-    if (file && this.savesMs < Infinity) this.clock.after(this.savesMs, () => { file.written = this.clock.now(); });
+    const content = this.content?.();
+    if (file && this.savesMs < Infinity) this.clock.after(this.savesMs, () => {
+      file.written = this.clock.now();
+      if (content) this.kept.set(path, content);
+    });
   }
 
   saveAs(): void {
@@ -142,7 +149,7 @@ export class SimSongs implements DialogUi, Shelf {
       this.to(undefined, null);
       const { song, midi } = this.files.get(path)!;
       if (midi) this.put(NEW, { song: readSong(midi) });
-      this.show(song ?? this.files.get(NEW)!.song, midi ? NEW : path, undefined, midi !== undefined);
+      this.show(song ?? this.files.get(NEW)!.song, midi ? NEW : path, undefined, midi !== undefined, this.kept.get(path));
       this.edited = midi !== undefined;
     });
   }
@@ -184,7 +191,11 @@ export class SimSongs implements DialogUi, Shelf {
       this.front.project = `${path}/`;
       this.front.title = `${this.name}.logicx - Tracks`;
       this.edited = false;
-      this.clock.after(this.savesMs, () => this.put(path, { song }));
+      const content = this.content?.();
+      this.clock.after(this.savesMs, () => {
+        this.put(path, { song });
+        if (content) this.kept.set(path, content);
+      });
     });
     return 'pressed';
   }
@@ -201,11 +212,12 @@ export class SimSongs implements DialogUi, Shelf {
   }
 
   /** Another song is in front, or none. macOS ends its path with a slash, and Finder may show all endings [measured]. */
-  show(song: SimSong | undefined, path: string | null, title = `${path!.replace(/^.*\//, '')} - Tracks`, fresh = false): void {
+  show(song: SimSong | undefined, path: string | null, title = `${path!.replace(/^.*\//, '')} - Tracks`, fresh = false, content?: () => void): void {
     this.front.project = path && `${path}/`;
     this.front.title = title;
     this.edited = false;
     this.changed(song, fresh);
+    content?.();
   }
 }
 

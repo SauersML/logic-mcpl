@@ -10,12 +10,11 @@ import { readMidi } from '../midiread.js';
 import type { PatinaSong } from '../patina-folder.js';
 import { rubs, toldRubs } from '../rubs.js';
 import type { Tool } from '../server.js';
-import { Unsaved, closeSong, neverSaved, openFile, songIn, until } from '../songs.js';
+import { makeWay, openFile, openNow, until } from '../songs.js';
 import type { OurSongs, SongDisk } from '../songs.js';
 import type { TimeLine } from '../timeline.js';
 import { quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, Region, UiWire } from '../wires.js';
-import { notNow } from './add-track.js';
 import type { Saw } from './add-track.js';
 import { YourTurn, change, confirm, one, opened, reasonOf, said } from './bounce.js';
 
@@ -165,22 +164,13 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     const tempo = round(wanted[0]!.bpm);
 
     let seen = await ui.front().catch(untouched);
-    const why = notNow(seen);
-    if (why) throw new Error(`${why}. Nothing was done.`);
-    const old = songIn(seen);
-    if (old === undefined) throw new Error(`It can't be seen whether a song is open in Logic${seen.title ? `, because the window ${quoted(seen.title, 100)} is in front. The person can close that window` : ''}. Nothing was done.`);
+    const old = openNow(seen);
     /** What is different by now, whatever comes next. */
     let closed = '';
     if (old !== null) {
       const running = notAtRest(session().transport);
       if (running) throw new Error(`${running}. Nothing was done.`);
-      const before = seen;
-      seen = await closeSong(stage, seen, cancelled).catch((error: Error) => {
-        if (error instanceof Unsaved && !neverSaved(before)) {
-          if (ours.has(before)) throw new Error(`${quoted(old, 100)} has something unsaved, so it stays open. logic_save saves it, and then you can ask again. Nothing was done.`);
-          throw new Error(error.message.replace(/Nothing was done\.$/, `If they want it saved, logic_save does that with name: ${quoted(old, 100)}. Nothing was done.`));
-        }
-        throw new Error(`${error.message}${/Nothing was done\.$/.test(error.message) ? '' : ' No new song was made.'}`); });
+      seen = await makeWay(stage, seen, ours, cancelled, 'No new song was made.');
       closed = ` ${quoted(old, 100)} is closed. It had nothing unsaved.`;
     }
 

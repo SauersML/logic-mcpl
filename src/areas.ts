@@ -87,7 +87,7 @@ export const BESIDE: Record<string, string[]> = {
   'import and add files': ['logic_import_audio'],
   'bounce, export and share': ['logic_bounce', 'the song as MIDI'],
   'show, hide and open windows': ['logic_show'],
-  'save, projects and versions': ['logic_new_song', 'logic_save', 'logic_open_patina_song'],
+  'save, projects and versions': ['logic_new_song', 'logic_open_song', 'logic_save', 'logic_open_patina_song'],
   'split, join and trim': ['Stem Splitter'],
   'audio and MIDI devices, latency, stuck notes': ['logic_check'],
 };
