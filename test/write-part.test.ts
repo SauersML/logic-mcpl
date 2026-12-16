@@ -41,6 +41,11 @@ test('a pad swells, and afterwards its instrument is back at rest, outside the t
   assert.notDeepEqual(logic.tracks[1]!.controls.at(-1)!.bytes, [224, 0, 64]); // the last chord's tail isn't bent back
 });
 
+test('a vibrato is told as what it was written as', async () => {
+  const { write } = await setUp();
+  assert.match(String(await write('1 | D3 |\n1 vibrato | 0 ~ 30 _ |')), /^Played 1 note, D3, with vibrato, into bar/);
+});
+
 test('nothing is touched if another track would record too, or Logic isn\'t at rest', async () => {
   const cases: [RegExp, SimOptions, (logic: SimLogic) => void][] = [
     [/^Error: Armed: 2 "Vocals"\. The notes would be recorded there too; disarm first\. Nothing was done\./, {}, (logic) => logic.arm(logic.tracks[1]!, true)],
