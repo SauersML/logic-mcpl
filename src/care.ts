@@ -39,15 +39,6 @@ const NEVER: [RegExp, string][] = [
   [/^View > Hide Control Bar$/, 'we read there where the song is and whether it plays'],
 ];
 
-/**
- * In File and Logic Pro everything needs a yes but these. They only open a
- * window with settings, and change none.
- */
-export const HARMLESS = [
-  ...['General', 'Audio', 'Recording', 'Smart Tempo', 'MIDI', 'Score', 'Movie', 'Synchronization', 'Metronome', 'Tuning', 'Assets'].map((name) => `File > Project Settings > ${name}`),
-  ...['General', 'Audio', 'Recording', 'MIDI', 'Score', 'Movie', 'Automation', 'View'].map((name) => `Logic Pro > Settings > ${name}`),
-];
-
 /** These need a yes for a reason of their own. */
 const SPECIAL: [RegExp, string][] = [
   [/^File > Revert to\b/, 'everything since that saved version is gone for good, and no Undo brings it back'],
@@ -55,6 +46,9 @@ const SPECIAL: [RegExp, string][] = [
   [/^(?:View > (?:Enter|Exit) Full Screen|Window > (?:Full Screen Tile|Minimize)\b)/, "the song's window may be out of our sight afterwards"],
   [/^Mix > Move (?:Track )?Automation with Regions >/, 'it is a setting that stays, and it changes what later moves do'],
   [/^Record >/, 'it is a setting that stays, and it changes what later recordings do'],
+  [/^Mix > Autoselect\b/, 'it is a setting that stays'],
+  // They change nothing by themselves. But nobody has tried yet whether our tools take such a window for a question, and then refuse everything.
+  [/^(?:File > Project Settings|Logic Pro > Settings) > (?!Import)/, 'it opens a window with settings, and until that is closed again our tools may not work'],
 ];
 
 /** Elsewhere the wording decides. First what takes something away or writes over it, or writes a file. */
@@ -67,7 +61,7 @@ const TAKES: [RegExp, string][] = [
   [/\bclose\b|\bquit\b/i, 'it closes something'],
 ];
 /** Then what is easily taken back, or only changes what one sees. Only the command's own name counts, not the menu it is in. */
-const EASY = /^(?:show|hide|unhide|open|zoom|scroll|select|deselect|invert|toggle hide|go to|new|create|copy|duplicate|repeat|split|move|nudge|rotate|slip|transpose|paste|mute|unmute|solo|enable|disable|set|insert|add|assign|color|quantize|loop|snap|autoselect|configure|bring|cycle through)\b/i;
+const EASY = /^(?:show|hide|unhide|open|zoom|scroll|select|deselect|invert|toggle hide|go to|new|create|copy|duplicate|repeat|split|move|nudge|rotate|slip|transpose|paste|mute|unmute|solo|enable|disable|set|insert|add|assign|color|quantize|loop|snap|configure|bring|cycle through)\b/i;
 /** Names that say nothing without their menu [measured, or from Logic's own list of its commands]. */
 const KNOWN = [
   /^Edit > Select(?: Tracks)? > (?:all|muted|overlapped|same|same-colored|empty|smpte-locked|similar|equal|next|previous|highest|lowest|folder|midi|instrument|audio|aux|drummer|frozen|soloed|sub|summing)\b/i,
@@ -87,7 +81,6 @@ export function careFor(path: string[], title = ''): Care {
   if (ours) return { kind: 'ours', tool: ours[1] };
   const never = NEVER.find(([fits]) => fits.test(whole));
   if (never) return { kind: 'never', because: never[1] };
-  if (HARMLESS.includes(whole)) return { kind: 'free' };
   const special = SPECIAL.find(([fits]) => fits.test(whole));
   if (special) return { kind: 'yes', because: special[1] };
   if (names[0] === 'Window' && names[1]?.includes(' - ')) {

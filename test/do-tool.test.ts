@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { careFor, HARMLESS } from '../src/care.js';
+import { careFor } from '../src/care.js';
 import type { Command } from '../src/commands.js';
 import { SimLogic } from '../src/sim/logic.js';
 import type { SimOptions } from '../src/sim/logic.js';
@@ -191,11 +191,11 @@ test('how careful to be with a command', () => {
   for (const title of ['Night Bus.logicx - Tracks', '']) assert.equal(careFor(['Window', 'Lid Closed.logicx - Tracks'], title).kind, 'yes', 'perhaps another song');
   const free = ['Edit > Select > All Following of Same Track', 'Edit > Select > Muted Regions', 'Edit > Select > Deselect All', 'Edit > Move > To Playhead', 'Track > New Tracks…', 'Track > Other > New Track With Same Channel',
     'Track > Global Tracks > Show Tempo Track', 'Track > Create Track Stack…', 'Track > Hide Selected Track', 'Track > Sort Tracks by > Track Name', 'Track > Assign Track Color…', 
-    'Mix > Create Automation > Create 1 Automation Point at Region Borders', 'View > Show Inspector', 'Window > Open Event List', 'Window > Open Audio File Editor', 'Edit > Transpose > -12 Semitones', 'Navigate > Go To > Next Marker', 'Navigate > Set Locators by Selection and Enable Cycle', 'File > Project Settings > Metronome…'];
+    'Mix > Create Automation > Create 1 Automation Point at Region Borders', 'View > Show Inspector', 'Window > Open Event List', 'Window > Open Audio File Editor', 'Edit > Transpose > -12 Semitones', 'Navigate > Go To > Next Marker', 'Navigate > Set Locators by Selection and Enable Cycle'];
   const yes = ['Edit > Undo Move', 'Edit > Redo', 'Edit > Delete', 'Edit > Cut', 'Edit > Paste Replace', 'Edit > Join Regions/Notes', 'Edit > Delete Undo History', 'Track > Delete Unused Tracks', 'Track > Flatten Stack',
     'Track > Convert Folder Stack to Summing Stack', 'Track > Replace or Double Drum Track…', 'Mix > Delete Automation > Delete All Track Automation', 'Mix > Mastering Assistant…', 'Navigate > Delete Marker at Playhead Position',
     'File > Close Project', 'File > Save As…', 'File > Revert to > Saved\t\t12/15/26, 10:19:53 PM', 'File > Project Management > Clean Up…', 'File > Project Settings > Import Project Settings…', 'File > Import > MIDI File…',
-    'File > Export > Selection as MIDI File…', 'File > Bounce > Track in Place…', 'File > Movie > Remove Movie', 'File > Project Management > Rename…', 'File > Something New', 'Logic Pro > Sound Library > Download All Available Sounds', 'Jam > Summon the Horns',
+    'File > Export > Selection as MIDI File…', 'File > Bounce > Track in Place…', 'File > Movie > Remove Movie', 'File > Project Management > Rename…', 'File > Something New', 'Logic Pro > Sound Library > Download All Available Sounds', 'Jam > Summon the Horns', 'File > Project Settings > Metronome…', 'Mix > Autoselect Automation Parameter in Read Mode',
     'Window > Summon the Horns', 'Mix > Create Track Automation > Summon the Horns', 'Edit > Select > Summon the Horns', 'View > Enter Full Screen', 'Window > Minimize All', 'Window > Full Screen Tile > Left of Screen',
     'Mix > Move Track Automation with Regions > Always', 'Record > Overlapping Audio Recordings > Create Tracks', 'File > Open Recent > Night Bus.logicx', 'File > Export > Project as Final Cut Pro XML…'];
   const never = ['File > Share > AirDrop…', 'File > Share > Song to Music…', 'File > Share > Anything Else', 'Logic Pro > Quit Logic Pro', 'Logic Pro > Settings > My Info…', 'Logic Pro > Control Surfaces > Bypass All Control Surfaces',
@@ -204,7 +204,6 @@ test('how careful to be with a command', () => {
     'Logic Pro > Sound Library > Relocate Sound Library…', 'Logic Pro > Settings > Reset All Settings Except Key Commands…', 'Edit > AutoFill > Passwords…', 'Edit > Start Dictation…'];
   for (const [all, one] of [[free, 'free'], [yes, 'yes'], [never, 'never']] as const) for (const path of all) assert.equal(kind(path), one, path);
   for (const [path, tool] of [['Record > Record', 'logic_transport'], ['File > Bounce > Project or Section…', 'logic_bounce'], ['File > New', 'logic_new_song'], ['File > Import > Audio File…', 'logic_import_audio'], ['Mix > Show Automation', 'logic_show'], ['View > Hide Mixer', 'logic_show'], ['File > New from Template…', 'logic_new_song']] as const) assert.equal(kind(path), tool, path);
-  assert.ok(HARMLESS.every((path) => /^(?:File > Project Settings|Logic Pro > Settings) > [^>]+$/.test(path)), 'these only open a window with settings');
 });
 
 test('an agent has it, and the track list is no news afterwards', async () => {
