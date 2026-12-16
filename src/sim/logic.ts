@@ -555,6 +555,7 @@ export class SimLogic {
     const note = this.held.get(pitch);
     if (!note) return;
     this.held.delete(pitch);
+    if (note.onto.length) this.songs.edited = true;
     const length = Math.max(1, Math.round(this.position) - note.at);
     for (const track of note.onto) track.notes.push({ at: note.at, length, pitch, velocity: note.velocity });
   }
