@@ -1,8 +1,8 @@
 /**
  * Logic's two bounce windows. The first one is in the order and with the names
- * that we saw in Logic 13.0.1 [measured]. In the second, the three identifiers
+ * that we saw in Logic 13.0.1, and with what was on then [measured]. In the second, the three identifiers
  * were measured by MongLong0214/logic-pro-mcp in Logic 13.0, and the rest is a
- * [guess], as are the times and what is on at first.
+ * [guess], as are the times.
  */
 import type { Clock, Control, DialogUi } from '../wires.js';
 
@@ -30,8 +30,8 @@ export class SimBounce implements DialogUi {
   /** What the person last chose; Logic keeps it [guess]. A test may change it. */
   settings: Record<string, string | boolean> = {
     Uncompressed: true, MP3: false, M4A: false, 'Burn to CD / DVD': false,
-    'File Type:': 'AIFF', 'Bit Depth:': '24-bit', 'Sample Rate:': '44.1 kHz', 'Format:': 'Interleaved', 'Dithering:': 'None', 'Add to Project': true, 'Add to Apple Music Library': false,
-    'Start:': '1 1 1 1', 'End:': '35 1 1 1', 'Include Audio Tail': true, 'Normalize:': 'Overload Protection Only',
+    'File Type:': 'AIFF', 'Bit Depth:': '24-bit', 'Sample Rate:': '48 kHz', 'Format:': 'Interleaved', 'Dithering:': 'None', 'Add to Project': false, 'Add to Apple Music Library': false,
+    'Start:': '1 1 1 1', 'End:': '35 1 1 1', 'Include Audio Tail': false, 'Normalize:': 'On',
     'Mode:': 'Automatic', 'Surround Bounce': false, 'Bounce 2nd Cycle Pass': false, 'Include Tempo Information': true,
   };
   /** Where the second window stands. It may be another folder than last time [measured]. */
