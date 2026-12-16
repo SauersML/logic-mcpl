@@ -45,7 +45,7 @@ Shape the sound while it plays, with a line for each thing that moves. It stays 
 
   expression   loudness inside the part, 0 to 127: each bar above swells and fades
   bend         semitones, -2 to 2. It bends every note that sounds
-  vibrato      how far the pitch sways to each side, in cents: 30 is a singer's, 100 the most. It counts as bend, and both together can't go past 2 semitones. So for a D3 that is bent up to E3 and then sways, write the upper note: 9 | E3 _ _ _ |, 9 bend | -2 ~ 0 _ |, 9 vibrato | 0 _ ~ 30 |
+  vibrato      how far the pitch sways to each side, in cents: 30 is a singer's, 100 the most. It is for long notes: it runs on from note to note, so under quick ones write 0, or they start off pitch. It counts as bend, and both together can't go past 2 semitones. So for a D3 that is bent up to E3 and then sways, write the upper note: 9 | E3 _ _ _ |, 9 bend | -2 ~ 0 _ |, 9 vibrato | 0 _ ~ 30 |
   mod          the modulation wheel, 0 to 127: what it does is up to the sound
   pedal        down or up. A down while it is down already lifts it on the beat and presses it again just after: here, a new pedal in each bar
 A ~ at the end of a line glides to the number that the next bar's line begins with, or if none follows, back to its own line's first number: to end anywhere else, end on that number. Where its lines end, each goes back to rest: expression 127, bend, vibrato and mod 0, pedal up. Only at the end of the whole part that waits until the take is over, so that the last note can fade as it is.
@@ -116,7 +116,7 @@ function velocityOf(text: string | undefined, otherwise: number): number {
 }
 
 /** Ticks in a bar, and how many beats it has. */
-function meter(time: string): { beats: number; bar: number } {
+export function meter(time: string): { beats: number; bar: number } {
   const m = /^(\d{1,2})\/(1|2|4|8|16|32)$/.exec(time);
   if (!m || Number(m[1]) < 1) throw new Error(`"${time}" is not a time signature. Write it like 4/4 or 6/8`);
   return { beats: Number(m[1]), bar: Number(m[1]) * (QUARTER * 4 / Number(m[2])) };

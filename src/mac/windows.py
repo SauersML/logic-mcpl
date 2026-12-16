@@ -4,9 +4,10 @@ Looking can do harm: asked about its windows while a person renames a track, Log
 them, and once it crashed when it was asked while a window was opening. So the keyboard focus is read first, nothing
 more if someone is typing, and never while windows come and go. Nothing here runs on a timer.
 """
-import ctypes, re, struct, time
+import ctypes, re, struct, subprocess, time
 from contextlib import contextmanager
 from ctypes import POINTER, byref, c_bool, c_char_p, c_double, c_float, c_int32, c_long, c_uint32, c_uint64, c_void_p
+from os.path import exists
 from urllib.parse import unquote, urlparse
 
 TEXT_FIELDS = ("AXTextField", "AXTextArea", "AXComboBox")
@@ -16,6 +17,10 @@ DIALOGS = ("AXDialog", "AXSystemDialog")
 # we haven't yet. In other languages Logic uses other words, and then nothing is found.
 RAIL, HEADER = "Tracks header", re.compile(r"Track (\d+) “(.*)”", re.DOTALL)
 SWITCHES = {"Mute": "mute", "Solo": "solo", "Record Enable": "armed"}
+# The tracks area holds an AXLayoutArea for each track, called like its header, and one more. A region is an AXLayoutItem in
+# it. Only its help text says where it is: 'Region starts at 1 bar  and ends at 71 bars , Audio region. An editable ...'
+# [measured in 13.0.1, with audio regions].
+AREA, REGION = "Tracks contents", re.compile(r"Region starts at (.+?)\s+and ends at (.+?)\s*,[^,.]* region\.", re.DOTALL)
 # With these errors macOS never handed the press to Logic: a bad argument, Accessibility not allowed. No other error says
 # so for sure: a pop-up button answered -25205, "no such attribute", and opened [measured].
 NOT_PRESSED = (-25201, -25211)
@@ -41,6 +46,7 @@ class Mac:
             (cf, "CFStringGetCString", c_bool, c_void_p, c_void_p, c_long, c_uint32),
             (cf, "CFStringGetLength", c_long, c_void_p), (cf, "CFGetTypeID", c_long, c_void_p),
             (cf, "CFBooleanGetValue", c_bool, c_void_p), (cf, "CFArrayGetCount", c_long, c_void_p),
+            (cf, "CFArrayCreate", c_void_p, c_void_p, c_void_p, c_long, c_void_p),
             (cf, "CFArrayGetValueAtIndex", c_void_p, c_void_p, c_long),
             (cf, "CFNumberGetValue", c_bool, c_void_p, c_long, c_void_p),
             (cf, "CFDictionaryGetValue", c_void_p, c_void_p, c_void_p), (cf, "CFRelease", None, c_void_p),
@@ -48,6 +54,7 @@ class Mac:
             (ax, "AXIsProcessTrusted", c_bool), (ax, "AXUIElementCreateApplication", c_void_p, c_int32),
             (ax, "AXUIElementCopyAttributeValue", c_int32, c_void_p, c_void_p, POINTER(c_void_p)),
             (ax, "AXUIElementPerformAction", c_int32, c_void_p, c_void_p),
+            (ax, "AXUIElementSetAttributeValue", c_int32, c_void_p, c_void_p, c_void_p),
             (ax, "AXUIElementSetMessagingTimeout", c_int32, c_void_p, c_float),
             (ax, "CGSessionCopyCurrentDictionary", c_void_p),
             (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32),
@@ -114,7 +121,20 @@ class Mac:
 
     def press(self, element):
         """The error, 0 for none. Never call it twice for one wish."""
-        return self.ax.AXUIElementPerformAction(element, self.name("AXPress"))
+        return self.perform(element, "AXPress")
+
+    def perform(self, element, action):
+        return self.ax.AXUIElementPerformAction(element, self.name(action))
+
+    def put(self, element, attribute, text):
+        """Writes a text into an attribute, without the keyboard. The error, 0 for none."""
+        return self.ax.AXUIElementSetAttributeValue(element, self.name(attribute), self.own(self.cf.CFStringCreateWithCString(None, text.encode(), 0x08000100)))
+
+    def select(self, table, rows):
+        """Makes these the selected rows of a list. The error, 0 for none; whether it is so has to be read."""
+        keeping = ctypes.addressof(c_void_p.in_dll(self.cf, "kCFTypeArrayCallBacks"))
+        these = self.own(self.cf.CFArrayCreate(None, (c_void_p * len(rows))(*rows), len(rows), keeping))
+        return self.ax.AXUIElementSetAttributeValue(table, self.name("AXSelectedRows"), these)
 
     def allowed(self):
         """Whether the person allows Accessibility for the app that started us. This never makes macOS ask them."""
@@ -129,12 +149,21 @@ class Mac:
         """The process numbers of every running Logic Pro."""
         numbers = (c_int32 * 16384)()
         count = self.system.proc_listallpids(numbers, ctypes.sizeof(numbers))
-        found, path = [], ctypes.create_string_buffer(4096)
-        for pid in numbers[:max(count, 0)]:
-            length = self.system.proc_pidpath(pid, path, 4096)
-            if length > 0 and path.raw[:length].endswith((b"/Contents/MacOS/Logic Pro", b"/Contents/MacOS/Logic Pro X")):
-                found.append(pid)
-        return found
+        return [pid for pid in numbers[:max(count, 0)] if self.program(pid).endswith(("/Contents/MacOS/Logic Pro", "/Contents/MacOS/Logic Pro X"))]
+
+    def program(self, pid):
+        path = ctypes.create_string_buffer(4096)
+        length = self.system.proc_pidpath(pid, path, 4096)
+        return path.raw[:max(length, 0)].decode(errors="replace")
+
+    def hand_over(self, pid, path):
+        """Has macOS open a file with this very Logic, as a double click in Finder would. -g leaves whatever is in front there:
+        somebody who types elsewhere would else type key commands into Logic. Whether macOS said yes; a no proves nothing."""
+        app = self.program(pid).split("/Contents/MacOS/")[0]
+        try:
+            return subprocess.run(["/usr/bin/open", "-g", "-a", app, path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=20).returncode == 0
+        except subprocess.TimeoutExpired:
+            return False
 
     def lowered(self, pid):
         """Whether this program stands behind all others: its task has priority 4, where others have 16 even when idle
@@ -160,7 +189,7 @@ class Mac:
 
 
 class Windows:
-    """front(), menu() and tracks() of src/wires.ts. `leaving` tells whether the client is gone: then nothing is pressed any more."""
+    """front(), menu(), tracks(), tempo() and regions() of src/wires.ts. `leaving` tells whether the client is gone: then nothing is pressed any more."""
     def __init__(self, mac, leaving=lambda: False, sleep=time.sleep, now=time.monotonic):
         self.mac, self.leaving, self.sleep, self.now = mac, leaving, sleep, now
         self.steady = None  # the windows that were there when none came or went
@@ -185,6 +214,17 @@ class Windows:
                 raise Refused(f"macOS would not press the menu item {name} (error {error})")
             return "unknown" if error else "pressed"
 
+    def open(self, path, seen):
+        """Hands Logic a song or a MIDI file. The same answers as menu(), on the same terms."""
+        with self.mac.asking():
+            pid = self.logic()
+            if not path.startswith("/") or not path.endswith((".logicx", ".mid")) or not exists(path):
+                raise Refused("That is not the whole path of a song or of a MIDI file")
+            self.must_be_in_front(pid, seen)
+            if self.leaving():
+                raise Refused("The client has left")
+            return "pressed" if self.mac.hand_over(pid, path) else "unknown"
+
     def tracks(self, seen):
         """The headers from the top, as far as nobody types and no window comes or goes."""
         get = self.mac.get
@@ -192,7 +232,7 @@ class Windows:
             pid = self.logic()
             self.must_be_in_front(pid, seen)
             app = self.mac.app(pid)
-            rail = self.rail(app)
+            rail = self.group(app, RAIL, "no track headers")
             inside = get(rail, "AXChildren")
             if inside is None:
                 raise Unread("Logic didn't say which tracks there are")
@@ -225,13 +265,76 @@ class Windows:
                     raise Unread("the tracks changed while they were read")
             return {"tracks": found, "all": len(found) == len(headers), "shut": shut}
 
-    def rail(self, app):
-        """Where the headers are: in the front window, level by level, and never inside regions, strips or long lists."""
+    def tempo(self, seen):
+        """What the control bar shows. Not every display mode shows it."""
         get = self.mac.get
-        level = [window for window in get(app, "AXWindows") or [] if get(window, "AXMain")]
-        if not level:
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            # There is a second control bar without any height, an AXGroup. This is the one that people see [measured].
+            waiting = [bar for bar in get(self.main(self.mac.app(pid)), "AXChildren") or [] if get(bar, "AXRole") == "AXToolbar"]
+            mode, left = None, 1000
+            while waiting and left:
+                element, left = waiting.pop(0), left - 1
+                role = get(element, "AXRole")
+                if role == "AXSlider" and "Tempo" in (get(element, "AXDescription"), get(element, "AXTitle")):
+                    tempo = get(element, "AXValue")
+                    if type(tempo) not in (int, float) or not 0 < tempo < 10000:
+                        raise Unread("Logic's control bar shows a tempo that can't be read")
+                    return tempo
+                if role == "AXPopUpButton" and get(element, "AXDescription") == "Display Mode":
+                    mode = get(element, "AXValue")
+                waiting += get(element, "AXChildren") or []
+            raise Unread(f"Logic's control bar shows no tempo in the display mode “{mode}”; “Beats & Project” shows it" if mode
+                         else "Logic's control bar shows no tempo")
+
+    def regions(self, seen, number=None):
+        """All of them, from the top track down, or only those of one track. Or Unread: one that is left out would look as
+        if it weren't there, and a track without a row as if it were empty."""
+        get = self.mac.get
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            app = self.mac.app(pid)
+            lanes = get(self.group(app, AREA, "no tracks area"), "AXChildren")
+            if lanes is None:
+                raise Unread("Logic didn't say what is in the tracks area")
+            if number is not None:
+                rows = [HEADER.fullmatch(get(lane, "AXDescription") or "") for lane in lanes]
+                lanes = [lane for lane, row in zip(lanes, rows) if row and int(row[1]) == number]
+                if not lanes:
+                    raise Unread(f"the tracks area shows no row for track {number}")
+
+            def outline():
+                return [(get(lane, "AXDescription"), len(get(lane, "AXChildren") or [])) for lane in lanes]
+
+            before, found, read = outline(), [], 0
+            for lane, (title, _) in zip(lanes, before):
+                track = HEADER.fullmatch(title or "")
+                for item in get(lane, "AXChildren") or []:
+                    if read % 10 == 0 and (self.keyboard(app).get("typing") is not False or self.mac.window_numbers(pid) != self.steady or self.leaving()):
+                        raise Unread("someone began to type, or a window came or went, while the regions were read")
+                    read += 1
+                    if get(item, "AXRole") != "AXLayoutItem":
+                        continue
+                    name, place = get(item, "AXDescription"), REGION.match(get(item, "AXHelp") or "")
+                    if name is None or not place:
+                        raise Unread("a region doesn't say its name and place as expected")
+                    found.append({"name": name, "start": place[1], "end": place[2], **({"track": int(track[1])} if track else {})})
+            if before != outline():
+                raise Unread("the regions changed while they were read")
+            return found
+
+    def main(self, app):
+        """The window in front."""
+        found = next((window for window in self.mac.get(app, "AXWindows") or [] if self.mac.get(window, "AXMain")), None)
+        if found is None:
             raise Unread("no song is in front")
-        left = 3000
+        return found
+
+    def group(self, app, name, missing):
+        """The part of the front window that is called this: level by level, and never inside regions, strips or long lists."""
+        get, level, left = self.mac.get, [self.main(app)], 3000
         while level:
             below = []
             for element in level:
@@ -239,12 +342,12 @@ class Windows:
                 if left < 0:
                     break
                 role = get(element, "AXRole")
-                if role == "AXGroup" and (get(element, "AXDescription") or "").strip() == RAIL:
+                if role == "AXGroup" and (get(element, "AXDescription") or "").strip() == name:
                     return element
                 if role not in ("AXLayoutItem", "AXTable", "AXOutline", "AXBrowser"):
                     below += get(element, "AXChildren") or []
             level = below
-        raise Unread("the front window shows no track headers, or Logic isn't in English")
+        raise Unread(f"the front window shows {missing}, or Logic isn't in English")
 
     def switches(self, header, track):
         """Adds what the header's switches say. Returns whether it is a closed stack: its tracks have no headers."""
@@ -338,6 +441,8 @@ class Windows:
 
     def dialogs_in(self, window):
         get = self.mac.get
+        if get(window, "AXRole") == "AXHelpTag":  # the mouse rests on something; it doesn't say whether it is modal [measured]
+            return
         modal = get(window, "AXModal")
         if modal or get(window, "AXSubrole") in DIALOGS:
             yield window

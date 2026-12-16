@@ -4,6 +4,7 @@
  * and picks the right name once it sees them all. So these are for reading,
  * and each command stands on every shelf where somebody might look for it.
  */
+import { ON_A_SOUND } from './commands.js';
 import type { Command } from './commands.js';
 
 /** Windows with a shelf of their own. What is only in there would bury the rest. */
@@ -29,29 +30,29 @@ const TOPICS: [area: string, about: RegExp][] = [
   ['click and metronome', /\b(?:metronome|click|count-in)\b/i],
   ['tempo', /\b(?:tempo|bpm|beat map|varispeed|beats?\b.*(?:detect|analy))/i],
   ['key, time signature and chords', /\b(?:signatures?|chords?|scale|key signature)\b/i],
-  ['markers and arrangement', /\b(?:markers?|arrangement)\b/i],
+  ['markers and arrangement', /\b(?:markers?|arrangement|section)\b/i],
   ['insert or cut time and sections', /\b(?:section|silence|time between|cut\/insert|insert time|snip|splice)\b/i],
   ['make, copy and delete tracks', /\btracks?\b.*\b(?:new|create|duplicate|delete)|\b(?:new|create|duplicate|delete)\b.*\btracks?\b/i],
   ['track headers: name, color, icon, order, hide, lock', /\btracks?\b.*\b(?:names?|colou?rs?|icons?|height|numbers?|lock|protect|on|controls)\b|\b(?:rename|colou?rs?|icons?|unhide|hidden|sort|header|hide\b.*\btracks?)\b/i],
   ['stacks, folders and groups', /\b(?:stacks?|folders?|groups?|vca)\b/i],
   ['select', /select/i],
   ['copy, paste, delete and undo', /\b(?:copy|paste|cut|delete|undo|redo|duplicate|repeat)\b/i],
-  ['split, join and trim', /\b(?:split|join|trim|divide|glue|crop|separate|demix)/i],
+  ['split, join and trim', /\b(?:split|join|trim|divide|glue|crop|separate|demix|remove silence)/i],
   ['move and nudge', /\b(?:move|nudge|shuffle|swap|pickup)/i],
-  ['length, stretch, loop and reverse', /\b(?:length|stretch|loop|reverse|repeat|alias|legato|double|half)/i],
+  ['length, stretch, loop and reverse', /\b(?:length|stretch|loop|reverse|repeat|alias|note end|remove overlaps|double|half)/i],
   ['fades', /\b(?:fades?|crossfades?)\b/i],
   ['timing: quantize, groove, Flex Time', /\b(?:quantiz|dequantiz|groove|flex|transient|humaniz|swing|timing|smart tempo)/i],
-  ['regions: convert, parameters, drum replacement', /\bconvert|region\w* .*parameters|to new (?:audio files|regions)|pattern region|drum replac|anchor|downbeat/i],
+  ['regions: convert, parameters, drum replacement', /\bconvert|region\w* .*parameters|to new (?:audio files|regions)|pattern region|drum replac|anchor|downbeat|from flex pitch data/i],
   ['pitch and transpose', /\b(?:pitch|transpos|semitone|octave|tuning|tune)/i],
   ['notes, velocity and articulation', /\b(?:notes?|velocity|legato|transform|sustain|pedal|articulation|finger|midi (?:draw|channel|events?)|overlap\w*)\b/i],
   ['volume, pan, mute and solo', /\b(?:volume|gain|pan|mute|solo|level|normalize|loudness|unity)/i],
   ['automation', /\bautomation|\b(?:touch|latch|trim)\b.*mode|region data/i],
-  ['plug-ins, effects and channel strips', /\b(?:plug-?ins?|inserts?|effects?|eq|audio fx|channel strips?|bypass|smart controls?|mastering)\b/i],
+  ['plug-ins, effects and channel strips', /\b(?:plug-?ins?|insert slots?|effects?|eq|audio fx|channel strips?|bypass|smart controls?|mastering)\b/i],
   ['sends, buses and outputs', /\b(?:sends?|bus|buses|aux|outputs?|inputs?|routing|i\/o)\b/i],
   ['freeze and bounce in place', /\b(?:freeze|in place)/i],
   ['bounce, export and share', /\b(?:bounce|export|share|burn)/i],
   ['import and add files', /\b(?:import|add|open)\b.*\b(?:file|audio|midi|data|loop)|\bimport/i],
-  ['save, projects and versions', /\b(?:save|project|alternatives?|template|backup|revert|consolidate|clean up)\b/i],
+  ['save, projects and versions', /\b(?:save|project|alternatives?|template|backup|revert|consolidate|clean up|note pad)\b|^new…/i],
   ['Drummer and Session Players', /\b(?:drummer|session player|bass player|keyboard player|session|follow (?:global|region))/i],
   ['Library, loops and browsers', /\b(?:library|browsers?|loop browser|apple loops|patch(?:es)?|sound library|instrument)\b/i],
   ['show, hide and open windows', /\b(?:show|hide|open|close|window|screensets?|full screen|float|toggle (?:editor|fader|inspector|mixer|view|collapse)|inspector|toolbar|control bar|list editors|assistant|global tracks|view mode)|^mixer$/i],
@@ -82,6 +83,9 @@ export const BESIDE: Record<string, string[]> = {
   'sends, buses and outputs': ['a send'],
   'Library, loops and browsers': ['a sound'],
   'copy, paste, delete and undo': ['undo'],
+  'bounce, export and share': ['logic_bounce', 'the song as MIDI'],
+  'save, projects and versions': ['logic_new_song'],
+  'split, join and trim': ['Stem Splitter'],
   'audio and MIDI devices, latency, stuck notes': ['logic_check'],
 };
 
@@ -91,6 +95,7 @@ export const AREAS = [...TOPICS.map(([area]) => area), ...WINDOWS.map(([area]) =
 /** The areas a command belongs to: always one at least. */
 export function areasOf({ name, keys, menus }: Command): string[] {
   const places = [...keys, ...menus];
+  if (places.every((one) => one === ON_A_SOUND)) return ['Library, loops and browsers', .../\btrack\b/i.test(name) ? ['make, copy and delete tracks'] : []];
   const own = WINDOWS.filter(([, place]) => places.every((one) => place.test(one))).map(([area]) => area);
   if (own.length) return own;
   const named = WINDOWS.filter(([, window]) => window.test(name)).map(([area]) => area); // "Open Score Editor" is about both

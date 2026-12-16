@@ -72,6 +72,22 @@ export function numbersOf(strips: SeenStrip[], tracks: Track[], whole: boolean):
   return certain.map((number, i) => (i !== litStrip && OUTPUT.test(strips[i]!.label.trim()) ? undefined : number));
 }
 
+/**
+ * The one strip that could be this track and no other in the list, or -1. This is no proof: a track that the list doesn't
+ * have can look the same. So it is only for what does no harm and can be checked afterwards.
+ */
+export function likelyStrip(strips: SeenStrip[], tracks: Track[], number: number): number {
+  const found = strips.flatMap((strip, i) => {
+    const could = tracks.filter((track) => couldBe(strip, track));
+    // "Bass" could be short for "Brass". But if there is a track "Bass", that's the one to try.
+    const called = could.some((track) => isCalled(strip.label, track)) ? could.filter((track) => track.name === undefined || isCalled(strip.label, track)) : could;
+    return called.length === 1 && called[0]!.number === number ? [i] : [];
+  });
+  return found.length === 1 ? found[0]! : -1;
+}
+
+const isCalled = (label: string, { name }: Track) => name?.trim().toLowerCase() === label.trim().toLowerCase();
+
 function findPins(strips: SeenStrip[], tracks: Track[], whole: boolean): Pin[] {
   // Nothing comes before track 1. If the desk stands at another bank, the count disagrees.
   const pins: Pin[] = [{ strip: -1, number: 0 }];

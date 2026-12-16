@@ -80,7 +80,7 @@ test('when the helper dies, everybody hears why, and sending says it too', async
   await wires.close();
 });
 
-test('front, menu and tracks go through, and a refusal says that nothing was pressed', async () => {
+test('front, menu, tracks, tempo and regions go through, and a refusal says that nothing was pressed', async () => {
   const wires = await cardboard();
   const front = await wires.ui!.front();
   assert.deepEqual(front, { typing: false, project: null, title: 'Untitled - Tracks', dialog: null });
@@ -89,6 +89,11 @@ test('front, menu and tracks go through, and a refusal says that nothing was pre
   assert.deepEqual(await wires.ui!.tracks(front), { all: true, shut: [], tracks: [
     { number: 1, name: 'Drums', selected: true, armed: false, ...off }, { number: 2, name: 'Bass', selected: false, armed: true, ...off },
   ] });
+  assert.equal(await wires.ui!.tempo!(front), 140);
+  assert.deepEqual(await wires.ui!.regions!(front), [{ name: '1 Drums', start: '1 bar', end: '71 bars', track: 1 }]);
+  assert.deepEqual(await wires.ui!.regions!(front, 2), []);
+  await assert.rejects(wires.ui!.regions!(front, 3), /no row for track 3$/);
+  await assert.rejects(wires.ui!.regions!({ ...front, project: '/Mine.logicx/' }), /not what was seen before \(project\)$/);
   await assert.rejects(wires.ui!.tracks({ ...front, title: 'Mine - Tracks' }), /not what was seen before \(title\)$/);
   assert.deepEqual(await wires.ui!.more!.menus(front), { all: true, empty: [], items: [
     { path: ['File', 'New'], on: true }, { path: ['File', 'Save'], on: false }, { path: ['File', 'Hang'], on: true },

@@ -47,6 +47,7 @@ test('the program offers every tool, and logic_check asks this Mac', async (t) =
   for (const name of [
     'logic_add_track',
     'logic_check',
+    'logic_find',
     'logic_listen',
     'logic_session',
     'logic_set_track',

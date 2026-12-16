@@ -72,7 +72,7 @@ export const PHRASES: [said: string, ...right: string[]][] = [
   ['undo last edit', 'undo'],
   ['oops go back', 'undo'],
   ['bounce each track to its own wav', 'All Tracks as Audio Files…', 'Export All Tracks as Audio Files…'],
-  ['save it so I can send it to someone', 'Bounce Project or Section…', 'Project or Section…'],
+  ['save it so I can send it to someone', 'logic_bounce', 'Bounce Project or Section…', 'Project or Section…'],
   ['cut out the bad bit in the middle', 'Delete Section Between Locators (Selection)', 'Delete Section Between Locators (Global)', 'Cut Section Between Locators (Selection)', 'Cut Section Between Locators (Global)', 'Split Regions/Events at Locators or Marquee Selection', 'Split Regions at Locators'],
   ['make it loud like on spotify', 'Mastering Assistant…'],
   ['change the piano to an organ', 'a sound'],

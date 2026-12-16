@@ -28,6 +28,12 @@ export interface Tool {
   effect: 'reads' | 'edits';
   /** For a tool that edits: the calls that are fine during a take all the same, such as "stop". They never wait. */
   duringTake?(args: any): boolean;
+  /**
+   * For an edit that makes sense with no song open, too. Logic's surface is
+   * dark then, so it can't say that no take is running, and every other edit
+   * is refused. This one has to find that out itself, before anything else.
+   */
+  checksItself?: true;
   /** For an edit that takes minutes: what to tell edits that arrive meanwhile ("Logic is bouncing"), instead of making them wait. */
   busy?: string;
   /** A JSON Schema for each argument. Any other argument is refused. */
@@ -66,7 +72,8 @@ export class Server {
 
   constructor(private readonly about: {
     version: string;
-    instructions?: string;
+    /** What an agent reads first. It is told which tools are offered. */
+    instructions?(has: (tool: string) => boolean): string;
     /**
      * Asked as each edit starts: why nothing may be edited now ("A take is
      * running"). Not knowing whether Logic records is a reason too.
@@ -191,7 +198,7 @@ export class Server {
       protocolVersion: '2024-11-05',
       capabilities: { tools: {}, ...(mcpl && { experimental: { mcpl } }) },
       serverInfo: { name: 'logic-mcpl', version: this.about.version },
-      ...(this.about.instructions && { instructions: this.about.instructions }),
+      ...(this.about.instructions && { instructions: this.about.instructions((tool) => this.has(tool)) }),
     };
   }
 
@@ -253,7 +260,7 @@ export class Server {
       refuseIf(this.busy);
       this.busy = tool.busy;
       done = edits.then(() => {
-        refuseIf(cancelled.aborted ? 'Cancelled' : conn?.isClosed ? 'The client hung up' : this.about.whyNoEdits());
+        refuseIf(cancelled.aborted ? 'Cancelled' : conn?.isClosed ? 'The client hung up' : tool.checksItself ? undefined : this.about.whyNoEdits());
         return run();
       }).finally(() => { if (tool.busy) this.busy = undefined; });
     }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Track } from '../src/logic.js';
 import { squeeze } from '../src/sim/squeeze.js';
-import { fits, numbersOf, type SeenStrip } from '../src/strips.js';
+import { fits, likelyStrip, numbersOf, type SeenStrip } from '../src/strips.js';
 
 const DC = 'Deluxe Classic';
 const listOf = (names: string[], selected = -1): Track[] => names.map((name, i) => ({ number: i + 1, name, selected: i === selected }));
@@ -148,6 +148,24 @@ test('a track that the window does not show takes nothing with it but its neighb
   assert.deepEqual(numbersOf(stripsOf(song), list, true), [_, _, _, _, _, _, 7, 8]);
   const gone = song.filter((name) => name !== 'Violin' && name !== 'Cello');
   assert.deepEqual(numbersOf(stripsOf(gone), list, true), [_, _, _, _, 7, _]);
+});
+
+test('a strip is worth a try only if its letters fit this track alone, and no other strip has them', () => {
+  const song = ['Kick', DC, 'Bass', DC, 'Master Keys'];
+  const strips: SeenStrip[] = [...stripsOf(song, 0), { label: 'Master', selected: false }];
+  const list = listOf([...song, 'Flute'], 0);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map((number) => likelyStrip(strips, list, number)), [0, -1, 2, -1, 4, -1]);
+  assert.equal(likelyStrip([...strips, { label: 'Bass', selected: false }], list, 3), -1);
+  assert.equal(likelyStrip(stripsOf(song, 2), list, 3), -1, 'this one is selected, and track 3 is not');
+});
+
+test('"Bass" could be short for "Brass", and is tried for the track "Bass" all the same', () => {
+  const song = ['Claps and dust', 'Bass', 'Brass', 'Lead', 'Lead, second voice', 'Pad'];
+  const list = listOf(song, 3);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map((number) => likelyStrip(stripsOf(song, 3), list, number)), [0, 1, 2, 3, 4, 5]);
+  const unread = list.map((track) => (track.number === 3 ? { number: 3, selected: false } : track));
+  assert.equal(likelyStrip(stripsOf(song, 3), unread, 2), -1, 'the track without a name could be called that too');
+  assert.equal(likelyStrip(stripsOf([...song, 'Bass'], 3), listOf([...song, 'Bass'], 3), 2), -1, 'twins');
 });
 
 test('ten thousand songs: a strip is never given the number of another track', () => {

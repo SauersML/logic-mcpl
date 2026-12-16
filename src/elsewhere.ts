@@ -28,7 +28,7 @@ export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
   {
     name: 'a sound',
     also: wishes('sound, instrument, preset, patch, piano, organ, pad, strings, bass sound, synth, drum kit', 'choose', 'change'),
-    help: `Not a command: to see which sounds there are, ask again with among: "sounds". One is given to the selected track in the Library, which the View menu opens. ${BY_HAND}`,
+    help: `Not a command: to see which sounds there are, ask again with among: "sounds". Logic gives one to the selected track in its Browser, which the Library button in the control bar opens: right-click on the sound, then Replace Patch. ${BY_HAND}`,
   },
   {
     name: 'a send',
@@ -44,10 +44,28 @@ export const elsewhere = (has: (tool: string) => boolean): Elsewhere[] => [
   },
   {
     name: 'undo',
-    also: ['undo last step', 'undo last edit', 'take back last thing', 'go back', 'step back'],
-    help: "In Logic's Edit menu. It takes back the last step, whoever made it, so it may be the person's. No tool here does it: "
-      + 'set back what you changed, or ask the person.',
+    also: ['undo last step', 'undo last edit', 'take back last thing', 'go back', 'step back', 'undo history', 'undo one old step', 'undo older step', 'undo earlier step', 'undo single step'],
+    help: "In Logic's Edit menu. Undo takes back the last step, whoever made it, so it may be the person's. Undo History… shows all steps: a click goes back to one, "
+      + "and by Apple's older manuals a Command-click takes back only that one and keeps what came after it. No tool here does either: set back what you changed, or ask the person.",
   },
+  {
+    name: 'the song as MIDI',
+    also: wishes('song as midi, song as midi file, midi of song', 'export', 'save'),
+    help: `File > Export > All MIDI Tracks as MIDI File… writes the selected tracks to one file. A bounce is audio and has no notes in it. ${BY_HAND}`,
+  },
+  {
+    name: 'Stem Splitter',
+    also: [...['separate', 'remove', 'isolate', 'extract'].flatMap((verb) => ['vocals', 'voice from song', 'singer from song', 'drums from song'].map((what) => `${verb} ${what}`)), 'acapella', 'karaoke', 'karaoke version', 'unmix song'],
+    help: 'It takes one recording apart into vocals, drums, bass, guitar, piano and the rest. For the usual ones there are key commands, such as '
+      + `"Stem Splitter Preset 3 (Vocals + Instrumental)". The first time, Logic needs the internet for it. ${BY_HAND}`,
+  },
+];
+
+/** Where Logic's own files explain nothing, and the name alone leaves people guessing. */
+export const NOTES: [names: RegExp, note: string][] = [
+  [/ \(Global\)$/, 'For everything, selected or not. The one with (Selection) in its name takes only what is selected.'],
+  [/ \(Selection\)$/, 'Only for what is selected. The one with (Global) in its name takes everything.'],
+  [/^(?:Adapt Project Tempo to Region Tempo|Apply Region Tempo to Project Tempo…?)$/, "The project's tempo follows the selected region, not the other way round."],
 ];
 
 /** Words for our own tools. Only those that this server really has are found. */
@@ -59,4 +77,6 @@ export const TOOLS: Record<string, string[]> = {
   logic_add_track: ['make drums', 'add instrument track', 'new software instrument track', 'add track'],
   logic_write_part: ['write notes', 'write part', 'write melody', 'write chords', 'add chords', 'bass line', 'drum beat', 'midi notes'],
   logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'pan left', 'pan right', 'more to left', 'more to right', 'mute track', 'solo track', 'fader'],
+  logic_new_song: ['new song', 'make song', 'make new song', 'start new song', 'new project', 'make new project', 'empty song', 'empty project', 'new song at another tempo'],
+  logic_bounce: ['bounce', 'bounce song', 'bounce project', 'export song', 'mix down', 'mixdown', 'song as wav', 'song as audio file', 'loudness', 'how loud is song', 'how loud is mix', 'measure mix', 'peak of mix', 'listen to mix'],
 };
