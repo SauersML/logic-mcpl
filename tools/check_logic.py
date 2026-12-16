@@ -520,6 +520,7 @@ class Trial:
         if set(self.changed) - {PAN}:  # a pan one click off makes nothing loud
             self.stop("nothing will be played while something is not back as it was")
         self.transport()
+        self.wheel()
 
     def switch(self, name, number):
         """Press twice: it must end as it began."""
@@ -659,6 +660,20 @@ class Trial:
         self.button(0x5D)
         time.sleep(0.5)
         say("SEEN", "a second STOP leaves the time display at", repr(clock()))
+
+
+    def wheel(self):
+        """One click of the jog wheel forward and one back, standing still: how far does each move the playhead?"""
+        for name, number in (("PLAY", 0x5E), ("SCRUB", 0x65)):
+            if self.light(number) != 0:
+                return say("?", f"the jog wheel: not turned, because {name} is on or unknown")
+        for way, turn in (("forward", b"\xb0\x3c\x01"), ("back", b"\xb0\x3c\x41")):
+            before = self.digits(0, 10)
+            self.send(turn)
+            self.expect(f"one wheel click {way} moves the time display", lambda: self.digits(0, 10) != before)
+            time.sleep(1)
+            say("SEEN", f"time display before and after one wheel click {way}", f"{before!r}, {self.digits(0, 10)!r}")
+        say("YES" if not self.light(0x5E) else "NO", "the wheel leaves Logic standing still")
 
 
 def reconnect(line):
