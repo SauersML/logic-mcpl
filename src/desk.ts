@@ -16,6 +16,10 @@ const LASTS_MS = 150;
 /** Guess. Logic can send the clock digit by digit; after this long without one, the place is whole. */
 const DIGITS_MS = 5;
 
+/** Guess. How long we wait for something that may clear up by itself, and how often we look. */
+const PATIENCE_MS = 3000;
+const LOOK_AGAIN_MS = 100;
+
 /** Guess. A fader that moved this recently may still be in somebody's hand. */
 const RESTING_MS = 500;
 /** Guess. After this long, what we pressed for may as well be somebody else's doing. */
@@ -49,6 +53,8 @@ export class Desk {
   private readonly listeners: ((seen: Partial<Transport>, ours: boolean) => void)[] = [];
   private readonly timers = new Set<(shown: Time, at: number) => void>();
   private lastTime?: string;
+  /** Logic has shown nothing but the take that `record` began, or a dialog over it. */
+  private ourTake = false;
   /** Stops the timer that waits for the clock's last digit. */
   private whole = () => {};
   private seen: Transport = {};
@@ -62,6 +68,7 @@ export class Desk {
     surface.onHeard((heard, ours) => {
       if (heard.kind === 'fader' && !ours) this.moved.set(heard.strip, clock.now());
       if (heard.kind === 'digits') this.tellTime();
+      if (this.state === 'stopped') this.ourTake = false;
       for (const look of [...this.waiting]) look();
       this.follow();
     });
@@ -114,29 +121,44 @@ export class Desk {
   }
 
   /**
-   * From stopped into a take, onto the selected track. Refuses if another strip
-   * is armed or may be, but the desk shows only eight: whoever calls this must
-   * know that no other track is armed.
+   * Ends the take that `record` began, and no other: not one that somebody
+   * started after stopping ours. A dialog in between doesn't make it theirs.
    */
-  record(): Promise<Change<Transport['state']>> {
-    return this.change('record', () => this.state, 'recording', () => {
-      this.ready();
-      if (this.state !== 'stopped') throw refused('A take starts only from stopped, and Logic is playing');
-      if (this.surface.isLit('replace') !== false) throw refused('REPLACE may be on: then a take wipes what was there');
-      const strips = Array.from({ length: STRIPS }, (_, strip) => this.surface.strip(strip));
-      if (strips.filter((strip) => strip.selected).length !== 1) throw refused("The desk doesn't show the selected track");
-      const others = strips.filter((strip) => !strip.selected).map((strip) => strip.armed);
-      if (others.includes(true)) throw refused('Another track is armed');
-      if (others.includes(undefined)) throw refused("The desk can't tell yet whether another track is armed. Ask again in a few seconds");
+  endOurTake(): Promise<Change<Transport['state']>> {
+    return this.change('stop', () => this.state, 'stopped', () => {
+      this.ready(true);
+      if (!this.ourTake) throw refused('No take of ours is running');
     });
   }
 
   /**
-   * To bar 1, if stopped. A press of stop does that; with cycle on it goes to
-   * and fro between bar 1 and the cycle (manual, "Stop"), hence at most two.
+   * From stopped into a take, onto the selected track. Refuses if another strip
+   * is armed, and waits a little while it can't tell. But the desk shows only
+   * eight: whoever calls this must know that no other track is armed.
    */
+  async record(): Promise<Change<Transport['state']>> {
+    let picked: string | undefined;
+    const change = await this.change('record', () => this.state, 'recording', () => {
+      this.ready();
+      if (this.state !== 'stopped') throw refused('A take starts only from stopped, and Logic is playing');
+      if (this.surface.isLit('replace') !== false) throw refused('REPLACE may be on: then a take wipes what was there');
+      const strips = Array.from({ length: STRIPS }, (_, strip) => this.surface.strip(strip));
+      const at = strips.findIndex((strip) => strip.selected);
+      if (strips.filter((strip) => strip.selected).length !== 1) throw refused("The desk doesn't show the selected track");
+      const now = `${at} ${strips[at]?.label}`;
+      picked ??= now;
+      if (now !== picked) throw refused('Another track was selected while we waited');
+      const others = strips.filter((_, strip) => strip !== at).map((strip) => strip.armed);
+      if (others.includes(true)) throw refused('Another track is armed');
+      return others.includes(undefined) ? "The desk can't tell whether another track is armed" : undefined;
+    });
+    this.ourTake = change.confirmed;
+    return change;
+  }
+
+  /** To bar 1, if stopped: a press of stop does that. With cycle on it could lead to the cycle instead (manual, "Stop"). */
   toStart(): Promise<Change<Transport['position']>> {
-    return this.travel(START, () => this.rewind());
+    return this.travel(() => this.rewind());
   }
 
   /**
@@ -144,23 +166,22 @@ export class Desk {
    * (reported for older versions). Settings in Logic can make it less than that,
    * or a jump to the end of the song. So we turn a little, look, and leave the
    * wheel alone as soon as the clock isn't where the clicks should have brought
-   * it. Then somebody else may be moving the playhead, too.
+   * it. Then somebody else may be moving the playhead, too. From the middle of a
+   * bar it goes to bar 1 first.
    */
   toBar(bar: number): Promise<Change<Transport['position']>> {
-    return this.travel(barLine(bar), async () => {
+    return this.travel(async () => {
       if (!Number.isInteger(bar) || bar < 1 || bar > LAST_BAR) throw new RangeError(`bar must be a whole number from 1 to ${LAST_BAR}, not ${bar}`);
       if (this.surface.isLit('scrub') !== false) throw refused('SCRUB may be on: then the wheel plays the sound under the playhead');
       const onBarLine = () => /^(\d+) 1 1 1$/.exec(this.surface.position ?? '')?.[1];
-      if (onBarLine() === undefined && !(await this.rewind())) return;
+      if (onBarLine() === undefined && !(await this.rewind())) return false;
       let here = Number(onBarLine());
       for (let most = 1; here !== bar; most = CLICKS) {
         const clicks = Math.max(-most, Math.min(most, bar - here));
         here += clicks;
-        const there = barLine(here);
-        this.asked.set('position', { value: there, until: this.clock.now() + OURS_MS });
-        this.surface.wheel(clicks);
-        if (!(await this.shown(() => this.state === 'stopped' && this.surface.position === there))) return;
+        if (!(await this.arrives(barLine(here), () => this.surface.wheel(clicks)))) return false;
       }
+      return true;
     });
   }
 
@@ -216,30 +237,27 @@ export class Desk {
     });
   }
 
-  /** Moves the playhead, if stopped. */
-  private travel(to: string, move: () => Promise<unknown>): Promise<Change<Transport['position']>> {
+  /** Moves the playhead, if stopped. `move` says whether it got where it should. */
+  private travel(move: () => Promise<boolean>): Promise<Change<Transport['position']>> {
     return this.alone(async () => {
       this.ready();
       if (this.state !== 'stopped') throw refused('Logic is playing');
       this.refuseIfLate('stop');
       const before = this.surface.position;
-      await move();
-      const after = this.surface.position;
-      return { before, after, confirmed: after === to };
+      const confirmed = await move();
+      return { before, after: this.surface.position, confirmed };
     });
   }
 
-  /** Whether it brought us to bar 1. */
   private async rewind(): Promise<boolean> {
-    for (let presses = 0; presses < 2 && this.surface.position !== START; presses++) {
-      const from = this.surface.position;
-      this.asked.set('position', { value: START, until: this.clock.now() + OURS_MS });
-      this.surface.press('stop');
-      // Only while stopped: if somebody presses play now, a second stop would take that away.
-      const moved = () => this.state === 'stopped' && this.surface.position !== undefined && this.surface.position !== from;
-      if (!(await this.shown(moved))) break;
-    }
-    return this.surface.position === START;
+    if (this.surface.isLit('cycle') !== false) throw refused("Cycle is on or may be, and then stop doesn't lead to bar 1. Switch it off first");
+    return this.surface.position === START || this.arrives(START, () => this.surface.press('stop'));
+  }
+
+  private arrives(there: string, move: () => void): Promise<boolean> {
+    this.asked.set('position', { value: there, until: this.clock.now() + OURS_MS });
+    move();
+    return this.shown(() => this.state === 'stopped' && this.surface.position === there);
   }
 
   private get state(): Transport['state'] {
@@ -257,10 +275,18 @@ export class Desk {
     if (this.state === 'recording' && !evenInTake) throw refused('A take is running');
   }
 
-  /** Rejects if nothing was pressed. `confirmed: false` means pressed, but Logic never showed the result. */
-  private change<T>(button: Button, read: () => T | undefined, wanted: T, ready = () => this.ready()): Promise<Change<T>> {
+  /**
+   * Rejects if nothing was pressed. `confirmed: false` means pressed, but Logic
+   * never showed the result. `ready` throws if it must not be, and names what
+   * may still clear up by itself. It always has the last look before the press.
+   */
+  private change<T>(button: Button, read: () => T | undefined, wanted: T, ready: () => string | void = () => this.ready()): Promise<Change<T>> {
     return this.alone(async () => {
-      ready();
+      const patience = this.clock.now() + PATIENCE_MS;
+      for (let unclear = ready(); unclear; unclear = ready()) {
+        if (this.clock.now() >= patience) throw refused(unclear);
+        await this.until(() => false, LOOK_AGAIN_MS);
+      }
       const before = read();
       if (before === undefined) throw refused(`Logic hasn't said whether ${button} is on`);
       // Asked first: "already stopped" is no comfort if a late Play then starts the music.
@@ -316,6 +342,8 @@ export class Desk {
 
   private tell(field: Field, value: Transport[Field]): void {
     if (this.told[field] === value) return;
+    // Only once it is still: after a dialog, Logic may light PLAY before RECORD.
+    if (field === 'state' && value === 'playing') this.ourTake = false;
     const asked = this.asked.get(field);
     // A take may end by way of "playing".
     const onTheWay = asked?.value === 'stopped' && this.told[field] === 'recording' && value === 'playing';
