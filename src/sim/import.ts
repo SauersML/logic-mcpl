@@ -7,6 +7,8 @@
  */
 import type { Clock, Control, DialogUi } from '../wires.js';
 
+const PARTS = '/Music/Logic/logic-mcpl parts';
+
 export class SimImport implements DialogUi {
   /** Where it stands, which other folders it offers, and what is in each. A test may change it. */
   folder = '/Users/someone/Music/Logic';
@@ -43,6 +45,14 @@ export class SimImport implements DialogUi {
     this.contents.set(path, bytes);
     (this.disk[path.slice(0, path.lastIndexOf('/'))] ??= []).push(last(path));
   }
+
+  /** As keepIn() in tools/place-part.ts does it on a Mac: into our own folder, below the one for songs. */
+  readonly keep = async (title: string, bytes: Uint8Array): Promise<string> => {
+    let path = `${PARTS}/${title}.mid`;
+    for (let i = 2; this.contents.has(path); i++) path = `${PARTS}/${title} (${i}).mid`;
+    this.put(path, bytes);
+    return path;
+  };
 
   async controls(): Promise<Control[] | undefined> {
     const button = (name: string): Control => ({ kind: 'Button', name, enabled: true });

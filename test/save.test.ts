@@ -19,7 +19,7 @@ test('a song made here, a part, saved, and the next song: the first one is compl
   const { ask, hangUp, logic, songs, written } = await studio();
   const waltz = '/Music/Logic/Waltz.logicx';
   assert.match(await ask('logic_new_song', { name: 'Waltz', time: '3/4' }), /^Made "Waltz"/);
-  assert.match(await ask('logic_write_part', { part: 'time 3/4\n1-2 | C3 E3 G3 |' }), /^Played 6 notes/);
+  assert.match(await ask('logic_write_part', { part: 'time 3/4\n1-2 | C3 E3 G3 |' }), /^6 notes are on track 2/);
   const before = written(waltz);
   assert.equal(await ask('logic_new_song', { name: 'Next' }), '"Waltz" has something unsaved, so it stays open. logic_save saves it, and then you can ask again. Nothing was done.');
 

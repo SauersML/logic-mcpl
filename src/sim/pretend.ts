@@ -13,6 +13,7 @@ import type { Disk } from '../bounce.js';
 import { meter } from '../notes.js';
 import { midiAt } from '../songs.js';
 import type { Shelf } from '../tools/new-song.js';
+import type { Keep } from '../tools/place-part.js';
 import type { Wires } from '../wires.js';
 import { SimLogic } from './logic.js';
 import type { SimNote } from './logic.js';
@@ -33,11 +34,12 @@ export const PRETENDED = 'This Logic is only pretended: nobody\'s song is here, 
   + 'Don\'t tell anybody that something is in their Logic now. ';
 
 /** `folder` gets a folder "Bounces". */
-export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk }; songs: { folder: string; shelf: Shelf } } {
+export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk }; songs: { folder: string; shelf: Shelf }; parts: { keep: Keep } } {
   const logic = new SimLogic();
   const first = { tempo: 120, beats: 4, unit: 4, markers: [], tracks: 0 };
   logic.songs.put(FIRST, { song: first });
   logic.songs.show(first, FIRST);
+  logic.imports.folder = '/Music/Logic';
   const { clock, wires, bounce } = logic;
   const bounces = join(folder, 'Bounces');
   mkdirSync(bounces, { recursive: true });
@@ -56,6 +58,7 @@ export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; b
   return {
     logic,
     songs: { folder: '/Music/Logic', shelf: Object.assign(logic.songs, { midi: midiAt }) },
+    parts: { keep: logic.imports.keep }, // nothing of this goes to the person's disk
     wires: {
       ...wires,
       ui: {

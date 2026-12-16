@@ -782,6 +782,7 @@ export class SimLogic {
 
   /** At the playhead, on the selected audio track, called like its file [measured]. */
   private addAudio(file: string): void {
+    this.songs.edited = true;
     if (this.selected.kind === 'audio') this.audio.push({ name: file.replace(/\.[^.]*$/, ''), bar: this.place / this.bar + 1, bars: this.imports.bars, on: this.selected });
   }
 
@@ -798,6 +799,7 @@ export class SimLogic {
   }
 
   private cut(): void {
+    this.songs.edited = true;
     this.cutOut = this.picked;
     for (const { on, laid } of this.picked) {
       on.notes = on.notes.filter((one) => !laid?.includes(one));
@@ -823,6 +825,7 @@ export class SimLogic {
     on.notes.push(...notes);
     on.controls.push(...controls);
     score.laid = [...notes, ...controls];
+    this.songs.edited = true;
     this.scores.push(score);
   }
 
