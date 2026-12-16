@@ -25,12 +25,11 @@ export function transportTool(desk: Desk, list: TrackList, session: () => Sessio
   let stops = 0;
   return {
     name: 'logic_transport',
-    description: 'Play, stop or record, and switch the cycle or the metronome click on and off. Plays from where the playhead stands; "to start" puts it at bar 1. '
-      + 'Asking for what is so already does nothing. '
+    description: 'Play, stop or record, and switch the cycle or the metronome click on and off. Plays from where the playhead stands; "to start" puts it at bar 1, and this tool can put it nowhere else. '
       + 'record begins a take on the selected track, and only there: use it when the person asked for a recording. '
       + "If that track already has something at that place, Logic's own settings decide what becomes of it, and it can't be seen from here: ask the person, or add a track first. "
       + 'stop does not end a take, unless you add endTake. '
-      + 'If someone else stops what you started, you get an event for it, unless logic_listen is on quiet or your client takes no events.',
+      + 'If someone else stops what you started, an event tells you, or else logic_session.',
     effect: 'edits',
     args: {
       action: { enum: Object.keys(ACTIONS) },

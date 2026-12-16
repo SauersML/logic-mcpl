@@ -25,6 +25,12 @@ test('what a tool brings is no longer called impossible', () => {
   assert.match(welcome((tool) => !['logic_do', 'logic_remove_part'].includes(tool)), /taking back a part, removing a track/);
 });
 
+test('the way to a whole song names only tools that are here', () => {
+  assert.match(welcome(() => true), / A song from nothing: logic_new_song, logic_write_part for each part, logic_sound, logic_set_track for the levels, logic_play_through to check them, logic_bounce for the file\. /);
+  assert.doesNotMatch(welcome((tool) => tool !== 'logic_sound'), /logic_sound/);
+  assert.doesNotMatch(welcome((tool) => tool !== 'logic_new_song'), /from nothing/);
+});
+
 test('without Logic there is no list of what is missing', () => {
   assert.equal(welcome((tool) => tool === 'logic_session'), "Logic Pro can't be reached, so nothing in it can be changed from here. logic_session says why.");
 });

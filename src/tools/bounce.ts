@@ -264,8 +264,8 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
 
   return {
     name: 'logic_bounce',
-    description: `Bounce the song to a new WAVE file, 24 bit, at the level of the mix, in ${folder}. Never over an old file. `
-      + 'Give the last bar that has music, and nothing can be cut off unnoticed: with regions selected in the song, Logic bounces only as far as they go. You get its path, length, peak, loudness and a picture of the level. '
+    description: `Bounce the song: write it to a new WAVE file, 24 bit, at the level of the mix, in ${folder}. Never over an old file. `
+      + 'Give lastBar, or the end may be cut off unnoticed: with regions selected, Logic bounces only as far as they go. You get its path, length, peak, loudness and a picture of the level. '
       + 'Logic must be stopped, with cycle and click off and no track soloed. If a window in Logic is not as we expect it, a person has to finish it, and the answer says how.',
     effect: 'edits',
     busy: 'Logic is bouncing',

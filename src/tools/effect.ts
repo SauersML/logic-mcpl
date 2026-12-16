@@ -100,15 +100,15 @@ export function effectTool(
 ): Tool {
   return {
     name: 'logic_effect',
-    description: "Put one more effect on a track, such as a reverb, after those it has. It is one of Logic's own, and can come with one of its own settings, which is the best way to a good sound. "
+    description: "Put one more effect on a track, such as a reverb, after those it has, best with one of its settings. " + (ui.strip.knobs ? 'To turn its knobs afterwards, logic_plugin. ' : '')
       + (room ? 'For one room or echo that several tracks share, logic_send. ' : '')
       + 'Nothing that is there is replaced, and no tool here takes an effect out again: the person can, with No Plug-in in the menu of its slot. It selects the track. '
       + 'To see what there is, ask for something that is no effect: "reverb" lists the reverbs, "ChromaVerb > ?" its settings or the folders they are in, "ChromaVerb > Ambiences" what is in one. That adds nothing. '
-      + 'Only while Logic is stopped. Nobody has listened: whether it fits, and is too much or too little, the person hears.',
+      + 'Only while Logic is stopped. Nobody has listened: whether it is too much or too little, the person hears.',
     effect: 'edits',
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
-      name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
+      name: { type: 'string', minLength: 1, description: 'Its name, as a check' },
       effect: { type: 'string', minLength: 1, maxLength: 200, description: '"ChromaVerb > Ambiences > Small Ambience", or "ChromaVerb" as Logic starts it. An Audio Unit is "Audio Units > its maker > its name"' },
       another: { enum: [true], description: 'Only if the track has this effect already and shall have a second one' },
     },

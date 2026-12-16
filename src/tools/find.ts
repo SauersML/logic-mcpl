@@ -28,11 +28,11 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
   };
   return {
     name: 'logic_find',
-    description: "What is it called in Logic? You know what you want, and this has Logic's own names for it. Best: choose the area it belongs to, "
-      + 'and read all its commands. Not there? Try the next area. With "for" you ask for one command instead, if you nearly know its name ("flatten take folder"): '
-      + 'you get its menu, or that it is a key command, and what it does. That is a search for words, and easily misled by a whole sentence. '
-      + 'Both also say when another tool here does it. With among: "sounds", "for" looks for a software instrument\'s sound instead, by name or character: "warm electric piano". '
-      + 'It only looks things up: nothing happens in Logic.',
+    description: "Look up what a sound or a command is called in Logic. Nothing happens there. "
+      + 'The sound of a software instrument: among: "sounds", and in "for" one or two words, "warm pad". A whole sentence misleads the search. '
+      + 'A command: best choose the area it belongs to, and read all that is in it. Not there? Try the next area. '
+      + 'Or say in "for" what it is called, or nearly ("flatten take folder"): you get its menu, or that it is a key command, and what it does. '
+      + 'Both also say when another tool here does it.',
     effect: 'reads',
     args: {
       area: { enum: AREAS, description: 'All commands of this area, by name only. A command can be in several. Settings inside plug-ins are in none' },

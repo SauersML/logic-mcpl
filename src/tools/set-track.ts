@@ -14,9 +14,9 @@ type Step = [what: string, set: () => Promise<string>];
 export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { number: number }) => void = () => {}, moves: (track: number) => Track['moves'] = () => [], rename?: Rename): Tool {
   return {
     name: 'logic_set_track',
-    description: `Set one track's volume, pan, mute or solo, ${rename ? 'select it, or give it another name' : 'or select it'}, several at once if you like. ` + "Takes a few seconds for each. "
+    description: `Set one track's volume, pan, mute or solo, ${rename ? 'select it, or give it another name' : 'or select it'}, several at once if you like. ${rename ? '' : 'It can\'t give a track another name yet. '}` + "Takes a few seconds for each. "
       + 'Only while Logic is stopped. In projects with more than eight tracks it works for the selected track and some around it, so select it first. '
-      + "If the person moves the same fader, it stays where they put it. The volume isn't written to the track's automation.",
+      + "If the person moves the same fader, it stays where they put it. No automation is written.",
     effect: 'edits',
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
