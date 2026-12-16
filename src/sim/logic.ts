@@ -785,7 +785,7 @@ export class SimLogic {
       'Track > Create Track Stack…': () => this.openDialog('Create a Track Stack:', ['Cancel', 'Create'], 'Alert', (button) => button === 'Create' && this.stack()),
       'Edit > Transpose > +1 Semitone': () => this.transpose(),
       'Edit > Undo …': () => {},
-      'Edit > Delete': () => {}, // it acts on regions, and which ones are selected here nobody has said
+      'Edit > Delete': () => this.deleteRegions(),
       'Edit > Select > All': () => {}, // which regions are selected, nobody sees from outside
       'Navigate > Go To > Position…': () => this.openDialog('Go to Position', ['Cancel', 'OK']),
       'Window > Hide All Plug-in Windows': () => { this.plugInFront = false; }, // that the song's window is in front then is a [guess]
@@ -945,6 +945,25 @@ export class SimLogic {
     }
     this.scores = this.scores.filter((one) => !this.cutOut.includes(one));
     this.regions.pick([]);
+  }
+
+  /** Every selected region goes, seen or not. */
+  private deleteRegions(): void {
+    const gone = this.regions.isolate();
+    if (!gone.length) return;
+    const [scores, audio] = [this.scores, [...this.audio]];
+    const before = gone.map(({ on }) => ({ on, notes: on.notes, controls: on.controls, regions: on.regions }));
+    for (const { on, it, notes, controls } of gone) {
+      Object.assign(on, { notes: on.notes.filter((one) => !notes.includes(one)), controls: on.controls.filter((one) => !controls.includes(one)), ...(on.regions && { regions: on.regions.filter((one) => one !== it) }) });
+      this.scores = this.scores.filter((one) => one !== it);
+      this.audio.splice(0, Infinity, ...this.audio.filter((one) => one !== it));
+    }
+    this.regions.pick([]);
+    this.did('Delete', () => {
+      for (const { on, ...rest } of before.reverse()) Object.assign(on, rest);
+      this.scores = scores;
+      this.audio.splice(0, Infinity, ...audio);
+    });
   }
 
   /** One region goes to the selected track, at the playhead. Several go back to their old tracks [both measured]. */

@@ -122,7 +122,8 @@ export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home
   return { ...listed, says: [...listed.says, problem].filter(Boolean) };
 }
 
-const sameRegion = (one: Region, other: Region) => one.name === other.name && one.track === other.track && one.start === other.start && one.end === other.end;
+/** By what Logic says of it. Two can have the same name and place. */
+export const sameRegion = (one: Region, other: Region) => one.name === other.name && one.track === other.track && one.start === other.start && one.end === other.end;
 
 /** Why this can't be the whole region. */
 function faultOf(list: EventList | null, { name, from, to }: Lying, time: string): string {
