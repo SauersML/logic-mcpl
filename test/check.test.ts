@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkTool } from '../src/tools/check.js';
-import type { Condition } from '../src/wires.js';
+import type { Condition, Front } from '../src/wires.js';
 import { onTheMac } from './on-the-mac.js';
 import { together } from './together.js';
 
@@ -34,6 +34,23 @@ test('nobody looks at the windows when the screen is locked, Accessibility is no
 test('it names what stands behind all others, and only as a fact', async () => {
   assert.match((await check({ lowered: ['Logic Pro', 'logic-mcpl', "logic-mcpl's helper"] })).text,
     /Slow: something on this Mac has put Logic Pro, logic-mcpl and logic-mcpl's helper behind all other programs\. The sound can drop out/);
+});
+
+test('it says which windows on the screen are Logic\'s, and that all others aren\'t', async () => {
+  const said = async (screen: Condition['screen'], front: Front | Error = {}, now: Partial<Condition> = {}) => {
+    let asked = 0;
+    const tool = checkTool(async () => ({ ...FINE, ...now, screen }), undefined, [], false, undefined, async () => { asked++; if (front instanceof Error) throw front; return front; });
+    const text = String(await tool.run({}, new AbortController().signal));
+    return { line: text.split('\n').find((one) => one.startsWith('On the screen')), asked };
+  };
+  const rest = 'All other windows are from other programs or from macOS. This server has none of its own.';
+  assert.deepEqual(await said({ windows: 0, front: false }), { line: "On the screen: no window of Logic's. What has come up there is from another program or from macOS. This server has no windows of its own.", asked: 0 });
+  assert.equal((await said({ windows: 1, front: false }, { title: 'Night Bus - Tracks', dialog: null })).line, `On the screen: one window of Logic's, the one called "Night Bus - Tracks". Logic is behind another program. ${rest}`);
+  assert.equal((await said({ windows: 4, front: true }, { title: 'Night Bus - Tracks', plugIn: true, dialog: 'Save changes?' })).line,
+    `On the screen: 4 windows of Logic's, among them the one called "Night Bus - Tracks", a plug-in's and one that says "Save changes?". Logic is in front of the other programs. ${rest}`);
+  assert.equal((await said({ windows: 2, front: false }, new Error('Someone is typing in Logic'))).line, `On the screen: 2 windows of Logic's. Logic is behind another program. ${rest}`);
+  assert.equal((await said({ windows: 2, front: false }, { title: 'X' }, { allowed: false })).asked, 0);
+  assert.equal((await said(undefined)).line, undefined);
 });
 
 test('it says when the Mac has far more to do than it can', async () => {

@@ -220,9 +220,15 @@ def condition(mac, greeters):
     with mac.asking():
         logics = mac.logics()
         programs = [("Logic Pro", pid) for pid in logics] + [("logic-mcpl", os.getppid()), ("logic-mcpl's helper", os.getpid())]
-        return {"running": len(logics), "greeted": any(pid in greeters for pid in logics),
-                "locked": mac.screen_locked(), "allowed": bool(mac.allowed()),
-                "lowered": [name for name, pid in programs if mac.lowered(pid)]}
+        now = {"running": len(logics), "greeted": any(pid in greeters for pid in logics),
+               "locked": mac.screen_locked(), "allowed": bool(mac.allowed()),
+               "lowered": [name for name, pid in programs if mac.lowered(pid)]}
+        if logics and not now["locked"]:
+            try:
+                now["screen"] = {"windows": sum(mac.shown(pid) for pid in logics), "front": mac.active() in logics or mac.on_top()[:1] in [[pid] for pid in logics]}
+            except Unread:  # then the answer doesn't speak of it
+                pass
+        return now
 
 
 PRESSES = ("menu", "bounce", "track", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened

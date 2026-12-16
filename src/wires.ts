@@ -491,6 +491,8 @@ export interface Condition {
   allowed: boolean;
   /** The programs, of Logic and ours, that something on this Mac has put behind all others. */
   lowered: string[];
+  /** How many of Logic's windows are on the screen, and whether Logic is in front of the other programs. Left out if macOS doesn't say, or while the screen is locked. */
+  screen?: { windows: number; front: boolean };
   /** How many programs wanted each of its processors at the same time, over the last minute. */
   crowd?: number;
 }
