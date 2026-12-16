@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Desk } from '../src/desk.js';
+import type { Transport } from '../src/logic.js';
 import { BUTTON, LIGHT, MackieSurface, say } from '../src/mackie.js';
 
 type Lamp = 'play' | 'stop' | 'record' | 'cycle' | 'click';
@@ -144,7 +145,7 @@ test('lights going out for a dialog are never taken for "off, as asked"', async 
     first(logic);
     await pass(100);
     then(logic);
-    assert.equal((await finish(off)).confirmed, false);
+    assert.deepEqual(await finish(off), { before: true, after: undefined, confirmed: false });
   }
 });
 
@@ -287,4 +288,82 @@ test('an error in the middle still lets go of the fader', async () => {
   const { move, sent } = await mixer();
   await assert.rejects(move(2, 0x4000), RangeError);
   assert.deepEqual(sent, ['906a7f', '906a00']);
+});
+
+/** Everything the desk tells about the transport, from after the greeting. */
+async function reporter() {
+  const room = studio();
+  await room.pass(1000);
+  const told: [Partial<Transport>, 'ours' | 'not ours'][] = [];
+  room.desk.onTransport((seen, ours) => told.push([seen, ours ? 'ours' : 'not ours']));
+  return { ...room, told };
+}
+
+test('the transport is told once its lights are still, not light by light', async () => {
+  const { logic, told, pass } = await reporter();
+  logic.show({ stop: false });
+  await pass(100);
+  logic.show({ play: true });
+  await pass(100);
+  assert.deepEqual(told, []);
+  await pass(100);
+  assert.deepEqual(told, [[{ state: 'playing' }, 'not ours']]);
+  logic.show({ play: false });
+  logic.show({ stop: true, cycle: true });
+  logic.show({ cycle: false }); // on and off again before anyone could care
+  await pass(200);
+  assert.deepEqual(told.slice(1), [[{ state: 'stopped' }, 'not ours']]);
+});
+
+test('what we pressed for is ours, once, even if the answer is a little late', async () => {
+  const { desk, logic, told, pass, finish } = await reporter();
+  logic.press = (button) => logic.show(button === 'play' ? { play: true, stop: false } : { cycle: true });
+  await finish(desk.play());
+  await finish(desk.setCycle(true));
+  logic.show({ play: false, stop: true, cycle: false });
+  await pass(200);
+  assert.deepEqual(told, [
+    [{ state: 'playing' }, 'ours'], [{ cycle: true }, 'ours'],
+    [{ state: 'stopped' }, 'not ours'], [{ cycle: false }, 'not ours'],
+  ]);
+
+  logic.press = () => {};
+  await finish(desk.play()); // 2 s without an answer
+  logic.show({ play: true, stop: false });
+  await pass(200);
+  assert.deepEqual(told.at(-1), [{ state: 'playing' }, 'ours']);
+});
+
+test('long after an unanswered press, the change is no longer called ours', async () => {
+  const { desk, logic, told, pass, finish } = await reporter();
+  await finish(desk.play());
+  await pass(5000);
+  logic.show({ play: true, stop: false });
+  await pass(200);
+  assert.deepEqual(told, [[{ state: 'playing' }, 'not ours']]);
+});
+
+test('during a dialog the transport is unknown, and after it nothing else has changed', async () => {
+  const { logic, told, pass } = await reporter();
+  logic.clock('ALERT');
+  await pass(200);
+  assert.deepEqual(told.map(([seen]) => seen), [{ state: undefined }, { cycle: undefined }, { click: undefined }]);
+  logic.clock('');
+  await pass(200);
+  assert.deepEqual(told.slice(3).map(([seen]) => seen), [{ state: 'stopped' }, { cycle: false }, { click: true }]);
+});
+
+test('the position is told when it stands still, and unknown while it runs', async () => {
+  const { desk, logic, told, pass } = await reporter();
+  logic.say(0x90, LIGHT.beats, 0x7f);
+  logic.clock('  9 1 1  1');
+  await pass(200);
+  for (const beat of [2, 3, 4]) {
+    logic.clock(`  9 ${beat} 1  1`);
+    await pass(100);
+  }
+  assert.equal(desk.transport.position, '9 4 1 1');
+  assert.deepEqual(told.map(([seen]) => seen), [{ position: '9 1 1 1' }, { position: undefined }]);
+  await pass(100);
+  assert.deepEqual(told.at(-1), [{ position: '9 4 1 1' }, 'not ours']);
 });
