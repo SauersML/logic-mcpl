@@ -95,6 +95,35 @@ test('a region of the same name on another track is never read instead', async (
   await hangUp();
 });
 
+test('one look that fails doesn\'t mean that the list has let go, and somebody who comes meanwhile is the reason', async () => {
+  const part = [{ name: 'Part', bar: 1, bars: 1 }];
+  const { logic, read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes: at(0, 960), regions: part }, { name: 'Bass', notes: at(0, 960).map((note) => ({ ...note, pitch: 36 })), regions: part }] });
+  logic.pane('List Editors', true);
+  logic.regions.withTrack(logic.tracks[1]!);
+  await logic.clock.pass(1000);
+  logic.regions.lagsMs = 1800;
+  const { events, menu } = logic.wires.ui!;
+  let fails = false;
+  logic.wires.ui!.menu = async (path, seen) => {
+    fails ||= path.at(-1) === 'Deselect All';
+    return menu!(path, seen);
+  };
+  logic.wires.ui!.events = async (seen) => {
+    if (!fails) return events!(seen);
+    fails = false;
+    throw new Error('No answer in time (-25204)');
+  };
+  assert.match(await read(1, 'Lead'), /\n1 \| C3 C3 \. \|/);
+  logic.regions.lagsMs = Infinity;
+  logic.wires.ui!.events = async (seen) => {
+    const list = await events!(seen);
+    logic.front.typing = true;
+    return list;
+  };
+  assert.match(await read(2, 'Bass'), /^Track 2 "Bass": Someone is typing in Logic\./);
+  await hangUp();
+});
+
 test('an early note and one that rings on are found in the region before', async () => {
   const [pad, early, note] = [{ ...at(0)[0]!, length: 2880 + 960, pitch: 48 }, at(2880 - 10)[0]!, at(2880 + 960)[0]!];
   const { read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes: [pad, early, note], regions: [{ name: 'One', bar: 1, bars: 1 }, { name: 'Two', bar: 2, bars: 1 }] }] });
