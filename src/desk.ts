@@ -72,11 +72,13 @@ export class Desk {
   }
 
   get transport(): Transport {
+    const { state } = this;
     return {
-      state: this.state,
+      state,
       position: this.surface.position,
-      cycle: this.surface.isLit('cycle'),
-      click: this.surface.isLit('click'),
+      // With no project open Logic puts all lights out, STOP too (seen in Logic 13). Then a dark one says nothing.
+      cycle: state && this.surface.isLit('cycle'),
+      click: state && this.surface.isLit('click'),
     };
   }
 

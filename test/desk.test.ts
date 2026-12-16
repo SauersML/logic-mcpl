@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Desk } from '../src/desk.js';
 import type { Transport } from '../src/logic.js';
@@ -181,13 +182,18 @@ test('while a dialog is open nothing is known and nothing is pressed', async () 
   assert.deepEqual(pressed, []);
 });
 
-test('hello first lets go of whatever an earlier run may have held', () => {
+test('coming and leaving touches nothing: we let go only of what we hold', () => {
   const sent: string[] = [];
   const surface = new MackieSurface({ send: (message) => void sent.push(Buffer.from(message).toString('hex')), onMessage: () => {} });
   surface.hello();
-  assert.deepEqual(sent.slice(0, 4), ['904600', '904700', '904800', '904900']);
-  assert.deepEqual(sent.slice(4, 13), Array.from({ length: 9 }, (_, strip) => `90${(0x68 + strip).toString(16)}00`));
-  assert.deepEqual(sent.slice(13), [Buffer.from(say.hello()).toString('hex')]);
+  surface.letGo();
+  assert.deepEqual(sent.splice(0), [Buffer.from(say.hello()).toString('hex')]);
+  surface.touch(3, true);
+  surface.touch(5, true);
+  surface.touch(5, false);
+  surface.letGo();
+  surface.letGo();
+  assert.deepEqual(sent, ['906b7f', '906d7f', '906d00', '906b00']);
 });
 
 /** Eight strips on the pan page as in Logic's greeting, every fader at 0x2000, and enough time gone by. */
@@ -470,5 +476,17 @@ test('it does not set off for bar 1 when the clock shows time', async () => {
   logic.say(0x90, LIGHT.beats, 0);
   logic.say(0x90, LIGHT.smpte, 0x7f);
   await assert.rejects(finish(desk.toStart()), /shows time, not bars.*Nothing was done/);
+  assert.deepEqual(pressed, []);
+});
+
+test('a real greeting from Logic 13 with no project open: nothing is known, and nothing is pressed', async () => {
+  const { desk, surface, logic, pressed } = studio({});
+  const recording = readFileSync(new URL('./recordings/logic-13.0.1-no-project.txt', import.meta.url), 'utf8');
+  for (const line of recording.split('\n')) if (line && !line.startsWith('#')) logic.say(...line.split(' ').map((byte) => parseInt(byte, 16)));
+  assert.deepEqual([surface.mode, surface.isLit('stop'), surface.isLit('cycle')], ['PN', false, false]);
+  assert.deepEqual(desk.transport, { state: undefined, position: undefined, cycle: undefined, click: undefined });
+  for (const press of [desk.play(), desk.stop(), desk.setCycle(true), desk.setClick(true), desk.toStart()]) {
+    await assert.rejects(press, /hasn't said what the transport is doing. Nothing was done/);
+  }
   assert.deepEqual(pressed, []);
 });

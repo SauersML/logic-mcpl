@@ -198,6 +198,13 @@ def typing_role(mac, app):
     return role or "none", role in TEXT_FIELDS
 
 
+def quiet_for():
+    """Seconds since anyone last touched keyboard, mouse or trackpad of this Mac. macOS says it without a permission."""
+    since = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices").CGEventSourceSecondsSinceLastEventType
+    since.restype, since.argtypes = ctypes.c_double, (ctypes.c_int32, c_uint32)
+    return since(1, 0xFFFFFFFF)  # the devices themselves; any kind of input
+
+
 def nobody_types(mac, app):
     """None, or why someone may be typing. While another program is in front, Logic says that nothing has the keyboard."""
     role, typing = typing_role(mac, app)
@@ -458,6 +465,7 @@ class Trial:
         self.mac, self.pid, self.app, self.line, self.token = mac, pid, mac.app(pid), line, token
         self.surface, self.seen = line.surface, None
         self.changed = {}  # what is not as it was, for the person who finds the song afterwards
+        self.alone_since = None  # when a run without anybody at the Mac began: it ends as soon as someone comes
 
     def stop_unless_ours(self):
         """Every press goes through here. Ours is the song whose window carries this run's random name."""
@@ -472,6 +480,10 @@ class Trial:
             self.stop("a dialog is open. It is left for you to answer")
         if not front or self.token not in f"{front['title']} {front['document']}":
             self.stop("our own song is not in front")
+
+    def stop_if_someone_came(self):
+        if self.alone_since is not None and not quiet_for() > time.monotonic() - self.alone_since:
+            self.stop("someone has used this Mac since we began")
 
     def stop(self, why):
         sys.exit(f"\nStopping: {why}.")
@@ -493,6 +505,7 @@ class Trial:
         item = next((item for title, item in menu_items(self.mac, self.app, path[:-1]) or [] if title == path[-1]), None)
         if item is None or not self.mac.get(item, "AXEnabled"):
             self.stop(f"the menu item {name} is {'not there' if item is None else 'greyed out'}")
+        self.stop_if_someone_came()
         self.stop_unless_ours()  # finding the item takes a while, so this comes after it
         last_look()
         self.press(item, name)
@@ -532,6 +545,8 @@ class Trial:
             self.line.send(message)
 
     def button(self, number):
+        if number != 0x5D:  # STOP ends what we began, whoever is here
+            self.stop_if_someone_came()
         self.send(bytes([0x90, number, 0x7F]), bytes([0x90, number, 0x00]))
 
     def expect(self, claim, true, seconds=2.0):
@@ -854,6 +869,9 @@ def named(window, token):
 def own_song(answer, warning, tracks=TRACKS, saved=None):
     """Opens our MIDI file, or a copy of our saved song, and gives a Trial on it. Says at the end what is left of it."""
     stop_unless_empty()
+    began = time.monotonic()
+    if saved and not quiet_for() >= 60:  # Logic comes to the front, and the keyboard with it
+        sys.exit("Someone is using this Mac. With --song this runs only after nothing has been touched for a minute.")
     mac, (pid, _, bundle) = Mac(), find_logic()
     line, token = Line(mac, answer), "logic-mcpl-check-" + secrets.token_hex(3)
     if saved:
@@ -875,7 +893,7 @@ def own_song(answer, warning, tracks=TRACKS, saved=None):
             time.sleep(0.5)
         mac.wait_until_steady(pid)
         trial = Trial(mac, pid, line, token)
-        trial.file = file
+        trial.file, trial.alone_since = file, began if saved else None
         for window in windows(mac, trial.app):
             say("SEEN", "window", f"{named(window, token)}, {window['kind']}, modal {window['modal']}, sheet {window['sheet']}")
         trial.stop_unless_ours()
