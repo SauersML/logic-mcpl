@@ -2,7 +2,8 @@
 import ctypes, struct, sys, unittest
 
 sys.dont_write_bytecode = True
-from cardboard import helper
+from cardboard import CardboardMac, helper, song
+from windows import Refused, Unread, Windows
 
 
 class Pieces(unittest.TestCase):
@@ -36,6 +37,127 @@ class Pieces(unittest.TestCase):
         one = helper.write_packet(5, b"\x90\x3c\x40")
         room = ctypes.create_string_buffer(one, len(one) + 16)
         self.assertEqual(list(helper.read_packets(ctypes.addressof(room), True)), [(5, b"\x90\x3c\x40")])
+
+
+HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog": None}
+
+
+class Looking(unittest.TestCase):
+    def setUp(self):
+        self.mac, self.time, self.gone = CardboardMac(), 0.0, False
+        self.windows = Windows(self.mac, lambda: self.gone, self.pass_time, lambda: self.time)
+
+    def pass_time(self, seconds):
+        self.time += seconds
+
+    def refused(self, why, path=("File", "New"), seen=HOME):
+        with self.assertRaisesRegex((Refused, Unread), why):
+            self.windows.menu(list(path), seen)
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_a_song_in_front(self):
+        self.assertEqual(self.windows.front(), HOME)
+        self.mac.logic["AXWindows"] = [song("Two words - Tracks", "file:///Users/me/Two%20words.logicx/")]
+        self.assertEqual(self.windows.front()["project"], "/Users/me/Two words.logicx/")
+
+    def test_nothing_else_is_read_while_someone_types(self):
+        self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField"}
+        self.assertEqual(self.windows.front(), {"typing": True})
+        self.assertEqual(self.mac.asked, ["AXFocusedUIElement", "AXRole"])
+        self.refused("Someone is typing")
+
+    def test_someone_who_begins_to_type_while_we_wait_is_noticed(self):
+        self.windows.sleep = lambda seconds: (self.pass_time(seconds), self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField"}))
+        self.assertEqual(self.windows.front(), {"typing": True})
+        self.assertNotIn("AXWindows", self.mac.asked)
+
+    def test_logic_is_not_asked_while_windows_come_and_go(self):
+        self.windows.sleep = lambda seconds: (self.pass_time(seconds), self.mac.numbers.append(len(self.mac.numbers) + 1))
+        self.assertEqual(self.windows.front(), {"typing": False})
+        self.assertNotIn("AXWindows", self.mac.asked)
+
+    def test_only_a_changed_set_of_windows_is_waited_for(self):
+        self.windows.front()
+        waited = self.time
+        self.assertGreater(waited, 1)
+        self.windows.front()
+        self.assertEqual(self.time, waited)
+        self.mac.numbers.append(2)
+        self.windows.front()
+        self.assertGreater(self.time, waited + 1)
+
+    def test_what_a_dialog_says(self):
+        texts = [{"AXRole": "AXStaticText", "AXValue": text} for text in ("Save the changes?", "They get lost.")]
+        self.mac.logic["AXWindows"][0]["AXChildren"] = [{"AXRole": "AXSheet", "AXChildren": [{"AXRole": "AXGroup", "AXChildren": texts}]}]
+        self.assertEqual(self.windows.front()["dialog"], "Save the changes? They get lost.")
+        self.refused("not what was seen before .dialog")
+        self.refused("A dialog is open", seen=self.windows.front())
+        alert = {"AXSubrole": "AXDialog", "AXMain": True, "AXTitle": "Oh no"}
+        self.mac.logic["AXWindows"] = [alert, song()]
+        self.assertEqual(self.windows.front()["dialog"], "Oh no")
+
+    def test_what_cannot_be_read_is_left_out(self):
+        self.mac.logic["AXWindows"] = Unread("no")
+        self.assertEqual(self.windows.front(), {"typing": False})
+        self.mac.logic["AXFocusedUIElement"] = None
+        self.assertEqual(self.windows.front(), {})
+        self.refused("can't be seen whether someone is typing")
+
+    def test_behind_another_program_nobody_types_in_logic(self):
+        self.mac.logic.update(AXFocusedUIElement=None, AXFrontmost=False)
+        self.assertEqual(self.windows.front(), HOME)
+        self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField"})  # a name left half typed
+        self.assertEqual(self.windows.front(), {"typing": True})
+
+    def test_a_locked_screen_is_never_an_empty_logic(self):
+        self.windows.front()
+        self.mac.locked, self.mac.logic["AXWindows"] = True, [{"AXTitle": "Logic Pro"}]
+        with self.assertRaisesRegex(Unread, "screen is locked"):
+            self.windows.front()
+        self.mac.locked = False  # and if the lock itself went unnoticed: no word about dialogs
+        self.assertEqual(self.windows.front(), {"typing": False})
+
+    def test_no_song_open(self):
+        self.mac.logic["AXWindows"] = []
+        nothing = {"typing": False, "project": None, "title": "", "dialog": None}
+        self.assertEqual(self.windows.front(), nothing)
+        self.assertEqual(self.windows.menu(["File", "New"], nothing), "pressed")
+
+    def test_a_menu_item_is_pressed_once_and_no_answer_is_unknown(self):
+        self.assertEqual(self.windows.menu(["File", "New"], HOME), "pressed")
+        self.mac.error = -25204
+        self.assertEqual(self.windows.menu(["File", "New"], HOME), "unknown")
+        for self.mac.error in (-25200, -25202, -25205):  # who knows
+            self.assertEqual(self.windows.menu(["File", "New"], HOME), "unknown")
+        self.assertEqual(self.mac.pressed, ["New"] * 5)
+        self.mac.pressed.clear()
+        self.mac.error = -25211
+        with self.assertRaisesRegex(Refused, "would not press"):
+            self.windows.menu(["File", "New"], HOME)
+
+    def test_why_nothing_is_pressed(self):
+        self.refused("greyed out", ("File", "Save"))
+        self.refused("no menu item File > Burn$", ("File", "Burn"))
+        self.refused("no menu item Fire$", ("Fire", "New"))
+        self.refused("not what was seen before .title", seen={**HOME, "title": "Mine - Tracks"})
+        self.refused("not what was seen before .project", seen={"typing": False, "title": HOME["title"], "dialog": None})
+        self.mac.logic["AXMenuBar"]["AXChildren"] *= 2
+        self.refused("more than one menu item File")
+        self.mac.locked = True
+        self.refused("screen is locked")
+        self.mac.locked, self.mac.pids = False, []
+        self.refused("isn't running")
+        self.mac.pids = [1, 2]
+        self.refused("More than one Logic")
+
+    def test_another_song_that_comes_up_while_the_item_is_looked_for(self):
+        other = lambda: self.mac.logic.update(AXWindows=[song("Mine - Tracks")]) or True
+        self.mac.logic["AXMenuBar"]["AXChildren"][0]["AXChildren"][0]["AXChildren"][0]["AXEnabled"] = other
+        self.refused("not what was seen before .title")
+
+    def test_a_client_that_has_left_presses_nothing(self):
+        self.gone = True
+        self.refused("client has left")
 
 
 if __name__ == "__main__":

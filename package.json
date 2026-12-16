@@ -9,7 +9,7 @@
     "logic-mcpl": "./dist/src/index.js"
   },
   "scripts": {
-    "build": "tsc && cp src/mac/helper.py dist/src/mac/",
+    "build": "tsc && cp src/mac/*.py dist/src/mac/",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "start": "node --import tsx src/index.ts"
