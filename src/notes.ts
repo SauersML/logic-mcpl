@@ -347,6 +347,12 @@ export function parsePart(text: string): Part {
   if (!wrong.length && !last) wrong.push('There are no bars. Write at least one: 9 | A1 . A1 . |');
   const beat = meter(time).bar / meter(time).beats;
   if (swing && swing.step >= beat) wrong.push(`swing ${swing.text} doesn't fit ${time}: what swings has to be shorter than a beat there${beat > QUARTER / 4 ? ', like 1/16' : ''}`);
+  // Said before anything is played: a take without the swing that was asked for would be one track too many.
+  if (swing && swing.share > 0.5 && events.length && !wrong.length && events.every((e) => Math.abs(e.on - e.start) < 1)) {
+    const eighths = swing.step === QUARTER / 4 && beat > QUARTER / 2 && events.some((e) => ((e.start % meter(time).bar) / (QUARTER / 2)) % 2 === 1);
+    wrong.push(`swing ${swing.text} moves nothing: no note begins on a second ${swing.step === QUARTER / 4 ? 'sixteenth' : 'eighth'}. `
+      + (eighths ? `Your offbeats are eighths, so write swing ${Number((swing.share * 100).toFixed(2))} 1/8, or take the line out` : 'Take the line out'));
+  }
 
   const origin = first * meter(time).bar;
   const over = (last + 1) * meter(time).bar;
