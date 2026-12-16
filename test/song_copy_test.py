@@ -332,6 +332,27 @@ class Reading(unittest.TestCase):
         file = song_file.SongFile(paper(band=band))
         self.assertIsNone(song_reader.why_not(paper(band=band), file.data(), []))
 
+    def test_an_audio_unit_and_whether_it_is_here(self):
+        band = [BAND[0], BAND[1]._replace(effects=(*BAND[1].effects, ("Far Away", 0, (0.5,), "aufx", "Far1", "Some"))), *BAND[2:]]
+        for version in (OLDER, LOGIC_13):
+            reading = song_reader.Reading(paper(version, band))
+            effect = reading.song()["tracks"][1]["effects"][0]
+            self.assertEqual((effect["name"], effect["maker"], "values" in effect), ("Far Away", "Some", False))
+            self.assertEqual(reading.units(), {("aufx", "Far1", "Some"): "Far Away"})
+        with tempfile.TemporaryDirectory() as box:
+            def lay_unit(name, info):
+                inside = Path(box) / f"{name}.component/Contents"
+                inside.mkdir(parents=True)
+                (inside / "Info.plist").write_bytes(info)
+            missing = [{"name": "Far Away", "maker": "Some"}]
+            lay_unit("Broken", b"<plist><dict>")
+            lay_unit("Without", plistlib.dumps({}))
+            lay_unit("Near", plistlib.dumps({"AudioComponents": [{"type": "aumu", "subtype": "Far1", "manufacturer": "Some"}]}))
+            self.assertEqual(song_copy.absent(reading, [Path(box), Path(box) / "none"]), missing)
+            lay_unit("Far", plistlib.dumps({"AudioComponents": [{"type": "aufx", "subtype": "Far1", "manufacturer": "Some"}]}))
+            self.assertEqual(song_copy.absent(reading, [Path(box)]), [])
+        self.assertEqual(song_copy.absent(song_reader.Reading(paper()), []), [])
+
     def test_controllers_are_told_one_by_one(self):
         band = [BAND[0]._replace(regions=((1, ((0, 64, 127), (0, 60, 100, 480), (480, 64, 0))),)), *BAND[1:]]
         region = self.song(band=band)["tracks"][0]["regions"][0]
@@ -360,7 +381,9 @@ class FromOutside(OnDisk):
         copy = self.ask(do="copy", song=song, keep=str(self.keep), name="Try")["copy"]
         self.assertEqual(self.ask(do="change", song=copy, keep=str(self.keep), changes=[{"set": "pan", "track": 1, "called": "Keys", "to": 10}])["bytes"], 1)
         self.assertEqual([(d["called"], d["what"], d["was"], d["now"]) for d in self.ask(do="compare", song=song, **{"with": copy})["differs"]], [("Keys", "pan", -10, 10)])
-        self.assertEqual(self.ask(do="read", song=copy)["tracks"][0]["pan"], 10)
+        said = self.ask(do="read", song=copy)
+        self.assertEqual((said["tracks"][0]["pan"], said["absent"], said["wrong"]), (10, [], None))
+        self.assertIn("has 4 rows, but says that it has 3", self.ask(do="read", song=str(lay(self.songs, "Cut", lets=3)))["wrong"])
         self.assertIn("isn't a copy", self.ask(do="change", song=song, keep=str(self.keep), changes=[{"set": "pan", "track": 1, "to": 1}])["refused"])
         self.assertIn("no saved song", self.ask(do="read", song=str(self.songs / "None.logicx"))["refused"])
 

@@ -230,7 +230,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
       cameWith: canRemove(wires.ui) ? (...came) => tracks.cameWith(...came) : undefined,
     }));
     const shelf = songs.shelf, { patina } = shelf;
-    server.add(openSongTool({ ui: wires.ui, clock }, session, { folder, shelf, ours, saw, told, forget: () => lines.maybeGone(), knows: (now) => ({
+    server.add(openSongTool({ ui: wires.ui, clock }, session, { folder, shelf, files: songs.files, ours, saw, told, forget: () => lines.maybeGone(), knows: (now) => ({
       ...(canDraw(wires.ui) && { line: now.tracks.some((track) => [false, true].some((unsure) => lines.of(track, state.session, unsure).length > 0)) }),
       ...(canRemove(wires.ui) && { track: now.tracks.some(({ number }) => tracks.made(number)) }),
     }) }));

@@ -2,7 +2,8 @@
 comes in, one goes out.
 
     {"do": "copy", "song": PATH, "keep": FOLDER, "name": "Try"}     makes a copy beside the song. The name can be left out
-    {"do": "read", "song": PATH}                                    says what is in it. Any song
+    {"do": "read", "song": PATH}                                    says what is in it, which of its plug-ins aren't found
+                                                                    on this Mac, and what is wrong with it. Any song
     {"do": "compare", "song": PATH, "with": PATH}                   says what differs
     {"do": "change", "song": PATH, "keep": FOLDER, "changes": [{"set": "fader", "track": 3, "called": "Bass", "to": -4}]}
 
@@ -20,6 +21,8 @@ import song_file, song_reader
 from windows import Refused, Unread
 
 LIST = "copies.jsonl"
+# Where macOS has Audio Units. Each says in its Info.plist what is in it, so none of them has to be started. Those that come inside an app aren't there.
+UNITS = Path("/Library/Audio/Plug-Ins/Components"), Path.home() / "Library/Audio/Plug-Ins/Components", Path("/System/Library/Components")
 
 
 class Unsure(Exception):
@@ -49,13 +52,29 @@ def identity(song):
     return [about.st_ino, round(getattr(about, "st_birthtime", 0), 3)]
 
 
-def fits(folder, reading):
-    """How many tracks a song has stands in MetaData.plist, too, without the main output, and in further places of the file itself. Where they said less, Logic dropped the rest without a word [measured]."""
+def misfit(folder, reading):
+    """Why Logic would lose something of the song when it opens it, or None. How many tracks a song has stands in MetaData.plist, too, without the main output, and in further places of the file itself. Where they said less, Logic dropped the rest without a word [measured]."""
     tracks, said = len(reading.tracks), plistlib.loads((folder / "MetaData.plist").read_bytes()).get("NumberOfTracks")
     if said != tracks - 1:
-        raise Refused(f"The song has {tracks - 1} tracks, but says that it has {said}. Logic would lose some of them")
-    if wrong := reading.astray():
-        raise Refused(f"The song's file doesn't fit together: {wrong}. Logic would lose tracks, or put regions on others")
+        return f"The song has {tracks - 1} tracks, but says that it has {said}. Logic would lose some of them"
+    wrong = reading.astray()
+    return wrong and f"The song's file doesn't fit together: {wrong}. Logic would lose tracks, or put regions on others"
+
+
+def fits(folder, reading):
+    if wrong := misfit(folder, reading):
+        raise Refused(wrong)
+
+
+def absent(reading, folders=UNITS):
+    """The Audio Units of the song that are in none of these folders."""
+    here = set()
+    for info in (p for folder in folders for p in folder.glob("*.component/Contents/Info.plist")):
+        try:
+            here |= {(one.get("type"), one.get("subtype"), one.get("manufacturer")) for one in plistlib.loads(info.read_bytes()).get("AudioComponents", [])}
+        except Exception:  # made by others, so anything can be wrong with it. What it brings then counts as not found
+            continue
+    return [{"name": name, "maker": unit[2]} for unit, name in reading.units().items() if unit not in here]
 
 
 def load(song):
@@ -190,7 +209,8 @@ def run(asked):
     if job == "change":
         return change(**asked)
     if job == "read":
-        return {"song": asked["song"], **load(asked["song"]).song()}
+        reading = load(asked["song"])
+        return {"song": asked["song"], **reading.song(), "absent": absent(reading), "wrong": misfit(inside(asked["song"]), reading)}
     if job == "compare":
         a, b = load(asked["song"]).song(), load(asked["with"]).song()
         return {"song": asked["song"], "with": asked["with"], "differs": song_reader.compare(a, b), "unknown": sorted({*a["unknown"], *b["unknown"]})}

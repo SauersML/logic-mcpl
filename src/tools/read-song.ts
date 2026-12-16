@@ -6,7 +6,7 @@ import { basename } from 'node:path';
 import type { MidiTrack } from '../midiread.js';
 import { heardIn, textOf } from '../print.js';
 import type { Tool } from '../server.js';
-import { differenceText, placer, stretches, trackLine, trackText } from '../song-files.js';
+import { absentText, differenceText, placer, stretches, trackLine, trackText } from '../song-files.js';
 import type { SavedSong, SavedTrack, SongFiles } from '../song-files.js';
 import { songPath } from '../songs.js';
 import { timeLineText } from '../timeline.js';
@@ -35,7 +35,7 @@ export function songTools(around: Around): Tool[] {
 function readTool({ folder, files, shelf }: Around): Tool {
   return {
     name: 'logic_read_song',
-    description: 'Read a saved song from its file, without Logic: tracks with fader, pan, instrument, effects and sends, what is automated, where the regions are, tempo, time signature and markers. '
+    description: 'Read a saved song from its file, without Logic: tracks with fader, pan, instrument, effects and sends, what is automated, where the regions are, tempo, time signature and markers, and which of its plug-ins this Mac doesn\'t have. '
       + 'With track, all of one track, with the values of its effects, and with bars its notes too, as the text that logic_write_part takes. What was changed since the song was saved isn\'t in it. Nothing in Logic moves.',
     effect: 'reads',
     args: {
@@ -58,10 +58,12 @@ function readTool({ folder, files, shelf }: Around): Tool {
   };
 }
 
-function overview({ tracks, others, unknown }: SavedSong, place: (at: number) => string): string[] {
+function overview({ tracks, others, unknown, absent, wrong }: SavedSong, place: (at: number) => string): string[] {
   return [
     ...tracks.map((one) => trackLine(one, place)),
     ...(others.length ? ['', 'Strips without a track:', ...others.map((one) => trackLine(one, place))] : []),
+    ...(absent.length ? ['', absentText(absent)!] : []),
+    ...(wrong ? ['', `${wrong}.`] : []),
     ...(unknown.length ? ['', `Couldn't be read: ${unknown.join(', ')}.`] : []),
     '', 'Not in here, because nobody can read it yet: solo, which regions are muted or looped, and stacks.',
   ];

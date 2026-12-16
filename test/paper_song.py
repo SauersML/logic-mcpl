@@ -13,7 +13,7 @@ BAR, BAR_1, START, LAST, MIXER = 3840, 38400, 34560, 0x3FFFFFFF, 0x24
 AUDIO, INSTRUMENT, OUTPUT = 0x40, 0x43, 0x4C
 Made = namedtuple("Made", "name kind fader pan muted effects sends points regions", defaults=(90, 0, False, (), (), (), ()))
 # Two instruments, a recording and the main output. Regions: (bar, notes) or (bar, first sample, samples). A note: tick, key, velocity, length.
-# What has three numbers is a controller: tick, which one, value.
+# What has three numbers is a controller: tick, which one, value. An effect: name, role, values, and for an Audio Unit its kind, itself and its maker.
 BAND = (
     Made("Keys", INSTRUMENT, 85.456, -10, effects=(("Synth", 8, (1.0, 0.5)), ("Echo", 0, (0.25,))), sends=((2, 60.5),), regions=((1, ((0, 60, 100, 480), (960, 64, 90, 480))), (3, ((0, 67, 80, 960),)))),
     Made("Bass", INSTRUMENT, 70, 0, True, effects=(("Synth", 8, (0.0, 0.0)),), points=((0, 90), (BAR, 45.25)), regions=((2, ((0, 36, 110, 1920),)),)),
@@ -66,9 +66,9 @@ def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),), lets=None):
         add("AuCO", put(216, (4, "B", one.kind), (60, "16s", f" Strip {i + 1}".encode()), (85, "B", int(one.fader)), (89, "B", one.pan + 64), (90, "B", one.muted), (116, "I", round(one.fader * 2 ** 24))), 14, MIXER, strip, more=49)
         for slot, (bus, level) in enumerate(one.sends):
             add("AuCU", put(44, (20, "I", bus), (24, "I", round(level * 2 ** 24))), 14, MIXER, strip, slot, more=32)
-        for k, (title, role, values) in enumerate(one.effects):
+        for k, (title, role, values, *unit) in enumerate(one.effects):
             chunk = struct.pack("<III8sI", 24 + 4 * len(values), 1, len(values), b"GAMETSPP", 7) + struct.pack(f"<{len(values)}f", *values)
-            head = put(172, (0, "I", 0x1A8 if new else 0x100), (6, "H", k), (120, "12s", title.encode()), (132, "4s", b"GAME"), (151, "B", role), (152, "I", len(chunk)))
+            head = put(172, (0, "I", 0x1A8 if new else 0x100), (6, "H", k), (120, "12s", title.encode()), (132, "12s", b"".join(unit[i].encode()[::-1] for i in (2, 0, 1)) if unit else b"GAME"), (151, "B", role), (152, "I", len(chunk)))
             add("AuCU", head + chunk, 14, MIXER, strip, k + 2, more=16)
         folder.append(put(80, (0, "B", 0x20), (16, "I", channel), (20, "H", i + 1), (23, "B", 0x89), (32, "I", moves), (39, "B", 0x88), (55, "B", 0x88), (71, "B", 0x88)))
         lists.append((moves, "*Automation", [struct.pack("<BxxxIIHxB", 0x50, BAR_1 + at, round(value * 2 ** 24), 7, 0) for at, value in one.points], 0, channel, i + 1))
@@ -109,4 +109,7 @@ if __name__ == "__main__":  # for tests that aren't in Python: paper_song.py FOL
     more = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
     if "faders" in more:
         more["band"] = [one._replace(fader=fader) for one, fader in zip(BAND, more.pop("faders"))]
+    if "unit" in more:  # an Audio Unit on the first track
+        first, *rest = more.get("band", BAND)
+        more["band"] = [first._replace(effects=(*first.effects, ("Far Away", 0, (0.5,), *more.pop("unit")))), *rest]
     print(lay(Path(sys.argv[1]), **more))

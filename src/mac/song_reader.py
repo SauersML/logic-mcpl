@@ -4,8 +4,9 @@ This is the second reader. It shares no code with song_file.py, so that a mistak
 is described there and below [measured, if nothing else is said]. What isn't certain is None, and `unknown` says what.
 
     AuCU  a slot of the strip whose number is at 10 in the head, the slot itself at 14. A send is short: its level at 24, as
-          fine as a fader's, and its bus at 20. An effect has its name at 120, its maker's code at 132, and is off if bit 0 at
-          112 is set. At 151 stands 8 for the instrument and 2 for a MIDI effect. The slot, less what is at 6, is where instrument and effects begin.
+          fine as a fader's, and its bus at 20. An effect has its name at 120, cut off after 12 letters, and is off if bit 0 at
+          112 is set. At 132, 136 and 140 stand the four letters of its maker, its kind and itself, each backwards, as an Audio
+          Unit has them. Logic's own have only GAME or MELC there, forwards. At 151 stands 8 for the instrument and 2 for a MIDI effect. The slot, less what is at 6, is where instrument and effects begin.
     MSeq, Trak, EvSq with one number: a list. Its name is at 16 in the MSeq, and 62 bytes behind that text its length in
           ticks, 960 to a quarter. EvSq holds its events, in rows of 16 bytes. Further rows of an event have the top bit set at 7.
           An event has its MIDI status at 0, its tick at 4, its second number at 11 and its first one at 12. A note's length is
@@ -162,7 +163,7 @@ class Reading:
 
     def plug_in(self, raw, slot, out):
         """An instrument or an effect. Most of Logic's own say their values, one after the other as in their settings files. `more`: so many bytes behind them that nobody has read yet."""
-        maker, size = raw[132:140].split(b"\0")[0].decode("latin1"), number(raw, 152)
+        maker, size = raw[132:136].decode("latin1"), number(raw, 152)
         chunk = raw[172:172 + size]
         one = {"name": raw[120:132].split(b"\0")[0].decode("utf-8", "replace"), "off": bool(raw[112] & 1), "settings": hashlib.sha256(chunk).hexdigest()[:12]}
         count = number(chunk, 8)
@@ -171,13 +172,23 @@ class Reading:
             if size > 24 + 4 * count:
                 one["more"] = size - 24 - 4 * count
         if maker != "GAME" and maker != "MELC":
-            one["maker"] = maker[4:][::-1] or maker
+            one["maker"] = maker[::-1]
         if raw[151] == 8:
             out["instrument"] = one
         elif raw[151] == 2:
             out["midiEffects"].append({"slot": number(raw, 6, 2) + 1, **one})
         else:
             out["effects"].append({"slot": number(raw, 6, 2) + (0 if out["kind"] == "instrument" else 1), **one})
+
+    def units(self):
+        """The Audio Units that the song needs, as {(kind, itself, maker): name}."""
+        found = {}
+        for slots in self.slots.values():
+            for raw in slots.values():
+                if number(raw, 0) == self.effect and len(raw) >= 172 and raw[132:136] not in (b"GAME", b"MELC"):
+                    maker, kind, itself = (raw[i:i + 4][::-1].decode("latin1") for i in (132, 136, 140))
+                    found[kind, itself, maker] = raw[120:132].split(b"\0")[0].decode("utf-8", "replace")
+        return found
 
     def regions(self):
         parts = {(number(self.all[i][1], 6), number(self.all[i][1], 10)): self.all[i][2] for i in self.at["AuRg"]}
