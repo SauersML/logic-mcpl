@@ -5,6 +5,7 @@ import { McplConnection } from '@animalabs/mcpl-core';
 import type { PushEventParams } from '@animalabs/mcpl-core';
 import { Server } from '../src/server.js';
 import type { Tool } from '../src/server.js';
+import { findTool } from '../src/tools/find.js';
 
 const take = { text: 'Recording stopped: Vocals, bars 9 to 17.', tags: ['logic:take' as const] };
 
@@ -103,6 +104,21 @@ test('a look between edits: not during one, and none starts before it is over', 
   assert.equal(await looking, 'seen');
   await louder;
   assert.deepEqual(log, ['slow starts', 'session', 'slow ends', 'look', 'session', 'look ends', 'louder']);
+});
+
+test('logic_find looks nothing up while an edit runs or waits', async () => {
+  const { finish, tools } = desk();
+  const { server, call } = await connect('mcp', ...tools);
+  let read = 0;
+  server.add(findTool(() => { read++; return { commands: [{ name: 'Sing', keys: ['Global'], menus: [] }] }; }, server));
+
+  const slow = call('slow');
+  await call('session'); // by now the slow one has started
+  assert.match(JSON.stringify(await call('logic_find', { for: 'sing' })), /An edit is under way in Logic.*Nothing was looked up/);
+  assert.equal(read, 0, "Logic's files weren't even opened");
+  finish();
+  await slow;
+  assert.match(JSON.stringify(await call('logic_find', { for: 'sing' })), /1\. Sing - key command/);
 });
 
 test('a plain MCP client gets the tools and is never sent an event', async () => {
