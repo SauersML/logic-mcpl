@@ -62,6 +62,15 @@ const bpm = (value: number) => String(Number(value.toFixed(2)));
 
 /** "bar 7", or "bar 7.2" for a beat in it. What lies between two beats counts as the beat before. */
 function placesIn(times: { at: number; time: string }[]): Place {
+  const barAt = barsIn(times);
+  return (at) => {
+    const { bar, beat } = barAt(at);
+    return `bar ${bar}${beat < 2 ? '' : `.${Math.floor(beat)}`}`;
+  };
+}
+
+/** The bar in which a tick lies, and its beat there: 2.5 is half a beat behind the second. */
+export function barsIn(times: { at: number; time: string }[]): (at: number) => { bar: number; beat: number } {
   return (at) => {
     let [bars, from, now] = [0, 0, times[0]!];
     for (const next of times.slice(1)) {
@@ -70,7 +79,6 @@ function placesIn(times: { at: number; time: string }[]): Place {
       [from, now] = [next.at, next];
     }
     const { bar, beats } = meter(now.time);
-    const beat = Math.floor((((at - from) % bar) + bar) % bar / (bar / beats)) + 1;
-    return `bar ${bars + Math.floor((at - from) / bar) + 1}${beat === 1 ? '' : `.${beat}`}`;
+    return { bar: bars + Math.floor((at - from) / bar) + 1, beat: 1 + (((at - from) % bar) + bar) % bar * beats / bar };
   };
 }

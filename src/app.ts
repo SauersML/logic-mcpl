@@ -51,6 +51,7 @@ import { openSongTool } from './tools/open-song.js';
 import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { canGo, playheadTool } from './tools/playhead.js';
 import { patinaTools } from './tools/patina.js';
+import { canReadPitches, pitchNotesTool } from './tools/pitch-notes.js';
 import { Changed } from './panes.js';
 import { canTurnKnobs, hasStrip, knobsInWindows, windowsShut } from './plug-in.js';
 import { pluginTool } from './tools/plugin.js';
@@ -205,6 +206,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, usual: bounces.folder === undefined, left: left.signal, disk: bounces.disk, about: bounces.about }));
   }
   if (canRead(wires.ui)) server.add(readPartTool(wires.ui, clock, session, saw));
+  if (wires.ui && canReadPitches(songs.shelf)) server.add(pitchNotesTool(wires.ui, session, songs.shelf));
   const changed = new Changed();
   if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock, ours: changed }, session, lookNow, lookAt));
   if (canSetLocators(wires.ui)) server.add(locatorsTool(wires.ui, desk));
