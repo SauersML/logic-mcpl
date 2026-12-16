@@ -77,7 +77,7 @@ const WISHES: Wish[] = [
   { wish: 'Find out why the mix sounds muddy', missing: ['how loud the lows, mids and highs are, and on which track (a bounce tells only the level)'] },
   {
     wish: 'Take back the last thing you did',
-    calls: [['logic_set_track', { number: 2, name: 'Bass', volumeDb: -6 }], ['logic_set_track', { number: 2, name: 'Bass', volumeDb: 0 }]],
+    calls: [['logic_set_track', { track: 2, name: 'Bass', volumeDb: -6 }], ['logic_set_track', { track: 2, name: 'Bass', volumeDb: 0 }]],
     check({ tracks }, [first]) {
       assert.match(first!, /volume -6\.0 dB \(was about 0\.0\)/); // or nobody would know where to go back to
       assert.ok(Math.abs(tracks[1]!.volumeDb) < 0.15, `the fader is at ${tracks[1]!.volumeDb}`);

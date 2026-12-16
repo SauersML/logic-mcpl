@@ -13,7 +13,8 @@ const WISHES: { what: string; by?: string }[] = [
   { what: 'saving the song', by: 'logic_save' },
   { what: 'exporting single tracks' },
   { what: 'hearing the music' },
-  { what: 'seeing regions and notes' },
+  { what: 'seeing regions', by: 'logic_look' },
+  { what: 'seeing notes' },
   { what: 'taking back a part or removing a track' },
   { what: "and whatever else is only in Logic's menus, such as cutting, copying, stacks, colors and undo", by: 'logic_do' },
 ];
@@ -21,7 +22,7 @@ const WISHES: { what: string; by?: string }[] = [
 /** The tools that WISHES has been checked against. A test asks for each new one, so that nothing here gets out of date. */
 export const CHECKED = [
   'logic_session', 'logic_listen', 'logic_transport', 'logic_check', 'logic_find', 'logic_add_track', 'logic_write_part', 'logic_set_track',
-  'logic_bounce', 'logic_sound', 'logic_new_song', 'logic_automate', 'logic_save',
+  'logic_bounce', 'logic_sound', 'logic_new_song', 'logic_look', 'logic_play_through', 'logic_save', 'logic_automate',
 ];
 
 /** `has` tells which tools this server offers. */

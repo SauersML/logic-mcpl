@@ -35,7 +35,14 @@ const NEAR: Record<Moving, number> = { volume: 0.5, pan: 1 };
 type LineUi = UiWire & Required<Pick<UiWire, 'playhead' | 'lane'>>;
 export const canDraw = (ui: UiWire | undefined): ui is LineUi => ui?.playhead !== undefined && ui.lane !== undefined;
 
-export interface Drawing { ui: LineUi; desk: Desk; mixer: Pick<Mixer, 'select' | 'levels' | 'setVolume' | 'setPan'>; clock: Clock }
+export interface Drawing {
+  ui: LineUi;
+  desk: Desk;
+  mixer: Pick<Mixer, 'select' | 'levels' | 'setVolume' | 'setPan'>;
+  clock: Clock;
+  /** The song's time signature, if anyone has said it. */
+  time(): string | undefined;
+}
 interface Asked { track?: number; name: string; what: string; curve: string }
 
 export function automateTool(drawing: Drawing): Tool {
@@ -58,9 +65,9 @@ export function automateTool(drawing: Drawing): Tool {
   };
 }
 
-async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mixer, clock }: Drawing, cancelled: AbortSignal): Promise<string> {
+async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mixer, clock, time }: Drawing, cancelled: AbortSignal): Promise<string> {
   const what = movingOf(called);
-  const line = parseLine(what, curve);
+  const line = parseLine(what, curve, time());
   const { say } = SCALES[what];
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
 

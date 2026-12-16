@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { writeSong } from '../src/midifile.js';
+import { frameIn, frameOf, writeSong } from '../src/midifile.js';
+import { readMidi } from '../src/midiread.js';
 import { readSong } from '../src/sim/songs.js';
 import { together } from './together.js';
 
@@ -151,18 +152,55 @@ test('a song that is there but not as it should be is never called made', async 
   }
 });
 
+test('tempo line, time signature and markers can come out of a MIDI file, and its notes stay out', async () => {
+  const sheet = {
+    tempos: Array.from({ length: 135 }, (_, beat) => ({ at: beat * 960, bpm: 60 + (beat * 7) % 23 })), time: '3/4',
+    markers: [{ at: 0, name: 'Tuning in' }, { at: 12 * 960, name: 'The tune' }, { at: 87 * 960 + 480, name: 'Breath' }],
+  };
+  const { ask, hangUp, songs, song } = await studio(undefined);
+  songs.put('/Desk/Dawn sheet.mid', { midi: writeSong(sheet) });
+  assert.equal((await ask('logic_new_song', { name: 'Dawn', from: '/Desk/Dawn sheet.mid' })).split('\n').slice(0, 2).join('\n'),
+    'Made "Dawn": an empty song at 60 bpm in 3/4, with 134 tempo changes between 60 and 82 bpm, and 3 markers. It is open in Logic and saved as "/Music/Logic/Dawn.logicx", and that file says the same.\n'
+    + 'All of that is from "/Desk/Dawn sheet.mid". Its one note stays out.');
+  const { beats, unit, markers, tempos } = song('/Music/Logic/Dawn.logicx')!;
+  assert.deepEqual([`${beats}/${unit}`, markers], [sheet.time, sheet.markers]);
+  assert.ok(sheet.tempos.every(({ at, bpm }, i) => tempos![i]!.at === at && Math.abs(tempos![i]!.bpm - bpm) < 0.001));
+  assert.ok(songs.files.has('/Desk/Dawn sheet.mid'), 'the person\'s own file stays');
+
+  assert.match(await ask('logic_new_song', { name: 'Two', from: '/Desk/Dawn sheet.mid', tempo: 90 }), /^With `from`, tempo, time signature and markers come from that file\. Leave the others out\. Nothing was done\.$/);
+  assert.match(await ask('logic_new_song', { name: 'Two', from: '/Desk/none.mid' }), /^"\/Desk\/none\.mid" can't be used: there is no such file\. Nothing was done\.$/);
+  songs.put('/Desk/a.mid', { midi: Uint8Array.of(1, 2, 3, 4) });
+  assert.match(await ask('logic_new_song', { name: 'Two', from: '/Desk/a.mid' }), /^"\/Desk\/a\.mid" can't be used: This is not a MIDI file\. Nothing was done\.$/);
+  assert.equal(song('/Music/Logic/Two.logicx'), undefined);
+  await hangUp();
+});
+
+test('what a MIDI file doesn\'t say is as the standard has it, and what a song can\'t have is refused', () => {
+  const none = { tracks: [], tempos: [], times: [], markers: [], exact: true };
+  assert.deepEqual(frameIn(none), { tempos: [{ at: 0, bpm: 120 }], time: '4/4', markers: [] });
+  assert.deepEqual(frameIn({ ...none, tempos: [{ at: 960, bpm: 90 }, { at: 960, bpm: 80 }, { at: 1920, bpm: 80 }], markers: [{ at: 9, name: 'b\nc ' }, { at: 9, name: ' ' }, { at: 0, name: 'a' }] }),
+    { tempos: [{ at: 0, bpm: 120 }, { at: 960, bpm: 80 }], time: '4/4', markers: [{ at: 0, name: 'a' }, { at: 9, name: 'b c' }] });
+  assert.deepEqual(frameIn({ ...none, tempos: [{ at: 0, bpm: 90 }] }).tempos, [{ at: 0, bpm: 90 }]);
+  assert.throws(() => frameIn({ ...none, times: [{ at: 0, time: '4/4' }, { at: 3840, time: '3/4' }] }), /time signature changes/);
+  assert.throws(() => frameIn({ ...none, tempos: [{ at: 0, bpm: 4 }] }), /from 5 to 990, and its 4 doesn't fit/);
+  // Writing it down and reading it again changes nothing.
+  const frame = frameOf({ ...HARD, changes: [{ bar: 5, tempo: 133.33, glide: true }] });
+  const again = frameIn(readMidi(writeSong(frame)));
+  assert.deepEqual({ ...again, tempos: again.tempos.map(({ at, bpm }) => ({ at, bpm: Math.round(bpm * 100) / 100 })) }, frame);
+});
+
 test('the file is like the one that the real Logic opened', () => {
   // Written by hand after the MIDI file standard; apart from the names, and a key that isn't in ours, Logic 13.0.1 got these bytes on 16 Dec 2026.
   const song = '00ff5103068a1b 00ff580404021808 00ff0605496e74726f 83e000ff060444726f70 8cd400ff0603456e64 9e00ff2f00'.replace(/ /g, '');
   const quiet = '00ff03054e6f746573 00900001 8170800000 90d010ff2f00'.replace(/ /g, '');
   const chunk = (hex: string) => `4d54726b${(hex.length / 2).toString(16).padStart(8, '0')}${hex}`;
-  assert.equal(Buffer.from(writeSong(HARD)).toString('hex'), `4d546864000000060001000203c0${chunk(song)}${chunk(quiet)}`);
+  assert.equal(Buffer.from(writeSong(frameOf(HARD))).toString('hex'), `4d546864000000060001000203c0${chunk(song)}${chunk(quiet)}`);
 });
 
 test('every tempo and time signature comes out as it went in', () => {
-  for (const tempo of [5, 59.94, 118, 140, 174.5, 990]) assert.ok(Math.abs(readSong(writeSong({ tempo, time: '4/4', markers: [] })).tempo - tempo) < 0.01, `${tempo}`);
+  for (const tempo of [5, 59.94, 118, 140, 174.5, 990]) assert.ok(Math.abs(readSong(writeSong(frameOf({ tempo, time: '4/4', markers: [] }))).tempo - tempo) < 0.01, `${tempo}`);
   for (const time of ['4/4', '6/8', '7/16', '3/2', '1/1', '15/32']) {
-    const { beats, unit, markers: [marker] } = readSong(writeSong({ tempo: 120, time, markers: [{ bar: 3, name: 'Bä' }] }));
+    const { beats, unit, markers: [marker] } = readSong(writeSong(frameOf({ tempo: 120, time, markers: [{ bar: 3, name: 'Bä' }] })));
     assert.deepEqual([`${beats}/${unit}`, marker], [time, { at: 2 * beats * 3840 / unit, name: 'Bä' }]);
   }
 });

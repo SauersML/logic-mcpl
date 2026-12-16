@@ -13,7 +13,7 @@ import { mkdtemp, readFile, readdir, rmdir, unlink, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { songDisk } from '../songs.js';
+import { midiAt, songDisk } from '../songs.js';
 import type { Shelf } from '../tools/new-song.js';
 
 export const shelf: Shelf = {
@@ -32,6 +32,8 @@ export const shelf: Shelf = {
     await unlink(path);
     await rmdir(dirname(path));
   },
+
+  midi: midiAt,
 
   async read(path, markers) {
     const inside = join(path, 'Alternatives', '000'); // a new song has only this one
