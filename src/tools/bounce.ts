@@ -64,6 +64,9 @@ type Bars = { firstBar?: number; lastBar?: number };
 
 type Pressing = { dialog: DialogUi; clock: Clock; cancelled: AbortSignal };
 
+/** For every tool that works a window which its own press has opened. */
+export { YourTurn, change, confirm, one, opened, reasonOf, said };
+
 /**
  * Goes through Logic's two bounce windows, up to and with the last press.
  * Every setting is read back, and each window is confirmed only as it was
