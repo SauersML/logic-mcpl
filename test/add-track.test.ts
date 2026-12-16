@@ -32,7 +32,7 @@ test('it works in an empty project, and among tracks with the same name', async 
 test('two new tracks with one name, as in the real Logic: the number tells them apart, and a name alone does nothing', async () => {
   const { logic, ask, hangUp } = await together('mcp', { tracks: ['Voice'], newInstrument: 'Deluxe Classic' });
   assert.match(await ask('logic_add_track'), /^Track 2 "Deluxe Classic" is new/);
-  assert.match(await ask('logic_write_part', { part: '1-2 | C3 . E3 . | G3 _ _ . |' }), /into bars 1-2 of the new track 3 "Deluxe Classic"/);
+  assert.match(await ask('logic_write_part', { part: '1-2 | C3 . E3 . | G3 _ _ . |' }), /^3 notes are on track 3 "Deluxe Classic", bars 1-2: one region, /);
   assert.deepEqual(logic.tracks.map(({ name, notes }) => [name, notes.length]), [['Voice', 0], ['Deluxe Classic', 0], ['Deluxe Classic', 3]]);
 
   assert.equal(await ask('logic_set_track', { track: 2, name: 'Deluxe Classic', volumeDb: -12 }), 'Track 2 "Deluxe Classic": volume -12.0 dB (was about 0.0).');
