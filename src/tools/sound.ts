@@ -11,6 +11,8 @@ import { quoted } from '../view.js';
 import type { Clock, Front, Strip, StripUi, UiWire } from '../wires.js';
 import { notNow, notSelected, otherShown, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
+import { nameIt } from './name-it.js';
+import type { Rename } from './rename.js';
 
 /** When to look what came of it, in ms, one after the other. A guess: a large instrument may take longer. */
 const LOOKS = [1000, 2000, 4000, 8000];
@@ -24,6 +26,8 @@ export class Placed {
   private readonly known = new WeakMap<object, { song: string; holds: string; what?: string }>();
   /** All effects of a track as we left them, and which of them are ours. */
   private readonly effects = new WeakMap<object, { song: string; all: string[]; ours: boolean[] }>();
+  /** The names that we have given. */
+  private readonly names = new WeakMap<object, { song: string; name: string }>();
 
   constructor(private readonly tracks: Pick<OurTracks, 'handle' | 'renamed'>) {}
 
@@ -35,6 +39,17 @@ export class Placed {
   /** What we have put there stays ours when the track gets another name. */
   renamed(which: { number: number; name: string }, to: string): void {
     this.tracks.renamed(which, to);
+  }
+
+  /** We have given the track this name, because somebody wanted it. */
+  gave(front: Front, { number, name }: { number: number; name: string }): void {
+    this.names.set(this.tracks.handle({ number, name }), { song: songOf(front), name });
+  }
+
+  /** Whether the track has its name from us. */
+  isNamed(front: Front, { number, name }: { number: number; name: string }): boolean {
+    const known = this.names.get(this.tracks.handle({ number, name }));
+    return known?.song === songOf(front) && known.name === name;
   }
 
   /** `effects`: all that are there now. The one at `at` is new, and ours. */
@@ -94,10 +109,10 @@ export function watch<T>({ ui, clock }: { ui: UiWire; clock: Clock }, read: (now
   };
 }
 
-/** `settings`: which ones an instrument has. */
+/** `settings`: which ones an instrument has. `rename`: only where a name can be given. */
 export function soundTool(
   { ui, clock }: { ui: UiWire & { strip: StripUi }; clock: Clock }, settings: (instrument: Instrument) => Setting[],
-  mixer: Pick<Mixer, 'select'>, session: () => Session, placed: Placed, lookAt: LookAt, saw: Saw = () => {},
+  mixer: Pick<Mixer, 'select'>, session: () => Session, placed: Placed, lookAt: LookAt, saw: Saw = () => {}, rename?: Rename,
 ): Tool {
   const whenIt = stripWatch({ ui, clock }, ({ name, instrument }) => `the slot of ${quoted(name, 60)} says ${holding(instrument)}`);
 
@@ -125,7 +140,7 @@ export function soundTool(
     description: 'Choose the sound of a software instrument track, in place of the one it has: an instrument of Logic, best with one of its settings. logic_find with among: "sounds" tells which there are: copy its line as it stands. "Sculpture > ?" lists the settings of one instrument, or the folders they are in, and changes nothing. '
       + (ui.strip.knobs ? 'To turn single knobs of it, logic_plugin. ' : '') + (ui.strip.add ? 'To put an effect behind it, logic_effect. ' : '')
       + 'It selects the track. The notes and the effects stay as they are. '
-      + 'A setting gives its name to a track that still has its name from Logic. An instrument alone renames nothing. '
+      + 'A setting gives its name to a track that still has its name from Logic. An instrument alone renames nothing' + (rename ? ', and a name that you gave stays. ' : '. ')
       + 'An Audio Unit works too: its name in Logic\'s menu, or "AU Instruments > maker > name > preset". Only while Logic is stopped. '
       + 'Nobody has listened: whether it fits, the person hears.',
     effect: 'edits',
@@ -156,6 +171,14 @@ export function soundTool(
       if (held === undefined) throw new Error(`${track} has no instrument slot, so it is no software instrument track. Nothing was changed. logic_add_track makes one.`);
       if (cancelled.aborted) throw new Error('Cancelled. No instrument was chosen.');
 
+      const given = placed.isNamed(seen, which);
+      /** Once all is loaded: what the track is called. A name that we gave stays, whatever Logic makes of it [asked for; nobody has seen yet that Logic does that]. */
+      const nameNow = async (name: string | undefined): Promise<{ called?: string; says: string }> => {
+        if (name === undefined || name === asked.name) return { says: '' };
+        if (!given) return { called: name, says: ` The track is called ${quoted(name, 60)} now.` };
+        const { called, says } = await nameIt(rename, { number: asked.track, name }, asked.name); // even if the call was cut off: this only puts something back
+        return { called, says: `${called === asked.name ? ` Logic had called the track ${quoted(name, 60)}, and it has its own name again.` : ` It was called ${quoted(asked.name, 60)} before.`}${says ? ` ${says}` : ''}` };
+      };
       let now = seen, strip = before;
       // Logic's own have known short names. An Audio Unit has to be there by its whole name: "Patina" in a slot is not "Patina Test", unless that is what we put there.
       const there = isLogics(wanted) ? saysSo(held, wanted) : held !== null && (letters(held) === letters(wanted.name) || placed.isOurs(seen, which, held, wanted.name));
@@ -169,30 +192,33 @@ export function soundTool(
         const came = await whenIt(({ instrument }) => (isLogics(wanted) ? saysSo(instrument, wanted) : !!instrument && instrument !== held), seen, cancelled);
         if (typeof came === 'string') throw new Error(`Unknown: ${quoted(wanted.name, 60)} was chosen once for ${track}, but ${came}. It may still come. The same call again looks first.`);
         ({ now, strip } = came);
+        if (strip.name !== asked.name) placed.renamed(which, strip.name);
         placed.note(now, { number: asked.track, name: strip.name }, strip.instrument!, wanted.name);
       }
-      const renamed = (name: string | undefined) => (name === undefined || name === asked.name ? '' : ` The track is called ${quoted(name, 60)} now.`);
       const short = letters(strip.instrument) === letters(wanted.name) ? '' : ` (its slot says ${quoted(strip.instrument!, 40)})`;
       const instrument = `${track} has ${quoted(wanted.name, 60)}${short} ${there ? 'already' : 'now'}${there || held === null ? '' : `, in place of ${quoted(held, 40)}`}.`;
       const begun = there ? instrument : `Only in part: ${instrument}`;
       const silent = wanted.samples ? ' It plays recordings from a download of its own. If this Mac doesn\'t have them, it is silent.' : '';
-      const picture = async (shown: Strip | undefined, setting?: string) => `\n\n${await lookAt(
-        { number: asked.track, ...shown && { name: shown.name } },
+      const picture = async (shown: Strip | undefined, called: string | undefined, setting?: string) => `\n\n${await lookAt(
+        { number: asked.track, ...shown && { name: called ?? shown.name } },
         { sound: { instrument: wanted.name, ...setting !== undefined && { setting } }, ...shown && { effects: shown.effects } },
       )}`;
-      if (!path) return `${instrument}${renamed(strip.name)}${silent} Nobody has listened.${await picture(strip)}`;
+      if (!path) {
+        const { called, says } = await nameNow(strip.name);
+        return `${instrument}${says}${silent} Nobody has listened.${await picture(strip, called)}`;
+      }
 
-      if (cancelled.aborted) throw new Error(`${begun} Then the call was cut off, before the setting was chosen.`);
+      if (cancelled.aborted) throw new Error(`${begun}${(await nameNow(strip.name)).says} Then the call was cut off, before the setting was chosen.`);
       const name = path.at(-1)!;
       const { took, shows } = await ui.strip.load(now, { track: strip.name, holds: strip.instrument! }, path)
-        .catch((error: unknown) => { throw new Error(`${begun}${renamed(strip.name)} The setting was not loaded: ${whyOf(error).replace(/ ?Nothing was chosen\.$/, '').replace(/\.?$/, '.')}`); });
-      const { now: after, asks } = await afterwards(asked.track, strip.name, strip.instrument!, wanted.name), called = renamed(after?.name);
+        .catch(async (error: unknown) => { throw new Error(`${begun}${(await nameNow(strip.name)).says} The setting was not loaded: ${whyOf(error).replace(/ ?Nothing was chosen\.$/, '').replace(/\.?$/, '.')}`); });
+      const { now: after, asks } = await afterwards(asked.track, strip.name, strip.instrument!, wanted.name), { called, says } = await nameNow(after?.name);
       if (letters(shows) !== letters(name)) {
-        throw new Error(`${begun}${called} Unknown: the setting ${quoted(name, 60)} was chosen once, but ${shows ? `the instrument's window says ${quoted(shows, 60)}` : `nobody could read what came of it${took === 'unknown' ? ', and Logic didn\'t answer' : ''}`}. ${asks ? `And ${lowered(asks)}. Leave that to the person.` : 'The same call again chooses it once more.'}`);
+        throw new Error(`${begun}${says} Unknown: the setting ${quoted(name, 60)} was chosen once, but ${shows ? `the instrument's window says ${quoted(shows, 60)}` : `nobody could read what came of it${took === 'unknown' ? ', and Logic didn\'t answer' : ''}`}. ${asks ? `And ${lowered(asks)}. Leave that to the person.` : 'The same call again chooses it once more.'}`);
       }
       const done = `${instrument} Its setting is ${quoted(name, 60)}${path.length > 1 ? ` (${path.slice(0, -1).join(' > ')})` : ''}.`;
       if (asks) throw new Error(`Only in part: ${done} But now ${lowered(asks)}. Leave that to the person.`);
-      return `${done}${called}${silent} Nobody has listened.${await picture(after, name)}`;
+      return `${done}${says}${silent} Nobody has listened.${await picture(after, called, name)}`;
     },
   };
 }

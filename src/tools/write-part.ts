@@ -18,10 +18,10 @@ import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
 import { canDraw } from './automate.js';
+import { asName, nameIt } from './name-it.js';
 import { fromTheTop, notYet, placeScore, scoreOf } from './place-part.js';
 import type { Placing, Score } from './place-part.js';
 import { canRemove } from './remove-part.js';
-import { asName } from './rename.js';
 import { canReplace, replaceBars } from './replace.js';
 import { canShow } from './show.js';
 
@@ -194,19 +194,6 @@ export function placePartTool(means: Placing): Tool {
   };
   const running = () => notAtRest(placing.desk.transport);
   const aside = automationAside(placing, running);
-  /** Logic calls a new track after its sound, like every other with that sound. While it is still empty, it gets the part's name. Without that the notes go in all the same, and `says` tells of it. */
-  const named = async ({ number, name }: { number: number; name: string }, wanted: string | undefined, cancelled: AbortSignal): Promise<{ called: string; says?: string }> => {
-    if (wanted === undefined || wanted === name) return { called: name };
-    const still = (why: string) => ({ called: name, says: `The track itself is still called ${quoted(name, 60)}: ${why}.` });
-    if (!placing.rename) return still('nothing here can rename it yet');
-    try {
-      const { after, twin, why } = await placing.rename({ number, name, cancelled }, wanted);
-      if (after === wanted) return { called: wanted, ...twin && { says: 'Another track has the same name.' } };
-      return { called: after ?? name, says: `Unknown: the track was given the name ${quoted(wanted, 60)} once, and ${why}. It may still come.` };
-    } catch (error) {
-      return still(reasonOf(error));
-    }
-  };
 
   return {
     name: 'logic_write_part',
@@ -261,7 +248,8 @@ export function placePartTool(means: Placing): Tool {
         if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No notes were written. Look with logic_session before you try again, or there may be two.`);
         const { number, name: given } = added.track;
         if (given === undefined) throw new Error(`Track ${number} is new and empty, but Logic doesn't say what it is called. No notes were written.`);
-        const { called, says } = await named({ number, name: given }, wanted, cancelled);
+        // Logic calls a new track after its sound, like every other with that sound. While it is still empty, it gets the part's name. Without that the notes go in all the same.
+        const { called, says } = await nameIt(placing.rename, { number, name: given, cancelled }, wanted);
         return placeScore({ ...score, ...says && { remarks: [...score.remarks ?? [], says] } }, wanted ?? title ?? called, { number, name: called }, placing, cancelled).catch((error: Error) => {
           throw new Error(`${error.message.replace(/ Nothing was done\.$/, '')} Track ${number} ${quoted(called, 60)} is new.${says ? ` ${says}` : ''}`);
         });
