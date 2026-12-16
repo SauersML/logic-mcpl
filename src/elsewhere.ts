@@ -83,7 +83,7 @@ export const TOOLS: Record<string, string[]> = {
   logic_locators: ['set locators', 'left locator', 'right locator', 'where are locators', 'cycle area', 'set cycle area'],
   logic_section: ['cut out bars', 'cut out section', 'delete bars', 'remove bars', 'insert empty bars', 'insert bars', 'make space', 'repeat section', 'repeat bars', 'chorus twice', 'make song shorter', 'make song longer'],
   logic_check: ['is logic connected', 'is logic set up', 'connection to logic', 'nothing works', 'why does nothing work', 'permission missing', 'control surface missing'],
-  logic_events: ['events', 'leave alone', 'be quiet', 'notify'],
+  logic_notify: ['notify', 'events', 'watch', 'subscribe', 'leave alone', 'be quiet'],
   logic_add_track: ['make drums', 'add instrument track', 'new software instrument track', 'add track'],
   logic_write_part: ['write notes', 'write part', 'write melody', 'write chords', 'add chords', 'bass line', 'drum beat', 'midi notes'],
   logic_read_part: ['read notes', 'see notes', 'show notes', 'which notes', 'what did i write', 'notes on track', 'look at melody', 'change notes', 'edit notes', 'fix wrong note'],
