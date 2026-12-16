@@ -313,6 +313,22 @@ export function stretchText({ say }: LineScale, { points, until }: Stretch, old:
   return `${text}${more}${points.at(-1)!.glides ? ' ~ ' : ', '}${until === undefined ? `and ${TO_THE_END}` : `${placeText(until, written)} as before (${say(old(until))})`}`;
 }
 
+/**
+ * A line that is known as points, [tick from bar 1, value], in the notation above. For lines that come from elsewhere, like a song of Patina's.
+ * Between two points it goes straight, so a jump is two that are one tick apart.
+ */
+export function lineText(points: readonly (readonly [at: number, value: number])[], time: string, unit = ''): string {
+  const { bar, beats } = meter(time);
+  let text = '';
+  for (const [i, [at, value]] of points.entries()) {
+    const [before, after] = [points[i - 1], points[i + 1]];
+    if (before?.[1] === value && after?.[0] === at + 1) continue; // it stays until just before a jump: the comma says that
+    const jumps = i > 1 && at === points[i - 1]![0] + 1 && points[i - 1]![1] === points[i - 2]![1];
+    text += `${i === 0 ? '' : jumps ? ', ' : ' ~ '}${placeText(at, { bar, beat: bar / beats })} ${Number(value.toFixed(4))}${unit && ` ${unit}`}`;
+  }
+  return `time ${time}\n${text}`;
+}
+
 /** "13.1" for a beat; "13.1.3" and "13.1.3.20" where that isn't enough. */
 export function placeText(at: number, written: Pick<Written, 'bar' | 'beat'>): string {
   return placeOf(at, written).join('.').replace(/(\.1){1,2}$/, '');
