@@ -64,6 +64,8 @@ export interface Strip {
   knobs?: SimKnob[];
   /** Controllers and bends that were recorded, in the order they came. That they are kept as notes are is a [guess]. */
   controls: { at: number; bytes: number[] }[];
+  /** The track whose strip this one uses, too. Logic gives all tracks "GM Device 1" one strip [measured: nine tracks, and eight strips before the outputs]. */
+  shares?: Strip | undefined;
   /** What lies on it, if that isn't one region with all of its notes. */
   regions?: SimRegion[];
   /** How loud it gets in which bar, with its fader at 0, besides its notes. The output has its own. */
@@ -303,6 +305,13 @@ export class SimLogic {
           return this.list(seen);
         },
         tracksBehind: async (seen) => this.list(seen),
+        track: async (seen, { number, name }) => {
+          this.mustBeInFront(seen);
+          const track = this.tracks[number - 1];
+          if (track?.name !== name || track.noHeader || !this.inSight(track)) throw new Error(`Logic's window has no header of track ${number} "${name}". Nothing was pressed.`);
+          this.clock.after(200, () => this.select(track));
+          return 'pressed';
+        },
         tempo: async (seen) => {
           this.mustBeInFront(seen);
           return this.tempo;
@@ -480,9 +489,9 @@ export class SimLogic {
     this.regions.withTrack(target);
     if (target === this.selected) return; // no message for the same track again [measured]
     this.selected = target;
-    const index = this.strips.indexOf(target);
-    if (!this.shown.includes(target)) this.first = Math.min(index - (index % 8), this.lastBank);
-    this.say(target, 'Selected', target.name); // [manual]
+    const its = this.stripOf(target), index = this.strips.indexOf(its);
+    if (!this.shown.includes(its)) this.first = Math.min(index - (index % 8), this.lastBank);
+    this.say(its, 'Selected', target.name); // [manual]
   }
 
   arm(target: Strip, on: boolean): void {
@@ -545,7 +554,11 @@ export class SimLogic {
 
   /** Logic's strips are the tracks and then the outputs, so they are not the same as tracks [measured]. That those of the buses come between them is a [guess]. */
   private get strips(): Strip[] {
-    return [...this.tracks, ...this.sends.auxes, this.stereoOut, this.master];
+    return [...new Set(this.tracks.map((one) => this.stripOf(one))), ...this.sends.auxes, this.stereoOut, this.master];
+  }
+
+  private stripOf(track: Strip): Strip {
+    return track.shares && this.tracks.includes(track.shares) ? track.shares : track;
   }
 
   /** The last bank is pushed back so that it is full [manual, measured]. */
@@ -610,7 +623,7 @@ export class SimLogic {
       lights.set(0x08 + i, one.solo);
       // A solo lights the mute light of every track it silences, though their own mute is off [measured].
       lights.set(0x10 + i, one.mute || (soloed && !one.solo && this.isTrack(one)));
-      lights.set(0x18 + i, one === this.selected);
+      lights.set(0x18 + i, one === this.stripOf(this.selected));
     });
     lights.set(0x2a, true); // the knobs are pans
     lights.set(0x4a, true); // automation: read
@@ -1084,7 +1097,8 @@ export class SimLogic {
   private addScore(midi: Uint8Array): void {
     const held = readMidi(midi), undo = this.remember(), own = this.midiGoes === 'a track of its own';
     let on = this.selected;
-    if (own) this.tracks.push(on = strip({ name: 'GM Device 1' })); // a second one is called the same [measured]
+    // A second one is called the same [measured].
+    if (own) this.tracks.push(on = strip({ name: 'GM Device 1', shares: this.tracks.find(({ name, shares }) => name === 'GM Device 1' && !shares) }));
     this.show();
     this.place = Math.round(this.place / this.bar) * this.bar; // [manual]
     const score: Score = { name: held.name, bar: this.place / this.bar + 1, bars: Math.floor(held.last / this.bar) + 1, on, held };

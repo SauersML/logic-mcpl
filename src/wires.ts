@@ -76,6 +76,14 @@ export interface UiWire {
   /** The same behind a dialog, if `seen` has it: Logic's question whether a track should go doesn't say which one it means. */
   tracksBehind?: UiWire['tracks'];
   /**
+   * Makes this the one selected track, on the terms of menu(), by the button
+   * "Has Focus" in its header. The header says its number, so it is the right
+   * one of several with the same name, too [measured]. Its regions are selected
+   * with it. Rejects if no header in the window says just this number and name.
+   * The track list tells afterwards which one is selected.
+   */
+  track?(seen: Front, track: { number: number; name: string }): Promise<'pressed' | 'unknown'>;
+  /**
    * Gives a track another name, on the terms of menu(). It has to be the one
    * selected track, and still to have this number and name. The track list
    * tells afterwards what it is called. For a moment a field has the keyboard,

@@ -17,6 +17,8 @@ DIALOGS = ("AXDialog", "AXSystemDialog")
 # we haven't yet. In other languages Logic uses other words, and then nothing is found.
 RAIL, HEADER = "Tracks header", re.compile(r"Track (\d+) “(.*)”", re.DOTALL)
 SWITCHES = {"Mute": "mute", "Solo": "solo", "Record Enable": "armed"}
+# The button in a header that selects its track and what lies on it. In 13.0.1 it picked track 3 although track 1 had the same name [measured].
+FOCUS = "Has Focus"
 # The tracks area holds an AXLayoutArea for each track, called like its header, and one more. A region is an AXLayoutItem in
 # it. Only its help text says where it is: 'Region starts at 1 bar  and ends at 71 bars , Audio region. An editable ...'
 # [measured in 13.0.1, with audio regions].
@@ -467,6 +469,27 @@ class Windows:
                 if headers and self.may_go_on(pid, rail, headers):
                     return {"tracks": found, "all": True, "shut": shut, "more": True}
             return {"tracks": found, "all": len(found) == len(headers), "shut": shut}
+
+    def track(self, seen, track):
+        """Selects the track with this number and name, by its header. The same answers as menu(), on the same terms; tracks() tells whether it is selected."""
+        get, it = self.mac.get, f"track {track['number']} “{track['name']}”"
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            told = [(HEADER.fullmatch(get(header, "AXDescription") or ""), header) for header in get(self.group(self.mac.app(pid), RAIL, "no track headers"), "AXChildren") or []]
+            headers = [header for says, header in told if says and (int(says[1]), says[2]) == (track["number"], track["name"])]
+            if len(headers) != 1:
+                raise Refused(f"Logic's window has {'more than one header' if headers else 'no header'} of {it}")
+            buttons = [part for part in get(headers[0], "AXChildren") or [] if get(part, "AXRole") == "AXRadioButton" and self.called(part) == FOCUS]
+            if len(buttons) != 1:
+                raise Refused(f"The header of {it} has {len(buttons)} buttons {FOCUS!r}")
+            self.must_be_in_front(pid, seen)  # finding it took a while
+            if self.leaving():
+                raise Refused("The client has left")
+            error = self.mac.press(buttons[0])
+            if error in NOT_PRESSED:
+                raise Refused(f"macOS would not select {it} (error {error})")
+            return "unknown" if error else "pressed"
 
     def may_go_on(self, pid, rail, headers):
         """Whether there may be tracks below the last header. Nobody has seen yet if Logic lists those that are scrolled away.

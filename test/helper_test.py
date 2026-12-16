@@ -1265,6 +1265,24 @@ class Song(unittest.TestCase):
         self.window(area(("Keys", [region("Verse", "1 bar", "5 bars", "MIDI")])))
         self.fails(lambda seen: self.windows.choose(seen, {"name": "Verse", "start": "1 bar", "end": "5 bars", "track": 1}), "client has left")
 
+    def test_a_track_is_selected_by_its_header_and_the_number_tells_twins_apart(self):
+        headers = [header(1, "GM Device 1"), *[header(number, "Deluxe Classic") for number in (2, 3, 4)], header(5, "GM Device 1")]
+        self.window(rail(*headers))
+        inside = self.windows.group(self.mac.logic, "Tracks header", "no track headers")
+        for one in headers:
+            one["AXChildren"][0]["does"] = lambda one=one: inside.update(AXSelectedChildren=[one])
+        for number, name in ((3, "Deluxe Classic"), (5, "GM Device 1")):
+            self.assertEqual(self.windows.track(HOME, {"number": number, "name": name}), "pressed")
+            self.assertEqual([track["number"] for track in self.windows.tracks(HOME)["tracks"] if track["selected"]], [number])
+        self.assertEqual(self.mac.pressed, ["Has Focus"] * 2)
+        self.mac.pressed.clear()
+        for number, name in ((6, "GM Device 1"), (3, "Kick"), (3, "Deluxe")):
+            self.fails(lambda seen: self.windows.track(seen, {"number": number, "name": name}), f"no header of track {number}")
+        headers[1]["AXChildren"].pop(0)
+        self.fails(lambda seen: self.windows.track(seen, {"number": 2, "name": "Deluxe Classic"}), "has 0 buttons 'Has Focus'")
+        self.gone = True
+        self.fails(lambda seen: self.windows.track(seen, {"number": 3, "name": "Deluxe Classic"}), "client has left")
+
     def switches(self, **shown):
         """The control bar with these switches. In the bar that nobody sees they say nothing true."""
         boxes = lambda values: [{"AXRole": "AXCheckBox", "AXDescription": name.replace("_", " "), "AXValue": value} for name, value in values.items()]
