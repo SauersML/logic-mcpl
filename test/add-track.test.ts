@@ -181,6 +181,17 @@ test('if no track comes of it, the answer says what is on now, and for a call th
   for (const { names, presses, zooms } of [typing, cancelled]) assert.deepEqual([names().length, presses(), zooms], [9, 0, []]);
 });
 
+test('if another song comes to the front while Logic brings all tracks in sight, it gets no track', async () => {
+  const { logic, wires, add, names, presses, zooms } = low(9), { pane } = wires.ui;
+  wires.ui.pane = async (...how) => {
+    const done = await pane!(...how);
+    logic.front.project = '/Songs/Other.logicx';
+    return done;
+  };
+  await assert.rejects(add(), { message: `Another project is in front now. No track was added.${ZOOMED}` });
+  assert.deepEqual([names().length, presses(), zooms], [9, 0, [true]]);
+});
+
 test('when the result can\'t be seen that is an error, "Unknown: ...", after one press', async () => {
   const slow = setUp(['Drums']);
   slow.logic.addTrack = () => {};

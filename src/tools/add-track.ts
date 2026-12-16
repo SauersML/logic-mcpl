@@ -20,6 +20,9 @@ export type Added =
 /** Told each list of tracks that was read. `ours`: all that is different from the one before is our own doing, and `did` is what we did. */
 export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ours: boolean, did?: Did) => void;
 
+/** Brings all tracks in sight before one more comes, if it can. Whether something was pressed for that. */
+export type Room = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>) => Promise<boolean>;
+
 /**
  * Adds an empty track below the selected one, for an instrument if nothing else is said. Presses
  * once, and says it is there only when Logic's own track list shows it.
@@ -34,7 +37,7 @@ export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ou
  * list can be as long as before, so `room` is asked first to bring all in sight.
  * It tells whether it has done something; then everything is read again.
  */
-export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}, mixer?: Pick<Mixer, 'select'>, kind: keyof typeof NEW_TRACK = 'instrument', room?: (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>) => Promise<boolean>): Promise<Added> {
+export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}, mixer?: Pick<Mixer, 'select'>, kind: keyof typeof NEW_TRACK = 'instrument', room?: Room): Promise<Added> {
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. logic_check says how the person can allow it. Nothing was done.");
   let did = 'Nothing was done';
   const look = async () => {
@@ -46,7 +49,11 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
     return { seen, before };
   };
   let { seen, before } = await look();
-  if (await room?.(seen, before)) ({ seen, before } = await look());
+  if (await room?.(seen, before)) {
+    const home = seen;
+    ({ seen, before } = await look());
+    if (!sameProject(seen, home)) throw new Error(`Another project is in front now. ${did}.`); // that took a moment
+  }
   saw(seen, before, false);
   if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
 
