@@ -42,6 +42,11 @@ test('in a late part the curves are as late as the notes, and none comes before 
   assert.deepEqual(values('late 200\n1 | C3 |\n1 pedal | up _ _ [up _ _ _ _ _ _ down] |'), [[0, 0], [3920, 127], [3920, 0]]);
 });
 
+test('with swing, a curve moves with the notes', () => {
+  assert.deepEqual(points('swing 60 1/8\n1 | . D3 _ _ . . . . |\n1 bend | 0 1 _ ~ 2 _ _ _ |', 'bend'), [[0, 0], [576, 1], [1536, 1, '~'], [1920, 2]]);
+  assert.equal(parsePart('swing 60 1/8\n1 | . D3 _ _ . . . . |').notes[0]!.start, 576);
+});
+
 test('the pedal is pressed anew at a change of chord, and is never left down', () => {
   assert.deepEqual(values('1-2 | {C} |\n1-2 pedal | down |'), [[0, 127], [3840, 0], [3930, 127], [7680, 0]]);
   assert.deepEqual(values('1 pedal | down _ up _ |'), [[0, 127], [1920, 0]]);
