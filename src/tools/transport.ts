@@ -1,26 +1,29 @@
 import type { Desk } from '../desk.js';
-import type { Session } from '../logic.js';
+import type { Change, Session, Transport } from '../logic.js';
 import type { Tool } from '../server.js';
 import type { TrackList } from '../tracklist.js';
 import { nameOf } from '../view.js';
 
+type Press = (desk: Desk, endTake: boolean) => Promise<Change<Transport[keyof Transport]>>;
+
 /** One press for each call, so that there is never half an answer. */
 const ACTIONS = {
-  play: ['Playing', (desk: Desk) => desk.play()],
-  stop: ['Stopped', (desk: Desk, endTake: boolean) => desk.stop({ endTake })],
-  record: ['Recording', (desk: Desk) => desk.record()],
-  'cycle on': ['Cycle on', (desk: Desk) => desk.setCycle(true)],
-  'cycle off': ['Cycle off', (desk: Desk) => desk.setCycle(false)],
-  'click on': ['Click on', (desk: Desk) => desk.setClick(true)],
-  'click off': ['Click off', (desk: Desk) => desk.setClick(false)],
-} as const;
+  play: ['Playing', (desk) => desk.play()],
+  stop: ['Stopped', (desk, endTake) => desk.stop({ endTake })],
+  record: ['Recording', (desk) => desk.record()],
+  'to start': ['At bar 1', (desk) => desk.toStart()],
+  'cycle on': ['Cycle on', (desk) => desk.setCycle(true)],
+  'cycle off': ['Cycle off', (desk) => desk.setCycle(false)],
+  'click on': ['Click on', (desk) => desk.setClick(true)],
+  'click off': ['Click off', (desk) => desk.setClick(false)],
+} satisfies Record<string, [done: string, press: Press]>;
 
 interface Args { action: keyof typeof ACTIONS; endTake?: boolean }
 
 export function transportTool(desk: Desk, list: TrackList, session: () => Session): Tool {
   return {
     name: 'logic_transport',
-    description: 'Play, stop or record, and switch the cycle or the metronome click on and off. Plays from where the playhead stands. '
+    description: 'Play, stop or record, and switch the cycle or the metronome click on and off. Plays from where the playhead stands; "to start" puts it at bar 1. '
       + 'What is so already is left alone. '
       + 'record begins a take on the selected track, and only there: use it when the person asked for a recording. '
       + 'stop does not end a take, unless you add endTake. '
@@ -36,10 +39,11 @@ export function transportTool(desk: Desk, list: TrackList, session: () => Sessio
       const onto = action === 'record' ? await onlyTrack(desk, list, session) : undefined;
       if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
 
-      const [done, press] = ACTIONS[action];
+      const [done, press]: [string, Press] = ACTIONS[action];
       const { before, after, confirmed } = await press(desk, endTake);
       if (!confirmed) {
-        return `Unknown: "${action}" was pressed once, and Logic hasn't shown that it happened. It still may. Look with logic_session before you try again.`;
+        // As an error, so that nobody reads it as done.
+        throw new Error(`Unknown: "${action}" was pressed once, and Logic hasn't shown that it happened. It still may. Look with logic_session before you try again.`);
       }
       if (onto) return `Recording on ${onto}. It goes on until someone stops it, or you do with endTake: true.`;
       const { position } = desk.transport;
