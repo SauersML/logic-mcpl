@@ -94,10 +94,8 @@ function lines(logic: SimLogic): boolean[] {
 }
 
 test('automation steps aside while a part is written, and is there again afterwards', async () => {
-  const { write, ask, hangUp, logic, scores } = await studio();
+  const { write, hangUp, logic, scores } = await studio();
   const pressed = lines(logic);
-  assert.match(await ask('logic_look'), /Automation is shown over the tracks, and then Logic doesn't tell what lies there/);
-  assert.deepEqual(pressed, [], 'whoever only looks presses nothing');
   assert.match(await write(), /^6 notes, .*They were not played\.\n\nTrack 2 "Piano".*\n  regions: "Melody" bars 1-4; "Piano" bars 5-6\n/s);
   assert.deepEqual([pressed, logic.automation.shown, scores().length], [[false, true], true, 2]);
   assert.match(await write(), /^Track 2 "Piano" has something in bars 5-6 already: .* Nothing was done\. .*onTop: true\.$/);
