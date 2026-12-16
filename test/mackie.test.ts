@@ -86,9 +86,9 @@ test('numbers outside the desk are refused, not wrapped around to another strip'
   assert.deepEqual(sent, []);
 });
 
-test('buttons that act on the whole project cannot be pressed by name', () => {
+test('buttons that act on the whole project or answer a dialog cannot be pressed by name', () => {
   const pressable: number[] = [...Object.values(BUTTON), ...Object.values(STRIP_BUTTON)];
-  for (const [name, id] of Object.entries({ option: 0x47, write: 0x4b, save: 0x50, enter: 0x53 })) {
+  for (const [name, id] of Object.entries({ pushKnob: 0x20, option: 0x47, write: 0x4b, save: 0x50, cancel: 0x52, enter: 0x53 })) {
     assert.ok(!pressable.includes(id), name);
   }
 });

@@ -19,8 +19,9 @@ export const MASTER = 8;
 export const FADER_TOP = 0x3fff;
 
 /**
- * Buttons we may press. SAVE, ENTER, WRITE and OPTION are left out on purpose:
- * they act on the whole project, or answer a dialog nobody has read.
+ * Buttons we may press. Left out on purpose: SAVE, WRITE and OPTION, which act
+ * on the whole project, and ENTER, CANCEL and pushing a knob, which answer a
+ * dialog if one is open.
  */
 export const BUTTON = {
   track: 0x28, send: 0x29, pan: 0x2a, plugin: 0x2b, eq: 0x2c, instrument: 0x2d,
@@ -31,7 +32,7 @@ export const BUTTON = {
 } as const;
 
 /** Buttons every strip has: add the strip, 0 to 7. */
-export const STRIP_BUTTON = { arm: 0x00, solo: 0x08, mute: 0x10, select: 0x18, push: 0x20 } as const;
+export const STRIP_BUTTON = { arm: 0x00, solo: 0x08, mute: 0x10, select: 0x18 } as const;
 
 /** Lights to read, never to press. `save` is lit while the project has unsaved changes. */
 export const LIGHT = { save: 0x50, smpte: 0x71, beats: 0x72, anySolo: 0x73 } as const;
