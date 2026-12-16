@@ -13,6 +13,7 @@
 
 import type { Track } from '../logic.js';
 import type { Front, MenuBar, MenuItem, Pane, Peak, Wires } from '../wires.js';
+import { SimAutomation, type Lane } from './automation.js';
 import { SimBounce } from './bounce.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
@@ -99,6 +100,9 @@ export class SimLogic {
   /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
   readonly songs: SimSongs;
 
+  /** Its automation lines. */
+  readonly automation = new SimAutomation<Strip>((db) => toFader(db), (height) => toDb(height));
+
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
 
@@ -181,16 +185,22 @@ export class SimLogic {
           if (this.panes[which] !== shown) this.clock.after(200, () => this.pane(which, shown));
           return 'pressed';
         },
-        playhead: async (seen, bar) => {
+        dialog: { controls: () => window().controls(), set: (seen, which, to) => window().set(seen, which, to), press: (seen, which) => window().press(seen, which) },
+        lane: async (seen, parameter) => {
+          this.mustBeInFront(seen);
+          this.automation.shown = true;
+          if (parameter === 'Volume' || parameter === 'Pan') this.automation.lanes.set(this.selected, parameter satisfies Lane);
+          return this.automation.lanes.get(this.selected) ?? 'Volume';
+        },
+        playhead: async (seen, bar, beat = 1, sixteenth = 1, tick = 1) => {
           this.mustBeInFront(seen);
           this.clock.after(100, () => {
-            this.locate((bar - 1) * this.bar);
+            this.locate((bar - 1) * this.bar + (beat - 1) * QUARTER + (sixteenth - 1) * (QUARTER / 4) + tick - 1);
             this.timeShown = true; // as after any move [guess]
             this.show();
           });
           return 'pressed';
         },
-        dialog: { controls: () => window().controls(), set: (seen, which, to) => window().set(seen, which, to), press: (seen, which) => window().press(seen, which) },
         open: async (path, seen) => {
           this.mustBeInFront(seen);
           this.clock.after(200, () => this.songs.take(path));
@@ -216,6 +226,7 @@ export class SimLogic {
   locate(ticks: number): void {
     this.place = ticks;
     this.since = this.clock.now();
+    this.automation.follow(this.tracks, ticks);
     this.show();
   }
 
@@ -243,6 +254,7 @@ export class SimLogic {
       this.place = this.position;
       this.running = 'stopped';
     }
+    this.automation.follow(this.tracks, this.place);
     this.timeShown = true;
     this.show();
   }
@@ -558,6 +570,7 @@ export class SimLogic {
     this.ticking?.();
     const tick = () => {
       if (this.running === 'stopped') return;
+      this.automation.follow(this.tracks, this.position);
       this.hear();
       this.show();
       this.ticking = this.clock.after(50, tick); // how often the time display moves: [guess]
@@ -638,6 +651,7 @@ export class SimLogic {
       'File > Close Project': () => this.songs.close(),
       'File > Save': () => this.songs.save(),
       'File > Save As…': () => this.songs.saveAs(),
+      'Mix > Create Track Automation > Create 1 Automation Point for Visible Parameter': () => this.automation.point(this.selected, this.place),
     };
     this.clock.after(200, does[name]!); // Logic takes its time after a press [guess]
     return 'pressed';
@@ -693,6 +707,7 @@ const MENUS: MenuItem[] = [
   { path: ['File', 'Save'], on: true, keys: '⌘S' },
   { path: ['File', 'Save As…'], on: true, keys: '⇧⌘S' },
   { path: ['Edit', 'Undo'], on: false, keys: '⌘Z' },
+  { path: ['Mix', 'Create Track Automation', 'Create 1 Automation Point for Visible Parameter'], on: true },
 ];
 const label = (one: Strip) => (one.kind === 'stereo-out' ? 'St Out' : squeeze(one.name)); // "St Out" [measured]
 const over = (row: string, from: number, text: string) => row.slice(0, from) + text + row.slice(from + text.length);
