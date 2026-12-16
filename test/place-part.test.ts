@@ -40,6 +40,13 @@ test('notes go onto a track that is there, at their bar, and nothing is played',
   await hangUp();
 });
 
+test('an empty track that Logic has made for an earlier file isn\'t taken for the new one', async () => {
+  const { write, hangUp, names, scores } = await studio(['Strings', 'Piano', 'GM Device 1']);
+  assert.match(await write(), /^6 notes, with pedal, are on track 2 "Piano", bars 5-6/);
+  assert.deepEqual([names(), scores()], [['Strings', 'Piano', 'GM Device 1'], ['Melody: bars 1-4 on Piano, no notes', 'Piano: bars 5-6 on Piano, 6 notes']]);
+  await hangUp();
+});
+
 test('with a plug-in\'s window in front nothing is begun, because the Edit menu is another one then', async () => {
   const { write, ask, hangUp, logic, names } = await studio();
   logic.front.plugIn = true;

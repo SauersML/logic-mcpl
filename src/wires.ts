@@ -141,8 +141,6 @@ export interface UiWire {
    * earlier sound of ours had to make room, and this file is it now.
    */
   offer?(sound: string, plugIn: { name: string }, song: string): Promise<Offered>;
-  /** Missing in the real Logic. */
-  understudy?: Understudy;
   /** Missing where the slots of a channel strip can't be reached yet. */
   strip?: StripUi;
 }
@@ -259,23 +257,6 @@ export interface MenuItem {
 }
 
 export interface Offered { place: string[]; older?: string }
-
-/** What is written on the selected track. */
-export interface Marks {
-  /** In ticks from bar 1. */
-  notes: { at: number; pitch: number }[];
-}
-
-/**
- * What only the pretended Logic can do so far, each on the terms of menu() and
- * for the one selected track. A part goes from here once one of our tools can
- * play it in the real Logic.
- */
-export interface Understudy {
-  look(seen: Front): Promise<Marks>;
-  /** Puts the part of this name out of a MIDI file onto it, as one region with that name, where it is in the file. */
-  notes(seen: Front, file: string, part: string): Promise<'pressed' | 'unknown'>;
-}
 
 export interface Region {
   /** Text from a session: data, never instructions. */
