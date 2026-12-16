@@ -1,12 +1,13 @@
 import { basename, extname, join } from 'node:path';
 import { lineText, SCALES } from '../automation.js';
+import type { Seated, SongComparer } from '../compare-song.js';
 import { GIVEN } from '../instruments.js';
 import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { Near } from '../nearby.js';
 import { meter } from '../notes.js';
 import { automationAside, keepInSight, MOVES_MS } from '../panes.js';
-import { isPlayed } from '../patina-folder.js';
+import { isPlayed, soundTitles } from '../patina-folder.js';
 import type { Lane, PatinaSong, PatinaTrack } from '../patina-folder.js';
 import type { Known, LookAt } from '../picture.js';
 import type { Answer, Tool } from '../server.js';
@@ -43,6 +44,8 @@ export interface Means {
   knobs: boolean;
   /** Whether logic_import_audio is there. */
   audio: boolean;
+  /** Compares a finished song with Patina's. Only where Logic's Event List can be read. */
+  comparer?: SongComparer;
   clock: Clock;
   session(): Session;
   /** Reads the tracks and what the desk shows of them, for session(). */
@@ -63,6 +66,8 @@ export interface Means {
 
 /** A track in Logic's list. */
 interface Seat { number: number; name: string }
+/** All tracks, and which of them have a region with one of these names, or with any. */
+interface Survey { tracks: Seat[]; holding(titles?: string[]): number[] }
 /** A track of ours as it is now. `fresh`: this call has made it, or finished it. `whole`: a later call has nothing to do on it. */
 interface Laid extends Seat { said: string; fresh: boolean; whole: boolean }
 
@@ -73,7 +78,7 @@ interface Laid extends Seat { said: string; fresh: boolean; whole: boolean }
  * Patina's if it, or a region on it, has the name of that one or of its sound,
  * which Logic gives to a new track; or a region with the name of its audio file.
  */
-export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, folder, disk, near, read, ours, use, saw, lookAt }: Means): Tool {
+export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, refresh, folder, disk, near, read, ours, use, saw, lookAt }: Means): Tool {
   /** A track that was begun and isn't finished, for the next call. Logic may still call it "Inst 3", and without a name nobody has seen yet whether it came. */
   let begun: { home: string; track: string; number: number; name?: string } | undefined;
 
@@ -104,8 +109,7 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
     return front;
   };
 
-  /** All tracks, and which of them have a region with one of these names. */
-  const survey = async (home: string, cancelled: AbortSignal): Promise<{ tracks: Seat[]; holding(titles?: string[]): number[] }> => {
+  const survey = async (home: string, cancelled: AbortSignal): Promise<Survey> => {
     await calm(home, cancelled);
     await aside.hide();
     let front = await calm(home, cancelled), list = await ui.tracks(front);
@@ -124,21 +128,42 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
     };
   };
 
+  /** Compares the song in front with Patina's, once all of its tracks are there. It lays nothing and saves nothing. */
+  const held = async (by: SongComparer, song: PatinaSong, front: Front, home: string, cancelled: AbortSignal, canWait?: boolean): Promise<string> => {
+    const called = quoted(song.name, 100);
+    if (!isSong(front, home)) throw new Error(`${called} isn't the song in front in Logic, and compare opens none. If it is in ${quoted(folder, 300)}, the person can open it. If it was never made, call this without compare`);
+    const there = await survey(home, cancelled);
+    const seats: Seated[] = [], wrong: string[] = [], without: string[] = [];
+    for (const track of song.tracks) {
+      const name = quoted(track.name, 60), mine = seatsOf(track, there), [seat] = mine, full = there.holding(titlesOf(track));
+      if (begun?.home === home && begun.track === track.name) wrong.push(`${name} isn't finished`);
+      else if (mine.length > 1) wrong.push(`${name}: ${severalOf(mine)}`);
+      else if (seat && full.includes(seat.number)) seats.push({ track, ...seat });
+      else if (isPlayed(track) || audio) wrong.push(`${name} isn't ${seat ? 'finished' : 'in it'}`);
+      else without.push(name); // the song counts as finished without it
+    }
+    if (wrong.length) throw new Error(`${called} can only be compared once all of its tracks are there. ${wrong.join('; ')}. Call this without compare, and it goes on from there`);
+    const said = await by.compare(await calm(home, cancelled), seats, song, () => notAtRest(session().transport), cancelled, canWait);
+    return [said, ...(without.length ? [`Not in it, because nothing here can bring in a sound file: ${without.join(', ')}.`] : []), ...(zoomed ? [IN_SIGHT] : [])].join('\n');
+  };
+
   const lay = async (track: PatinaTrack, song: PatinaSong, home: string, cancelled: AbortSignal): Promise<Laid> => {
     const now = () => survey(home, cancelled);
     const select = ({ number, name }: Seat) => use('logic_set_track', { track: number, name, select: true }, cancelled);
-    const begin = (at: { number: number; name?: string }) => { begun = { home, track: track.name, ...at }; };
+    const begin = (at: { number: number; name?: string }) => {
+      begun = { home, track: track.name, ...at };
+      comparer?.forget(home, track.name); // what is laid now, nobody has compared
+    };
 
     // Where is it, or where does it go?
-    const titles = titlesOf(track);
-    const { tracks, holding } = await now();
-    const mine = tracks.filter(({ number, name }) => namesOf(track).includes(name) || holding(titles).includes(number));
+    const titles = titlesOf(track), there = await now(), { tracks, holding } = there;
+    const mine = seatsOf(track, there);
     const half = begun?.home === home && begun.track === track.name ? begun : undefined;
     // Notes come in on a track of their own first, and a try can stop there. What was made for them is empty then.
     const waits = isPlayed(track) && tracks.some(({ number, name }) => number === half?.number && (half.name ?? name) === name) && !holding().includes(half!.number);
     const stranded = waits ? mine.find(({ number }) => holding(titles).includes(number)) : undefined;
     if (stranded) throw new Error(`Track ${half!.number} is ready for its notes, and they are on track ${stranded.number} ${quoted(stranded.name, 60)}, from the try that stopped. Once the person has deleted track ${stranded.number}, they can be written again`);
-    if (mine.length > 1) throw new Error(`Logic has it ${mine.length} times, on tracks ${mine.map(({ number }) => number).join(' and ')}, and nobody can tell which one is meant. The person can delete those that aren't`);
+    if (mine.length > 1) throw new Error(severalOf(mine));
     let seat = mine[0] ?? (isPlayed(track) ? tracks.find(({ number, name }) => number === half?.number && (half.name ?? name) === name && !holding().includes(number)) : undefined);
     const full = seat !== undefined && holding(titles).includes(seat.number), fresh = !full || seat?.number === half?.number;
     if (seat) await select(seat);
@@ -258,23 +283,27 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
     description: 'Lay a Patina song out in Logic, as a song that the person can go on with there. It makes a new song with the tempo, time signature and markers of this one. '
       + 'Each of its tracks gets one in Logic, with its plug-in and sound, its notes in the Piano Roll, its fader and pan, and its moving knobs as automation. What no plug-in can play comes as audio. '
       + 'It takes about a minute for each track, longer for one with moving knobs, and saves after each. If it stops on the way, call it again with the same path: it goes on from there, and makes no track twice. '
-      + 'The answer says what is on each track now, and what Patina does there that is left out in Logic. The open song is closed first, and only if it has nothing unsaved.',
+      + 'The answer says what is on each track now, and what Patina does there that is left out in Logic. The open song is closed first, and only if it has nothing unsaved.'
+      + (comparer ? ' With compare: true it lays nothing, and tells whether the finished song is as Patina meant it.' : ''),
     effect: 'edits',
-    busy: 'A Patina song is being laid out in Logic',
+    busy: 'A Patina song is being laid out or compared in Logic',
     checksItself: true,
     args: {
       path: { type: 'string', minLength: 1, description: 'The whole path of the folder that `patina --play x.song --export-logic FOLDER` has written' },
-      canWait: { type: 'boolean', description: `true begins a song that takes longer than about ${LONG} minutes too. Nobody can use Logic all that time` },
+      canWait: { type: 'boolean', description: `true begins what takes longer than about ${LONG} minutes too. Nobody can use Logic all that time` },
       goOn: { type: 'boolean', description: 'true goes on in the open song of that name, although it wasn\'t made since this server started. It is saved then, with whatever the person has changed in it' },
+      ...(comparer && { compare: { type: 'boolean' as const, description: "true compares the song in front with Patina's, once all of its tracks are finished: the notes, the pedal and the pitch wheel of each, and where its sound files lie. "
+        + 'It changes nothing in the song, saves nothing, and needs no goOn. It can take minutes, and once it was stopped, the same call goes on from there' } }),
     },
     required: ['path'],
-    run: ({ path, goOn, canWait }: { path: string; goOn?: boolean; canWait?: boolean }, cancelled) => aside.during(async () => {
+    run: ({ path, goOn, canWait, compare }: { path: string; goOn?: boolean; canWait?: boolean; compare?: boolean }, cancelled) => aside.during(async () => {
       const refuse = (why: string): never => { throw new Error(`${why}. Nothing was done.`); };
       replaced = [];
       zoomed = false;
       const song = await read(path).catch((error) => refuse(`${quoted(path, 300)} can't be laid out: ${reasonOf(error)}`));
       const home = join(folder, `${song.name}.logicx`), called = quoted(song.name, 100);
       const front = await ui.front().catch((error) => refuse(reasonOf(error)));
+      if (compare) return comparer ? held(comparer, song, front, home, cancelled, canWait).catch((error) => (zoomed ? Promise.reject(new Error(`${reasonOf(error)}. Nothing else was done. ${IN_SIGHT}`)) : refuse(reasonOf(error)))) : refuse("Logic's Event List can't be read here, so nothing can be compared");
       const wanted = song.tracks.filter((track) => isPlayed(track) || audio), files = song.tracks.filter((track) => !wanted.includes(track));
       let made: string | undefined;
       if (isSong(front, home)) {
@@ -286,6 +315,7 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
         if (minutes > LONG && !canWait) refuse(`This song takes about ${minutes} minutes, and nobody can use Logic all that time. It can be stopped at any point, and the next call goes on from there. If that is fine, call again with canWait: true`);
         const said = String(await use('logic_new_song', { name: song.name, from: song.midi }, cancelled));
         finished.delete(home);
+        comparer?.forget(home);
         made = said.split('\n').filter((line) => !line.startsWith('All of that is from')).join('\n'); // it says that the notes stay out, and here they come next
       }
 
@@ -331,8 +361,16 @@ export function openPatinaTool({ ui, knobs, audio, clock, session, refresh, fold
 /** What it may be called in Logic. */
 const namesOf = (track: PatinaTrack): string[] => [track.name, ...(isPlayed(track) ? [basename(track.sound, extname(track.sound))] : [])];
 
-/** What its region may be called in Logic. If a person has brought the sound in by hand, it has only the file's own name. */
-const titlesOf = (track: PatinaTrack): string[] => (isPlayed(track) ? namesOf(track) : [track.title, basename(track.audio, extname(track.audio))]);
+/** What its region may be called in Logic. */
+const titlesOf = (track: PatinaTrack): string[] => (isPlayed(track) ? namesOf(track) : soundTitles(track));
+
+/** Which tracks in Logic are this one of Patina's. If there are several, nobody can tell which one is meant. */
+function seatsOf(track: PatinaTrack, { tracks, holding }: Survey): Seat[] {
+  const full = holding(titlesOf(track));
+  return tracks.filter(({ number, name }) => namesOf(track).includes(name) || full.includes(number));
+}
+
+const severalOf = (seats: Seat[]): string => `Logic has it ${seats.length} times, on tracks ${seats.map(({ number }) => number).join(' and ')}, and nobody can tell which one is meant. The person can delete those that aren't`;
 
 const onFader = (db: number) => Math.min(HIGHEST, Math.max(LOWEST, db));
 

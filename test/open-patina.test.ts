@@ -44,6 +44,15 @@ async function visit(options?: SimOptions, prepare?: (logic: SimLogic) => void) 
 
 const MIDI = 'File > Import > MIDI File…';
 const wires = (logic: SimLogic) => logic.wires.ui!;
+/** The person deletes this track, and says so when Logic asks. */
+async function deletes(logic: SimLogic, track: SimLogic['selected']): Promise<void> {
+  logic.selected = track;
+  await wires(logic).menu(['Track', 'Delete Track'], logic.front);
+  await logic.clock.pass(1000);
+  const asked = (await wires(logic).dialog!.controls())!;
+  await wires(logic).dialog!.press(asked, asked.findIndex(({ name }) => name === 'Delete'));
+  await logic.clock.pass(1000);
+}
 const SOUND: Sound = { seconds: 11, channels: 2, sampleRate: 44_100, peakDb: -9, lufs: -20, picture: '▁▃▅▇' };
 const WHOLE = [
   { name: 'GM Device 1', volumeDb: 0, pan: 0, notes: 0, lines: [], files: ['Notes, bar 1'] }, // our one silent note, which makes Logic open the file
@@ -129,12 +138,7 @@ test('wherever it stops, a second call goes on from there and doubles nothing', 
       // The notes are on the track that Logic has made for them, and only a person deletes something with notes on it.
       if (part === 'Edit > Cut' && !late) {
         assert.match(second, /Track [23] is ready for its notes, and they are on track [34] "GM Device 1", from the try that stopped\. Once the person has deleted track [34], they can be written again/, what);
-        logic.selected = logic.tracks.at(-1)!;
-        await wires(logic).menu(['Track', 'Delete Track'], logic.front);
-        await logic.clock.pass(1000);
-        const asked = (await wires(logic).dialog!.controls())!;
-        await wires(logic).dialog!.press(asked, asked.findIndex(({ name }) => name === 'Delete'));
-        await logic.clock.pass(1000);
+        await deletes(logic, logic.tracks.at(-1)!);
         second = await open();
       }
       assert.match(second, /^"Pad and Sub" was open already, with [0-3] of these tracks in it\.\nAll 3 tracks/, `${what}: ${second}`);
@@ -263,6 +267,102 @@ test('while something is left to do, a finished track is told as it was then, an
     assert.equal(looked.includes(logic.tracks[1]!.name), renamed);
     await hangUp();
   }
+});
+
+/** What a comparison must leave as it is. */
+const asItIs = async (logic: SimLogic, song: () => Promise<unknown>) => [await song(), logic.songs.edited, logic.automation.shown, [...logic.songs.files.keys()]];
+
+test('with compare it lays nothing, and says of each track whether it is as Patina meant it', async () => {
+  const { logic, open, song, hangUp } = await visit();
+  await open();
+  const before = await asItIs(logic, song);
+  const said = await open({ compare: true });
+  assert.match(said, /^"Pad and Sub" in Logic, compared with what Patina meant: 3 of 3 tracks as meant\.\n/);
+  assert.match(said, /\n"pad": notes the same \(12, [^\n]*\n"sub": notes the same \(8, /);
+  assert.match(said, /\n"rain \(audio\)": its sound file begins at bar 1 and ends at bar 5, as Patina's song does\.\n/);
+  assert.deepEqual(await asItIs(logic, song), before);
+
+  logic.tracks[2]!.notes[1]!.pitch += 1;
+  logic.show();
+  assert.match(await open({ compare: true }), /^[^\n]*2 of 3 tracks as meant; different: "sub"\.\n[^]*\n"sub": notes different \(1 difference in 8 notes: /);
+  logic.tracks[2]!.notes[1]!.pitch -= 1;
+  assert.deepEqual(await asItIs(logic, song), before, 'not even something that is different is mended');
+  await hangUp();
+});
+
+test('only a finished song is compared, and only the one in front', async () => {
+  const { logic, open, song, hangUp } = await visit(undefined, ({ wires }) => {
+    const ui = wires.ui!, { menu } = ui;
+    let files = 0;
+    ui.menu = async (path, seen) => (path.join(' > ') === MIDI && ++files === 2 ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : menu(path, seen));
+  });
+  assert.match(await open({ compare: true }), /^"Pad and Sub" isn't the song in front in Logic, and compare opens none\. .* call this without compare\. Nothing was done\.$/);
+  assert.equal(logic.songs.files.has(HOME), false);
+
+  assert.match(await open(), /It stopped at "sub"/);
+  const before = await asItIs(logic, song);
+  assert.equal(await open({ compare: true }), '"Pad and Sub" can only be compared once all of its tracks are there. "sub" isn\'t finished; "rain (audio)" isn\'t in it. Call this without compare, and it goes on from there. Nothing was done.');
+  assert.deepEqual(await asItIs(logic, song), before);
+
+  await open();
+  assert.match(await open({ compare: true }), /^[^\n]*3 of 3 tracks as meant\./);
+  logic.tracks[0]!.name = 'pad';
+  logic.show();
+  assert.match(await open({ compare: true }), /all of its tracks are there\. "pad": Logic has it 2 times, on tracks 1 and 2, .* Nothing was done\.$/);
+  await hangUp();
+});
+
+test('to compare, all tracks may have to come into sight first, and that is said, also if nothing can be compared then', async () => {
+  const { logic, open, hangUp } = await visit();
+  await open();
+  Object.assign(logic.sight, { height: 2 * logic.sight.row + 1, least: 10 });
+  assert.match(await open({ compare: true }), /^[^\n]*3 of 3 tracks as meant\.[^]*\nVertical Auto Zoom is on now, [^\n]*$/);
+  assert.doesNotMatch(await open({ compare: true }), /Vertical Auto Zoom/, 'it is on already');
+  logic.sight.fills = false;
+  logic.tracks[0]!.name = 'pad';
+  logic.show();
+  assert.match(await open({ compare: true }), /"pad": Logic has it 2 times, .* Nothing else was done\. Vertical Auto Zoom is on now, [^\n]*$/);
+  await hangUp();
+});
+
+test('a track that was laid anew is compared anew', async () => {
+  for (const anew of [false, true]) {
+    let atPad!: () => void, compares = false;
+    const reads = new Promise<void>((resolve) => { atPad = resolve; });
+    const { logic, open, giveUp, hangUp } = await visit(undefined, ({ wires }) => {
+      const ui = wires.ui!, choose = ui.choose!;
+      ui.choose = async (seen, region) => {
+        if (compares && region.name === 'pad') atPad();
+        return choose(seen, region);
+      };
+    });
+    await open();
+    compares = true;
+    await giveUp('logic_open_patina_song', { path, compare: true }, reads); // the sub has fewer events, so it was first
+    if (anew) {
+      await deletes(logic, logic.tracks[2]!);
+      assert.match(await open(), /All 3 tracks/);
+    }
+    const said = await open({ compare: true });
+    assert.match(said, /^[^\n]*3 of 3 tracks as meant\./);
+    assert.equal(/\nFrom an earlier call: "sub" \(/.test(said), !anew, said);
+    await hangUp();
+  }
+});
+
+test('where no sound file can be brought in, the rest is compared, and it says which one is missing', async () => {
+  const { open, hangUp } = await visit(undefined, ({ wires }) => { delete wires.ui!.dialog!.file; });
+  await open();
+  assert.match(await open({ compare: true }), /^[^\n]*2 of 2 tracks as meant\.\n[^]*\nNot in it, because nothing here can bring in a sound file: "rain \(audio\)"\.$/);
+  await hangUp();
+});
+
+test("where Logic's Event List can't be read, nobody is offered to compare, and asking for it lays nothing", async () => {
+  const { logic, about, open, hangUp } = await visit(undefined, ({ wires }) => { delete wires.ui!.events; });
+  assert.doesNotMatch(await about('logic_open_patina_song'), /compare/);
+  assert.match(await open({ compare: true }), /compare/);
+  assert.deepEqual([logic.songs.files.has(HOME), logic.front.title], [false, 'Untitled - Tracks']);
+  await hangUp();
 });
 
 const POINT = 'Create 1 Automation Point for Visible Parameter';
@@ -408,6 +508,7 @@ test('a song that was begun before this server started needs a word for it', asy
     Object.assign(front, { project: `${HOME}/`, title: 'Pad and Sub.logicx - Tracks' });
   });
   assert.match(await open(), /^"Pad and Sub" is open in Logic, and it wasn't made since this server started\. .* call again with goOn: true\..*Nothing was done\.$/);
+  assert.match(await open({ compare: true }), /\. "sub" isn't in it; "rain \(audio\)" isn't in it\. Call this without compare/, 'to compare it needs none');
   assert.equal(logic.tracks.length, 2);
   assert.match(await open({ goOn: true }), /not as in Patina: it has "Patina Test" there\n  left out: [^\n]*"how 'Filter Cutoff' moves \(It has no 'Patina Test'\./);
   assert.deepEqual((await song()).map(({ name, notes, lines }) => [name, notes, lines.length]), [['GM Device 1', 0, 0], ['pad', 12, 0], ['Pad and Sub sub', 8, 0], ['Audio 1', 0, 0]]);

@@ -73,6 +73,9 @@ export interface Lane {
 
 export const isPlayed = (track: PatinaTrack): track is PatinaTrack & Played => 'notes' in track;
 
+/** What the region of a sound file may be called in Logic. If a person has brought it in by hand, it has only the file's own name. */
+export const soundTitles = ({ title, audio }: Printed): string[] => [title, basename(audio, extname(audio))];
+
 /** As many as logic_automate draws in one line. If it begins later than the song, one is for how it was before. */
 const MOST_POINTS = 200;
 const cornersOf = ({ points }: Lane) => points.length + Number(points[0]![0] > 0);

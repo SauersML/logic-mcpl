@@ -4,7 +4,6 @@
  * Nothing in the song changes. It takes minutes, so what was compared is kept,
  * and a later call goes on from there.
  */
-import { basename, extname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { linesOf, notesThere, placeOf } from './all-there.js';
 import type { Found } from './all-there.js';
@@ -13,7 +12,7 @@ import type { Listing } from './event-list.js';
 import { takeTrack } from './midi-in.js';
 import type { Taken } from './midi-in.js';
 import { meter } from './notes.js';
-import { isPlayed } from './patina-folder.js';
+import { isPlayed, soundTitles } from './patina-folder.js';
 import type { PatinaSong, PatinaTrack, Printed } from './patina-folder.js';
 import { midiAt } from './songs.js';
 import { notNow, sameProject } from './tools/add-track.js';
@@ -142,8 +141,8 @@ export function songComparer({ ui, clock, midi = midiAt }: { ui: Listing; clock:
   };
 
   /** Whether the region of a sound file is there, and from where to where. What is in it nobody can see. */
-  async function fileThere(front: Front, { title, audio }: Printed, number: number, { frame: { time }, bars }: PatinaSong): Promise<Omit<Sound, 'name'>> {
-    const titles = [title, basename(audio, extname(audio))]; // the second if a person has brought it in by hand
+  async function fileThere(front: Front, track: Printed, number: number, { frame: { time }, bars }: PatinaSong): Promise<Omit<Sound, 'name'>> {
+    const titles = soundTitles(track);
     try {
       const mine = (await lyingOn(ui, front, number, time)).filter(({ name }) => titles.includes(name));
       if (mine.length !== 1) return { is: 'different', says: mine.length ? `its sound file lies on track ${number} ${mine.length} times` : `its sound file isn't on track ${number}` };
