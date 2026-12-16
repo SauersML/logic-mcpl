@@ -56,7 +56,7 @@ test('what is not clear turns nothing, not even the knobs before it', async () =
 
 test('a wish that is not granted says where the knob is, and what was not tried', async () => {
   const { ask, logic } = await together('mcp', { tracks: TRACKS });
-  assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Output Volume', '-12 dB'], ['Cutoff', '0.1']) }), /"Output Volume" never showed "-12 dB"\. It is at -12\.8 dB, the nearest it has \(was -6\.5 dB\)\. Not tried: "Cutoff"\.$/);
+  assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Output Volume', '-12 dB'], ['Cutoff', '0.1']) }), /"Output Volume" never showed "-12 dB"\. It is at -12\.3 dB, the nearest it has \(was -6\.5 dB\)\. Not tried: "Cutoff"\.$/);
   assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Cutoff', '7']) }), /"Cutoff" never showed "7"\. It is back at 0\.484\./);
   assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Mono', 'Square']) }), /This is a switch: "on" or "off", not "Square"\. Nothing was turned/);
   assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Bend', '1']) }), /Logic doesn't say how far "Bend" goes\. Nothing was turned/);

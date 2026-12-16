@@ -165,7 +165,7 @@ class Knobs(Window):
         self.assertNotIn("100%", self.mac.pressed)
 
     def test_someone_begins_to_type_while_we_read(self):
-        """Then the View menu stays shut."""
+        """Then the questions stop, and the View menu stays shut."""
         cell = self.rows[1]["AXChildren"]
 
         def read_and_type():
@@ -173,7 +173,8 @@ class Knobs(Window):
                 self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField"}
             return cell
         self.rows[1]["AXChildren"] = read_and_type
-        self.assertEqual(len(self.read()["knobs"]), 7)
+        with self.assertRaisesRegex(Unread, "began to type"):
+            self.read()
         self.assertEqual(self.mac.pressed, ["open", "100%", "Controls", "close"])
         self.assertTrue(self.listed)
 
@@ -257,6 +258,12 @@ class Turning(Window):
         self.keep()
         self.plain["takes"] = lambda value: self.cutoff(240.0)
         self.assertEqual(self.turn("Cutoff", 7, 100.0)["knob"]["value"], 240.0)
+
+    def test_a_plug_in_that_rounds(self):
+        self.keep()
+        self.plain["takes"], naps = lambda value: self.cutoff(value + 0.0001), []
+        self.windows.sleep = naps.append
+        self.assertEqual((self.turn("Cutoff", 7, 100.0)["knob"]["value"], len(naps)), (100.0001, 1))
 
     def test_a_switch_and_a_choice(self):
         self.keep()

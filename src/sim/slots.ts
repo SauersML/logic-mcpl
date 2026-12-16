@@ -129,9 +129,9 @@ export class SimSlots implements StripUi {
   }
 }
 
-/** 23 is -38 dB, 38 is -11, 47 is -6.5 [measured with Retro Synth]. */
+/** 23 is -38 dB, 34 is -16, 38 is -11, 47 is -6.5 [measured with Retro Synth]. */
 function decibels(value: number): string {
-  const known = [[0, -96], [23, -38], [38, -11], [47, -6.5], [84, 12]] as const, i = Math.max(1, known.findIndex(([at]) => at >= value));
+  const known = [[0, -96], [23, -38], [34, -16], [38, -11], [47, -6.5], [84, 12]] as const, i = Math.max(1, known.findIndex(([at]) => at >= value));
   const [[from, low], [until, high]] = [known[i - 1]!, known[i]!];
   return `${(low + ((value - from) / (until - from)) * (high - low)).toFixed(1)} dB`;
 }
