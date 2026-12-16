@@ -1,52 +1,38 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readMidi, writeMidi } from '../src/midifile.js';
+import { writeMidi } from '../src/midifile.js';
 import { parsePart } from '../src/notes.js';
 
-const bytes = (hex: string): Uint8Array => Uint8Array.from(Buffer.from(hex.replace(/\s/g, ''), 'hex'));
-const HEADER = '4d546864 00000006 0001 0002 01e0';
+/** The part as a file in hex, and the file the standard asks for: one track with these events, written out by hand. */
+const written = (text: string, pad = false, name = 'a'): string => Buffer.from(writeMidi(parsePart(text), { name, pad })).toString('hex');
+const file = (events: string, name = '00 ff0301 61'): string => {
+  const track = (name + events + '00 ff2f00').replace(/\s/g, '');
+  return `4d546864000000060000000103c04d54726b${(track.length / 2).toString(16).padStart(8, '0')}${track}`;
+};
 
-test('a part goes into a file and comes back exactly', () => {
-  const part = parsePart('5 | . (C3:1 E3) [G3 A3 B3] C4\' |\n6 | C4 _ _ _ |');
-  const song = readMidi(writeMidi(part, 'Bässe'));
-  assert.equal(song.exact, true);
-  assert.equal(song.tracks.length, 1);
-  assert.equal(song.tracks[0]!.name, 'Bässe');
-  assert.deepEqual(song.tracks[0]!.notes, part.notes);
+test('notes become the bytes the MIDI file standard asks for', () => {
+  assert.equal(written('1 | C3:100 |'), file('00 903c64  9e00 803c00'));
 });
 
-test('the file leaves the project\'s tempo, key and time signature alone', () => {
-  const song = readMidi(writeMidi(parsePart('time 6/8\n1 | C3 |'), 'x'));
-  assert.deepEqual([song.tempos, song.times, song.markers], [[], [], []]);
-  assert.equal(song.tracks[0]!.others, 0);
+test('a repeated note ends before it starts again', () => {
+  assert.equal(written('1 | C3 C3 |'), file('00 903c5a  8f00 803c00  00 903c5a  8f00 803c00'));
 });
 
-test('a late first note gets something before it, so Logic keeps the silence', () => {
-  assert.equal(readMidi(writeMidi(parsePart('1 | . C3 |'), 'x')).tracks[0]!.others, 1);
+test('silence at the start is held only when asked', () => {
+  assert.equal(written('1 | . C3 |', false), file('8f00 903c5a  8f00 803c00'));
+  assert.equal(written('1 | . C3 |', true), file('00 b06e00  8f00 903c5a  8f00 803c00'));
+  assert.equal(written('1 | C3 |', true), written('1 | C3 |', false));
 });
 
-test('the bytes are the ones the MIDI file standard asks for', () => {
-  assert.deepEqual(writeMidi(parsePart('1 | C3:100 |'), 'a'), bytes(`
-    4d546864 00000006 0000 0001 03c0
-    4d54726b 00000012 00ff030161 00903c64 9e00803c00 00ff2f00`));
+test('silence at the end counts, and the time signature stays out of the file', () => {
+  assert.equal(written('time 6/8\n1 | C3 . |'), file('00 903c5a  8b20 803c00').replace(/00ff2f00$/, '8b20ff2f00').replace('4d54726b00000012', '4d54726b00000013'));
 });
 
-test('it reads tempo, time signatures, markers, running status and other units', () => {
-  const song = readMidi(bytes(`${HEADER}
-    4d54726b 0000001c 00ff510307a120 00ff580406031808 8360ff060456657273 00ff2f00
-    4d54726b 00000017 00e00040 00903c64 8170 3c00 00 4040 8170 4000 00ff2f00`));
-  assert.deepEqual(song.tempos, [{ at: 0, bpm: 120 }]);
-  assert.deepEqual(song.times, [{ at: 0, time: '6/8' }]);
-  assert.deepEqual(song.markers, [{ at: 960, name: 'Vers' }]);
-  assert.deepEqual(song.tracks[1], {
-    notes: [{ start: 0, length: 480, pitch: 60, velocity: 100 }, { start: 480, length: 480, pitch: 64, velocity: 64 }],
-    others: 1,
-  });
+test('the name may be in any language', () => {
+  assert.equal(written('1 | C3 |', false, 'Bä'), file('00 903c5a  9e00 803c00', '00 ff0303 42c3a4'));
 });
 
-test('damaged files are refused, never half read', () => {
-  const good = writeMidi(parsePart('1 | C3 |'), 'x');
-  assert.throws(() => readMidi(good.subarray(0, good.length - 6)), /cut short/);
-  assert.throws(() => readMidi(bytes('00010203')), /not a MIDI file/);
-  assert.throws(() => readMidi(bytes(`${HEADER} 4d54726b 00000008 00903c64 00ff2f00`)), /1 notes never end/);
+test('notes a MIDI file can\'t hold are refused', () => {
+  const note = { start: 0, length: 960, pitch: 60, velocity: 90 };
+  assert.throws(() => writeMidi({ from: 1, bars: 1, time: '4/4', notes: [note, { ...note, start: 480 }] }, { name: 'a', pad: false }), /still sounds/);
 });
