@@ -143,16 +143,19 @@ function soundsFor(sounds: Sound[], wish: string, count: number, canChoose: bool
   const asked = (word: string) => Number(wish.toLowerCase().includes(word));
   const about = ({ sound, unmet }: Hit) => [
     [sound.plugIns.join(' and '), [...sound.words].sort((a, b) => asked(b) - asked(a)).slice(0, 7).join(', ')].filter(Boolean).join(': '),
-    sound.stack ? 'Brings several tracks, folded into one' : '', unmet.length ? `Not known as "${unmet.join('", "')}"` : '',
+    sound.ours ? 'Not from Apple: an agent has made it on this Mac, and you can use it' : '', sound.stack ? 'Brings several tracks, folded into one' : '', unmet.length ? `Not known as "${unmet.join('", "')}"` : '',
   ].filter(Boolean).map((part) => `${part}.`).join(' ');
   return [
     `Of Logic's own sounds for software instruments, ${here.length} have all they need on this Mac, and ${away.length} don't, or don't say.`,
+    // What fits better comes first. At the end, after six electric pianos, a newcomer who wanted a real one read it too late, and searched three times more.
+    ...missing || patches ? [`What fits ${quoted(wish, 60)} best can't be chosen from here:`] : [],
+    ...missing ? [`- As far as we can tell, they need a download first, and that is for the person to decide: ${missing}.`] : [],
+    ...patches ? [`- They are patches from Logic's Library, and no tool here can choose one yet: ${patches}.`] : [],
+    ...(missing || patches) && found.length ? ['Less close, but ready:'] : [],
     ...found.map((hit, i) => `${i + 1}. ${path(hit.sound)}${about(hit) && `\n   ${about(hit)}`}`),
-    ...found.length ? [] : ['Nothing fits among those that are here. Try one word for the instrument and one for its character, such as "warm pad".'],
+    ...found.length ? [] : [`${missing || patches ? 'Nothing that is ready fits' : 'Nothing fits among those that are here'}. Try one word for the instrument and one for its character, such as "warm pad".`],
     ...found.length && canChoose ? ['To put one on a track, give its line to logic_sound as "sound".'] : [],
-    ...patches ? [`Closer, but these are patches from Logic's Library, and no tool here can choose one yet: ${patches}.`] : [],
-    ...missing ? [`Closer, but as far as we can tell they need a download first, and that is for the person to decide: ${missing}.`] : [],
-    "The words are Logic's own. Nothing was chosen, and nobody has listened.",
+    `The words are Logic's own${found.some(({ sound }) => sound.ours) ? ', except for what an agent has made' : ''}. Nothing was chosen, and nobody has listened.`,
   ].join('\n');
 }
 

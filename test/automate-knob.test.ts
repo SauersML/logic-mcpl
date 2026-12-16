@@ -11,6 +11,7 @@ import { SimLogic } from '../src/sim/logic.js';
 import { automateTool, drawLine, HalfALine } from '../src/tools/automate.js';
 import { MackieSurface } from '../src/mackie.js';
 import { Desk } from '../src/desk.js';
+import { together } from './together.js';
 
 const BAR = 3840;
 const hertz = (place: number) => { const hz = 20 * 1000 ** place; return hz < 1000 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(1)} kHz`; };
@@ -97,7 +98,7 @@ test('a knob with few places stands at the nearest, and that is said', async () 
   assert.deepEqual(drawn()[3], [10, '1.2 kHz']);
   assert.match(await line({ curve: '13 700 Hz, 14 as before' }), /It stands at the nearest places it has: 70[12] Hz for 700 Hz\./);
   const coarse = await studio(undefined, 20);
-  assert.match(await coarse.line({ curve: '9 700 Hz' }), /was turned to 700 Hz and didn't move: it still shows "632 Hz"\. Nothing was drawn/);
+  assert.match(await coarse.line({ curve: '9 700 Hz' }), /didn't get to 700 Hz: it shows "632 Hz", as before\. Nothing was drawn/);
 });
 
 test('what is wrong is said in the words of the knob, and nothing moves', async () => {
@@ -177,7 +178,7 @@ test('a song can go on without a line that was not drawn, and hears of one that 
 
   const stuck = await studio((_, knobs) => { knobs.set = async ({ shows }) => ({ done: false, shows }); });
   const error = await stuck.failed(curve);
-  assert.match(error!.message, /^The knob "Cutoff" \("Retro Synth"\) was turned to 900 Hz and didn't move: it still shows "632 Hz"\. Nothing was drawn\. This track may be selected now\.$/);
+  assert.match(error!.message, /^The knob "Cutoff" \("Retro Synth"\) didn't get to 900 Hz: it shows "632 Hz", as before\. Nothing was drawn\. This track may be selected now\.$/);
   assert.deepEqual([error instanceof HalfALine, stuck.drawn(), stuck.now(), stuck.logic.position], [false, [], '632 Hz', 2 * BAR]);
 
   const refused = await studio((_, knobs) => { knobs.set = async () => { throw new Error('Knobs can be read here, but not turned yet'); }; });
@@ -234,4 +235,37 @@ test('a plug-in\'s words and our numbers', () => {
   assert.deepEqual(['12 ms', '0.5 s', '30'].map((text) => scale.read(text)), [0.012, 0.5, 0.03]);
   assert.equal(parseLine(scale, '9 | 12 ms ~ 0.5 s _ |').stretches[0]!.points.length, 3);
   assert.equal(scale.say(0.5), '500 ms');
+});
+
+test('an agent puts an instrument in and draws a line for its knob, where knobs can be turned', async () => {
+  for (const turns of [true, false]) {
+    const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', { name: 'Pad', instrument: null }] }, undefined, ({ slots }) => { if (!turns) Object.assign(slots, { turn: undefined }); });
+    assert.match(await ask('logic_sound', { track: 2, name: 'Pad', sound: 'AU Instruments > Sauers > Patina Test' }), /Patina Test/);
+    const said = await ask('logic_automate', { name: 'Pad', what: 'Filter Cutoff', curve: '1 420 Hz ~ 3 2 kHz' }), line = logic.automation.line(logic.tracks[1]!, 'Patina Test > Filter Cutoff');
+    if (turns) {
+      assert.match(said, /^The knob "Filter Cutoff" \("Patina Test"\) of track 2 "Pad" moves now, .*: 1\.1 0\.42 kHz ~ 3\.1 2 kHz, .* Before, it was 9 kHz there\./);
+      assert.deepEqual(line.map(({ at, value }) => [at, logic.tracks[1]!.knobs![0]!.shows(value)]), [[0, '420 Hz'], [2 * BAR, '2.0 kHz']]);
+    } else {
+      assert.equal(said, 'Only volume and pan can move with this tool yet, not "Filter Cutoff". Nothing was done.');
+      assert.deepEqual(line, []);
+    }
+    await hangUp();
+  }
+});
+
+test("Retro Synth's volume goes in the whole steps it has, and nothing else moves with it", async () => {
+  const { logic, ask, hangUp } = await together('mcp', { tracks: [{ name: 'Lead', instrument: null, effects: ['Comp'] }] });
+  logic.slots.knobsOf.Comp = { missing: 0, knobs: [{ name: 'Output Volume', kind: 'Slider', value: 10, shows: '10', low: 0, high: 84 }] };
+  await ask('logic_sound', { track: 1, name: 'Lead', sound: 'Synthesizer > Retro Synth' });
+  const line = { name: 'Lead', what: 'Output Volume', curve: '1 -37.5 dB ~ 3 -11 dB' };
+  assert.match(await ask('logic_automate', line), /^Several plug-ins have a knob called "Output Volume": "RetroSyn", "Comp"\. Nothing was drawn/);
+  assert.match(await ask('logic_automate', { ...line, plugin: 'RetroSyn' }), /^The knob "Output Volume" \("RetroSyn"\) of track 1 "Lead" moves now, .*: 1\.1 -38 dB ~ 3\.1 -11 dB, .* It stands at the nearest places it has: -38 dB for -37\.5 dB\. .* Before, it was -6\.5 dB there\.[^]*\n  lines: "Output Volume" in bars 1-3, -38 dB to -11 dB\n/);
+  assert.match(await ask('logic_automate', { ...line, plugin: 'RetroSyn', curve: '9 -20 dB ~ 11 40 dB' }), /^The knob "Output Volume" \("RetroSyn"\) didn't get to 40 dB: it shows "-20\.0 dB", as before\. Nothing was drawn/);
+  const lead = logic.tracks[0]!, volume = lead.knobs!.find(({ name }) => name === 'Output Volume')!;
+  assert.deepEqual(logic.automation.line(lead, 'RetroSyn > Output Volume').map(({ at, value }) => [at, volume.shows(value)]), [[0, '-38.0 dB'], [2 * BAR, '-11.0 dB']]);
+  assert.ok(logic.slots.moves.every(Number.isInteger));
+  const said = await ask('logic_plugin', { track: 1, name: 'Lead', plugin: 'RetroSyn' });
+  assert.match(said, /"Oscillator 1 Shape \(knob 1\)": 0\.000\n"Oscillator 1 Shape \(knob 2\)": 0\.400\n/);
+  assert.match(await ask('logic_plugin', { track: 1, name: 'Lead', plugin: 'Comp' }), /"Output Volume": 10$/m);
+  await hangUp();
 });

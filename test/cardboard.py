@@ -4,9 +4,11 @@ CARDBOARD=silent: they say nothing. CARDBOARD=taken: another program has them. T
 and f0 7c f7 is a Ctrl-C and a closed terminal.
 The windows are of cardboard too: one unsaved song, and a File menu. CARDBOARD=blind: Accessibility isn't allowed.
 The cardboard Logic is a slow one: something has put it behind all other programs.
+Sounds go to the folder CARDBOARD_PLACE. Without it there is none, so that no test can reach the real one.
 """
 import os, signal, sys, time
 from contextlib import contextmanager
+from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "mac"))
@@ -154,6 +156,11 @@ class CardboardMac:
         element[attribute] = text
         return self.error
 
+    def put_number(self, element, attribute, number):
+        self.pressed.append(f"{attribute} = {number:g}")
+        element.get("takes", lambda number: element.update({attribute: number}))(number)
+        return self.error
+
     def select(self, table, rows):
         self.pressed.append(f"{len(rows)} selected")
         for row in table["AXChildren"]:
@@ -193,4 +200,5 @@ class CardboardMac:
 
 
 if __name__ == "__main__":
+    helper.presets.PLACE = Path(os.environ.get("CARDBOARD_PLACE", "/dev/null/Patina Test"))
     sys.exit(helper.main(Cardboard, CardboardMac, patience=0.05))

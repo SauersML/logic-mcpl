@@ -15,6 +15,8 @@ export interface Sound {
   here: boolean;
   /** It is one of this instrument's own settings, not a patch: no effects come with it. */
   instrument?: string;
+  /** An agent has made this setting here, with this server. It isn't Apple's, and it isn't the person's either. */
+  ours?: true;
   /** Apple's packs that bring it, if it isn't here. */
   packs?: Pack[];
 }

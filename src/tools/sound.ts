@@ -1,4 +1,4 @@
-import { GIVEN, instrumentCalled, isLogics, pathOf, saysSo, soundCalled } from '../instruments.js';
+import { GIVEN, instrumentCalled, isLogics, letters, pathOf, saysSo, soundCalled } from '../instruments.js';
 import type { Instrument, Setting } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
@@ -22,6 +22,12 @@ export class Placed {
     this.known.set(key(front, number, name), { holds, ...what !== undefined && { what } });
   }
 
+  /** What we have put there stays ours when the track gets another name. */
+  renamed(front: Front, { number, name }: { number: number; name: string }, to: string): void {
+    const known = this.known.get(key(front, number, name));
+    if (known && this.known.delete(key(front, number, name))) this.known.set(key(front, number, to), known);
+  }
+
   isOurs(front: Front, { number, name }: { number: number; name?: string }, holds: string, what?: string): boolean {
     const known = this.known.get(key(front, number, name));
     return known?.holds === holds && (what === undefined || known.what === what);
@@ -32,18 +38,12 @@ const key = ({ project, title }: Front, number: number, name = '') => [project ?
 
 type Asked = { track: number; name: string; sound: string; replaces?: string };
 
-/** `settings`: which ones an instrument has. */
-export function soundTool(
-  { ui, clock }: { ui: UiWire & { strip: StripUi }; clock: Clock }, settings: (instrument: Instrument) => Setting[],
-  mixer: Pick<Mixer, 'select'>, session: () => Session, placed: Placed, lookAt: LookAt, saw: Saw = () => {},
-): Tool {
-  const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
-
-  /** The strip, as soon as it is as it should be, or why nobody can tell. */
-  async function whenIt(is: (strip: Strip) => boolean, home: Front, cancelled: AbortSignal): Promise<{ now: Front; strip: Strip } | string> {
+/** Waits for the strip to be as it should be. Says why, if nobody can tell; `else_`: what it shows instead. */
+export function stripWatch({ ui, clock }: { ui: UiWire & { strip: StripUi }; clock: Clock }, else_: (strip: Strip) => string) {
+  return async (is: (strip: Strip) => boolean, home: Front, cancelled: AbortSignal): Promise<{ now: Front; strip: Strip } | string> => {
     let missing = '';
     for (const wait of LOOKS) {
-      await pause(wait);
+      await new Promise<void>((resolve) => clock.after(wait, resolve));
       if (cancelled.aborted) return 'the call was cut off before anyone looked';
       try {
         const now = await ui.front();
@@ -52,13 +52,21 @@ export function soundTool(
         if (!sameProject(now, home)) return 'another project is in front now';
         const strip = await ui.strip.look(now);
         if (is(strip)) return { now, strip };
-        missing = `the slot of ${quoted(strip.name, 60)} says ${holding(strip.instrument)}`;
+        missing = else_(strip);
       } catch (error) {
         missing = `the channel strip can't be read (${whyOf(error)})`;
       }
     }
     return missing;
-  }
+  };
+}
+
+/** `settings`: which ones an instrument has. */
+export function soundTool(
+  { ui, clock }: { ui: UiWire & { strip: StripUi }; clock: Clock }, settings: (instrument: Instrument) => Setting[],
+  mixer: Pick<Mixer, 'select'>, session: () => Session, placed: Placed, lookAt: LookAt, saw: Saw = () => {},
+): Tool {
+  const whenIt = stripWatch({ ui, clock }, ({ name, instrument }) => `the slot of ${quoted(name, 60)} says ${holding(instrument)}`);
 
   /**
    * After a setting: what the track is called now, for Logic gives a track that still has its name from Logic the name of the
@@ -154,6 +162,5 @@ export function soundTool(
 }
 
 /** To go on in a sentence with what notNow() says. */
-const lowered = (why: string) => why.replace(/^[AS]/, (letter) => letter.toLowerCase());
+export const lowered = (why: string) => why.replace(/^[AS]/, (letter) => letter.toLowerCase());
 const holding = (label: string | null | undefined) => (label ? quoted(label, 40) : 'nothing');
-const letters = (text: string | null | undefined) => (text ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
