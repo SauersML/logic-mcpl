@@ -51,7 +51,10 @@ export async function serve(conn: McplConnection, wires?: Wires, { log, listenin
     surface.hello();
     await server.serve(conn);
   } finally {
-    surface.letGo();
-    await wires.close();
+    try {
+      surface.letGo();
+    } finally {
+      await wires.close();
+    }
   }
 }

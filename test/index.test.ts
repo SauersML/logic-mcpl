@@ -6,11 +6,14 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { McplConnection } from '@animalabs/mcpl-core';
 import { whyNoEdits } from '../src/logic.js';
+import { onSignal } from '../src/signals.js';
+
+const start = () => spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/index.ts', import.meta.url))], {
+  stdio: ['pipe', 'pipe', 'inherit'],
+});
 
 test('the program starts, shows a session it knows nothing about, and leaves when the client does', async () => {
-  const program = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/index.ts', import.meta.url))], {
-    stdio: ['pipe', 'pipe', 'inherit'],
-  });
+  const program = start();
   const exit = once(program, 'exit');
   const client = McplConnection.fromStreams(program.stdout, program.stdin);
 
@@ -22,6 +25,30 @@ test('the program starts, shows a session it knows nothing about, and leaves whe
 
   program.stdin.end();
   assert.deepEqual(await exit, [0, null]);
+});
+
+test('a signal ends the program as if the client had left', async () => {
+  const program = start();
+  const exit = once(program, 'exit');
+  const client = McplConnection.fromStreams(program.stdout, program.stdin);
+  await client.sendRequest('ping', {});
+  program.kill('SIGTERM');
+  assert.deepEqual(await exit, [0, null]);
+});
+
+test('a signal that comes twice in a moment is one signal; a second later it ends us at once', ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const listeners = () => process.listenerCount('SIGUSR2');
+  const before = listeners();
+  let left = 0;
+  onSignal(() => left++, ['SIGUSR2']); // the test runner listens to the usual ones itself
+  process.emit('SIGUSR2');
+  mock.timers.tick(999);
+  process.emit('SIGUSR2');
+  assert.equal(left, 1);
+  assert.equal(listeners(), before + 1); // without a listener, it ends the program
+  mock.timers.tick(1);
+  assert.equal(listeners(), before);
 });
 
 test('edits are allowed only when Logic is known not to record', () => {
