@@ -165,7 +165,8 @@ class Strip:
                 if about.startswith(EMPTY_INSTRUMENT):
                     empty = part
                 elif about.startswith(EMPTY_AUDIO):
-                    self.free = self.free or part  # the lowest, if there are several
+                    if not filled or not self.free:  # from the bottom up: the one right below the last effect, so that no gap is left
+                        self.free = part
                 elif about.startswith(EMPTY_MIDI):  # only a track with an instrument has one, and it comes right after
                     self.has_instrument = True
                     if empty:
