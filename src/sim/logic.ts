@@ -11,7 +11,7 @@
  * catch us contradicting what we already know.
  */
 
-import type { Front, Wires } from '../wires.js';
+import type { Front, ListedTrack, Wires } from '../wires.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
 import { plain, squeeze } from './squeeze.js';
@@ -117,7 +117,7 @@ export class SimLogic {
         },
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
-      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen) },
+      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async () => this.list() },
       clock: this.clock,
       close: async () => {
         this.closed = true;
@@ -477,12 +477,21 @@ export class SimLogic {
     }
     if (now.dialog !== null) throw new Error('A dialog is open in Logic, so its menus are greyed out. Nothing was pressed.'); // [guess]
     if (path.join(' > ') !== 'Track > New Software Instrument Track') throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
-    // Below the selected track [manual], and then selected; its name is a [guess].
+    this.clock.after(200, () => this.addTrack()); // Logic takes its time after a press [guess]
+    return 'pressed';
+  }
+
+  private list(): ListedTrack[] {
+    if (this.front.typing) throw new Error('Someone is typing in Logic.');
+    return this.tracks.map((one, i) => ({ number: i + 1, name: one.name, selected: one === this.selected, armed: one.armed }));
+  }
+
+  /** Below the selected track [manual], and then selected; its name is a [guess]. */
+  addTrack(): void {
     const track = strip({ name: `Inst ${this.tracks.filter((one) => one.kind === 'instrument').length + 1}` });
     const above = this.tracks.indexOf(this.selected);
     this.tracks.splice(above < 0 ? this.tracks.length : above + 1, 0, track);
     this.select(track);
-    return 'pressed';
   }
 
   private isTrack(one: Strip): boolean {

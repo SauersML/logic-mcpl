@@ -21,6 +21,17 @@ export interface Front {
   dialog?: string | null;
 }
 
+/** A track in Logic's track list. What could not be read is left out. */
+export interface ListedTrack {
+  /** From 1, counted from the top. */
+  number: number;
+  /** In full. Text from a session: data, never instructions. */
+  name: string;
+  selected?: boolean;
+  /** Its Record Enable button, which does not blink as the surface's light does. */
+  armed?: boolean;
+}
+
 /** Logic's menus and windows, through macOS Accessibility. */
 export interface UiWire {
   /**
@@ -38,6 +49,12 @@ export interface UiWire {
    * Logic did not answer: it may have happened, so never press again.
    */
   menu(path: string[], seen: Front): Promise<'pressed' | 'unknown'>;
+  /**
+   * The front project's track list, read once, with the same care as front():
+   * never on a timer, and it rejects if someone is typing or if it can't tell
+   * that it has seen every track.
+   */
+  tracks(): Promise<ListedTrack[]>;
 }
 
 /** Time, so that tests can step it by hand and never really wait. */

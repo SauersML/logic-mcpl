@@ -166,6 +166,13 @@ test('a new track, eight bars played into it, and nothing on the others', async 
   const { ui, keys, clock } = logic.wires;
   const seen = await ui!.front();
   assert.equal(await ui!.menu(['Track', 'New Software Instrument Track'], seen), 'pressed');
+  assert.equal(logic.tracks.length, 2); // pressed is not yet done
+  await logic.clock.pass(500);
+  assert.deepEqual(await ui!.tracks(), [
+    { number: 1, name: 'Drums', selected: false, armed: false },
+    { number: 2, name: 'Inst 3', selected: true, armed: false },
+    { number: 3, name: 'Bass', selected: false, armed: false },
+  ]);
   assert.deepEqual(logic.tracks.map((track) => track.name), ['Drums', 'Inst 3', 'Bass']);
   assert.equal(logic.selected, logic.tracks[1]);
 
