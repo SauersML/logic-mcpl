@@ -42,8 +42,6 @@ export const STRIP_BUTTON = { arm: 0x00, solo: 0x08, mute: 0x10, select: 0x18 } 
 export const LIGHT = { flip: 0x32, save: 0x50, replace: 0x58, smpte: 0x71, beats: 0x72, anySolo: 0x73 } as const;
 
 const TOUCH = 0x68;
-/** SHIFT, OPTION, CONTROL and CMD. We never hold them, only let go of them. */
-const MODIFIERS = [0x46, 0x47, 0x48, 0x49];
 
 export type Light = 'on' | 'off' | 'blinking';
 
@@ -187,6 +185,8 @@ export class MackieSurface {
   /** `since`: how long it has been so. `seenLit`: it was lit at some time since the strips last changed. */
   private readonly lights = new Map<number, { light: Light; since: number; seenLit: boolean }>();
   private readonly sent = new Map<number, { value: number; until: number }>();
+  /** The faders we are touching. */
+  private readonly fingers = new Set<number>();
   private readonly listeners: ((heard: Heard, ours: boolean) => void)[] = [];
   private written = 0;
   private shiftedAt = -Infinity;
@@ -206,18 +206,16 @@ export class MackieSurface {
 
   /** Announce the desk, as a real one does when it is switched on. */
   hello(): void {
-    this.letGo();
     this.wire.send(say.hello());
   }
 
   /**
-   * Take every hand off the desk. For the start too: if we died with a finger
-   * on it, Logic still thinks that finger is there, and a held OPTION would
-   * make the next mute act on all tracks.
+   * Take our fingers off the faders they are on, and send nothing for the
+   * others: when we let go of nine faders that nobody held, Logic lit SAVE, as
+   * if the song had been changed (seen in Logic 13).
    */
   letGo(): void {
-    for (const id of MODIFIERS) this.wire.send(bytes(0x90, id, 0));
-    for (let strip = 0; strip <= MASTER; strip++) this.touch(strip, false);
+    for (const strip of [...this.fingers]) this.touch(strip, false);
   }
 
   press(button: keyof typeof BUTTON): void {
@@ -236,7 +234,10 @@ export class MackieSurface {
   }
 
   touch(strip: number, down: boolean): void {
-    this.wire.send(say.touch(strip, down));
+    const message = say.touch(strip, down);
+    if (down) this.fingers.add(strip);
+    else this.fingers.delete(strip);
+    this.wire.send(message);
   }
 
   /** One move at a time: after a second one before the echo, both echoes count as not ours. */

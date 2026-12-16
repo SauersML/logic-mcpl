@@ -149,14 +149,14 @@ for (const first of ['display', 'lights'] as const) {
   });
 }
 
-test('when the client leaves, nothing is held and the wires are closed', async () => {
+test('when the client leaves, the wires are closed, and not one more message goes to the song', async () => {
   const { logic, hangUp } = await together('mcpl');
   const { surface } = logic.wires;
   const last: string[] = [];
   const { send } = surface;
   surface.send = (message) => { last.push(Buffer.from(message).toString('hex')); send(message); };
   await hangUp();
-  assert.ok(last.includes('904700') && last.includes('906800'), 'OPTION and the first fader are let go');
+  assert.deepEqual(last, []);
   assert.throws(() => send(Uint8Array.of(0x90, 0x5e, 0x7f)), /after the wires were closed/);
 });
 
@@ -168,6 +168,20 @@ test('without push the same tools work, and nothing is sent', async () => {
   assert.deepEqual(heard(), []);
   assert.match(await ask('logic_session'), /■ Stopped/);
   assert.match(await ask('logic_listen'), /^Set to companion, but your client takes no events/);
+});
+
+test('whoever was told "Playing." also hears that it ended, however soon', async () => {
+  let checked = 0;
+  for (let at = 0; at <= 800; at += 25) {
+    const { logic, ask, heard } = await together('mcpl');
+    logic.clock.after(at, () => logic.stop());
+    const answer = await ask('logic_transport', { action: 'play' });
+    await logic.clock.pass(2000);
+    if (answer !== 'Playing.' || logic.state !== 'stopped') continue; // the stop came before our press, or before Logic had answered it
+    assert.deepEqual(heard().map(([tags]) => tags), [['logic:stopped']], `stopped after ${at} ms`);
+    checked++;
+  }
+  assert.ok(checked > 20, `${checked}`);
 });
 
 test('a press Logic never answers is unknown, not done', async () => {
