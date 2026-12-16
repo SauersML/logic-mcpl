@@ -8,7 +8,7 @@ import {
   textContent,
 } from '@animalabs/mcpl-core';
 import type {
-  ContentBlock, FeatureSetDeclaration, FeatureSetsUpdateParams, FeatureSetsUpdateResult, JsonRpcRequest,
+  ContentBlock, FeatureSetDeclaration, FeatureSetsUpdateParams, FeatureSetsUpdateResult, JsonRpcId, JsonRpcRequest,
   McplConnection, PushEventParams, PushEventResult,
 } from '@animalabs/mcpl-core';
 import { validateJson } from '@animalabs/mcpl-core/toolsets';
@@ -28,11 +28,17 @@ export interface Tool {
   effect: 'reads' | 'edits';
   /** For a tool that edits: the calls that are fine during a take all the same, such as "stop". They never wait. */
   duringTake?(args: any): boolean;
+  /** For an edit that takes minutes: what to tell edits that arrive meanwhile ("Logic is bouncing"), instead of making them wait. */
+  busy?: string;
   /** A JSON Schema for each argument. Any other argument is refused. */
   args?: Record<string, JsonSchema>;
   required?: string[];
-  /** Gets arguments that fit `args`. Throw to report a failure: the agent sees the message. */
-  run(args: any): Answer | Promise<Answer>;
+  /**
+   * Gets arguments that fit `args`. Throw to report a failure: the agent sees
+   * the message. Once `cancelled` is aborted, send Logic nothing more, except
+   * to let go of what is held.
+   */
+  run(args: any, cancelled: AbortSignal): Answer | Promise<Answer>;
 }
 
 export interface LogicEvent {
@@ -52,6 +58,10 @@ export class Server {
   private grant = emptyGrantState();
   /** Settles when every edit so far has ended. */
   private edits: Promise<unknown> = Promise.resolve();
+  /** What Logic is doing for minutes, from when it is asked for until it ends. */
+  private busy?: string;
+  /** The requests not yet answered, so that they can be cancelled. */
+  private readonly open = new Map<JsonRpcId, AbortController>();
 
   constructor(private readonly about: {
     version: string;
@@ -119,24 +129,30 @@ export class Server {
       && featureSetSelected(this.grant, EVENTS);
   }
 
+  /** Answers a request, unless it was cancelled: then nobody waits for one. */
   private async answer(conn: McplConnection, request: JsonRpcRequest): Promise<void> {
+    const call = new AbortController();
+    this.open.set(request.id, call);
     try {
-      const result = this.handle(request.method, (request.params ?? {}) as Record<string, any>);
+      const promised = this.handle(request.method, (request.params ?? {}) as Record<string, any>, call.signal);
       // Without a needless await: the reply to a policy must leave before any push it allows.
-      conn.sendResponse(request.id, result instanceof Promise ? await result : result);
+      const result = promised instanceof Promise ? await promised : promised;
+      if (!call.signal.aborted) conn.sendResponse(request.id, result);
     } catch (error) {
       if (error instanceof RpcError) conn.sendError(request.id, error.code, error.message, error.data);
       else conn.sendError(request.id, -32603, messageOf(error));
+    } finally {
+      this.open.delete(request.id);
     }
   }
 
-  private handle(name: string, params: Record<string, any>): unknown {
+  private handle(name: string, params: Record<string, any>, cancelled: AbortSignal): unknown {
     switch (name) {
       case method.INITIALIZE: return this.initialize(params);
       case method.FEATURE_SETS_UPDATE: return this.takePolicy(params);
       case 'ping': return {};
       case 'tools/list': return { tools: [...this.tools.values()].map(listed) };
-      case 'tools/call': return this.call(params.name, params.arguments ?? {});
+      case 'tools/call': return this.call(params.name, params.arguments ?? {}, cancelled);
       default: throw new RpcError(-32601, `Method not found: ${name}`);
     }
   }
@@ -168,6 +184,10 @@ export class Server {
   }
 
   private hear(name: string, params: unknown): void {
+    if (name === 'notifications/cancelled') {
+      const { requestId } = (params ?? {}) as { requestId: JsonRpcId };
+      this.open.get(requestId)?.abort();
+    }
     if (name !== method.FEATURE_SETS_UPDATE) return;
     try {
       this.grant = grantFromUpdate(this.grant, (params ?? {}) as FeatureSetsUpdateParams, 'notification').state;
@@ -176,27 +196,32 @@ export class Server {
     }
   }
 
-  private async call(name: unknown, args: unknown): Promise<{ content: ContentBlock[]; isError?: true }> {
+  private async call(name: unknown, args: unknown, cancelled: AbortSignal): Promise<{ content: ContentBlock[]; isError?: true }> {
     const tool = this.tools.get(String(name));
     if (!tool) throw new RpcError(-32602, `Unknown tool: ${String(name)}`);
     try {
-      const wrong = validateJson(schemaOf(tool), args);
-      if (wrong) throw new Error(`${wrong}. Nothing was done.`);
-      const answer = await (tool.effect === 'reads' ? tool.run(args) : this.edit(tool, args));
+      refuseIf(validateJson(schemaOf(tool), args));
+      const answer = await (tool.effect === 'reads' ? tool.run(args, cancelled) : this.edit(tool, args, cancelled));
       return { content: typeof answer === 'string' ? [textContent(answer)] : answer };
     } catch (error) {
       return { content: [textContent(messageOf(error))], isError: true };
     }
   }
 
-  private edit(tool: Tool, args: unknown): Promise<Answer> {
+  private edit(tool: Tool, args: unknown, cancelled: AbortSignal): Promise<Answer> {
     const { conn, edits } = this;
-    const run = async () => tool.run(args);
-    const done = tool.duringTake?.(args) ? run() : edits.then(() => {
-      const no = conn?.isClosed ? 'The client hung up' : this.about.whyNoEdits();
-      if (no) throw new Error(`${no}. Nothing was done.`);
-      return run();
-    });
+    const run = async () => tool.run(args, cancelled);
+    let done: Promise<Answer>;
+    if (tool.duringTake?.(args)) {
+      done = run();
+    } else {
+      refuseIf(this.busy);
+      this.busy = tool.busy;
+      done = edits.then(() => {
+        refuseIf(cancelled.aborted ? 'Cancelled' : conn?.isClosed ? 'The client hung up' : this.about.whyNoEdits());
+        return run();
+      }).finally(() => { if (tool.busy) this.busy = undefined; });
+    }
     this.edits = Promise.allSettled([edits, done]);
     return done;
   }
@@ -217,6 +242,10 @@ function listed(tool: Tool): unknown {
     inputSchema: schemaOf(tool),
     annotations: { readOnlyHint: tool.effect === 'reads' },
   };
+}
+
+function refuseIf(why: string | null | undefined): void {
+  if (why) throw new Error(`${why}. Nothing was done.`);
 }
 
 function messageOf(error: unknown): string {
