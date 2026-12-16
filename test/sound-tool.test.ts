@@ -1,4 +1,4 @@
-/** Choosing a sound, against the simulated Logic. What the real Library does nobody has seen yet. */
+/** Choosing a sound, against the simulated Logic. What the real Browser does nobody has seen yet. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Desk } from '../src/desk.js';
@@ -14,9 +14,9 @@ const KIT = { name: 'Drum Synth Kit', place: ['Drums', 'Electronic'] };
 const sound = (from: { name: string; place: string[] }, more: Partial<Sound> = {}): Sound => ({ words: [], plugIns: [], stack: false, here: true, ...from, ...more });
 const SOUNDS = [sound(PAD), sound(KIT, { stack: true }), sound({ name: 'Twin', place: ['Bass'] }), sound({ name: 'Twin', place: ['Piano'] }), sound({ name: 'Far Away', place: ['Strings'] }, { here: false })];
 
-async function studio(tracks: SimOptions['tracks'] = ['Kick', 'Inst 2', 'Voice'], library: SimSound[] = [PAD, KIT], { selected = 2, tools = [] as string[], shut = (_: SimLogic): number[] => [] } = {}) {
+async function studio(tracks: SimOptions['tracks'] = ['Kick', 'Inst 2', 'Voice'], sounds: SimSound[] = [PAD, KIT], { selected = 2, tools = [] as string[], shut = (_: SimLogic): number[] => [] } = {}) {
   const logic = new SimLogic({ tracks }), { clock } = logic;
-  logic.library = library;
+  logic.browser.sounds = sounds;
   const surface = new MackieSurface(logic.wires.surface, () => clock.now()), desk = new Desk(surface, clock), cancel = new AbortController();
   surface.hello();
   await clock.pass(1000);
@@ -81,6 +81,20 @@ test('nothing is chosen unless everything is certain', async () => {
   const cancelled = await studio();
   cancelled.cancel.abort();
   assert.match(await cancelled.says(), /Cancelled\. Nothing was done/);
+});
+
+test('what the Browser refuses is passed on, and the track keeps its sound', async () => {
+  const cases: [SimSound[], boolean, RegExp][] = [
+    [[PAD, KIT], true, /^The patch merging area is open.*only a part.*No sound was chosen/],
+    [[KIT], false, /^The Browser shows no Classic Pad in Synthesizer > Pad\. No sound was chosen/],
+  ];
+  for (const [sounds, merging, why] of cases) {
+    const { logic, says, chosen } = await studio(undefined, sounds);
+    logic.browser.merging = merging;
+    assert.match(await says(), why);
+    assert.equal(chosen(), 0);
+    assert.deepEqual(logic.tracks.map(({ name }) => name), ['Kick', 'Inst 2', 'Voice']);
+  }
 });
 
 test('it never says "has" when it might not be so', async () => {

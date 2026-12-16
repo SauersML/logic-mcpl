@@ -77,13 +77,19 @@ export interface MoreUi {
    */
   menus(seen: Front): Promise<MenuBar>;
   /**
-   * Chooses a sound in the Library for the selected track: opens the Library
-   * if it is closed, then its folders one by one, then the sound. `onto` is
-   * that track; right before each press this looks again that it is the only
-   * one selected. Rejects if no sound was chosen, though folders may be open
-   * then. "chosen" only means that Logic took it: whether it was loaded, or
-   * only marked, the caller has to see. It leaves every dialog open.
-   * Missing on the real Mac until somebody has seen what loads a sound there.
+   * Puts a sound on the selected track with "Replace Patch", the command that
+   * its row in the Browser has: opens the Browser if it is closed, looks for
+   * the row, and presses the one command of exactly this name ("Delete" may be
+   * near it). It never selects a row: Logic would play it out loud, and with
+   * "Replace on selection" the sound would be on the track at once. `onto` is
+   * the track; right before each press this looks again that it is the only
+   * one selected. Rejects if no sound was chosen, though the Browser may show
+   * something else then: also if two of this name can't be told apart, or if
+   * the patch merging area is open, because then only a part would come.
+   * "chosen" only means that Logic took the press: what came of it, the caller
+   * has to see. It leaves the Browser and every dialog open. Missing on the
+   * real Mac until somebody has pressed this there: so far it is only what
+   * Logic's own explanations say.
    */
   chooseSound?(seen: Front, sound: { name: string; place: string[] }, onto: { number: number; name: string }): Promise<'chosen' | 'unknown'>;
 }

@@ -34,8 +34,9 @@ export function soundTool(
   };
   return {
     name: 'logic_sound',
-    description: "Give the selected software instrument track one of Logic's own sounds, from its Library. logic_find with among: \"sounds\" tells which there are. "
-      + 'It replaces the instrument and the effects on that track; the notes stay. Only while Logic is stopped, and only sounds that need no download. '
+    description: "Give the selected software instrument track one of Logic's own sounds. logic_find with among: \"sounds\" tells which there are. "
+      + "It opens Logic's Browser and replaces the instrument and the effects on that track; the notes stay. "
+      + 'Only while Logic is stopped, and only sounds that need no download. '
       + 'It says what the track is called afterwards, and whether faders moved. Nobody has listened: whether it fits, the person hears.',
     effect: 'edits',
     args: {
@@ -91,7 +92,7 @@ export function soundTool(
   };
 }
 
-const where = ({ place }: Sound) => place.join(' > ') || 'at the top of the Library';
+const where = ({ place }: Sound) => place.join(' > ') || 'in no folder';
 const same = (one: string, other: string) => one.trim().toLowerCase() === other.trim().toLowerCase();
 
 /** The one sound that is meant, if it needs nothing that isn't on this Mac. */

@@ -66,7 +66,7 @@ function soundsFor(sounds: Sound[], wish: string, count: number): string {
   const [here, away] = [sounds.filter((sound) => sound.here), sounds.filter((sound) => !sound.here)];
   const found = findSounds(here, wish, count), better = findSounds(away, wish, 3).filter(({ score }) => score > (found[0]?.score ?? 0));
   const asked = (word: string) => Number(wish.toLowerCase().includes(word));
-  const place = ({ sound }: Hit) => (sound.place.length ? sound.place.join(' > ') : 'at the top of the Library');
+  const place = ({ sound }: Hit) => (sound.place.length ? sound.place.join(' > ') : 'in no folder');
   return [
     `Of Logic's own sounds for software instruments, ${here.length} have all they need on this Mac, and ${away.length} don't, or don't say.`,
     ...found.map((hit, i) => `${i + 1}. ${hit.sound.name} - ${place(hit)}. ${[hit.sound.plugIns.join(' and '), [...hit.sound.words].sort((a, b) => asked(b) - asked(a)).slice(0, 7).join(', ')].filter(Boolean).join(': ')}`

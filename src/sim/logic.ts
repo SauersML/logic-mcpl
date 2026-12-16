@@ -42,7 +42,7 @@ export interface Strip {
   controls: { at: number; bytes: number[] }[];
 }
 
-/** A sound in the simulated Library. */
+/** A sound in the simulated Browser. */
 export interface SimSound {
   name: string;
   place: string[];
@@ -104,8 +104,8 @@ export class SimLogic {
    */
   gremlin?: (message: Uint8Array, to: 'surface' | 'logic') => Fate;
 
-  /** What the Library has. */
-  library: SimSound[] = [];
+  /** The Browser, as its person has left it. With `merging`, a sound brings only a part of itself [Apple's explanations]. */
+  readonly browser: { open: boolean; merging: boolean; sounds: SimSound[] } = { open: false, merging: false, sounds: [] };
   /** Tracks that a person has named keep their name when a sound is loaded. [guess] */
   readonly named = new Set<Strip>();
 
@@ -579,8 +579,10 @@ export class SimLogic {
   private chooseSound(seen: Front, { name, place }: { name: string; place: string[] }, onto: { number: number; name: string }): 'chosen' {
     this.mustBeInFront(seen);
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic. No sound was chosen.');
-    const sound = this.library.find((one) => one.name === name && one.place.join('/') === place.join('/'));
-    if (!sound) throw new Error(`The Library shows no ${name} in ${place.join(' > ')}. No sound was chosen.`);
+    this.browser.open = true;
+    if (this.browser.merging) throw new Error('The patch merging area is open in the Browser, so only a part of the sound would come. No sound was chosen. The person can close it there.');
+    const sound = this.browser.sounds.find((one) => one.name === name && one.place.join('/') === place.join('/'));
+    if (!sound) throw new Error(`The Browser shows no ${name} in ${place.join(' > ')}. No sound was chosen.`);
     const track = this.selected;
     if (this.tracks[onto.number - 1] !== track || track.name !== onto.name) throw new Error('Another track is selected. No sound was chosen.');
     this.clock.after(1500, () => this.load(sound, track)); // [guess]

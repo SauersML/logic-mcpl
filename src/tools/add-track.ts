@@ -102,7 +102,7 @@ export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw): Too
     name: 'logic_add_track',
     description: 'Add an empty software instrument track below the selected one, for the person to play or record on. For notes you write you need none: '
       + 'logic_write_part makes a track of its own. The new track gets the instrument Logic gives new tracks; '
-      + 'choosing one is not possible yet, so tell the person if it matters.',
+      + (wires.ui?.more?.chooseSound ? 'logic_sound gives it another.' : 'choosing one is not possible yet, so tell the person if it matters.'),
     effect: 'edits',
     run: async (_args, cancelled) => {
       const added = await addTrack(wires, cancelled, saw);
