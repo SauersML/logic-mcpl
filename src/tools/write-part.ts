@@ -1,3 +1,4 @@
+import { backToRest } from '../curves.js';
 import type { Desk } from '../desk.js';
 import type { Part, Session, Track, Transport } from '../logic.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
@@ -73,6 +74,8 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
     trouble = reasonOf(error);
   }
   const still = await endTake(desk); // also when we were cancelled
+  // Only once nothing records any more, or it would end up in the take.
+  if (begun && !still) for (const bytes of backToRest(part)) wires.keys.send(Uint8Array.from(bytes));
   if (!played && !begun) throw new Error(`${empty(trouble).message}${still}`);
   if (!played) throw new Error(`${trouble}. The part is not complete: ${called} holds what was played until then.${still}`);
 
@@ -86,8 +89,10 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const moved = list.tracks.at(-1)!.number > track.number ? ' Every track below it has moved down by one.' : '';
   const { position } = desk.transport;
   const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now.`;
-  const answer = `Played ${count}, ${range}, into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${playhead} `
-    + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us.";
+  const moves = part.curves ? ` with ${part.curves.map(({ shape }) => shape).join(' and ')},` : '';
+  const deaf = part.curves?.some(({ shape }) => shape === 'expression' || shape === 'mod') ? ' Not every instrument answers to expression or mod.' : '';
+  const answer = `Played ${count}, ${range},${moves} into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${playhead} `
+    + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us." + deaf;
   if (still) throw new Error(`${still.trim()} ${answer}`); // the notes are there, but it isn't plainly done
   return answer;
 }

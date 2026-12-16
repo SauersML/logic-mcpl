@@ -38,6 +38,8 @@ export interface Strip {
   /** In a closed stack, or hidden: no header in the window, and the numbers go on as if there were one. [guess] */
   noHeader: boolean;
   notes: SimNote[];
+  /** Controllers and bends that were recorded, in the order they came. That they are kept as notes are is a [guess]. */
+  controls: { at: number; bytes: number[] }[];
 }
 
 export interface SimOptions {
@@ -57,7 +59,7 @@ export interface SimOptions {
 }
 
 const strip = (from: Partial<Strip> & { name: string }): Strip => ({
-  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], ...from,
+  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], controls: [], ...from,
 });
 
 export class SimLogic {
@@ -467,15 +469,17 @@ export class SimLogic {
     if (this.closed) throw new Error('A note was sent to Logic after the wires were closed.');
     const [status = 0, pitch = 0, velocity = 0] = message;
     const kind = status & 0xf0;
-    if (kind !== 0x90 && kind !== 0x80) return;
-    this.release(pitch);
+    const plays = kind === 0x90 || kind === 0x80;
+    if (!plays && kind !== 0xb0 && kind !== 0xe0) return;
+    if (plays) this.release(pitch);
     const at = Math.round(this.position);
     // What is played before the recording begins is lost [guess].
-    if (kind === 0x80 || velocity === 0 || this.running !== 'recording' || at < this.recordFrom) return;
+    if (kind === 0x80 || (plays && velocity === 0) || this.running !== 'recording' || at < this.recordFrom) return;
     // Onto the selected track, armed or not, and onto every other armed one [manual].
     const armed = this.tracks.filter((track) => track.armed);
     const onto = [...new Set([this.selected, ...armed])].filter((track) => track.kind === 'instrument');
-    this.held.set(pitch, { at, velocity, onto });
+    if (plays) this.held.set(pitch, { at, velocity, onto });
+    else for (const track of onto) track.controls.push({ at, bytes: [...message] });
   }
 
   private release(pitch: number): void {

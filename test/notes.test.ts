@@ -7,8 +7,8 @@ const short = (part: Part): number[][] => part.notes.map((n) => [n.start, n.leng
 
 test('the examples in the notation text all work', () => {
   const examples = NOTATION.split('\n\n').filter((block) => /^ {2}\d/m.test(block) && block.includes('|'));
-  assert.equal(examples.length, 3);
-  for (const example of examples) assert.ok(parsePart(example).notes.length);
+  assert.equal(examples.length, 4);
+  for (const example of examples) assert.ok(parsePart(example).notes.length || parsePart(example).curves);
 });
 
 test('cells share the bar, _ holds over the bar line, and bars are the song\'s', () => {

@@ -29,6 +29,18 @@ test('eight bars go onto a new track, and the answer says what and where', async
   assert.deepEqual(first, [[45, 10], [45, 960], [45, 1440], [43, 2400], [40, 3360]]);
 });
 
+test('a pad swells, and afterwards its instrument is back at rest, outside the take', async () => {
+  const { logic, write } = await setUp();
+  const sent: string[] = [];
+  const { send } = logic.wires.keys;
+  logic.wires.keys.send = (message) => { sent.push(`${logic.state} ${message}`); send(message); };
+  const answer = await write('1-4 | {Am7} | {Fmaj7} | {C} | {G} |\n1-4 expression | 30 ~ 110 ~ |\n4 bend | 0 _ ~ -1 |');
+  assert.match(String(answer), /^Played 14 notes, C2 to G3, with expression and bend, into bars 1-4 of the new track 2 .* Not every instrument answers to expression or mod\.$/);
+  assert.deepEqual(sent.slice(-2), ['stopped 176,11,127', 'stopped 224,0,64']);
+  assert.ok(logic.tracks[1]!.controls.length > 500);
+  assert.notDeepEqual(logic.tracks[1]!.controls.at(-1)!.bytes, [224, 0, 64]); // the last chord's tail isn't bent back
+});
+
 test('nothing is touched if another track would record too, or Logic isn\'t at rest', async () => {
   const cases: [RegExp, SimOptions, (logic: SimLogic) => void][] = [
     [/^Error: Armed: 2 "Vocals"\. The notes would be recorded there too; disarm first\. Nothing was done\./, {}, (logic) => logic.arm(logic.tracks[1]!, true)],

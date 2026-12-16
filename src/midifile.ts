@@ -1,3 +1,4 @@
+import { messagesOf } from './curves.js';
 import type { Part } from './logic.js';
 import { checkPart } from './notes.js';
 
@@ -15,10 +16,12 @@ export function writeMidi(part: Part, { name, pad }: { name: string; pad: boolea
   checkPart(part);
   const events: Array<{ at: number; order: number; bytes: number[] }> = [];
   for (const { start, length, pitch, velocity } of part.notes) {
-    events.push({ at: start, order: 1, bytes: [0x90, pitch, velocity] });
+    events.push({ at: start, order: 2, bytes: [0x90, pitch, velocity] });
     // At the same tick, an ending note goes before a new one, or a repeated note would be cut.
     events.push({ at: start + length, order: 0, bytes: [0x80, pitch, 0] });
   }
+  // A bend or a pedal belongs to the note that starts with it, not to the one that ends.
+  for (const { at, bytes } of messagesOf(part)) events.push({ at, order: 1, bytes });
   events.sort((a, b) => a.at - b.at || a.order - b.order);
   if (pad && events[0] && events[0].at > 0) events.unshift({ at: 0, order: 0, bytes: [0xb0, 110, 0] });
 

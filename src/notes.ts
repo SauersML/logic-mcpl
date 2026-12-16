@@ -1,4 +1,5 @@
-import type { Note, Part } from './logic.js';
+import { curveOf, SHAPES, type ShapeCell } from './curves.js';
+import type { Curve, Note, Part, Shape } from './logic.js';
 
 const DRUMS: Record<string, number> = {
   kick: 36, rim: 37, snare: 38, clap: 39, 'low-tom': 45, hat: 42, 'pedal-hat': 44, 'open-hat': 46, 'mid-tom': 47,
@@ -33,6 +34,19 @@ Drums, or any single pitch (F#1), can have a line each. x is a hit:
   1-4 hat | x:70 x:50 x:70 x:50 x:70 x:50 x:70 x:50 |
 
 The drum names: ${Object.keys(DRUMS).join(', ')}.
+
+Shape the sound while it plays, with a line for each thing that moves. It stays on a number for that cell, and on through _. It moves only in ~ cells, in one straight glide to the next number:
+
+  1-4 expression | 30 ~ ~ ~ 110 ~ ~ ~ |
+  9 bend | 0 _ ~ 2 |
+  9-10 mod | 0 _ ~ ~ | 70 |
+  1-8 pedal | down |
+
+  expression   loudness inside the part, 0 to 127: each bar above swells and fades
+  bend         semitones, -2 to 2. It bends every note that sounds
+  mod          the modulation wheel, 0 to 127: vibrato in many sounds
+  pedal        down or up. Each further down, as in every bar here, lifts it on the beat and presses it again just after
+A ~ at the end of a line glides on into the next bar, or after the last one back to the line's first number. When the part is over, all of them go back to rest.
 
 Two lines for the same bar sound together. Before the bars you may put:
 
@@ -195,6 +209,7 @@ export function parsePart(text: string): Part {
   /** The last event of each voice, so `_` can hold it. A voice is a line's name, and its place among the lines with that name in a bar. */
   const held = new Map<string, Event | undefined>();
   const linesIn = new Map<string, number>();
+  const shapes = new Map<Shape, ShapeCell[]>();
   let time = '4/4';
   let velocity = VELOCITY;
   let first = Infinity;
@@ -220,7 +235,8 @@ export function parsePart(text: string): Part {
       const m = /^(\d+)(?:\s*-\s*(\d+))?\s*([^|]*?)\s*\|(.*)$/.exec(line);
       if (!m) throw new Error(`"${line}" is not a bar. Start with its number: 9 | A1 . A1 . |`);
       const name = m[3]!.toLowerCase();
-      const lane = name === '' ? undefined : Object.hasOwn(DRUMS, name) ? DRUMS[name] : laneOf(m[3]!);
+      const shape = SHAPES.find((one) => one === name);
+      const lane = name === '' || shape ? undefined : Object.hasOwn(DRUMS, name) ? DRUMS[name] : laneOf(m[3]!);
       const written = m[4]!.replace(/\|\s*$/, '').split('|');
       const from = Number(m[1]);
       const to = m[2] === undefined ? from + written.length - 1 : Number(m[2]);
@@ -246,6 +262,7 @@ export function parsePart(text: string): Part {
             const a = start + length * k / row.length;
             const b = start + length * (k + 1) / row.length;
             if (typeof cell !== 'string') fill(cell, a, b - a);
+            else if (shape) shapes.set(shape, [...shapes.get(shape) ?? [], { text: cell, start: Math.round(a), end: Math.round(b), line: i, at }]);
             else if (cell === '.') held.set(voice, undefined);
             else if (cell === '_') {
               const e = held.get(voice);
@@ -267,6 +284,15 @@ export function parsePart(text: string): Part {
     }
   }
   if (!wrong.length && !last) wrong.push('There are no bars. Write at least one: 9 | A1 . A1 . |');
+  const origin = first * meter(time).bar;
+  const curves: Curve[] = [];
+  for (const [shape, cells] of shapes) {
+    try {
+      curves.push(curveOf(shape, cells, origin));
+    } catch (e) {
+      wrong.push((e as Error).message);
+    }
+  }
   if (wrong.length) throw new NotationError(wrong.join('\n'));
 
   // Cells that don't overlap as written must not do so because one was moved early or late: the note before gives way.
@@ -279,14 +305,13 @@ export function parsePart(text: string): Part {
     }
   }
 
-  const origin = first * meter(time).bar;
   const notes = events.flatMap((e) => e.pitches.map(({ pitch, velocity, until = Infinity }) => ({
     start: e.start - origin + e.late,
     length: e.exact ?? Math.min(e.short ? Math.max(1, Math.floor((e.end - e.start) / 2)) : e.end - e.start, until - e.start - e.late),
     pitch,
     velocity,
   })));
-  const part: Part = { from: first, bars: last - first + 1, time, notes: notes.sort(byTime) };
+  const part: Part = { from: first, bars: last - first + 1, time, notes: notes.sort(byTime), ...(curves.length && { curves }) };
   try {
     checkPart(part);
   } catch (e) {
@@ -299,7 +324,7 @@ function laneOf(name: string): number {
   try {
     return pitchOf(name);
   } catch {
-    throw new Error(`I don't know the line name "${name}". Use a note like F#1, or one of: ${Object.keys(DRUMS).join(' ')}`);
+    throw new Error(`I don't know the line name "${name}". Use a note like F#1, or one of: ${[...Object.keys(DRUMS), ...SHAPES].join(' ')}`);
   }
 }
 
