@@ -465,7 +465,7 @@ class Trial:
         self.mac, self.pid, self.app, self.line, self.token = mac, pid, mac.app(pid), line, token
         self.surface, self.seen = line.surface, None
         self.changed = {}  # what is not as it was, for the person who finds the song afterwards
-        self.alone = False  # started without anybody at the Mac: then it ends as soon as someone comes
+        self.alone_since = None  # started without anybody at the Mac: then it ends as soon as someone comes
 
     def stop_unless_ours(self):
         """Every press goes through here. Ours is the song whose window carries this run's random name."""
@@ -482,7 +482,8 @@ class Trial:
             self.stop("our own song is not in front")
 
     def stop_if_someone_came(self):
-        if self.alone and quiet_for() < 5:
+        # Turned round, because no number at all counts as somebody.
+        if self.alone_since is not None and not quiet_for() > time.monotonic() - self.alone_since:
             self.stop("someone is using this Mac")
 
     def stop(self, why):
@@ -869,7 +870,8 @@ def named(window, token):
 def own_song(answer, warning, tracks=TRACKS, saved=None):
     """Opens our MIDI file, or a copy of our saved song, and gives a Trial on it. Says at the end what is left of it."""
     stop_unless_empty()
-    if saved and quiet_for() < 60:  # Logic comes to the front, and the keyboard with it
+    began = time.monotonic()
+    if saved and not quiet_for() >= 60:  # Logic comes to the front, and the keyboard with it
         sys.exit("Someone is using this Mac. With --song this runs only after nothing has been touched for a minute.")
     mac, (pid, _, bundle) = Mac(), find_logic()
     line, token = Line(mac, answer), "logic-mcpl-check-" + secrets.token_hex(3)
@@ -892,7 +894,7 @@ def own_song(answer, warning, tracks=TRACKS, saved=None):
             time.sleep(0.5)
         mac.wait_until_steady(pid)
         trial = Trial(mac, pid, line, token)
-        trial.file, trial.alone = file, bool(saved)
+        trial.file, trial.alone_since = file, began if saved else None
         for window in windows(mac, trial.app):
             say("SEEN", "window", f"{named(window, token)}, {window['kind']}, modal {window['modal']}, sheet {window['sheet']}")
         trial.stop_unless_ours()
