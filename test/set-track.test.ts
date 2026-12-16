@@ -42,11 +42,12 @@ async function studio(tracks: SimOptions['tracks'] = BAND, wire = (surface: Midi
   }, () => clock.now());
   const desk = new Desk(surface, clock);
   const cancel = new AbortController();
-  const tool = setTrackTool(new Mixer(surface, desk, logic.wires.ui, clock));
+  const mixer = new Mixer(surface, desk, logic.wires.ui, clock);
+  const tool = setTrackTool(mixer);
   surface.hello();
   await clock.pass(1000);
   const set = (number: number, what: object, name = logic.tracks[number - 1]!.name) => Promise.resolve(tool.run({ number, name, ...what }, cancel.signal));
-  return { logic, clock, surface, desk, set, cancel, pushed, says: (...bytes: number[]) => says(Uint8Array.from(bytes)) };
+  return { logic, clock, surface, mixer, set, cancel, pushed, says: (...bytes: number[]) => says(Uint8Array.from(bytes)) };
 }
 
 const looks = ({ name, volumeDb, pan, mute, solo }: Strip) => ({ name, volumeDb, pan, mute, solo });
@@ -106,6 +107,32 @@ test('a Logic that never writes the volume is told apart from one that does', as
   const said = String(await clock.finish(set(2, { volumeDb: -6 })));
   assert.match(said, /the fader is where -6.0 dB should be, but that is our own estimate/);
   assert.equal(surface.strip(1).label, 'Bass');
+});
+
+test('the volume is read as Logic 13 writes it, under the first strips and the last', async () => {
+  const { mixer, says } = await studio();
+  /** Texts at their columns, over a row of pans. */
+  const row = (texts: Record<number, string>) => {
+    says(0xf0, 0, 0, 0x66, 0x14, 0x12, 56, ...Array.from({ length: 55 }, (_, i) => (i % 7 ? 0x20 : 0x30)), 0xf7);
+    for (const [column, text] of Object.entries(texts)) {
+      says(0xf0, 0, 0, 0x66, 0x14, 0x12, 56 + Number(column), ...[...text].map((letter) => letter.charCodeAt(0)), 0xf7);
+    }
+    return Array.from({ length: 8 }, (_, strip) => mixer['written'](strip));
+  };
+  const none = undefined;
+  assert.deepEqual(row({}), Array(8).fill(none));
+  assert.deepEqual(row({ 0: '+0.0 dB ', 7: '+0.0 dB ', 48: '+0.0 dB' }), [0, 0, none, none, none, none, none, 0], 'as recorded');
+  assert.deepEqual(row({ 14: '-12.0 dB', 47: '-12.0 dB' }), [none, none, -12, none, none, none, none, -12]);
+  assert.deepEqual(row({ 42: '-oo dB ' }), [none, none, none, none, none, none, -Infinity, none]);
+});
+
+test('if Logic writes only the old volume, as it does on a touch, that is no answer', async () => {
+  const { logic, clock, set, pushed } = await studio();
+  const say = logic['say'].bind(logic);
+  logic['say'] = (about, upper, lower) => say(about, upper, upper === 'Volume' ? '+0.0 dB' : lower);
+  assert.match(String(await clock.finish(set(2, { volumeDb: -12 }))), /our own estimate/);
+  assert.equal(pushed.length, 2, 'one push');
+  assert.equal(logic.tracks[1]!.volumeDb, -12);
 });
 
 test('the person wins: a fader they move while we do stays where they put it', async () => {

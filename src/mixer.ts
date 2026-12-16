@@ -19,7 +19,7 @@ import { notNow } from './tools/add-track.js';
 import { findTrack } from './view.js';
 import type { Clock, UiWire } from './wires.js';
 
-/** Guess. Logic writes "Volume" or "Mute" over the names for a while; how long is a setting (manual). */
+/** Logic writes "Volume" over the names for 2 s (seen in Logic 13); how long is a setting (manual). */
 const SETTLE_MS = 5000;
 /** How often we look for the strip before we give up, and how long we wait in between. The names may be covered. */
 const LOOKS = 4;
@@ -113,6 +113,9 @@ export class Mixer {
       };
     }, (before, after) => {
       if (before === after || written === undefined) return true;
+      // When we touch a fader, Logic writes its old volume (seen in Logic 13). If it writes no other, it has told us nothing.
+      if (Math.abs(written - this.toDb(before)) < 0.05) written = undefined;
+      if (written === undefined) return true;
       this.learn({ ours: guessDb(after), logic: written });
       return Math.abs(written - db) < 0.15;
     });
@@ -265,13 +268,11 @@ export class Mixer {
     return this.strips().map(({ label, selected }) => `${label} ${selected}`).join();
   }
 
-  /** The volume in dB, if Logic is writing it under this strip: "-12.0dB", "-oo dB" (manual). At the last strip it needs the place before too. */
+  /** The volume in dB, if Logic is writing it under this strip: "+0.0 dB" (seen in Logic 13), "-oo dB" (manual). At the last strip it ends with the row. */
   private written(strip: number): number | undefined {
-    for (const from of strip === STRIPS - 1 ? [strip, strip - 1] : [strip]) {
-      const [, db] = /^ ?(-oo|[+-]?\d+(?:\.\d+)?) ?dB/.exec(this.surface.lowerRow.slice(from * 7)) ?? [];
-      if (db !== undefined) return db === '-oo' ? -Infinity : Number(db);
-    }
-    return undefined;
+    const [row, last] = [this.surface.lowerRow, strip === STRIPS - 1];
+    const [, db] = (last ? /(?:^| )(-oo|[+-]?\d+(?:\.\d+)?) ?dB *$/ : /^(-oo|[+-]?\d+(?:\.\d+)?) ?dB/).exec(row.slice((last ? strip - 1 : strip) * 7)) ?? [];
+    return db === undefined ? undefined : db === '-oo' ? -Infinity : Number(db);
   }
 
   /** Of heights close to each other only the newest stays: Logic writes tenths, too coarse to measure a step between them. */
