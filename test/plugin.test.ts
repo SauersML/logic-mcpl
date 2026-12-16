@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { together } from './together.js';
 
 const LEAD = { track: 1, name: 'Lead' };
-const TRACKS = [{ name: 'Lead', kind: 'software' as const, instrument: 'RetroSyn', effects: ['Comp', 'Chroma', 'Comp'] }, { name: 'Voice', kind: 'audio' as const }];
+const TRACKS = [{ name: 'Lead', kind: 'instrument' as const, instrument: 'RetroSyn', effects: ['Comp', 'Chroma', 'Comp'] }, { name: 'Voice', kind: 'audio' as const }];
 
 test('what is on a track', async () => {
   const { ask } = await together('mcp', { tracks: TRACKS });
@@ -23,7 +23,7 @@ test('every knob by name, in the words of Logic', async () => {
 test('an effect, by name or by its place', async () => {
   const { ask, logic } = await together('mcp', { tracks: TRACKS });
   logic.slots.knobsOf.Comp = { missing: 2, knobs: [{ name: 'Ratio', kind: 'Slider', value: 18, shows: '2.1:1' }] };
-  assert.equal(await ask('logic_plugin', { ...LEAD, plugin: 'Comp', slot: 3 }), '"Comp" in slot 3 on track 1 "Lead", 1 knobs. 2 more are in Logic\'s list, but can\'t be read or have no name.\n"Ratio": 2.1:1');
+  assert.equal(await ask('logic_plugin', { ...LEAD, plugin: 'Comp', slot: 3 }), '"Comp" in slot 3 on track 1 "Lead", 1 knob. 2 more are in Logic\'s list, but can\'t be read or have no name.\n"Ratio": 2.1:1');
   assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Comp' }), /^There are several of that name: say which with `slot`/);
   assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Comp', slot: 2 }), /^Slot 2 has "Chroma", not "Comp"\./);
   assert.match(await ask('logic_plugin', { ...LEAD, plugin: 'Echo' }), /^It has no "Echo"\. Track 1 "Lead"\. Instrument/);

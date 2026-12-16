@@ -74,7 +74,7 @@ function knobsOf(whose: string, { knobs, missing }: PlugInKnobs): string {
     const title = knob.under !== undefined && knob.under !== knobs[i - 1]?.under ? [`${printed(knob.under, 60)}:`] : [];
     return [...title, `"${called(knobs, i)}": ${says(knob)}`];
   });
-  return [`${whose}, ${knobs.length} knobs.${lost}`, ...lines].join('\n');
+  return [`${whose}, ${knobs.length} knob${knobs.length === 1 ? '' : 's'}.${lost}`, ...lines].join('\n');
 }
 
 /** A knob's name, with its number in the list if another has the same. */
