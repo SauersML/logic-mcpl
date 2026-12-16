@@ -105,6 +105,12 @@ test('a controller that the new bars move is afterwards as it was, and all other
   assert.deepEqual(lane(early, 64), ['1+0: 127', '2+0: 0', `2+${BAR - 12}: 127`]);
 });
 
+test('a value that is said twice stays there twice', () => {
+  const twice = [swell(at(1), 80), swell(at(2), 80), swell(at(3), 80)];
+  const old = region(1, 4, [note(at(1))], twice);
+  assert.deepEqual(put(old, { notes: [], messages: twice.slice(1, 2) }, 2, 1).messages, twice);
+});
+
 test('until a new line begins, the controller stays as it was', () => {
   const old = region(1, 4, [note(at(1))], [swell(at(1), 80)]);
   const woven = put(old, '2-3 | C4 D4 E4 F4 | C4 D4 E4 F4 |\n3 expression | 20 _ _ _ |', 2, 2);
