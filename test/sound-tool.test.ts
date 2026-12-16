@@ -25,7 +25,7 @@ async function studio(tracks: SimOptions['tracks'] = ['Kick', 'Inst 2', 'Voice']
   const { ui } = logic.wires, list = ui!.tracks;
   ui!.tracks = async (seen) => ({ ...await list(seen), shut: shut(logic) });
   let chosen = 0;
-  const more = { ...ui!.more!, chooseSound: async (...what: Parameters<NonNullable<NonNullable<NonNullable<typeof ui>['more']>['chooseSound']>>) => { const took = await ui!.more!.chooseSound!(...what); chosen++; return took; } };
+  const more = { ...ui!.more!, chooseSound: async (...what: Parameters<NonNullable<NonNullable<NonNullable<typeof ui>['more']>['chooseSound']>>) => { const took = await ui!.more!.chooseSound!(...what); if (took === 'chosen') chosen++; return took; } };
   const tool = soundTool({ clock, ui: { ...ui!, more } } as SoundWires, () => SOUNDS, surface, () => ({ transport: desk.transport, tracks: [] }), { has: (name) => tools.includes(name) });
   const choose = (args: object = {}) => clock.finish(Promise.resolve().then(() => tool.run({ sound: 'Classic Pad', number: 2, name: 'Inst 2', ...args }, cancel.signal))) as Promise<string>;
   return { logic, clock, cancel, choose, chosen: () => chosen, says: (args?: object) => choose(args).then((answer) => assert.fail(`no error: ${answer}`), (error: Error) => error.message) };
@@ -86,6 +86,7 @@ test('nothing is chosen unless everything is certain', async () => {
 test('what the Browser refuses is passed on, and the track keeps its sound', async () => {
   const cases: [SimSound[], boolean, RegExp][] = [
     [[PAD, KIT], true, /^The patch merging area is open.*only a part.*No sound was chosen/],
+    [[], false, /^Logic's Browser shows no sounds on this Mac.*The track is as it was\. The person can/],
     [[KIT], false, /^The Browser shows no Classic Pad in Synthesizer > Pad\. No sound was chosen/],
   ];
   for (const [sounds, merging, why] of cases) {

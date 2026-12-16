@@ -86,12 +86,14 @@ export interface MoreUi {
    * one selected. Rejects if no sound was chosen, though the Browser may show
    * something else then: also if two of this name can't be told apart, or if
    * the patch merging area is open, because then only a part would come.
+   * "empty" means that the Browser has no sounds at all, whatever is on the
+   * disk, as on a Mac without sound packs [seen in 13.0.1]: nothing was pressed.
    * "chosen" only means that Logic took the press: what came of it, the caller
    * has to see. It leaves the Browser and every dialog open. Missing on the
    * real Mac until somebody has pressed this there: so far it is only what
    * Logic's own explanations say.
    */
-  chooseSound?(seen: Front, sound: { name: string; place: string[] }, onto: { number: number; name: string }): Promise<'chosen' | 'unknown'>;
+  chooseSound?(seen: Front, sound: { name: string; place: string[] }, onto: { number: number; name: string }): Promise<'chosen' | 'unknown' | 'empty'>;
 }
 
 export interface MenuBar { items: MenuItem[]; empty: string[][]; all: boolean }

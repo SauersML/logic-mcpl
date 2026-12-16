@@ -68,6 +68,10 @@ export function soundTool(
       if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
 
       const took = await ui.more.chooseSound(seen, sound, { number: track.number, name: track.name! });
+      if (took === 'empty') {
+        throw new Error("Logic's Browser shows no sounds on this Mac, so none can be chosen there. The track is as it was. "
+          + 'The person can download a sound pack, which the Browser offers, or choose an instrument by hand in the Instrument slot of the channel strip.');
+      }
       let missing = took === 'unknown' ? "Logic didn't answer" : `the track is still called ${quoted(track.name!, 60)}`;
       for (const wait of LOOKS) {
         await pause(wait);

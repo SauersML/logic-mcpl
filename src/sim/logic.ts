@@ -576,11 +576,12 @@ export class SimLogic {
     return 'pressed';
   }
 
-  private chooseSound(seen: Front, { name, place }: { name: string; place: string[] }, onto: { number: number; name: string }): 'chosen' {
+  private chooseSound(seen: Front, { name, place }: { name: string; place: string[] }, onto: { number: number; name: string }): 'chosen' | 'empty' {
     this.mustBeInFront(seen);
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic. No sound was chosen.');
     this.browser.open = true;
     if (this.browser.merging) throw new Error('The patch merging area is open in the Browser, so only a part of the sound would come. No sound was chosen. The person can close it there.');
+    if (!this.browser.sounds.length) return 'empty';
     const sound = this.browser.sounds.find((one) => one.name === name && one.place.join('/') === place.join('/'));
     if (!sound) throw new Error(`The Browser shows no ${name} in ${place.join(' > ')}. No sound was chosen.`);
     const track = this.selected;
