@@ -11,7 +11,7 @@ import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
-import { placeScore, scoreOf } from './place-part.js';
+import { notNowFor, placeScore, scoreOf } from './place-part.js';
 import type { Placing, Score } from './place-part.js';
 
 /** A part that ends after this bar is only recorded if the agent has said that it can wait. */
@@ -191,6 +191,8 @@ export function placePartTool(placing: Placing): Tool {
       if (track !== undefined) return placeScore(score, title ?? name!, { number: track, name: name!, onTop }, placing, cancelled);
       const { state } = placing.desk.transport;
       if (state !== 'stopped') throw new Error(`${state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first'}. Nothing was done.`);
+      const why = notNowFor(await placing.ui.front());
+      if (why) throw new Error(`${why}. Nothing was done.`);
       const added = await addTrack(placing, cancelled, placing.saw);
       if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No notes were written. Look at the track list before you try again, or there may be two.`);
       const { number, name: called } = added.track;

@@ -129,7 +129,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
     transportTool(desk, list, session), addTrackTool(wires, saw),
-    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(join(homedir(), 'Music/Logic/logic-mcpl parts')), read: parts.read ?? ((path) => readFile(path)), saw }) : writePartTool(wires, desk, session, saw, timed),
+    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(join(homedir(), 'Music/Logic/logic-mcpl parts')), read: parts.read ?? ((path) => readFile(path)), lookAt, saw }) : writePartTool(wires, desk, session, saw, timed),
     findTool(texts, server, sounds),
   );
   if (wires.ui?.regions) server.add(lookTool(wires.ui, session, lookAt, look));

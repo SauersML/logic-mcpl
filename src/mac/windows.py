@@ -457,7 +457,8 @@ class Windows:
         return found[0]
 
     def look(self, pid):
-        """What is in front. What is left out could not be read."""
+        """What is in front. What is left out could not be read. With a plug-in's window in front it is told as well: the Edit
+        menu is another one then, without Select, and Undo is the plug-in's [measured]."""
         if self.mac.screen_locked():  # then Logic seems to have one nameless, empty window [measured]
             raise Unread("The screen is locked")
         get, app = self.mac.get, self.mac.app(pid)
@@ -475,6 +476,8 @@ class Windows:
             dialogs = [dialog for window in windows for dialog in self.dialogs_in(window)]
             front["dialog"] = " / ".join(self.words(dialog) for dialog in dialogs) if dialogs else None
             main = self.main_of(windows)
+            if any(get(window, "AXMain") and self.is_plug_in(window) for window in windows):
+                front["plugIn"] = True
             if not windows:
                 front.update(title="", project=None)
             elif main is not None and main not in dialogs:

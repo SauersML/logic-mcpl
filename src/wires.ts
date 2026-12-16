@@ -30,6 +30,8 @@ export interface Front {
   title?: string;
   /** The text of an open dialog; null if there is none. */
   dialog?: string | null;
+  /** True if a plug-in's window is in front of the song's. Then the Edit menu is another one, without Select, and Undo is the plug-in's (seen in Logic 13). */
+  plugIn?: boolean;
 }
 
 /** Logic's menus and windows, through macOS Accessibility. */

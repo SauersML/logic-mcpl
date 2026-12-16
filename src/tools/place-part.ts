@@ -4,6 +4,7 @@ import type { Desk } from '../desk.js';
 import type { Part, Track } from '../logic.js';
 import { writeMidi } from '../midifile.js';
 import type { Mixer } from '../mixer.js';
+import type { LookAt } from '../picture.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
@@ -61,6 +62,8 @@ export interface Placing {
   keep: Keep;
   /** Reads somebody's MIDI file. */
   read(path: string): Promise<Uint8Array>;
+  /** Says what is on a track, for the end of the answer. */
+  lookAt: LookAt;
   saw?: Saw;
 }
 
@@ -86,9 +89,13 @@ export interface Goal {
 export interface Placed {
   region: Region;
   track: Track;
-  /** What lay in those bars before, and what else is on the track. */
+  /** What lay in those bars before. */
   under: Region[];
-  beside: Region[];
+}
+
+/** Why Logic must be left alone, for us: with a plug-in's window in front, its Edit menu has nothing for regions. */
+export function notNowFor(front: Front): string | undefined {
+  return notNow(front) ?? (front.plugIn ? "A plug-in's window is in front of the song, and then Logic's Edit menu has nothing for notes. Close it, or click on the song's window" : undefined);
 }
 
 /**
@@ -105,7 +112,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   /** The whole song as it is now. Throws if Logic must be left alone, or if anything in it can't be read. */
   const look = async (home?: Front): Promise<Song> => {
     const front = await ui.front();
-    const why = notNow(front); // first, because with a dialog open Logic doesn't say whether it is playing
+    const why = notNowFor(front); // first, because with a dialog open Logic doesn't say whether it is playing
     if (why) throw new Error(why);
     const { state } = desk.transport;
     if (state !== 'stopped') throw new Error(state === undefined ? "Logic hasn't said whether it is playing" : 'Logic is running; stop it first');
@@ -245,7 +252,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     if (!start.exact || start.bar !== from) throw new Error(`They should begin at bar ${from}`);
     if (!end.exact || end.bar !== until) throw new Error(`They should end where bar ${until} begins. Perhaps the song is in another time signature than the notes`);
 
-    return { region, track: target, under: there, beside: first.regions.filter((one) => one.track === number && !there.includes(one)) };
+    return { region, track: target, under: there };
   } catch (error) {
     throw new Error(`${reasonOf(error)}. ${left}.`);
   }
@@ -262,15 +269,13 @@ export function scoreOf(part: Part): Score {
 /** Notes onto a track that is there, as a region with this name, and the answer for the agent. */
 export async function placeScore(score: Score, name: string, goal: Goal, placing: Placing, cancelled: AbortSignal): Promise<string> {
   const { from, bars, notes, moves, remarks = [] } = score;
-  const { track, under, beside } = await placeRegion({ bytes: score.file(name), name, from, bars }, goal, placing, cancelled);
+  const { track, under } = await placeRegion({ bytes: score.file(name), name, from, bars }, goal, placing, cancelled);
   const count = notes === 1 ? '1 note' : `${notes} notes`;
   return [
     `${count}${moves.length ? `, with ${listed(moves)},` : ''} ${notes === 1 ? 'is' : 'are'} on track ${track.number} ${quoted(track.name ?? goal.name, 60)}, ${barsOf(score)}: one region, ${name === goal.name ? '' : `${quoted(name, 60)}, `}which opens in the Piano Roll. They were not played.`,
     under.length ? `They lie on top of ${told(under)}, and both sound.` : '',
-    beside.length ? `Also on this track: ${told(beside)}.` : under.length ? '' : 'Nothing else is on this track.',
     ...remarks,
-    'Logic has shown us the region, not the notes in it.',
-  ].filter(Boolean).join(' ');
+  ].filter(Boolean).join(' ') + `\n\n${await placing.lookAt({ number: track.number, name: track.name })}`;
 }
 
 const listed = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join());

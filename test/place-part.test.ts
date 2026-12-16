@@ -25,8 +25,8 @@ async function studio(tracks = ['Strings', 'Piano', 'Bass'], change: (logic: Sim
 test('notes go onto a track that is there, at their bar, and nothing is played', async () => {
   const { write, hangUp, logic, names, scores } = await studio();
   const began = logic.clock.now();
-  assert.equal(await write(), '6 notes, with pedal, are on track 2 "Piano", bars 5-6: one region, which opens in the Piano Roll. They were not played. '
-    + 'Also on this track: "Melody", bars 1-4. Logic has shown us the region, not the notes in it.');
+  assert.equal(await write(), '6 notes, with pedal, are on track 2 "Piano", bars 5-6: one region, which opens in the Piano Roll. They were not played.'
+    + '\n\nTrack 2 "Piano"\n  regions: "Melody" bars 1-4; "Piano" bars 5-6\n  not looked at: sound, effects, notes, lines');
   assert.deepEqual(scores(), ['Melody: bars 1-4 on Piano, no notes', 'Piano: bars 5-6 on Piano, 6 notes']);
   assert.deepEqual(names(), ['Strings', 'Piano', 'Bass']);
   const { held } = logic.scores[1]!;
@@ -35,6 +35,18 @@ test('notes go onto a track that is there, at their bar, and nothing is played',
   assert.equal(held!.aboutTheSong, false);
   assert.deepEqual(logic.imports.tempo, ['No'], 'Logic asks even about a file without a tempo');
   assert.ok(logic.clock.now() - began < 20_000);
+  await hangUp();
+});
+
+test('with a plug-in\'s window in front nothing is begun, because the Edit menu is another one then', async () => {
+  const { write, ask, hangUp, logic, names } = await studio();
+  logic.front.plugIn = true;
+  for (const answer of [await write(), await ask('logic_write_part', { part: PART })]) {
+    assert.equal(answer, "A plug-in's window is in front of the song, and then Logic's Edit menu has nothing for notes. Close it, or click on the song's window. Nothing was done.");
+  }
+  assert.deepEqual([names(), logic.scores.length, logic.imports.contents.size], [['Strings', 'Piano', 'Bass'], 1, 0]);
+  delete logic.front.plugIn;
+  assert.match(await write(), /^6 notes/);
   await hangUp();
 });
 
@@ -49,8 +61,8 @@ test('a long part takes no longer than a short one', async () => {
 
 test('bar moves the whole part, also to bar 1', async () => {
   const { write, hangUp, scores } = await studio();
-  assert.match(await write({ track: 3, name: 'Bass', bar: 1 }), /^6 notes, with pedal, are on track 3 "Bass", bars 1-2: .* Nothing else is on this track\./);
-  assert.match(await write({ track: 3, name: 'Bass', bar: 33 }), /, bars 33-34: .* Also on this track: "Bass", bars 1-2\./);
+  assert.match(await write({ track: 3, name: 'Bass', bar: 1 }), /^6 notes, with pedal, are on track 3 "Bass", bars 1-2: .*\n\nTrack 3 "Bass".*\n  regions: "Bass" bars 1-2\n/);
+  assert.match(await write({ track: 3, name: 'Bass', bar: 33 }), /, bars 33-34: .*\n\n.*\n  regions: "Bass" bars 1-2; "Bass" bars 33-34\n/);
   assert.deepEqual(scores().slice(1), ['Bass: bars 1-2 on Bass, 6 notes', 'Bass: bars 33-34 on Bass, 6 notes']);
   await hangUp();
 });
@@ -60,14 +72,14 @@ test('bars that are taken stay as they are, unless the agent says on top', async
   assert.equal(await write({ bar: 4 }), 'Track 2 "Piano" has something in bars 4-5 already: "Melody", bars 1-4. Nothing was done. To add the notes on top of it, call again with onTop: true.');
   assert.equal(scores().length, 1);
   assert.equal(logic.imports.contents.size, 0);
-  assert.match(await write({ bar: 4, onTop: true }), /bars 4-5: .* They lie on top of "Melody", bars 1-4, and both sound\. Logic has shown/);
+  assert.match(await write({ bar: 4, onTop: true }), /bars 4-5: .* They lie on top of "Melody", bars 1-4, and both sound\.\n\n/);
   assert.deepEqual(scores(), ['Melody: bars 1-4 on Piano, no notes', 'Piano: bars 4-5 on Piano, 6 notes']);
   await hangUp();
 });
 
 test('without a track the notes get a new one', async () => {
   const { ask, hangUp, names, scores } = await studio();
-  assert.match(await ask('logic_write_part', { part: PART }), /^6 notes, with pedal, are on track 2 "Inst 4", bars 5-6: .* Nothing else is on this track\./);
+  assert.match(await ask('logic_write_part', { part: PART }), /^6 notes, with pedal, are on track 2 "Inst 4", bars 5-6: .*\n\nTrack 2 "Inst 4".*\n  regions: "Inst 4" bars 5-6\n/);
   assert.deepEqual(names(), ['Strings', 'Inst 4', 'Piano', 'Bass']);
   assert.equal(scores()[1], 'Inst 4: bars 5-6 on Inst 4, 6 notes');
   await hangUp();
@@ -188,7 +200,7 @@ test('notes from a file come as they are, and its tempo and markers stay behind'
     [[0, 0xff, 0x03, 5, ...chars('Flute')], [0, 0x95, 80, 70], [480, 80, 0]], // the second one without its kind again
   ]));
   assert.equal(await write({ from: '/Users/someone/waltz.mid', part: 'cello', track: 3, name: 'Bass' }), '1 note, with expression, bend and pedal, is on track 3 "Bass", bars 9-10: one region, "cello", which opens in the Piano Roll. '
-    + 'They were not played. Nothing else is on this track. The pedal was still down at the end, so it is lifted there. 1 event that would choose a sound or talk to a device stayed behind. Logic has shown us the region, not the notes in it.');
+    + 'They were not played. The pedal was still down at the end, so it is lifted there. 1 event that would choose a sound or talk to a device stayed behind.\n\nTrack 3 "Bass"\n  regions: "cello" bars 9-10\n  not looked at: sound, effects, notes, lines');
   const { held } = logic.scores.at(-1)!;
   assert.deepEqual(held!.notes, [{ at: 200, length: 3720, pitch: 40, velocity: 70 }]); // twice the ticks, because Logic has 960
   assert.deepEqual(held!.controls, [
