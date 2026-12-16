@@ -244,7 +244,7 @@ export interface PlugInKnob {
 }
 
 /** From the top. `missing`: so many more are in the list, but have no name or can't be read. `why`: nobody could look, for this reason, so an empty list says nothing about Logic. Only the pretended one has that. */
-export interface PlugInKnobs { knobs: PlugInKnob[]; missing: number; why?: string; /** Only with `keep`: the view that shut() has to bring back. */ drawn?: boolean }
+export interface PlugInKnobs { knobs: PlugInKnob[]; missing: number; why?: string; /** Only with `keep`: the view that shut() has to bring back. */ drawn?: boolean; /** The window shows this list the next time, too, and it didn't before. */ listed?: boolean }
 
 /** `only`: this one knob is read, and quickly if its row is known. `keep`: the window stays open for turn(), until shut(). */
 export interface PlugInLook { only?: Pick<PlugInKnob, 'name' | 'row'>; keep?: boolean }
@@ -296,8 +296,8 @@ export interface StripUi {
   turn?(seen: Front, track: string, knob: { name: string; row: number }, to: number | string | boolean): Promise<{ knob?: PlugInKnob }>;
   /** How this knob stands now in that same window. Opens nothing: it rejects if the window has gone, also if somebody has opened another one. */
   still?(seen: Front, track: string, knob: { name: string; row: number }): Promise<{ knob: PlugInKnob }>;
-  /** Closes that window. `drawn` as knobs() gave it. */
-  shut?(seen: Front, track: string, drawn: boolean): Promise<void>;
+  /** Closes that window. `drawn` as knobs() gave it, and `listed` as there. */
+  shut?(seen: Front, track: string, drawn: boolean): Promise<Pick<PlugInKnobs, 'listed'>>;
 }
 
 /** For what has no tool of its own. */

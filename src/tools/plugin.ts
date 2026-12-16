@@ -58,12 +58,21 @@ export function pluginTool(ui: Readable, mixer: Pick<Mixer, 'select'>, session: 
       if (cancelled.aborted) throw new Error('Cancelled. No window was opened.');
       const where: PlugInSlot = { track: strip.name, holds, ...effect !== undefined && { effect } };
       const whose = `${quoted(holds, 60)}${effect === undefined ? '' : ` in slot ${effect + 1}`} on track ${number} ${quoted(name, 60)}`;
-      if (!set) return knobsOf(whose, await ui.strip.knobs(seen, where));
+      if (!set) {
+        const found = await ui.strip.knobs(seen, where);
+        return knobsOf(whose, found) + (found.listed ? `\n${LISTED}` : '');
+      }
       if (!turns) throw new Error(`Knobs can't be turned here yet. ${nothing}`);
-      return withPlugIn(ui, seen, where, () => notAtRest(session().transport), (open) => granted(whose, open, set, cancelled));
+      let isListed = false;
+      const did = withPlugIn(ui, seen, where, () => notAtRest(session().transport), (open) => granted(whose, open, set, cancelled), undefined, () => { isListed = true; });
+      return did.then((said) => (isListed ? `${said} ${LISTED}` : said), (error: unknown) => {
+        throw isListed ? new Error(`${whyOf(error).replace(/\.?$/, '.')} ${LISTED}`) : error;
+      });
     },
   };
 }
+
+const LISTED = 'Its window will show the knobs as a list the next time, too. View > Editor in its header brings its own face back.';
 
 function listed(number: number, { name, instrument, effects }: Strip): string {
   const has = instrument === undefined ? 'It has no instrument slot' : `Instrument: ${instrument === null ? 'none' : quoted(instrument, 60)}`;
