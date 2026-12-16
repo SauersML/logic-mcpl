@@ -277,7 +277,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
     since = clock.now();
     for (const { from, until, points } of line.stretches) {
       const last = points.at(-1)!.at;
-      const inside = [...new Set([...placesIn(from, until ?? Math.max(end ?? 0, last + 1), line.bar, points.map(({ at }) => at)), ...known?.places(from, until) ?? []])].sort((a, b) => a - b);
+      const inside = [...new Set([...placesIn(from, until ?? Math.max(end ?? 0, last + 1), line.bar, points.map(({ at }) => at)), ...until === undefined ? [] : [until - 1], ...known?.places(from, until) ?? []])].sort((a, b) => a - b);
       for (const at of [from - 1, ...inside, until].filter((one): one is number => one !== undefined && one >= 0)) before.set(at, await read(at));
       if (until === undefined && end === undefined) {
         seenTo = last;
@@ -327,6 +327,8 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
       if (selected && !isOurs(selected)) return `Someone has selected ${selected.length === 1 ? `track ${selected[0]!.number}${selected[0]!.name === undefined ? '' : ` ${quoted(selected[0]!.name, 60)}`}` : 'something else'} just after the last point was asked for. So that point, at ${placeText(at, line)}, may be there and not on this track`;
       return isAt(at) ? undefined : `The playhead has moved just after the last point was asked for, so that point may not be at ${placeText(at, line)}`;
     };
+
+    const kept = known?.outside(line.stretches) ?? [];
 
     // Draw it.
     since = clock.now();
@@ -379,7 +381,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
       throw new Error(`Logic shows ${wrong.slice(0, 6).join('; ')}${wrong.length > 6 ? `; and ${wrong.length - 6} more` : ''}`);
     }
 
-    for (const [at, seen] of now) known?.saw(at, seen);
+    for (const [at, seen] of [...kept, ...now]) known?.saw(at, seen);
 
     const nearest = [...stands].filter(([asked, now]) => say(now) !== say(asked)).map(([asked, now]) => `${say(now)} for ${say(asked)}`);
     const there = line.stretches.map((stretch) => ({ ...stretch, points: stretch.points.map((point) => ({ ...point, value: stands.get(point.value) ?? point.value })) }));

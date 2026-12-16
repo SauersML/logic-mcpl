@@ -68,6 +68,11 @@ export class OurLine {
     return [...this.shown.keys()].filter((at) => at >= from && at < until).sort((a, b) => a - b);
   }
 
+  /** What Logic has shown outside of these bars. Once a new line meets the old one at both ends, that is so again. */
+  outside(bars: { from: number; until?: number }[]): [number, Seen][] {
+    return [...this.shown].filter(([at]) => !bars.some(({ from, until = Infinity }) => at >= from && at < until));
+  }
+
   /** Its points. */
   corners(from?: number, until?: number): Mark[] {
     return this.places(from, until).filter((at) => this.shown.get(at)!.asked !== undefined).map((at) => ({ at, value: this.shown.get(at)!.value }));

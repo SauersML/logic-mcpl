@@ -103,6 +103,15 @@ test('what moves already is left as it is', async () => {
   await hangUp();
 });
 
+test('a slope that goes through a bar without any point in it moves, too', async () => {
+  const { line, drawn, hangUp } = await studio((logic) => {
+    logic.automation.line(logic.tracks[1]!, 'Volume').push({ at: 4 * BAR, value: -4 }, { at: 8 * BAR, value: -20 });
+  });
+  assert.match(await line({ curve: '6 -12, 7 as before' }), /moves already where you want to draw: -\d\.\d dB at 6\.1, -\d+\.\d dB at 6\.4\.4\.240\. .* Nothing was drawn/);
+  assert.equal(drawn(2).length, 2);
+  await hangUp();
+});
+
 test('nothing is touched if the call is wrong', async () => {
   const { line, drawn, hangUp, logic } = await studio(undefined, undefined, ({ slots }) => { Object.assign(slots, { turn: undefined }); }); // so far, nothing turns knobs in the real Logic
   const before = logic.position;
@@ -478,6 +487,16 @@ test('what a person has changed in our line stays', async () => {
     assert.deepEqual(drawn(2), theirs, what);
     await hangUp();
   }
+  // Beside bars that were drawn anew, too, we know how it went on the way between two points.
+  {
+    const { line, logic, hangUp } = await studio();
+    await line({ curve: '1 -20 ~ 9 0' });
+    await line({ curve: '7 -30, 9 0' });
+    logic.automation.line(logic.tracks[1]!, 'Volume').splice(1, 0, { at: 2 * BAR, value: -5 });
+    assert.match(await line({ curve: '1 -20 ~ 9 -6' }), /it isn't as we left it.* Nothing was drawn/);
+    await hangUp();
+  }
+
   // Behind ours a person has drawn, too. That isn't ours, and we don't say so.
   const { line, logic, hangUp } = await studio();
   await line({ curve: '1 -12 ~ 3 -3, 4 as before' });
@@ -505,7 +524,7 @@ test('how many points it will be is said before anything moves', async () => {
   logic.wires.ui!.playhead = async (seen, bar, ...rest) => { went.push(bar); return playhead!(seen, bar, ...rest); };
   assert.equal(first.length, 49);
   const fewer = { curve: '1.3 -6 ~ 3.2.3 -9 ~ 4.2.3 -8 ~ 5.2.3 -9 ~ 13 0' };
-  assert.match(await line(fewer), /^This line has 51 corners, with a new point for each of the 47 that the old line has there, and each takes about four seconds\. The old line is looked at first\. That is about 5 minutes in which nobody can use Logic\. If that is fine, call again with canWait: true\..* Nothing was drawn/);
+  assert.match(await line(fewer), /^This line has 51 corners, with a new point for each of the 47 that the old line has there, and each takes about four seconds\. The old line is looked at first\. That is about 4 minutes in which nobody can use Logic\. If that is fine, call again with canWait: true\..* Nothing was drawn/);
   assert.deepEqual([went, drawn(2)], [[], first]);
   assert.match(await line({ ...fewer, canWait: true }), /moves now/);
   await line({ track: 3, name: 'Strings', curve: '1-42 | -12 ~ 0 _ |', canWait: true });
@@ -549,12 +568,14 @@ test('only the same line of the same track in the same project is remembered', (
 });
 
 test('every line can be written again from its points', () => {
-  const old = () => -4, { volume } = SCALES;
+  const old = () => -4, { volume } = SCALES, texts = new Map<string, string>();
   for (const curve of ['1 -12 ~ 3 -3 ~ 5 -9', '5-7 | -12 ~ 0 _ |', '13 0 ~ 17 -inf', '16.3 0 ~ 16.4 -12, 17 as before', '9-12 | -12 ~ ~ ~ | ~ | ~ | ~ ~ ~ 0 |', '2 -6, 3 -9 ~ 4 -3, 4.2 -20 ~ 6 as before', '9 -4, 10 -8 ~ 10.4.4.240 -2, 11 -7, 12 as before']) {
     const line = parseLine(volume, curve), marks = line.stretches.map((stretch) => marksOf(stretch, old));
     const text = line.stretches.map((stretch, i) => stretchText(volume, stretchBefore(volume, stretch, marks[i]!.filter(({ at }) => at >= stretch.from && at < (stretch.until ?? Infinity)), (at) => marks[i]!.find((mark) => mark.at === at)?.value ?? -4), old, line, Infinity)).join('; ');
     assert.deepEqual(parseLine(volume, text).stretches.map((stretch) => marksOf(stretch, old)), marks, `${curve}: ${text}`);
+    texts.set(curve, text);
   }
+  assert.equal(texts.get('2 -6, 3 -9 ~ 4 -3, 4.2 -20 ~ 6 as before'), '2.1 -6.0 dB, 3.1 -9.0 dB ~ 4.1 -3.0 dB, 4.2 -20.0 dB ~ 6.1 as before (-4.0 dB)', 'and as a person would write it');
   const added = through([{ at: 0, value: 0 }, { at: 100, value: 10 }], [0, 25, 100, 300], (one, other, part) => one + (other - one) * part);
   assert.deepEqual(added, [{ at: 0, value: 0 }, { at: 25, value: 2.5, added: true }, { at: 100, value: 10 }, { at: 300, value: 10, added: true }]);
 });

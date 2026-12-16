@@ -343,6 +343,14 @@ test("a knob's line is drawn anew with one window, and its old corners lie on th
   await hangUp();
 });
 
+test('of a new point for an old corner nobody hears which place is nearest', async () => {
+  const { line, drawn } = await studio(undefined, 1000);
+  await line({ curve: '9 100 Hz ~ 11 640 Hz ~ 13 100 Hz' });
+  const said = await line({ curve: '9 100 Hz ~ 13 640 Hz' });
+  assert.deepEqual(drawn().filter(([bar]) => bar === 11), [[11, '252 Hz']], 'halfway in pitch, that is 253 Hz');
+  assert.doesNotMatch(said, /252/);
+});
+
 test('a straight line goes evenly in the lane, not in numbers', () => {
   const between = (what: 'volume' | 'pan') => onTheStrip(what, undefined as never, undefined as never).between;
   assert.deepEqual([between('pan')(-30, 31, 0.5), between('volume')(-12, -12, 0.3), between('volume')(-Infinity, -Infinity, 0.5)], [1, -12, -Infinity]);
