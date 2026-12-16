@@ -34,6 +34,8 @@ const LOGIC = {
   cut: ['Edit', 'Cut'],
   paste: ['Edit', 'Paste'],
   remove: ['Track', 'Delete Track'],
+  /** What the Edit menu calls the way back from that, right after it. [guess] If it is called otherwise, nothing is pressed. */
+  back: ['Edit', 'Undo Delete Track'],
 };
 /** Logic asks this of every MIDI file for a song with something in it, even of one without a tempo. The song keeps its own. */
 const TEMPO = { asks: 'Also import tempo information?', no: { kind: 'Button', name: 'No' } };
@@ -177,6 +179,25 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     throw new Error(why);
   };
 
+  /**
+   * Another track went than the empty one: takes that back, and says how it is now. Logic's menu names its last step, so if somebody
+   * has done anything else since, nothing is pressed.
+   */
+  const putBack = async (front: Front, before: Song): Promise<string> => {
+    const undo = LOGIC.back.join(' > ');
+    try {
+      await ui.menu(LOGIC.back, front);
+    } catch (error) {
+      return `It isn't back: ${reasonOf(error)}. Tell the person right away: Edit > Undo in Logic brings it back`;
+    }
+    try {
+      await wait(home, (now) => (sameNames(before.tracks, now.tracks) && sameRegions(before.regions, now.regions) ? now : "it can't be seen that everything is as before"));
+      return `${undo} has brought it back, and all tracks and regions are as they were`;
+    } catch (error) {
+      return `${undo} was chosen once, but ${reasonOf(error)}. Tell the person right away`;
+    }
+  };
+
   /** Answers that one question, once. Any other stays open, and then we stop. */
   let answered = false;
   const keepTempo = async (): Promise<void> => {
@@ -265,12 +286,30 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
       last = await wait(home, (now) => (sameRegions(shifted(first, own.number), now.regions) ? now : 'the notes are still where they came in, or something else has changed'));
       tracks?.wrote(own.number, undefined, []);
       const cut = `Cut, not pasted: the notes are only on Logic's clipboard and in the file ${quoted(file, 300)}. Edit > Undo in Logic brings them back, step by step, onto the track where they came in`;
-      left = `${cut}. That track is still there, ${own.number} ${quoted(own.name ?? '?', 60)}`;
+      const it = `track ${own.number} ${quoted(own.name ?? '?', 60)}`;
+      left = `${cut}. That was ${it}, and it hasn't been deleted from here`;
 
-      // The track that Logic made for them. It is empty, it is the selected one, and it is ours.
-      if (theSelected(last)?.number !== own.number || last.regions.some(({ track }) => track === own.number)) throw new Error("The empty track isn't the one selected track, so it was left alone");
+      // The track that Logic made for them goes again. Only if all numbers and names are as they were when it came, if it is the one
+      // selected track, and if nothing is on it. The list is read once more for that, because reading the regions takes a while.
+      const emptied = last, list = await ui.tracks(last.front);
+      const otherwise = !list.all ? "the track list can't be read to its end"
+        : !sameNames(came.now.tracks, list.tracks) || !sameNames(came.now.tracks, last.tracks) ? "the track list isn't as it was when the notes came in"
+        : theSelected(list)?.number !== own.number ? "it isn't the one selected track"
+        : last.regions.some(({ track }) => track === own.number) ? 'something is on it' : undefined;
+      if (otherwise) throw new Error(`The empty track was left alone, because ${otherwise}`);
       await ui.menu(LOGIC.remove, last.front);
-      last = await wait(home, (now) => (sameNames(first.tracks, now.tracks) && sameRegions(first.regions, now.regions) ? now : 'the empty track is still in the list, or something else has changed'), undefined, () => ({ removed: own.number }));
+      left = `${cut}. Delete Track was chosen once for ${it}, and it can't be seen what came of it. If Logic asks whether a track and its regions should go, that is another track, and Cancel keeps it`;
+      const went = await wait(home, (now): { now: Song; track: Track } | string => {
+        if (sameNames(first.tracks, now.tracks) && sameRegions(first.regions, now.regions)) return { now, track: own };
+        const track = emptied.tracks.find(({ number }) => number !== own.number && sameNames(without(emptied.tracks, number), now.tracks));
+        return track ? { now, track } : 'the empty track is still in the list, or something else has changed';
+      }, undefined, ({ track }) => ({ removed: track.number }));
+      if (went.track !== own) {
+        left = `${cut}. The empty track, ${quoted(own.name ?? '?', 60)}, is still in the list`;
+        throw new Error(`${it[0]!.toUpperCase()}${it.slice(1)} was meant to go, the empty one that Logic had made for the notes, but track ${went.track.number} ${quoted(went.track.name ?? '?', 60)} went: `
+          + `somebody must have selected it at that very moment. ${await putBack(went.now.front, emptied)}`);
+      }
+      last = went.now;
       left = cut;
 
       // And where they belong.
@@ -377,7 +416,10 @@ const theirNumber = (track: number, made: number): number => (track >= made ? tr
 const sameNames = (one: Track[], other: Track[], numbers = true) => one.length === other.length
   && one.every(({ name, number }, i) => name === other[i]!.name && (!numbers || number === other[i]!.number));
 
-function theSelected({ tracks }: Song): Track | undefined {
+/** The list once this one has gone. */
+const without = (tracks: Track[], gone: number): Track[] => tracks.filter(({ number }) => number !== gone).map((one) => ({ ...one, number: one.number > gone ? one.number - 1 : one.number }));
+
+function theSelected({ tracks }: Pick<Song, 'tracks'>): Track | undefined {
   const [track, ...more] = tracks.filter(({ selected }) => selected);
   return more.length ? undefined : track;
 }
