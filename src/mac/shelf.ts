@@ -13,6 +13,7 @@ import { mkdtemp, readFile, readdir, rmdir, unlink, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { readPatina } from '../patina-folder.js';
 import { midiAt, songDisk } from '../songs.js';
 import type { Shelf } from '../tools/new-song.js';
 
@@ -34,6 +35,8 @@ export const shelf: Shelf = {
   },
 
   midi: midiAt,
+
+  patina: readPatina,
 
   async read(path, markers) {
     const inside = join(path, 'Alternatives', '000'); // a new song has only this one

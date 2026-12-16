@@ -6,7 +6,7 @@ export const DRUMS: Record<string, number> = {
   crash: 49, 'high-tom': 50, ride: 51, tambourine: 54, cowbell: 56, shaker: 70,
 };
 
-/** What an agent reads before it writes a part. The tests check that its examples work. */
+/** What an agent reads before it writes a part. The tests check that its examples work. The numbers for pp to ff are Logic's own: its Step Input Keyboard has commands such as "Velocity 80 (mf)". */
 export const NOTATION = `One line per bar, or per run of bars. Bars are the song's bar numbers.
 
   9 | A1 . A1 A1 . G1 . E1 |
@@ -20,7 +20,7 @@ The cells in a bar share it equally: 8 cells in 4/4 are eighths, 4 are quarters,
   {Am7}        a chord by name, its root between C2 and B2. {C/E} puts E in the bass
   [A2 B2 C3]   notes one after another inside one cell, here a triplet
 After a note or chord, in this order:
-  :110         velocity (1 to 127); an accent is a higher one
+  :110         velocity (1 to 127); an accent is a higher one. In Logic 32 is pp, 48 p, 64 mp, 80 mf, 96 f, 112 ff
   '            short: half its length.  =470  exactly 470 ticks long (960 to a quarter)
   +80  -20     start and end 80 ticks later, or 20 earlier: x x+80 x x+80 swings. If that pushes a note into the next one of its pitch, the first ends as the second begins
   A1:110'+20   all three together

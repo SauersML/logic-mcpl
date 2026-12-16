@@ -17,8 +17,8 @@ import { notNow, sameProject } from './add-track.js';
 const LOGIC = {
   point: ['Mix', 'Create Track Automation', 'Create 1 Automation Point for Visible Parameter'],
 };
-/** Each point takes about three seconds. Guess. */
-const MOST_POINTS = 48;
+/** Each point takes about three seconds. Guess. 48 places can be asked for; at both ends the line needs one more, to meet what was there. */
+const MOST_POINTS = 50;
 /** The most places where we look, in one stretch, whether something moves there already: at the beginnings of bars, and at our own corners. */
 const MOST_LOOKS = 24;
 /** If nobody can tell where the song ends, we look this many bars behind our last corner. */
@@ -71,11 +71,21 @@ export function automateTool(drawing: Drawing): Tool {
       curve: { type: 'string', description: 'The line, in the notation above' },
     },
     required: ['name', 'what', 'curve'],
-    run: (asked: Asked, cancelled) => draw(asked, drawing, cancelled),
+    async run(asked: Asked, cancelled) {
+      const { said, which, lines } = await drawLine(asked, drawing, cancelled);
+      return `${said}\n\n${await drawing.lookAt(which, { lines })}`;
+    },
   };
 }
 
-async function draw({ track, name, what: called, plugin, slot, curve }: Asked, { ui, desk, mixer, knobs, clock, time, drew, lookAt }: Drawing, cancelled: AbortSignal): Promise<string> {
+/** Some points of the line are in the song, but not all, or not as they should be. */
+export class HalfALine extends Error {}
+
+/**
+ * Draws one line, for the tool above and for whoever puts a whole song together. If it rejects with a HalfALine, something
+ * was drawn. With any other error nothing was, and the song can go on without this line. The message says what isn't as before.
+ */
+export async function drawLine({ track, name, what: called, plugin, slot, curve }: Asked, { ui, desk, mixer, knobs, clock, time, drew }: Omit<Drawing, 'lookAt'>, cancelled: AbortSignal): Promise<{ said: string; which: { number: number; name: string }; lines: NonNullable<Known['lines']> }> {
   const strip = movingOf(called, plugin ?? slot, knobs !== undefined);
   let mover = strip && onTheStrip(strip, mixer, ui);
   const song = time();
@@ -95,6 +105,7 @@ async function draw({ track, name, what: called, plugin, slot, curve }: Asked, {
   };
 
   let left = 'Nothing was done';
+  let drawn = 0;
   /** Puts back what we have moved, as long as no point is drawn: then Undo is the way. Says what isn't as before. */
   let putBack: (() => Promise<string>) | undefined;
   try {
@@ -204,7 +215,6 @@ async function draw({ track, name, what: called, plugin, slot, curve }: Asked, {
     }
 
     // Draw it.
-    let drawn = 0;
     const nearest = new Set<string>();
     for (const mark of marks.flat()) {
       const { at, value } = mark;
@@ -243,18 +253,19 @@ async function draw({ track, name, what: called, plugin, slot, curve }: Asked, {
     const [first] = line.stretches;
     const still = [...before.values()].every((seen) => same(seen, before.get(first!.from)!));
     const back = await goBack(begun, goTo, line);
-    const picture = await lookAt(which, { lines: line.stretches.map((stretch) => spanOf(thing, stretch, line)) });
-    return `${[
+    const said = [
       `The ${what} of ${title} moves now, as a line on the track: ${line.stretches.map((stretch) => stretchText(scale, stretch, old, line)).join('; ')}.`,
       ...line.again?.map((words) => `${words}.`) ?? [],
       nearest.size ? `It stands at the nearest places it has: ${[...nearest].join(', ')}.` : '',
       `Logic has shown it so at ${looks} places. ${still ? `Before, it was ${say(old(first!.from))} there` : 'Before, it stood still in each of these stretches'}.`,
       seenTo === undefined ? '' : `We can't see where the song ends, and have looked for older points only up to ${placeText(seenTo, line)}: any that come later are still there.`,
       back,
-    ].filter(Boolean).join(' ')}\n\n${picture}`;
+    ].filter(Boolean).join(' ');
+    return { said, which: { number: which.number, name: which.name }, lines: line.stretches.map((stretch) => spanOf(thing, stretch, line)) };
   } catch (error) {
     tidying = true;
-    throw new Error([`${reasonOf(error)}. ${left}.`, await putBack?.()].filter(Boolean).join(' '));
+    const said = [`${reasonOf(error)}. ${left}.`, await putBack?.()].filter(Boolean).join(' ');
+    throw drawn ? new HalfALine(said) : new Error(said);
   }
 }
 

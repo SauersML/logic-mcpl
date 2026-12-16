@@ -4,20 +4,25 @@
  * [measured] in Logic 13.0.1; the short names are from Logic's own program.
  * A new instrument begins with "Default Preset" [measured]. All times are a [guess].
  */
+import { INSTRUMENTS, pathOf } from '../instruments.js';
+import type { Instrument, Setting } from '../instruments.js';
 import type { Clock, Front, Loaded, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Slot, Strip, StripUi } from '../wires.js';
 import type { Strip as SimStrip } from './logic.js';
 
-const MENU: Record<string, string> = {
-  'Drums > Drum Synth': 'DrumSynth', 'Studio Instruments > Studio Piano': 'Studio Piano', 'Synthesizer > Alchemy': 'Alchemy', 'Synthesizer > ES2': 'ES2',
-  'Synthesizer > Retro Synth': 'RetroSyn', 'Synthesizer > Sculpture': 'Sculpture', 'Vintage Keys > Vintage Electric Piano': 'E-Piano', 'AU Instruments > Sauers > Patina': 'Patina', 'AU Instruments > Sauers > Patina Test': 'Patina Test',
-};
+const SHORT: Record<string, string> = { 'Drum Synth': 'DrumSynth', 'Retro Synth': 'RetroSyn' };
+/** All of Logic's own, and two Audio Units. A slot whose short name nobody knows says the whole name [guess]. */
+const MENU = [...INSTRUMENTS, ...['Patina', 'Patina Test'].map((name): Instrument => ({ name, menu: 'AU Instruments > Sauers' }))]
+  .map((instrument) => ({ instrument, path: pathOf(instrument).join(' > '), says: SHORT[instrument.name] ?? instrument.label ?? instrument.name }));
+/** These are always there. */
 const SETTINGS: Record<string, string[]> = {
   Sculpture: ['08 Plucked Instruments > Nylon Fingered Guitar', '08 Plucked Instruments > Tiny Plucks', '09 Bowed Instruments > Solo Cello', '14 Surround Synth > Tiny Plucks'],
-  RetroSyn: ['04 Synth Strings > Simple Analog Strings'], 'E-Piano': ['Deluxe Classic', 'Suitcase Mk II'],
+  'Retro Synth': ['04 Synth Strings > Simple Analog Strings'], 'Vintage Electric Piano': ['Deluxe Classic', 'Suitcase Mk II'],
   'Patina Test': ['Factory Presets > Warehouse', 'logic-mcpl > Clocks > pad'], // where an Audio Unit's stand is a [guess]
 };
 
 export class SimSlots implements StripUi {
+  /** Settings that somebody has put on the disk, by instrument. */
+  private readonly own: Record<string, string[]> = {};
   /** What was chosen in a menu, in order. */
   readonly chosen: string[] = [];
   /** An Audio Unit's slot shows no more than so many letters of its name. How many, nobody has seen. */
@@ -27,6 +32,8 @@ export class SimSlots implements StripUi {
   /** Logic asks this after an instrument was chosen, such as whether to download its sounds; or after a setting. */
   asks?: string;
   asksAfterSetting?: string;
+  /** Which settings an instrument has besides. With --pretend it is what logic_find names, so that each of its lines can be chosen. */
+  settings: (instrument: Instrument) => Setting[] = () => [];
 
   /** `check` rejects unless what was seen is still in front. `ask` opens a dialog, `show` tells the surface of a new name. */
   constructor(private readonly clock: Clock, private readonly check: (seen: Front) => void, private readonly selected: () => SimStrip, private readonly ask: (text: string) => void, private readonly show: () => void) {}
@@ -38,11 +45,12 @@ export class SimSlots implements StripUi {
   }
 
   async insert(seen: Front, slot: Slot, item: string[]): Promise<'pressed'> {
-    const track = this.same(seen, slot), path = only("The instrument slot's menu", Object.keys(MENU), item);
+    const track = this.same(seen, slot), path = only("The instrument slot's menu", MENU.map((one) => one.path), item);
+    const { says } = MENU.find((one) => one.path === path)!;
     this.chosen.push(path);
     if (this.stubborn !== 'insert') {
       this.clock.after(800, () => {
-        Object.assign(track, { instrument: path.startsWith('AU ') ? MENU[path]!.slice(0, this.most).trim() : MENU[path], setting: 'Default Preset' });
+        Object.assign(track, { instrument: path.startsWith('AU ') ? says.slice(0, this.most).trim() : says, setting: 'Default Preset' });
         if (this.asks) this.ask(this.asks);
       });
     }
@@ -50,7 +58,9 @@ export class SimSlots implements StripUi {
   }
 
   async load(seen: Front, slot: Slot, item: string[]): Promise<Loaded> {
-    const track = this.same(seen, slot), path = only('The settings menu', Object.entries(SETTINGS).find(([name]) => track.instrument && name.startsWith(track.instrument))?.[1] ?? [], item);
+    const track = this.same(seen, slot), held = MENU.filter(({ says }) => track.instrument && says.startsWith(track.instrument));
+    const offered = held.flatMap(({ instrument }) => [...SETTINGS[instrument.name] ?? [], ...this.own[instrument.name] ?? [], ...this.settings(instrument).map(({ place, name }) => [...place, name].join(' > '))]);
+    const path = only('The settings menu', [...new Set(offered)], item);
     this.chosen.push(path);
     if (this.stubborn !== 'load') {
       const name = path.split(' > ').at(-1)!;
@@ -59,6 +69,11 @@ export class SimSlots implements StripUi {
       if (this.asksAfterSetting) this.ask(this.asksAfterSetting);
     }
     return { took: 'pressed', shows: track.setting ?? 'Default Preset' };
+  }
+
+  /** From now on the instrument's menu has this one too. */
+  offer(instrument: string, setting: string): void {
+    this.own[instrument] = [...new Set([...this.own[instrument] ?? [], setting])];
   }
 
   /** The track whose plug-in window is open, and what is in it. */
@@ -122,7 +137,7 @@ function decibels(value: number): string {
 }
 
 function only(menu: string, paths: string[], item: string[]): string {
-  const end = item.join(' > '), found = paths.filter((path) => path === end || path.endsWith(` > ${end}`));
+  const end = item.join(' > '), whole = paths.filter((path) => path === end), found = whole.length ? whole : paths.filter((path) => path.endsWith(` > ${end}`));
   if (found.length !== 1) throw new Error(`${menu} offers ${found.length ? 'more than one' : 'no'} '${end}'. Nothing was chosen.`);
   return found[0]!;
 }

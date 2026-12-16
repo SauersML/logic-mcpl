@@ -153,10 +153,14 @@ export class SimLogic {
   tempoTrack = false;
   /** The Edit menu says only "Undo", and not what. When Logic does that, nobody knows; it does it often [measured]. */
   vague = false;
+  /** A plug-in's window is in front. Then the Edit menu is short [measured]. */
+  plugInFront = false;
   /** What Undo in the Edit menu would take back. */
   private step?: { name: string; back(): void };
   /** Menu items that do nothing although they were pressed, by their path. */
   readonly deaf = new Set<string>();
+  /** The names of the selected regions. */
+  readonly chosen = new Set<string>();
   private closed = false;
   private gone = false;
   private onTheWay = { surface: { count: 0, last: 0 }, logic: { count: 0, last: 0 } }; // messages held up, and when the last of them arrives
@@ -228,7 +232,7 @@ export class SimLogic {
             const start = Math.floor(from + 0.1);
             return { name: on.name, bar: start + 1, bars: Math.max(1, Math.ceil(to - 0.1) - start), on };
           });
-          return [...this.audio, ...recorded].map(({ name, bar, bars, on }) => ({ name, start: place(bar), end: place(bar + bars), track: this.tracks.indexOf(on) + 1 }))
+          return [...this.audio, ...recorded].map(({ name, bar, bars, on }) => ({ name, start: place(bar), end: place(bar + bars), track: this.tracks.indexOf(on) + 1, selected: this.chosen.has(name) }))
             .filter(({ track }) => number === undefined || track === number);
         },
         peaks: async (seen) => this.levels(seen),
@@ -736,9 +740,11 @@ export class SimLogic {
       'Track > Delete Track': () => this.deleteTrack(),
       'Track > Create Track Stack…': () => this.openDialog('Create a Track Stack:', ['Cancel', 'Create'], 'Alert', (button) => button === 'Create' && this.stack()),
       'Edit > Transpose > +1 Semitone': () => this.transpose(),
+      'Edit > Undo …': () => {},
       'Edit > Delete': () => {}, // it acts on regions, and which ones are selected here nobody has said
       'Edit > Select > All': () => {}, // which regions are selected, nobody sees from outside
       'Navigate > Go To > Position…': () => this.openDialog('Go to Position', ['Cancel', 'OK']),
+      'Window > Hide All Plug-in Windows': () => { this.plugInFront = false; }, // that the song's window is in front then is a [guess]
       'Track > Global Tracks > Show Tempo Track': () => { this.tempoTrack = true; },
       'Track > Global Tracks > Hide Tempo Track': () => { this.tempoTrack = false; },
       ...this.step && { [`Edit > Undo ${this.step.name}`]: () => {
@@ -766,7 +772,7 @@ export class SimLogic {
    */
   private items(): MenuItem[] {
     const track = this.isTrack(this.selected);
-    return [
+    const all: MenuItem[] = [
       { path: ['Logic Pro', 'Quit Logic Pro'], on: true, keys: '⌘Q' },
       { path: ['File', 'Close Project'], on: true },
       { path: ['File', 'Save'], on: true, keys: '⌘S' },
@@ -775,6 +781,7 @@ export class SimLogic {
       { path: ['File', 'Bounce', 'Project or Section…'], on: true, keys: '⌘B' },
       { path: ['File', 'Share', 'Mail…'], on: true },
       { path: ['Edit', this.vague ? 'Undo' : this.step ? `Undo ${this.step.name}` : 'Can’t Undo'], on: this.vague || this.step !== undefined, keys: '⌘Z' },
+      { path: ['Edit', 'Undo …'], on: true, keys: '⌃⌥⌘Z' }, // so in Logic 13.0.1 [measured]; what it does, nobody knows
       { path: ['Edit', 'Delete'], on: true, keys: '⌫' },
       { path: ['Edit', 'Select', 'All'], on: true, keys: '⌘A' },
       { path: ['Edit', 'Transpose', '+1 Semitone'], on: track },
@@ -787,6 +794,8 @@ export class SimLogic {
       { path: ['Navigate', 'Go To', 'Next Marker'], on: false },
       { path: ['Mix', 'Create Track Automation', 'Create 1 Automation Point for Visible Parameter'], on: true },
     ];
+    if (!this.plugInFront) return all;
+    return [...all.filter(({ path }) => path[0] !== 'Edit' || path.length === 2), { path: ['Window', 'Hide All Plug-in Windows'], on: true, keys: 'V' }];
   }
 
   private did(name: string, back: () => void): void {

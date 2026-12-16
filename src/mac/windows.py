@@ -520,7 +520,8 @@ class Windows:
                     name, place = get(item, "AXDescription"), REGION.match(get(item, "AXHelp") or "")
                     if name is None or not place:
                         raise Unread("a region doesn't say its name and place as expected")
-                    found.append({"name": name, "start": place[1], "end": place[2], **({"track": int(track[1])} if track else {})})
+                    found.append({"name": name, "start": place[1], "end": place[2], **({"track": int(track[1])} if track else {}),
+                                  **({"selected": selected} if (selected := get(item, "AXSelected")) in (True, False) else {})})
             if before != outline():
                 raise Unread("the regions changed while they were read")
             return found

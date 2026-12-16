@@ -6,6 +6,7 @@ import { frameIn, frameOf, writeSong } from '../midifile.js';
 import type { Beginning, Frame, TempoChange } from '../midifile.js';
 import { meter } from '../notes.js';
 import { readMidi } from '../midiread.js';
+import type { PatinaSong } from '../patina-folder.js';
 import type { Tool } from '../server.js';
 import { Unsaved, closeSong, neverSaved, openFile, songIn, until } from '../songs.js';
 import type { OurSongs, SongDisk } from '../songs.js';
@@ -50,6 +51,8 @@ export interface Shelf extends SongDisk {
   midi(path: string): Promise<Uint8Array>;
   /** Reads the song at this path, and looks for these markers. Undefined until all of it is there. */
   read(path: string, markers: string[]): Promise<Saved | undefined>;
+  /** The song in a folder that Patina has written. Rejects, saying why, if it isn't whole. */
+  patina?(folder: string): Promise<PatinaSong>;
 }
 
 export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogUi; clock: Clock }, session: () => Session, { folder, shelf, ours, saw, told, select }: {
@@ -232,7 +235,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
       tempo: { type: 'number', minimum: 5, maximum: 990, description: 'In bpm, in bar 1. 120 if left out' },
       tempoChanges: {
         type: 'array',
-        description: 'Other tempos later on, like { bar: 9, tempo: 84 } from bar 9 on, or { bar: 9, tempo: 84, glide: true } to get there little by little, from the change before',
+        description: 'Other tempos later on, like { bar: 9, tempo: 84 } from bar 9 on, or { bar: 9, tempo: 84, glide: true } to get there little by little, from the change before. To hold 88 and slow down only at the end: { bar: 15, tempo: 88 }, { bar: 17, tempo: 62, glide: true }',
         items: {
           type: 'object',
           properties: { bar: { type: 'integer', minimum: 2 }, tempo: { type: 'number', minimum: 5, maximum: 990 }, glide: { type: 'boolean' } },

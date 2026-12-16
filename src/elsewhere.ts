@@ -87,6 +87,7 @@ export const TOOLS: Record<string, string[]> = {
   logic_import_audio: ['import stems', 'add stems', 'stems', 'import audio', 'import wav', 'add audio file', 'bring in audio', 'drag in audio', 'load samples into song'],
   logic_play_through: ['play song through', 'play whole song', 'how loud is each track', 'how loud is bar', 'hear bars', 'peak of each track', 'track levels', 'what clips', 'is anything clipping', 'which track is silent', 'does every track sound'],
   logic_new_song: ['new song', 'make song', 'make new song', 'start new song', 'new project', 'make new project', 'empty song', 'empty project', 'new song at another tempo'],
+  logic_open_patina_song: ['open patina song', 'patina song in logic', 'import patina song', 'patina'],
   patina_sounds: ['patina sounds', 'patina patches', 'patina knobs', 'search patina'],
   patina_render: ['render patina song', 'render song file', 'patina to wav', 'hear patina song'],
   patina_listen: ['listen to patina song', 'what is wrong with patina mix', 'check patina mix'],
