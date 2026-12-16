@@ -1,5 +1,5 @@
 """What helper.py works out by itself. mac.test.ts runs this; it needs no Mac."""
-import ctypes, os, struct, subprocess, sys, tempfile, threading, unittest
+import contextlib, ctypes, io, os, re, struct, subprocess, sys, tempfile, threading, unittest
 
 sys.dont_write_bytecode = True
 from cardboard import CardboardMac, area, control_bar, header, helper, menu, rail, region, roll, song, strip
@@ -131,6 +131,37 @@ class Condition(unittest.TestCase):
 
 
 HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog": None}
+
+
+class Orders(unittest.TestCase):
+    """Each order as src/mac/wires.ts sends it, with what the client takes for the answer if none comes. Only what may press something has that."""
+    # These change nothing in the song: they read, or close a plug-in's window. Whoever adds an order puts it here, or into PRESSES.
+    HARMLESS = {"check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "photo", "strip", "knobs", "controls", "menus", "shut"}
+    LOST = {"'unknown'": "unknown", "{ took: 'unknown' }": {"took": "unknown"}, "{}": {}}
+
+    def sent(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "mac", "wires.ts")) as file:
+            text = file.read()
+        found = {do: lost for do, lost in re.findall(r"\(\{ do: '(\w+)'[^{}]*\}(?:, ('unknown'|\{[^{}]*\}))?\)", text)}
+        self.assertEqual(sorted(found), sorted(set(re.findall(r"\bdo: '(\w+)'", text))), "an order is written in a way that this test can't read")
+        return found
+
+    def test_each_order_that_may_press_is_known_as_such_on_both_sides(self):
+        sent = self.sent()
+        self.assertEqual({do for do, lost in sent.items() if lost}, set(helper.PRESSES))
+        self.assertEqual({do for do, lost in sent.items() if not lost}, self.HARMLESS)
+
+    def test_after_a_mistake_of_ours_no_order_that_may_press_says_that_nothing_happened(self):
+        class Broken:
+            def __getattr__(self, name):
+                raise ValueError("a mistake of ours")
+        more = {"seen": {}, "path": ["File", "New"], "slot": {"track": "Bass", "holds": None, "effects": []}, "item": ["ES2"], "track": "Bass", "knob": {"name": "Cutoff", "row": 1}, "to": 1,
+                "drawn": True, "which": 0, "name": "Mixer", "shown": True}
+        for do, lost in self.sent().items():
+            with self.subTest(do), contextlib.redirect_stderr(io.StringIO()) as printed:
+                said = helper.answer(Broken(), {"do": do, **more, **({"path": "/Users/x/1 Drums.wav"} if do in ("pick", "open") else {})}, None)
+                self.assertEqual(said, {"result": self.LOST[lost]} if lost else {"error": "the helper program made a mistake"})
+                self.assertIn("ValueError: a mistake of ours", printed.getvalue())
 
 
 class Looking(unittest.TestCase):
