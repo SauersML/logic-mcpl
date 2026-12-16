@@ -48,6 +48,15 @@ test('a saved project is called like its file, with or without a slash after it'
   }
 });
 
+test('without a file a song is called like its window, with or without an ending', async () => {
+  for (const title of ['Untitled - Tracks', 'Untitled.logicx - Tracks']) {
+    const { logic, state, list } = window('Drums');
+    logic.front = { typing: false, project: null, title, dialog: null };
+    await list.read();
+    assert.equal(state.session.project, 'Untitled');
+  }
+});
+
 test('a level stays with its track only if it is surely the same one', async () => {
   const { logic, list, levels, known } = window('Drums', 'Keys', 'Keys', 'Vocals');
   await list.read();
