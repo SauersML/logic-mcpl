@@ -91,6 +91,14 @@ class Knobs(Window):
             {"name": "LFO Sync", "row": 10, "under": "ADSR - Filter", "kind": "CheckBox", "value": False, "enabled": True},
             {"name": "Wavetable Action", "row": 11, "under": "ADSR - Filter", "kind": "PopUpButton", "enabled": True}]})
 
+    def test_a_unit_that_logic_writes_a_second_time_is_left_out(self):
+        """As the list of an Audio Unit shows them in Logic 13.0.1: the plug-in's own words, and behind them the unit of the knob."""
+        twice = {"446 Hz Hz": "446 Hz", "20.0 kHz Hz": "20.0 kHz", "1.2 ms sec": "1.2 ms", "2.0 s sec": "2.0 s", "12.0 ct cent": "12.0 ct", "-0.8 oct oct": "-0.8 oct"}
+        once = ("75%", "-20.0 dB", "0.50", "4:1", "Off", "48 semi", "LP 24dB Lush", "2:1 Soft", "1/8 note", "3 Hz sec", "11 1", "Saw Saw")
+        for words, shows in {**twice, **{one: one for one in once}}.items():
+            self.rows[:] = [row("Rate:", *dial(5.0, words))]
+            self.assertEqual([knob["shows"] for knob in self.read()["knobs"]], [shows])
+
     def test_the_window_is_opened_and_everything_put_back(self):
         self.read()
         self.assertEqual(self.mac.pressed, ["open", "100%", "Controls", "100%", "Editor", "close"])

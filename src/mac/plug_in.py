@@ -13,6 +13,7 @@ in Logic 13.0.1, all 89 rows seen:
 Rows with only a text are titles. Others have measured rows called "-" with a slider in Logic 12.3, which are empty places
 (MongLong0214/logic-pro-mcp, docs/observations); Retro Synth has quite empty rows instead.
 """
+import re
 from collections import namedtuple
 from dialog import choose
 from slots import as_seen, close, first, in_front, its_window, named
@@ -25,6 +26,10 @@ ASKED = ("AXRole", "AXChildren", "AXValue", "AXValueDescription", "AXMinValue", 
 TABLE = "AXTable"
 DEEP = 4  # from a row down to its knob: a cell, and perhaps a group in it
 EARLY = 20  # among so many rows Logic's list has a knob [guess]
+# Behind the words of an Audio Unit, which have a unit already, Logic writes the unit that the knob is registered with: "446 Hz Hz",
+# "1.2 ms sec", "12.0 ct cent", "0.8 oct oct" [measured in 13.0.1 with Patina]. Read like that it is no number any more.
+TWICE = re.compile(r"(.*\d\s?([^\d\s]\S*)) (\S+)", re.DOTALL)
+SAME = {("kHz", "Hz"), ("ms", "sec"), ("s", "sec"), ("ct", "cent")}
 Whose = namedtuple("Whose", "app name")  # as much of slots.Strip as named() needs
 
 
@@ -320,6 +325,12 @@ def sure(answer):
     return answer
 
 
+def once(words):
+    """The words with their unit only once: the first, which the plug-in itself has chosen for this number."""
+    twice = TWICE.fullmatch(words)
+    return twice[1] if twice and (twice[2] == twice[3] or (twice[2], twice[3]) in SAME) else words
+
+
 def told(role, said):
     """What Logic doesn't say is left out. `shows` is the value in Logic's own words."""
     value, words = said["AXValue"], said["AXValueDescription"]
@@ -327,7 +338,7 @@ def told(role, said):
         value = bool(value)
     knob = {
         "kind": role.removeprefix("AX"), "value": value if isinstance(value, (str, int, float)) else None,
-        "shows": words.strip() if isinstance(words, str) and words else value if isinstance(value, str) else None,
+        "shows": once(words.strip()) if isinstance(words, str) and words else value if isinstance(value, str) else None,
         "low": said["AXMinValue"], "high": said["AXMaxValue"], "enabled": said["AXEnabled"],
         "title": (said["AXTitle"] or said["AXDescription"]) if role == "AXRadioButton" else None,
     }
