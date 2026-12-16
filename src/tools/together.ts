@@ -10,6 +10,7 @@ import type { Desk } from '../desk.js';
 import { notAtRest } from '../logic.js';
 import { placeFrom } from '../place.js';
 import type { Tool } from '../server.js';
+import { leftOut } from '../song-files.js';
 import type { AnyChanged } from '../song-files.js';
 import { makeWay, openFile, songPath } from '../songs.js';
 import type { OurSongs, Stage } from '../songs.js';
@@ -80,17 +81,20 @@ export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong:
       if (cancelled.aborted) throw refused('Cancelled');
       theirs ??= await stays(); // that took a while
 
-      let goal = path;
+      let goal = path, { file } = all, without = '';
       const work = async (): Promise<string> => {
-        if (as !== undefined || theirs !== undefined) goal = (await files.copy(path, as)).copy;
-        const { changed } = await files.change(goal, all.changes, all.file).catch((error: unknown) => {
+        if (as !== undefined || theirs !== undefined) {
+          const made = await files.copy(path, as, all.file);
+          [goal, file, without] = [made.copy, made.file, leftOut(made)]; // its file is another one if a microphone was on in the song
+        }
+        const { changed } = await files.change(goal, all.changes, file).catch((error: unknown) => {
           if (goal === path || unknown(reasonOf(error))) throw error;
           throw new Error(`${reasonOf(error)}. ${calledAt(goal)} was made before that, a copy with nothing changed in it`);
         });
         return told(changed);
       };
       const told = (changed: AnyChanged[]) => [
-        `${goal === path ? '' : `${calledAt(goal)} is a new copy of ${called}. `}In ${calledAt(goal)}, ${steps.length === 1 ? 'the step is' : `all ${steps.length} steps are`} done:`,
+        `${goal === path ? '' : `${calledAt(goal)} is a new copy of ${called}.${without} `}In ${calledAt(goal)}, ${steps.length === 1 ? 'the step is' : `all ${steps.length} steps are`} done:`,
         ...all.says(changed).map((said, i) => `${i + 1}. ${said}`),
         'Nothing else in its file is different.',
       ].join('\n');

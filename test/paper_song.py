@@ -11,7 +11,7 @@ VERSION = {
 }
 BAR, BAR_1, START, LAST, MIXER = 3840, 38400, 34560, 0x3FFFFFFF, 0x24
 AUDIO, INSTRUMENT, OUTPUT = 0x40, 0x43, 0x4C
-Made = namedtuple("Made", "name kind fader pan muted effects sends points regions", defaults=(90, 0, False, (), (), (), ()))
+Made = namedtuple("Made", "name kind fader pan muted effects sends points regions monitoring", defaults=(90, 0, False, (), (), (), (), False))
 # Two instruments, a recording and the main output. Regions: (bar, notes) or (bar, first sample, samples). A note: tick, key, velocity, length.
 # What has three numbers is a controller: tick, which one, value. An effect: name, role, values, and for an Audio Unit its kind, itself and its maker.
 BAND = (
@@ -49,10 +49,10 @@ def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),), lets=None):
         head = put(24, (0, "H", VERSION[version][kind]), (2, "B", group), (6, "I", number), (10, "I", second), (14, "I", third))
         body = bytes(body) + bytes(range(1, more + 1)) * new
         pieces.append(kind.encode()[::-1] + bytes(head) + struct.pack("<Q", len(body)) + body)
-    def a_list(number, title, events, length=0, channel=0, row=0, group=23, rows=(), reads=None):
+    def a_list(number, title, events, length=0, channel=0, row=0, at=0, group=23, rows=(), reads=None):
         serial, reads = next(serials), len(rows) if reads is None else reads
         first = 0x10400 if new else 0x10000 + 814 + 60 * reads
-        add("MSeq", put(16, (0, "I", first), (8, "I", serial)) + name(title) + put(278, (10, "I", 60 * reads), (60, "I", length), (172, "I", number if events else 0), (204, "I", channel), (212, "h", -row)), group, number, more=1)
+        add("MSeq", put(16, (0, "I", first), (8, "I", serial)) + name(title) + put(278, (10, "I", 60 * reads), (60, "I", length), (172, "I", number if events else 0), (204, "I", channel), (212, "h", -row), (224, "i", at * new)), group, number, more=1)
         add("Trak", b"", group, number)
         for i, row in enumerate(rows):
             add("Trak", row, group, number, third=i, more=2)
@@ -63,7 +63,7 @@ def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),), lets=None):
     for i, one in enumerate(band):
         channel, strip, moves = 4 * (i + 1), i + 3, 0x100 + 4 * i
         add("Envi", put(158, (0, "I", 0x520 if new else 0x6A0)) + name(one.name) + put(240, (0, "H", strip + 1)), 20, channel, more=17)
-        add("AuCO", put(216, (4, "B", one.kind), (60, "16s", f" Strip {i + 1}".encode()), (85, "B", int(one.fader)), (89, "B", one.pan + 64), (90, "B", one.muted), (116, "I", round(one.fader * 2 ** 24))), 14, MIXER, strip, more=49)
+        add("AuCO", put(216, (4, "B", one.kind), (60, "16s", f" Strip {i + 1}".encode()), (84, "B", 0x85 | 8 * one.monitoring), (85, "B", int(one.fader)), (89, "B", one.pan + 64), (90, "B", one.muted), (116, "I", round(one.fader * 2 ** 24))), 14, MIXER, strip, more=49)
         for slot, (bus, level) in enumerate(one.sends):
             add("AuCU", put(44, (20, "I", bus), (24, "I", round(level * 2 ** 24))), 14, MIXER, strip, slot, more=32)
         for k, (title, role, values, *unit) in enumerate(one.effects):
@@ -74,13 +74,13 @@ def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),), lets=None):
         lists.append((moves, "*Automation", [struct.pack("<BxxxIIHxB", 0x50, BAR_1 + starts + at, round(value * 2 ** 24), 7, 0) for at, value in one.points], 0, channel, i + 1))
         for n, region in enumerate(one.regions):
             place = START + (region[0] - 1) * BAR + starts
-            row = [(4, "I", place), (16, "I", channel), (20, "H", i + 1), (23, "B", 0x89), (39, "B", 0x88), (55, "B", 0x8A), (71, "B", 0x88)]
+            row = [(4, "I", place), (16, "I", channel), (20, "H", i + 1), (23, "B", 0x89), (28, "I", LAST), (39, "B", 0x88), (55, "B", 0x8A), (71, "B", 0x88)]
             if len(region) == 3:
                 add("AuRg", put(74, (6, "I", region[1]), (22, "I", region[2])) + name("a take") + put(100), 11, 4, n, more=7)
-                arrangement.append(put(80, (0, "B", 0x24), (40, "I", n), (44, "I", 4), *row))
+                arrangement.append(put(80, (0, "B", 0x24), (32, "I", 0xFFFFFFFF), (40, "I", n), (44, "I", 4), *row))
             else:
                 its = 0x200 + 0x40 * i + 4 * n
-                lists.append((its, f"part {n + 1}", [event(*one) for one in region[1]], BAR, channel, i + 1))
+                lists.append((its, f"part {n + 1}", [event(*one) for one in region[1]], BAR, channel, i + 1, (region[0] - 1) * BAR))
                 arrangement.append(put(80, (0, "B", 0x20), (8, "I", its), (32, "I", its), *row))
     rows = [put(56, (8, "I", 4 * (i + 1))) for i in range(len(band))]
     a_list(0, "", [bytes(put(48, (0, "I", 0x30), (4, "I", BAR_1 + at), (11, "B", unit.bit_length() - 1), (12, "B", beats))) for at, beats, unit in times], group=1)
@@ -109,6 +109,9 @@ if __name__ == "__main__":  # for tests that aren't in Python: paper_song.py FOL
     more = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
     if "faders" in more:
         more["band"] = [one._replace(fader=fader) for one, fader in zip(BAND, more.pop("faders"))]
+    if "monitoring" in more:  # the numbers of the tracks that have it on
+        on = more.pop("monitoring")
+        more["band"] = [one._replace(monitoring=i in on) for i, one in enumerate(more.get("band", BAND), 1)]
     if "unit" in more:  # an Audio Unit on the first track
         first, *rest = more.get("band", BAND)
         more["band"] = [first._replace(effects=(*first.effects, ("Far Away", 0, (0.5,), *more.pop("unit")))), *rest]

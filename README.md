@@ -59,7 +59,7 @@ Chords go by name, `1-8 | {Dm7} _ _ . {Dm7}' . . . |`, and swells, bends and vib
 
 ## In a closed copy
 
-A saved song can be read, copied and compared without Logic, and a copy can be changed: `logic_set_track` and `logic_automate` do that if you name it as `song`. No window comes up, and Logic may play meanwhile. The song itself is never written to, and a copy only as long as nobody else has saved it.
+A saved song can be read, copied and compared without Logic, and a copy can be changed: `logic_set_track`, `logic_automate` and `logic_region` do that if you name it as `song`. `logic_region` moves a region, makes it shorter or longer, or lays it on another track. Input Monitoring is off in every new copy, so that no microphone is heard when Logic opens it. No window comes up, and Logic may play meanwhile. The song itself is never written to, and a copy only as long as nobody else has saved it.
 
 `logic_together` makes several such changes in one call, all of them or none. If the copy is open in Logic, it is closed, changed and opened again behind your other programs, with the playhead where it was. While you are in it, it stays open and untouched, and the changes go into a new copy.
 

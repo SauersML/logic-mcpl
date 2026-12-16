@@ -17,6 +17,9 @@ is described there and below [measured, if nothing else is said]. What isn't cer
     List 23/8 holds, for each channel, at 16, the list with its automation, at 32. A point has at 0 what it moves, 0x50 the
           strip and then slot by slot, at 12 which of its knobs, and at 8 the value, as fine as a fader's.
 
+When Logic 13 saves a song of an older Logic for the first time, it writes the settings of many of its plug-ins anew, and some of
+their values are others then, without anybody having touched them [measured]. compare() tells them like any other difference.
+
 Bar 1 begins at tick 38400 in every list with notes, in every metre. The arrangement and the lists with automation begin with the
 song's start, and that can be earlier.
 """
@@ -155,6 +158,8 @@ class Reading:
             return out
         strip, which = self.all[desk][2], number(self.all[desk][1], 10)
         fine = number(strip, 116) / 2 ** 24
+        if strip[84] & 8:
+            out["monitoring"] = True
         out.update(kind=STRIPS.get(strip[4]), strip=strip[60:76].split(b"\0")[0].decode("latin1").strip(" \xa5"),
                    faderDb=loud(fine if int(fine) == strip[85] else strip[85]), pan=strip[89] - 64, muted=bool(strip[90] & 1), midiEffects=[], effects=[], sends=[])
         for slot, raw in sorted(self.slots[which].items()):
@@ -249,7 +254,7 @@ def compare(old, new):
             out.append({**who, "what": "track" if one.get("track") else "strip", "was": None if key not in a else one.get("name"), "now": None if key not in b else one.get("name")})
             continue
         x, y = a[key], b[key]
-        for what in ("track", "name", "strip", "faderDb", "pan", "muted", "instrument"):
+        for what in ("track", "name", "strip", "faderDb", "pan", "muted", "monitoring", "instrument"):
             if x.get(what) != y.get(what):
                 out.append({**who, "what": what, "was": x.get(what), "now": y.get(what)})
         for what, by in (("midiEffects", "slot"), ("effects", "slot"), ("sends", "send")):
@@ -268,10 +273,20 @@ def compare(old, new):
 
 # The check of a change
 
+def only_without_microphone(old, new):
+    """Whether the new file is the old one with Input Monitoring off in all strips, and nothing else."""
+    a, b = Reading(old), Reading(new)
+    for i in a.desk.values():
+        kind, head, body = a.all[i]
+        a.all[i] = kind, head, body[:84] + bytes([body[84] & 0xF7]) + body[85:]
+    return a.all == b.all and old[:24] == new[:24]
+
+
 class Kind(namedtuple("Kind", "stays says brings", defaults=(lambda old, change: (),))):
     """What the check has to know about a kind of change. `old` is the Reading of the old file, and `change` says what was asked for, with `was` and `now`.
 
-    stays(old, change)   {place among the pieces: function}, for the pieces it may touch. The function gets the body and returns what of it has to stay as it was.
+    stays(old, change)   {place among the pieces: function}, for the pieces it may touch. The function gets the body and returns what of it has to stay as it was,
+                         or makes of the old one what the new one has to be.
     says(song, change)   makes the old song() say what the new one has to say.
     brings(old, change)  the pieces it may add, each as (kind, group, number). There may have been none like them before."""
 
@@ -293,6 +308,12 @@ def in_strip(what, *places):
     """A change of a few bytes in the strip."""
     def rest(body): return bytes(0 if i in places else b for i, b in enumerate(body))
     return Kind(lambda old, change: {old.strip_of(old.tracks[change["track"] - 1]): rest}, shown(what))
+
+
+def heard(song, change):
+    for track in playing(song, change):
+        track.pop("monitoring", None)
+        track.update({"monitoring": True} if change["now"] else {})
 
 
 def all_but_the_name(body):
@@ -333,11 +354,52 @@ def new_line(song, change):
         track["lines"] = [one for one in track["lines"] if one["of"] != "volume"] + ([{"of": "volume", "knob": 7, "points": points}] if points else [])
 
 
+def where_it_lies(old, change):
+    """The arrangement and the head of the region's own list become, byte by byte, what they have to be now."""
+    to, row = change["to"], change["track"]
+    was = next((r for r in old.rows(4) if r[0] in (0x20, 0x24) and number(r, 20, 3) == row and number(r, 4) - old.begins == to["from"]), None)
+    if was is None:
+        raise Unread("A region can be changed only once at a time")
+    row, at, its = to.get("track", row), to.get("at", to["from"]), number(was, 32)
+    channel = old.tracks[row - 1].to_bytes(4, "little")
+    now = was[:4] + (old.begins + at).to_bytes(4, "little") + was[8:16] + channel + row.to_bytes(3, "little") + was[23:]
+
+    def arrangement(body):
+        rows = old.grouped(body)
+        if was not in rows:
+            return body
+        end = body[sum(map(len, rows)):]
+        rows[rows.index(was)] = now
+        return b"".join(sorted(rows, key=lambda r: number(r, 4))) + end
+
+    def head(body):
+        if body != old.names[23, its]:
+            return body
+        fields = {224: at.to_bytes(4, "little", signed=True)} if old.version == 2514 else {}
+        if was[0] == 0x20:
+            fields.update({60: to.get("ticks", old.length(its)).to_bytes(4, "little"), 204: channel, 212: (-row).to_bytes(2, "little", signed=True)})
+        new, end = bytearray(body), behind(body, 16)
+        for place, value in fields.items():
+            new[end + place:end + place + len(value)] = value
+        return bytes(new)
+
+    return {old.place("EvSq", 4): arrangement, **({old.place("MSeq", its): head} if (23, its) in old.names else {})}
+
+
+def new_place(song, change):
+    to, mine = change["to"], song["tracks"][change["track"] - 1]["regions"]
+    one = next(r for r in mine if r["at"] == to["from"])
+    mine.remove(one)
+    song["tracks"][to.get("track", change["track"]) - 1]["regions"].append({**one, "at": to.get("at", to["from"]), **({"ticks": to["ticks"]} if "ticks" in to else {})})
+
+
 KINDS = {
+    "region": Kind(where_it_lies, new_place),
     "line": Kind(beside_the_line, new_line),
     "fader": in_strip("faderDb", 85, 116, 117, 118, 119),
     "pan": in_strip("pan", 89),
     "mute": in_strip("muted", 90),
+    "monitor": Kind(lambda old, change: {old.strip_of(old.tracks[change["track"] - 1]): lambda body: body[:84] + bytes([body[84] & 0xF7]) + body[85:]}, heard),
     "name": Kind(lambda old, change: {old.channels[old.tracks[change["track"] - 1]]: all_but_the_name}, shown("name")),
 }
 

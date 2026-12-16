@@ -22,7 +22,7 @@ async function studio() {
     const files = {
       read: async () => ({ file: 'as it was', savedBy: 'an older Logic', tracks: [{ track: 1, name: 'Keys', faderDb: -1, pan: 0, muted: false }], others: [], unknown: [], absent: [], wrong: null }),
       rehearse: async () => { say('rehearse'); if (now.refuses === 'rehearse') throw new Error("Track 1 is called 'Organ', not 'Keys'"); },
-      copy: async (_: string, name = 'Try copy') => { say('copy'); songs.put(`/Music/Logic/${name}.logicx`, { song: SONG }); return { copy: `/Music/Logic/${name}.logicx` }; },
+      copy: async (_: string, name = 'Try copy') => { say('copy'); songs.put(`/Music/Logic/${name}.logicx`, { song: SONG }); return { copy: `/Music/Logic/${name}.logicx`, file: 'as it was', savedBy: 'an older Logic', tracks: 1, canChange: true, monitoring: [], autosave: false }; },
       change: async (_: string, changes: AnyChange[], file: string) => {
         say('change');
         assert.equal(file, 'as it was');

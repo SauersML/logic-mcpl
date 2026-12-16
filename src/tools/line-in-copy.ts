@@ -96,7 +96,8 @@ function oneTime(times: TimeLine['times'], curve: string): string | undefined {
   return all[0];
 }
 
-function trackIn({ tracks }: SavedSong, name: string, number?: number): SavedTrack {
+/** The one track with this name, or the one of them with this number. */
+export function trackIn({ tracks }: SavedSong, name: string, number?: number): SavedTrack {
   const fits = tracks.filter((one) => one.name === name && (number === undefined || one.track === number));
   if (fits.length === 1) return fits[0]!;
   if (fits.length) throw refused(`Tracks ${fits.map(({ track }) => track).join(' and ')} are all called ${quoted(name, 60)}. Give track, too`);

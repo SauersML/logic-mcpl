@@ -43,7 +43,7 @@ import { canAddEffects, effectTool } from './tools/effect.js';
 import { findTool } from './tools/find.js';
 import { canImportAudio, importAudioTool } from './tools/import-audio.js';
 import type { Listen } from './tools/import-audio.js';
-import { NEW_NAME, inCopy, trackPlan } from './tools/in-copy.js';
+import { ONLY_IN_COPY, inCopy, trackPlan } from './tools/in-copy.js';
 import { LINE_IN_COPY, linePlan } from './tools/line-in-copy.js';
 import { canSetLocators, locatorsTool } from './tools/locators.js';
 import { lookTool } from './tools/look.js';
@@ -62,6 +62,7 @@ import { pluginTool } from './tools/plugin.js';
 import { canRead, readPartTool } from './tools/read-part.js';
 import { songTools } from './tools/read-song.js';
 import { renamer } from './tools/rename.js';
+import { regionPlan, regionTool } from './tools/region.js';
 import { canRemove, removeTrackTool } from './tools/remove-track.js';
 import { saveTool } from './tools/save.js';
 import { canSelect, selectTool } from './tools/select.js';
@@ -259,9 +260,10 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
     lines,
     lookAt: async (...track) => { await lookNow(); return lookAt(...track); } }) : undefined; // its fader stands where the line is now
   const timeLine = songs.shelf?.timeLine?.bind(songs.shelf);
-  const plans = { logic_set_track: trackPlan, ...(timeLine && { logic_automate: linePlan(timeLine) }) };
+  const plans = { logic_set_track: trackPlan, ...(timeLine && { logic_automate: linePlan(timeLine), logic_region: regionPlan(timeLine) }) };
   if (inCopies && plans.logic_automate) server.add(inCopy(inTheSong ?? automateElsewhere(), inCopies, plans.logic_automate, { about: LINE_IN_COPY }));
   else if (inTheSong) server.add(inTheSong);
+  if (inCopies && plans.logic_region) server.add(inCopy(regionTool(), inCopies, plans.logic_region));
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts, undone: () => lines.maybeGone() }));
   if (check) server.add(checkTool(async () => gone ?? check(), look, closedYet(wires.ui), hasStrip(wires.ui) && !pluginWindows, () => server.atWork, wires.ui && (() => wires.ui!.front())));
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
@@ -273,7 +275,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const setTrack = setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
     (number) => session().tracks.find((track) => track.number === number) ?? {},
     rename);
-  server.add(inCopies ? inCopy(setTrack, inCopies, plans.logic_set_track, { more: NEW_NAME }) : setTrack);
+  server.add(inCopies ? inCopy(setTrack, inCopies, plans.logic_set_track, { more: ONLY_IN_COPY }) : setTrack);
   if (inCopies) {
     server.add(togetherTool(inCopies, plans, (tool, args) => server.wrong(tool, args), wires.ui?.dialog && wires.ui.open && songs.shelf
       ? { stage: { ui: wires.ui, clock, disk: songs.shelf }, desk, ours, forget: () => lines.maybeGone(), somebody: () => somebody.here() } : undefined));

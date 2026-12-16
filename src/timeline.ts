@@ -80,6 +80,21 @@ export function exactly(times: { at: number; time: string }[]): Place {
   };
 }
 
+/** The way back: "7", "7 2" or "7 2 1 120" in ticks from bar 1. Dots do as well as spaces. */
+export function tickOf(times: { at: number; time: string }[], place: string): number {
+  if (!/^\s*-?\d+(?:[\s.]+\d+){0,3}\s*$/.test(place)) throw new Error(`${quoted(place, 40)} is no place. Write it like "9", or "9 3" for bar 9, beat 3`);
+  const [bar = 1, beat = 1, division = 1, tick = 1] = place.trim().split(/[\s.]+/).map(Number);
+  let [first, now] = [1, times[0]!];
+  for (const next of times.slice(1)) {
+    const until = first + Math.round((next.at - now.at) / meter(now.time).bar);
+    if (bar < until) break;
+    [first, now] = [until, next];
+  }
+  const { bar: long, beats } = meter(now.time), inBeat = (division - 1) * DIVISION + tick;
+  if (beat < 1 || beat > beats || division < 1 || tick < 1 || tick > DIVISION || inBeat > long / beats) throw new Error(`There is no place ${quoted(place, 40)}: bar ${bar} is in ${now.time}, and a beat has sixteenths of ${DIVISION} ticks, all counted from 1`);
+  return now.at + (bar - first) * long + (beat - 1) * long / beats + inBeat - 1;
+}
+
 /** "bar 7", or "bar 7.2" for a beat in it. What lies between two beats counts as the beat before. */
 function placesIn(times: { at: number; time: string }[]): Place {
   const barAt = barsIn(times);

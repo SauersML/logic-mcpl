@@ -98,7 +98,7 @@ export async function inLogic(path: string, called: string, ui?: Pick<UiWire, 'f
 }
 
 function changedText(all: AnyChanged[]): string {
-  const changed = all.filter((one): one is Changed => one.set !== 'line'), [first] = changed;
+  const changed = all.filter((one): one is Changed => one.set !== 'line' && one.set !== 'region'), [first] = changed;
   const also = first?.also?.length ? ` ${first.also.length > 1 ? `Tracks ${first.also.join(', ')} play` : `Track ${first.also[0]} plays`} the same channel, so it holds there, too.` : '';
   const moved = changed.filter(({ automated }) => automated).map(({ set }) => (set === 'fader' ? 'volume' : set));
   return `track ${first?.track} ${quoted(first?.called ?? '?', 60)}: ${changed.map(oneText).join(', ')}.${also}`
@@ -106,8 +106,8 @@ function changedText(all: AnyChanged[]): string {
 }
 
 function oneText({ set, was, now }: Changed): string {
-  const say = (value: Changed['now']) => (set === 'fader' ? levelOf(value as number | null) : set === 'pan' ? panned(value as number) : set === 'mute' ? (value ? 'muted' : 'not muted') : quoted(String(value), 100));
-  const what = { fader: 'volume ', pan: 'pan ', mute: '', name: 'called ' }[set];
+  const say = (value: Changed['now']) => (set === 'fader' ? levelOf(value as number | null) : set === 'pan' ? panned(value as number) : set === 'mute' ? (value ? 'muted' : 'not muted') : set === 'monitor' ? (value ? 'on' : 'off') : quoted(String(value), 100));
+  const what = { fader: 'volume ', pan: 'pan ', mute: '', monitor: 'Input Monitoring ', name: 'called ' }[set];
   return `${what}${say(now)}${was === now ? ' already' : ` (was ${say(was)})`}`;
 }
 
@@ -117,16 +117,21 @@ interface TrackArgs { track: number; name: string; select?: true; volumeDb?: num
 export const trackPlan: Plan<TrackArgs> = (args) => ({ changes: trackChanges(args), says: changedText });
 
 function trackChanges({ track, name, select, volumeDb, pan, mute, solo, arm, monitor, newName }: TrackArgs): Change[] {
-  if (select || [solo, arm, monitor].some((one) => one !== undefined)) throw new Error('In a closed copy nothing can be selected, soloed, armed or monitored: give volumeDb, pan, mute or newName. Nothing was changed.');
+  if (select || [solo, arm].some((one) => one !== undefined)) throw new Error('In a closed copy nothing can be selected, soloed or armed: give volumeDb, pan, mute, monitor or newName. Nothing was changed.');
   const at = { track, called: name };
   const all: Change[] = [
     ...(volumeDb === undefined ? [] : [{ set: 'fader' as const, ...at, to: volumeDb }]),
     ...(pan === undefined ? [] : [{ set: 'pan' as const, ...at, to: pan }]),
     ...(mute === undefined ? [] : [{ set: 'mute' as const, ...at, to: mute }]),
+    ...(monitor === undefined ? [] : [{ set: 'monitor' as const, ...at, to: monitor }]),
     ...(newName === undefined ? [] : [{ set: 'name' as const, ...at, to: newName.trim() }]), // last: until then the old name is the check
   ];
-  if (!all.length) throw new Error('Give at least one of volumeDb, pan, mute and newName. Nothing was changed.');
+  if (!all.length) throw new Error('Give at least one of volumeDb, pan, mute, monitor and newName. Nothing was changed.');
   return all;
 }
 
-export const NEW_NAME: Tool['args'] = { newName: { type: 'string', minLength: 1, maxLength: 100, description: 'What the track is called from now on. Only with song' } };
+/** What logic_set_track can do in a copy, whether or not it can do it in the open song. */
+export const ONLY_IN_COPY: Tool['args'] = {
+  monitor: { type: 'boolean', description: 'Input Monitoring: while the song is open in Logic, what comes in from a microphone is heard. It is off in every new copy. Only with song' },
+  newName: { type: 'string', minLength: 1, maxLength: 100, description: 'What the track is called from now on. Only with song' },
+};

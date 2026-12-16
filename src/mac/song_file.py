@@ -11,6 +11,8 @@ number is at 6 in the head, for some kinds with a second one at 10 and a third o
           which strip in the mixer is its own, counted from 1. Bit 0 at 45: somebody has given it this name.
     AuCO  a strip in the mixer. Fader at 85, pan at 89, 64 in the middle, and mute in bit 0 at 90. 90 on the fader is 0 dB.
           The fader stands there a second time, finer, at 116, times 2 ** 24. If the two don't agree, Logic takes the coarse one.
+          Bit 3 at 84 is Input Monitoring. The other bits there nobody has read yet, nor where a track is armed for recording.
+          A strip that is copied for a new track takes it over, so there it has to be switched off, too: a new track starts with both off.
     Trak  with the number 4 in group 23: a track, in the order of the window. Which channel it plays is at 8.
     MSeq  begins a list, a Trak without a body or with rows comes next, and an EvSq with the same number has its events; song_reader.py
           tells more about them. At 8, and at 10 in the head of the EvSq, stands a number that no other list has. Its name is
@@ -19,7 +21,11 @@ number is at 6 in the head, for some kinds with a second one at 10 and a third o
           channel's automation that it belongs to. An older Logic wrote the rows at 0, too: 0x10000 + 814, and 60 for each.
           Logic 13 writes 0x10400 there. In a song where these numbers were too small, Logic dropped the last tracks as it
           opened it, and put their regions on the first one. With all of them right it kept every track, 27 new ones among them
-          [measured once, in a song of the older form]. With only the number at 0 right it didn't.
+          [measured once, in a song of the older form]. With only the number at 0 right it didn't. At 60 is its length in ticks,
+          and that of a region stands nowhere else. Logic 13 has at 224 where the region begins, in ticks from bar 1.
+    EvSq  with the number 4 in group 23: the regions. One begins at 4, on the channel at 16 and the row at 20. At 32 is its list, for
+          a recording only if it has one. Bit 1 at 13 is set where another number than LAST or 0 is at 28: that it goes round in a loop, and
+          for so many ticks, is a [guess]. Logic keeps notes in the list that lie behind the region's end, and doesn't play them.
     EvSq  with the number 8 in group 23: which list has the automation of a channel. Bit 0 at 15: there is some in it. A point
           has at 0 what it belongs to, 0x50 for the strip, at 12 what it moves there, 7 for the volume, and at 8 the value, as
           fine as the fader's. Logic goes straight from one point to the next [guess: straight in these values]. These lists
@@ -45,8 +51,10 @@ ROW = {OLDER: 56, LOGIC_13: 58}  # bytes in the row of a track
 WRITES = (OLDER,)
 MIXER, TRACKS, FOLDER, LISTS = 0x24, 4, 8, 23
 BEGIN, LAST = 38400, 0x3FFFFFFF  # the first tick of a list, and that of the row that ends it
+START = 34560  # the first tick of the arrangement
+NOTES, RECORDING, INSTRUMENT = 0x20, 0x24, 0x43  # what a region is, and at 4 of a strip what plays there
 LINES = {"volume": (0x50, 7)}  # what can move along a line so far. Nobody has read yet which numbers pan, sends and plug-ins have
-FADER, PAN, MUTE, FINE, NAMED, NAME = 85, 89, 90, 116, 45, 158
+MONITORING, FADER, PAN, MUTE, FINE, NAMED, NAME = 84, 85, 89, 90, 116, 45, 158
 
 
 def u16(body, at): return struct.unpack_from("<H", body, at)[0]
@@ -88,7 +96,7 @@ class SongFile:
 
     def change(self, change):
         """Makes one change, a dictionary with `set`, the number of a `track` and perhaps its name, `called`. Returns what it was and what it is now."""
-        ways = {"fader": self.fader, "pan": self.pan, "mute": self.mute, "name": self.name, "line": self.line}
+        ways = {"fader": self.fader, "pan": self.pan, "mute": self.mute, "monitor": self.monitor, "name": self.name, "line": self.line, "region": lambda _, to: self.region(change["track"], to)}
         if change.get("set") not in ways:
             raise Refused(f"There is no change called {change.get('set')!r}")
         channel = self.channel(change["track"], change.get("called"))
@@ -227,6 +235,20 @@ class SongFile:
         was, strip[MUTE] = bool(strip[MUTE] & 1), strip[MUTE] & 0xFE | on
         return was, on
 
+    def monitor(self, channel, on):
+        """Input Monitoring. Somebody who records needs it on; the rest of the byte stays."""
+        if type(on) is not bool:
+            raise Refused("monitor is true or false")
+        strip = self.strip(channel).body
+        was, strip[MONITORING] = bool(strip[MONITORING] & 8), strip[MONITORING] & ~8 | on << 3
+        return was, on
+
+    def no_microphone(self):
+        """Switches Input Monitoring off in all strips, also in those without a track."""
+        for piece in self.pieces:
+            if piece.kind == "AuCO" and piece.number == MIXER and len(piece.body) > FINE + 4:
+                piece.body[MONITORING] &= ~8
+
     def name(self, channel, to):
         if not isinstance(to, str) or not to.strip() or not to.isprintable() or len(to) > 100:
             raise Refused("A name is one line of at most 100 letters")
@@ -262,6 +284,52 @@ class SongFile:
             self.write(FOLDER, records)
         def told(points): return [[u32(p, 4) - bar_1, u32(p, 8) / 2 ** 24] for p in points]
         return told(filter(inside, old)), told(new)
+
+    def region(self, track, to):
+        """The region that begins at `from` gets another beginning, `at`, another length, `ticks`, or another `track`, perhaps with its name, `called`.
+        What isn't given stays. All in ticks from bar 1. Nothing is taken out of it. Songs with regions moved like this were opened in Logic
+        [measured]. That it takes another length from here as it takes its own is a [guess]."""
+        records, bar_1 = [bytearray(r) for r in self.events(TRACKS)], self.bar_1() - BEGIN + START
+        def there(track, at): return [r for r in records if r[0] in (NOTES, RECORDING) and len(r) >= 80 and int.from_bytes(r[20:23], "little") == track and u32(r, 4) == bar_1 + at]
+        mine = there(track, to["from"])
+        if len(mine) != 1:
+            raise Refused(f"{len(mine)} regions begin there on track {track}" if mine else f"No region begins there on track {track}")
+        one, = mine
+        head = self.part("MSeq", u32(one, 32)).body if one[0] == NOTES or u32(one, 32) != 0xFFFFFFFF else None
+        end = head and after(head, 16)
+        long = u32(head, end + 60) if one[0] == NOTES else None
+        at, ticks, row = to.get("at", to["from"]), to.get("ticks", long), to.get("track", track)
+        if type(at) is not int or bar_1 + at < START:
+            raise Refused("There it would begin before the song does")
+        if (row, at) != (track, to["from"]) and there(row, at):  # nobody could tell the two apart any more, and bring it back
+            raise Refused(f"Another region begins there already on track {row}")
+        if ticks != long:
+            if one[0] == RECORDING:
+                raise Refused("The length of a recording can't be changed yet")
+            if type(ticks) is not int or ticks < 1:
+                raise Refused("A region ends behind its beginning")
+            if one[13] & 2:
+                raise Refused("This region seems to be looped, and nobody has seen yet what its loops do when its length changes")
+        arrangement = self.part("MSeq", TRACKS).body
+        if at + (ticks or 1) > max(to["from"] + (long or 1), START - bar_1 + u32(arrangement, after(arrangement, 16) + 60)):
+            raise Refused("There it would go on behind the end of the song")
+        was = {"track": track, "at": to["from"], **({"ticks": long} if long is not None else {})}
+        if row != track:
+            channel = self.channel(row, to.get("called"))
+            if one[0] == RECORDING:
+                raise Refused("A recording can't go to another track yet")
+            if self.strip(channel).body[4] != INSTRUMENT:
+                raise Refused(f"Track {row} has no instrument that could play notes")
+            struct.pack_into("<I", one, 16, channel.number)
+            one[20:23] = row.to_bytes(3, "little")
+            struct.pack_into("<I", head, end + 204, channel.number)
+        struct.pack_into("<I", one, 4, bar_1 + at)
+        if ticks is not None:
+            struct.pack_into("<I", head, end + 60, ticks)
+        if self.version == LOGIC_13 and head is not None:
+            struct.pack_into("<i", head, end + 224, at)
+        self.write(TRACKS, records)
+        return was, {**was, "track": row, "at": at, **({"ticks": ticks} if ticks is not None else {})}
 
 
 def text(body, at):

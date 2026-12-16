@@ -103,6 +103,7 @@ export const TOOLS: Record<string, string[]> = {
   logic_read_song: ['read saved song', 'read song file', 'look into song without opening it', 'what is in saved song', 'song without logic'],
   logic_copy: ['copy song', 'copy project', 'copy of song', 'duplicate song', 'song copy to try things in'],
   logic_compare: ['compare songs', 'compare two songs', 'compare projects', 'what differs between songs', 'difference between two versions of song', 'what changed since copy'],
+  logic_region: ['move region', 'move region to bar', 'shorten region', 'make region shorter', 'make region longer', 'change length of region', 'move region to track', 'put region on track', 'move part to bar'],
   logic_together: ['several changes at once', 'many changes in one call', 'all or nothing', 'batch of changes', 'change several tracks', 'close song change it and open it again', 'change copy that is open'],
   logic_open_patina_song: ['open patina song', 'patina song in logic', 'import patina song', 'patina'],
   patina_sounds: ['patina sounds', 'patina patches', 'patina knobs', 'search patina'],

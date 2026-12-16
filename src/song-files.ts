@@ -40,6 +40,8 @@ export interface SavedTrack {
   faderDb?: number | null;
   pan?: number;
   muted?: boolean;
+  /** Input Monitoring: what comes in at its input is heard. */
+  monitoring?: true;
   instrument?: PlugIn;
   midiEffects?: PlugIn[];
   effects?: PlugIn[];
@@ -57,15 +59,21 @@ export type PointAt = [at: number, value: number];
 export interface SavedSong { file: string; savedBy: string; tracks: SavedTrack[]; others: SavedTrack[]; unknown: string[]; absent: { name: string; maker: string }[]; wrong: string | null }
 export interface Difference { track?: number | null; called?: string; what: string; was: unknown; now: unknown }
 /** What to change on one track of a copy. `called` is its name, as a check. null is silence. */
-export interface Change { set: 'fader' | 'pan' | 'mute' | 'name'; track: number; called: string; to: number | boolean | string | null }
+export interface Change { set: 'fader' | 'pan' | 'mute' | 'monitor' | 'name'; track: number; called: string; to: number | boolean | string | null }
 /** `also`: other tracks that play the same channel. `automated`: a line moves it when the song plays. */
 export interface Changed extends Change { was: Change['to']; now: Change['to']; also?: number[]; automated?: true }
 /** Draws the volume anew between two places, both included. null is as far as the song goes. All points outside stay; without new ones the old ones are only taken out. */
 export interface LineChange { set: 'line'; track: number; called: string; to: { of: 'volume'; from: number | null; to: number | null; points: PointAt[] } }
 export interface LineChanged extends LineChange { was: PointAt[]; now: PointAt[]; also?: number[] }
-export type AnyChange = Change | LineChange;
-export type AnyChanged = Changed | LineChanged;
-export interface Copied { copy: string; savedBy: string; tracks: number; canChange: boolean }
+/** Moves the region that begins at `from`, gives it another length, or lays it on another `track`, whose name is `called`. Places are ticks from bar 1. What isn't given stays. */
+export interface RegionChange { set: 'region'; track: number; called: string; to: { from: number; at?: number; ticks?: number; track?: number; called?: string } }
+export interface RegionChanged extends RegionChange { was: RegionPlace; now: RegionPlace }
+/** Without `ticks` it is a recording. */
+export interface RegionPlace { at: number; ticks?: number | null; track: number }
+export type AnyChange = Change | LineChange | RegionChange;
+export type AnyChanged = Changed | LineChanged | RegionChanged;
+/** `file` is that of the copy, as in SavedSong. `monitoring`: the tracks of the song that have Input Monitoring on. In a copy that can be changed it is off. `autosave`: the song had one, and it was left out. */
+export interface Copied { copy: string; file: string; savedBy: string; tracks: number; canChange: boolean; monitoring: number[]; autosave: boolean }
 
 /** One of several changes can't be made. `at` says which, from 0. */
 export class CantChange extends Error {
@@ -77,8 +85,8 @@ export class CantChange extends Error {
 /** All reject with a reason in words. */
 export interface SongFiles {
   read(song: string): Promise<SavedSong>;
-  /** Beside the song. The song itself is only read, and nothing that is there is written over. */
-  copy(song: string, name?: string): Promise<Copied>;
+  /** Beside the song. The song itself is only read, and nothing that is there is written over. With `file`, only if the song is still as read() has seen it. */
+  copy(song: string, name?: string, file?: string): Promise<Copied>;
   /** All of these or none, and only in a copy that copy() has made, that nobody has saved since, and that is still as read() has seen it: `file` is from there. */
   change(song: string, changes: AnyChange[], file: string): Promise<{ changed: AnyChanged[] }>;
   /** Whether change() would do it. Writes nothing. With `anySong`, as if the song were such a copy. */
@@ -114,13 +122,24 @@ export function absentText(absent: SavedSong['absent']): string | undefined {
   return `Not found among this Mac's plug-ins: ${names}. The song may sound different without ${absent.length === 1 ? 'it' : 'them'}.`;
 }
 
+/** Undefined if no microphone is heard. */
+export function microphoneText(tracks: number[]): string | undefined {
+  if (!tracks.length) return undefined;
+  return `${tracks.length === 1 ? 'Track' : 'Tracks'} ${tracks.join(', ')} ${tracks.length === 1 ? 'has' : 'have'} Input Monitoring on: while the song is open in Logic, a microphone that is connected may be heard.`;
+}
+
+/** What a copy hasn't taken over from the song, each sentence with a blank before it. */
+export const leftOut = ({ canChange, monitoring, autosave }: Copied): string =>
+  (autosave ? " Logic has left an autosave in the song. It stays there, and isn't in the copy." : '')
+  + (!monitoring.length ? '' : canChange ? ` ${monitoring.length === 1 ? '1 track' : `${monitoring.length} tracks`} of the song ${monitoring.length === 1 ? 'has' : 'have'} Input Monitoring on. In the copy it is off.` : ` ${microphoneText(monitoring)}`);
+
 /** One line of the overview. */
-export function trackLine({ track, name, kind, faderDb, pan, muted, instrument, midiEffects = [], effects = [], sends = [], lines = [], regions = [] }: SavedTrack, place: (at: number) => string): string {
+export function trackLine({ track, name, kind, faderDb, pan, muted, monitoring, instrument, midiEffects = [], effects = [], sends = [], lines = [], regions = [] }: SavedTrack, place: (at: number) => string): string {
   const ends = regions.map((region) => region.at + (region.ticks ?? 0));
   return [
     `${track ?? '-'} ${quoted(name ?? '?', 60)}`,
     kind ?? 'a kind of track that nobody can read',
-    ...(faderDb === undefined ? [] : [`${levelOf(faderDb)} ${panned(pan ?? 0)}${muted ? ', muted' : ''}`]),
+    ...(faderDb === undefined ? [] : [`${levelOf(faderDb)} ${panned(pan ?? 0)}${muted ? ', muted' : ''}${monitoring ? ', Input Monitoring' : ''}`]),
     ...(instrument ? [`plays ${plugInText(instrument)}`] : []),
     ...(midiEffects.length + effects.length ? [[...midiEffects, ...effects].map((one) => plugInText(one)).join(', ')] : []),
     ...(sends.length ? [sends.map(sendText).join(', ')] : []),
@@ -162,6 +181,7 @@ export function differenceText({ track, called, what, was, now }: Difference, pl
   if ((what === 'track' || what === 'strip') && (was === null || now === null)) return `${who}: ${was === null ? 'new' : 'gone'}`;
   if (what === 'region') return `${who}: ${was === null ? 'new' : 'gone'}: ${regionText((was ?? now) as SavedRegion, place)}`;
   const say = (value: unknown): string => {
+    if (what === 'monitoring') return value ? 'on' : 'off';
     if (value === null || value === undefined) return what === 'faderDb' ? levelOf(null) : 'nothing';
     if (what === 'faderDb') return levelOf(value as number);
     if (what === 'pan') return panned(value as number);
@@ -170,7 +190,7 @@ export function differenceText({ track, called, what, was, now }: Difference, pl
     if (what.startsWith('send')) return sendText(value as { bus: number; db: number | null });
     return typeof value === 'object' ? plugInText(value as PlugIn) : typeof value === 'string' ? quoted(value, 60) : String(value);
   };
-  const thing = { faderDb: 'fader', muted: 'mute', track: 'place' }[what] ?? what;
+  const thing = { faderDb: 'fader', muted: 'mute', monitoring: 'Input Monitoring', track: 'place' }[what] ?? what;
   if (isPlugIn(was) && isPlugIn(now) && was.name === now.name && was.off === now.off) return `${who}: ${thing}, ${plugInText(now)}: ${settingsText(was, now)}`;
   if (what === 'automation' && was && now && (was as Line).points.length === (now as Line).points.length) return `${who}: ${thing} of ${say(now)}, some of them at another place or value`;
   return `${who}: ${thing} ${say(was)} → ${say(now)}`;
