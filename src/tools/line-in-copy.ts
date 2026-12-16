@@ -6,12 +6,12 @@ import { SCALES, marksOf, parseLine, placeText, stretchBefore, stretchText } fro
 import type { Stretch, Written } from '../automation.js';
 import { meter } from '../notes.js';
 import { dbOf, valueOf } from '../song-files.js';
-import type { LineChange, PointAt, SavedSong, SavedTrack, SongFiles } from '../song-files.js';
+import type { LineChange, PointAt, SavedSong, SavedTrack } from '../song-files.js';
 import type { TimeLine } from '../timeline.js';
 import { quoted } from '../view.js';
 import { reasonOf } from './bounce.js';
 import { refused } from './in-copy.js';
-import type { InCopy } from './in-copy.js';
+import type { Plan, Planned } from './in-copy.js';
 
 interface Asked { track?: number; name: string; what: string; plugin?: string; slot?: number; curve: string; keep?: boolean }
 
@@ -27,22 +27,21 @@ export function along(points: PointAt[], fader: number): (at: number) => number 
   };
 }
 
-export function lineInCopy({ files, timeLine }: { files: SongFiles; timeLine(path: string): Promise<TimeLine> }): InCopy<Asked> {
-  return async ({ track, name, what, plugin, slot, curve, keep }, path, ready) => {
+/** For logic_automate. */
+export function linePlan(timeLine: (path: string) => Promise<TimeLine>): Plan<Asked> {
+  return async ({ track, name, what, plugin, slot, curve, keep }, { path, saved }) => {
     if (!/^volume$/i.test(what.trim()) || plugin !== undefined || slot !== undefined) throw refused('In a closed copy only the volume can be drawn so far: nobody has read yet how pan and the knobs of plug-ins are written down in the file');
     const { say } = SCALES.volume;
-    const [saved, { times }] = await Promise.all([files.read(path), timeLine(path).catch((): TimeLine => ({}))]).catch((error: unknown) => { throw refused(reasonOf(error)); });
+    const { times } = await timeLine(path).catch((): TimeLine => ({}));
     const { track: number = 0, faderDb, lines = [] } = trackIn(saved, name, track), title = `track ${number} ${quoted(name, 60)}`;
     if (faderDb === undefined) throw refused(`${title} has no fader`);
     const old = lines.find(({ of }) => of === 'volume')?.points ?? [], fader = valueOf(faderDb ?? -Infinity);
     const oldDb = (at: number) => dbOf(along(old, fader)(at));
     const change = (from: number | null, to: number | null, points: PointAt[]): LineChange => ({ set: 'line', track: number, called: name, to: { of: 'volume', from, to, points } });
-    const draw = async (changes: LineChange[]) => {
-      await ready();
-      const { changed } = await files.draw(path, changes, saved.file).catch((error: unknown) => { throw refused(reasonOf(error)); });
-      const also = changed[0]?.also;
-      return also?.length ? ` The same channel plays on track ${also.join(' and ')}, so the line is there, too.` : '';
-    };
+    const planned = (changes: LineChange[], says: (also: string) => string): Planned => ({
+      changes,
+      says: ([first]) => says(first?.also?.length ? ` The same channel plays on track ${first.also.join(' and ')}, so the line is there, too.` : ''),
+    });
     /** How it was in this stretch, so that it can be written again. */
     const before = (stretch: Stretch, song: { bar: number; beat: number }) => {
       const corners = old.filter(([at]) => at > stretch.from && at < (stretch.until ?? Infinity)).map(([at, value]) => ({ at, value: dbOf(value) }));
@@ -54,8 +53,8 @@ export function lineInCopy({ files, timeLine }: { files: SongFiles; timeLine(pat
       if (!old.length) throw refused(`The volume of ${title} has no line. Its fader stands at ${say(dbOf(fader))}`);
       const { bar, beats } = meter(time ?? '4/4');
       const was = before({ from: 0, points: [] }, { bar, beat: bar / beats });
-      const also = await draw([change(null, null, [])]);
-      return `the line that moved the volume of ${title} is out, with its ${old.length} ${old.length === 1 ? 'point' : 'points'}. Now it stays where its fader is, at ${say(dbOf(fader))}.${also} Before, the line there was: ${was}. To have it back, draw that again.`;
+      return planned([change(null, null, [])], (also) => `the line that moved the volume of ${title} is out, with its ${old.length} ${old.length === 1 ? 'point' : 'points'}. `
+        + `Now it stays where its fader is, at ${say(dbOf(fader))}.${also} Before, the line there was: ${was}. To have it back, draw that again.`);
     }
 
     const line = lineIn(curve, time);
@@ -71,14 +70,13 @@ export function lineInCopy({ files, timeLine }: { files: SongFiles; timeLine(pat
       const meets = old.some(([at]) => at === from - 1);
       return change(from === 0 ? null : meets ? from : from - 1, until ?? null, marks.filter(({ at }) => !meets || at >= from).map(({ at, value }): PointAt => [at, value]));
     });
-    const also = await draw(drawn);
     const count = drawn.reduce((sum, { to }) => sum + to.points.length, 0);
-    return [
+    return planned(drawn, (also) => [
       `the volume of ${title} moves now: ${line.stretches.map((stretch) => stretchText(SCALES.volume, stretch, oldDb, line)).join('; ')}. That took ${count} ${count === 1 ? 'point' : 'points'}.${also}`,
       ...line.again?.map((words) => `${words}.`) ?? [],
       still ? `Before, it was ${say(oldDb(line.stretches[0]!.from))} there.` : `Before, the line there was: ${was}. To have it back, draw that again.`,
       `In Logic, Mix > Show Automation shows it on the track, from ${placeText(line.stretches[0]!.from, line)} on.`,
-    ].join(' ');
+    ].join(' '));
   };
 }
 

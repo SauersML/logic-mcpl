@@ -1,0 +1,123 @@
+/**
+ * Several changes to a copy of a song in one call: all of them or none. If
+ * the copy is open in Logic, it is closed for that and opened again, behind
+ * everything, with the playhead where it was.
+ */
+import { basename } from 'node:path';
+import { doing } from '../doing.js';
+import type { Desk } from '../desk.js';
+import { notAtRest } from '../logic.js';
+import { placeFrom } from '../place.js';
+import type { Tool } from '../server.js';
+import type { AnyChanged } from '../song-files.js';
+import { makeWay, openFile, songPath } from '../songs.js';
+import type { OurSongs, Stage } from '../songs.js';
+import { quoted } from '../view.js';
+import type { Front } from '../wires.js';
+import { reasonOf } from './bounce.js';
+import { CantStep, inLogic, planAll, refused } from './in-copy.js';
+import type { Copies, Plan } from './in-copy.js';
+import { canGo, putPlayhead } from './playhead.js';
+
+/** Guess. As many as somebody can still follow in one answer. */
+const MOST_STEPS = 40;
+
+interface Step { tool: string; arguments: Record<string, unknown> }
+interface Asked { song: string; as?: string; steps: Step[] }
+/** What it takes to close a song in Logic and open it again. */
+interface InLogic { stage: Stage; desk: Desk; ours: OurSongs; /** What is remembered of lines may be gone. */ forget(): void }
+
+const calledAt = (path: string) => quoted(basename(path, '.logicx'), 100);
+const unknown = (message: string) => message.startsWith('Unknown: ');
+
+/** `plans` are the tools that work in a closed copy, by name, and `wrong` says what is wrong with the arguments for one of them. */
+export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong: (tool: string, args: object) => string | null | undefined, logic?: InLogic): Tool {
+  const { folder, files, ui } = copies, names = Object.keys(plans);
+
+  return {
+    name: 'logic_together',
+    description: `Several changes to a copy of a song in one call: all of them or none. Each step is a call of ${names.join(' or ')}, as you would make it with song, but song is said only once. `
+      + 'If the copy is open in Logic, it is closed, changed and opened again behind all other programs, with the playhead where it was. For that it must have nothing unsaved, and Logic must be stopped. '
+      + 'The answer says what each step has done. If one of them can\'t be done, it says which and why, and the song stays as it was.',
+    effect: 'edits',
+    busy: 'A song is being changed',
+    checksItself: true,
+    args: {
+      song: { type: 'string', minLength: 1, description: `A copy that logic_copy has made: its name in ${folder}, or its whole path. With as, it can be any song` },
+      as: { type: 'string', minLength: 1, maxLength: 100, description: 'Makes a new copy with this name first, changes that one, and leaves song as it is. A song that Logic itself has saved is changed only this way' },
+      steps: {
+        type: 'array', minItems: 1, maxItems: MOST_STEPS,
+        description: 'In the order in which the answer tells them. In all of them a track has the name that it has now, also if one of them gives it a new one',
+        items: { type: 'object', properties: { tool: { enum: names }, arguments: { type: 'object', description: 'What that tool takes, without song' } }, required: ['tool', 'arguments'], additionalProperties: false },
+      },
+    },
+    required: ['song', 'steps'],
+    run: async ({ song, as, steps }: Asked, cancelled) => {
+      const path = songPath(folder, song), called = calledAt(path);
+      const cant = (step: number, why: string) => refused(steps.length === 1 ? why : `Step ${step + 1}, ${steps[step]!.tool}: ${why}. So none of the ${steps.length} steps was done`);
+      const nothing = (error: unknown): never => {
+        const why = reasonOf(error);
+        if (error instanceof CantStep) throw cant(error.step, why);
+        throw refused(as === undefined && /Make a copy of it/.test(why) ? `${why}. With as, this tool does that in the same call` : why);
+      };
+      steps.forEach(({ tool, arguments: args }, i) => {
+        const why = 'song' in args ? 'song is said once, for all steps' : wrong(tool, args);
+        if (why) throw cant(i, reasonOf(why));
+      });
+
+      const all = await planAll(copies, path, steps.map(({ tool, arguments: args }) => ({ plan: plans[tool]!, args }))).catch(nothing);
+      const blamed = (error: unknown): never => { try { return all.blame(error); } catch (why) { return nothing(why); } };
+      const front = await inLogic(path, called, ui);
+      const running = front && (logic ? notAtRest(logic.desk.transport) : `${called} is open in Logic, and can't be closed from here`);
+      if (running) throw refused(running);
+      // Before anything is closed or copied it is certain that all of it can be done.
+      await files.rehearse(path, all.changes, all.file, as !== undefined).catch(blamed);
+      if (cancelled.aborted) throw refused('Cancelled');
+
+      let goal = path;
+      const work = async (): Promise<string> => {
+        if (as !== undefined) goal = (await files.copy(path, as)).copy;
+        const { changed } = await files.change(goal, all.changes, all.file).catch((error: unknown) => {
+          if (goal === path || unknown(reasonOf(error))) throw error;
+          throw new Error(`${reasonOf(error)}. ${calledAt(goal)} was made before that, a copy with nothing changed in it`);
+        });
+        return told(changed);
+      };
+      const told = (changed: AnyChanged[]) => [
+        `${goal === path ? '' : `${calledAt(goal)} is a new copy of ${called}. `}In ${calledAt(goal)}, ${steps.length === 1 ? 'the step is' : `all ${steps.length} steps are`} done:`,
+        ...all.says(changed).map((said, i) => `${i + 1}. ${said}`),
+        'Nothing else in its file is different.',
+      ].join('\n');
+      if (!front || !logic) return work().catch(blamed);
+
+      const { stage, desk, ours, forget } = logic, { position } = desk.transport;
+      const seen = await makeWay(stage, front, ours, cancelled, 'Nothing was changed.');
+      forget();
+      // From here on nothing breaks this off: half of it would be a song that is closed.
+      const done = await doing(`changing ${called}`, work).catch((error: unknown) => {
+        try { return blamed(error); } catch (why) { return why as Error; }
+      });
+      const failed = done instanceof Error, back = failed ? path : goal;
+      const opened = await openFile(stage, back, seen).catch((error: Error) => error);
+      if (opened instanceof Error) {
+        const so = failed ? done.message : done;
+        throw new Error(unknown(opened.message) ? `${opened.message}\nBefore that, ${called} was closed. ${so}`
+          : `Only in part: ${called} was closed, and ${calledAt(back)} isn't open: ${reasonOf(opened)}. logic_open_song opens it. ${so}`);
+      }
+      if (failed) throw new Error(`${done.message} ${called} was closed for this and is open again${unknown(done.message) ? '' : ', as it was'}.`);
+      return [
+        done,
+        `${called} was open in Logic and was closed for this. ${goal === path ? 'It is open again.' : `${calledAt(goal)} is open now.`} ${await putBack(logic, opened.now, position)}`,
+        ...(opened.missing ? [opened.missing] : []),
+      ].join('\n');
+    },
+  };
+}
+
+/** The playhead goes back to where it was. It is sent there whatever the display shows, because that may still be from before. */
+async function putBack({ stage: { ui }, desk }: InLogic, now: Front, was?: string): Promise<string> {
+  if (was === undefined) return "Where the playhead was before couldn't be read.";
+  if (!canGo(ui)) return `The playhead was at ${was} before, and can't be put there from here yet.`;
+  const why = await (async () => putPlayhead(ui, desk, now, placeFrom(was)))().catch(reasonOf);
+  return why === undefined ? `The playhead is at ${was}, as before.` : `The playhead was at ${was} before, and may be elsewhere now: ${why}.`;
+}

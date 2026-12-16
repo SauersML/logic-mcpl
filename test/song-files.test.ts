@@ -14,8 +14,9 @@ import { shelf } from '../src/mac/shelf.js';
 import { songFiles } from '../src/mac/song-files.js';
 import { exactly } from '../src/timeline.js';
 import { automateElsewhere } from '../src/tools/automate.js';
-import { NEW_NAME, alsoInCopy, inCopy, trackChanges } from '../src/tools/in-copy.js';
-import { along, lineInCopy } from '../src/tools/line-in-copy.js';
+import { NEW_NAME, inCopy, trackPlan } from '../src/tools/in-copy.js';
+import { along, linePlan } from '../src/tools/line-in-copy.js';
+import { togetherTool } from '../src/tools/together.js';
 import type { Front } from '../src/wires.js';
 
 const BUILDER = fileURLToPath(new URL('./paper_song.py', import.meta.url));
@@ -93,7 +94,7 @@ test('logic_set_track changes a closed copy, and only what was asked for', async
   let front: { project?: string } | Error = { project: join(folder, 'Night Bus.logicx') };
   const inLogic: unknown[] = [];
   const base = { name: 'logic_set_track', description: 'Set it.', effect: 'edits' as const, args: { track: { type: 'integer' as const } }, run: (args: unknown) => { inLogic.push(args); return 'in Logic'; } };
-  const tool = alsoInCopy(base, { folder, files, ui: { front: async () => { if (front instanceof Error) throw front; return front as Front; } } }, trackChanges, NEW_NAME);
+  const tool = inCopy(base, { folder, files, ui: { front: async () => { if (front instanceof Error) throw front; return front as Front; } } }, trackPlan, { more: NEW_NAME });
   const set = async (args: object) => tool.run(args, new AbortController().signal);
 
   assert.equal(await set({ track: 1, name: 'Keys', volumeDb: -4 }), 'in Logic');
@@ -122,7 +123,7 @@ test('logic_automate draws in a closed copy, and says what was there', async (t)
   const { ask, lay, folder, files } = await desk(t);
   lay({ title: 'Night Bus' });
   await ask('logic_copy', { song: 'Night Bus', name: 'Try' });
-  const tool = inCopy(automateElsewhere(), { folder, files }, lineInCopy({ files, timeLine: (path) => shelf.timeLine!(path) }));
+  const tool = inCopy(automateElsewhere(), { folder, files }, linePlan((path) => shelf.timeLine!(path)));
   const draw = async (args: object) => tool.run({ song: 'Try', what: 'volume', ...args }, new AbortController().signal);
   const points = async (track: number) => ((await files.read(join(folder, 'Try.logicx'))).tracks[track - 1]!.lines ?? []).flatMap((line) => line.points.map(([at, value]) => [at, Math.round(value * 100) / 100]));
 
@@ -156,6 +157,30 @@ test('logic_automate draws in a closed copy, and says what was there', async (t)
 
   lay({ title: 'Waltz', times: [[0, 4, 4], [3840, 3, 4]] });
   await assert.rejects(draw({ song: 'Waltz', name: 'Bass', curve: '1 0' }), /time signature changes, from 4\/4 to 3\/4/);
+});
+
+test('several changes go into a copy in one go, or none of them does', async (t) => {
+  const { ask, lay, folder, files } = await desk(t);
+  lay({ title: 'Night Bus' });
+  const tool = togetherTool({ folder, files }, { logic_set_track: trackPlan, logic_automate: linePlan((path) => shelf.timeLine!(path)) }, () => undefined);
+  const go = async (args: object) => tool.run(args, new AbortController().signal) as Promise<string>;
+  const set = (args: object) => ({ tool: 'logic_set_track', arguments: args }), draw = (args: object) => ({ tool: 'logic_automate', arguments: { what: 'volume', ...args } });
+
+  await assert.rejects(go({ song: 'Night Bus', steps: [set({ track: 1, name: 'Keys', pan: 3 })] }), /isn't a copy that was made here.*With as, this tool does that in the same call\. Nothing was changed\.$/);
+  const said = await go({ song: 'Night Bus', as: 'Try', steps: [set({ track: 1, name: 'Keys', newName: 'Piano', pan: 0 }), draw({ name: 'Keys', curve: '3 0 ~ 5 -inf' }), set({ track: 3, name: 'Voice', mute: true })] });
+  assert.match(said, /^"Try" is a new copy of "Night Bus"\. In "Try", all 3 steps are done:\n1\. track 1 "Keys": pan C \(was L10\), called "Piano" \(was "Keys"\)\.\n2\. the volume of track 1 "Keys" moves now: 3\.1 0\.0 dB ~ 5\.1 -∞ dB.*\n3\. track 3 "Voice": muted \(was not muted\)\.\nNothing else in its file is different\.$/);
+  const now = await ask('logic_read_song', { song: 'Try' });
+  assert.match(now, /\n1 "Piano" \|.* C \|.*moves: volume/);
+  assert.match(await ask('logic_read_song', { song: 'Night Bus' }), /\n1 "Keys" \|/);
+
+  // One step that can't be done, whether it is known at once or only by the program that writes the file, and none is.
+  const age = (text: string) => text.replace(/ \d+ s ago/, '');
+  const both = [set({ track: 2, name: 'Bass', pan: 9 }), draw({ name: 'Keys', curve: '3 0' })];
+  await assert.rejects(go({ song: 'Try', steps: both }), /^Error: Step 2, logic_automate: There is no track "Keys"\. There are 1 "Piano", .*\. So none of the 2 steps was done\. Nothing was changed\.$/);
+  await assert.rejects(go({ song: 'Try', steps: [both[0], set({ track: 1, name: 'Keys', newName: 'Organ' }), set({ track: 3, name: 'Voice', pan: 1 })] }), /^Error: Step 2, logic_set_track: Track 1 is called 'Piano', not 'Keys'\. So none of the 3 steps was done\. Nothing/);
+  assert.equal(age(await ask('logic_read_song', { song: 'Try' })), age(now));
+  await assert.rejects(go({ song: 'Try', as: 'Try 2', steps: both }), /Step 2/);
+  assert.deepEqual((await readdir(folder)).sort(), ['Night Bus.logicx', 'Try.logicx'], 'nor was anything copied');
 });
 
 test('between two points a line is straight in the fader\'s own values', () => {

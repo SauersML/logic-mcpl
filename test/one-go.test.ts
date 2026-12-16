@@ -1,0 +1,109 @@
+/** Several changes to a copy in one call, while Logic has it open: it is closed, changed and opened again, or nothing happens. The files themselves are in song-files.test.ts. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { AnyChange, SongFiles } from '../src/song-files.js';
+import { together } from './together.js';
+
+const SONG = { tempo: 90, beats: 4, unit: 4, markers: [], tracks: 2 };
+const TRY = '/Music/Logic/Try.logicx';
+const STEPS = [
+  { tool: 'logic_set_track', arguments: { track: 1, name: 'Keys', newName: 'Piano' } },
+  { tool: 'logic_set_track', arguments: { track: 1, name: 'Keys', volumeDb: -4 } },
+];
+
+/** An agent, a simulated Logic with the copy open and its playhead at bar 9, and files that only say what they were asked for. */
+async function studio() {
+  const did: string[] = [], made: AnyChange[][] = [];
+  const now: { refuses?: 'rehearse' | 'change' | undefined } = {};
+  const more: Parameters<typeof together>[4] = {};
+  const all = await together('mcpl', {}, undefined, (logic) => {
+    const { songs } = logic;
+    const say = (what: string) => { did.push(`${what}, ${logic.front.project ? 'open' : 'closed'}`); };
+    const files = {
+      read: async () => ({ file: 'as it was', savedBy: 'an older Logic', tracks: [{ track: 1, name: 'Keys', faderDb: -1, pan: 0, muted: false }], others: [], unknown: [], absent: [], wrong: null }),
+      rehearse: async () => { say('rehearse'); if (now.refuses === 'rehearse') throw new Error("Track 1 is called 'Organ', not 'Keys'"); },
+      copy: async (_: string, name: string) => { say('copy'); songs.put(`/Music/Logic/${name}.logicx`, { song: SONG }); return { copy: `/Music/Logic/${name}.logicx` }; },
+      change: async (_: string, changes: AnyChange[], file: string) => {
+        say('change');
+        assert.equal(file, 'as it was');
+        if (now.refuses === 'change') throw new Error('The disk is full');
+        made.push(changes);
+        return { changed: changes.map((one) => ({ ...one, was: one.set === 'name' ? 'Keys' : -1, now: one.to })) };
+      },
+    } as unknown as SongFiles;
+    more.songs = { folder: '/Music/Logic', shelf: songs, files };
+  }, more);
+  const { logic, ask } = all, { songs, clock } = logic;
+  songs.put(TRY, { song: SONG });
+  songs.show(SONG, TRY);
+  await clock.pass(1000);
+  assert.equal(await ask('logic_playhead', { at: '9' }), 'The playhead is at 9 1 1 1.');
+  return { ...all, songs, did, made, now, go: (args: object = {}) => ask('logic_together', { song: 'Try', steps: STEPS, ...args }), inFront: () => logic.front.project, bar: () => Math.round(logic.position / 3840) + 1 };
+}
+
+test('a copy that is open is closed, changed and opened again, with the playhead where it was', async () => {
+  const { go, hangUp, did, made, inFront, bar } = await studio();
+  assert.equal(await go(), 'In "Try", all 2 steps are done:\n'
+    + '1. track 1 "Keys": called "Piano" (was "Keys").\n'
+    + '2. track 1 "Keys": volume -4.0 dB (was -1.0 dB).\n'
+    + 'Nothing else in its file is different.\n'
+    + '"Try" was open in Logic and was closed for this. It is open again. The playhead is at 9 1 1 1, as before.');
+  assert.deepEqual(did, ['rehearse, open', 'change, closed']);
+  assert.deepEqual(made[0]!.map(({ set }) => set), ['fader', 'name'], 'the new name comes last, so that every step finds its track');
+  assert.deepEqual([inFront(), bar()], [`${TRY}/`, 9]);
+  await hangUp();
+});
+
+test('with a new name it goes on in a new copy, and the old one stays as it is', async () => {
+  const { go, hangUp, did, inFront } = await studio();
+  const said = await go({ as: 'Try 2', steps: STEPS.slice(1) });
+  assert.match(said, /^"Try 2" is a new copy of "Try"\. In "Try 2", the step is done:\n1\. track 1 "Keys": volume -4\.0 dB/);
+  assert.match(said, /\n"Try" was open in Logic and was closed for this\. "Try 2" is open now\. The playhead is at 9 1 1 1, as before\.$/);
+  assert.deepEqual(did, ['rehearse, open', 'copy, closed', 'change, closed']);
+  assert.equal(inFront(), '/Music/Logic/Try 2.logicx/');
+  await hangUp();
+});
+
+test('what can\'t be done is known before anything is closed', async () => {
+  const { go, ask, hangUp, songs, did, made, now, inFront } = await studio();
+  const refused = async (why: RegExp, args?: object) => {
+    const said = await go(args);
+    assert.match(said, why);
+    assert.match(said, /Nothing was (?:changed|done)\.$/);
+    assert.deepEqual([made.length, inFront()], [0, `${TRY}/`]);
+    assert.ok(!did.some((one) => one.includes('closed')), did.join());
+  };
+  now.refuses = 'rehearse';
+  await refused(/^Track 1 is called 'Organ', not 'Keys'\./);
+  now.refuses = undefined;
+  await refused(/^Step 2, logic_set_track: Give at least one of .*\. So none of the 2 steps was done\. /, { steps: [STEPS[0], { tool: 'logic_set_track', arguments: { track: 1, name: 'Keys' } }] });
+  await refused(/^Step 2, logic_set_track: song is said once, for all steps\./, { steps: [STEPS[0], { tool: 'logic_set_track', arguments: { track: 1, name: 'Keys', mute: true, song: 'Try' } }] });
+  await refused(/^Step 1, logic_set_track: .*volumeDb/, { steps: [{ tool: 'logic_set_track', arguments: { track: 1, name: 'Keys', volumeDb: 'loud' } }, STEPS[1]] });
+  await refused(/tool/, { steps: [{ tool: 'logic_bounce', arguments: {} }] });
+  songs.edited = true;
+  await refused(/^"Try" is still open, because Logic asked: /);
+  songs.edited = false;
+  await ask('logic_transport', { action: 'play' });
+  await refused(/^Logic is playing; stop it with logic_transport first\./);
+  await hangUp();
+});
+
+test('if the change fails after all, the song is opened again as it was', async () => {
+  const { go, hangUp, did, now, inFront } = await studio();
+  now.refuses = 'change';
+  assert.equal(await go(), 'The disk is full. Nothing was changed. "Try" was closed for this and is open again, as it was.');
+  assert.deepEqual([did, inFront()], [['rehearse, open', 'change, closed'], `${TRY}/`]);
+  assert.match(await go({ as: 'Try 2' }), /^The disk is full\. "Try 2" was made before that, a copy with nothing changed in it\. Nothing was changed\. "Try" was closed for this and is open again, as it was\.$/);
+  assert.equal(inFront(), `${TRY}/`);
+  await hangUp();
+});
+
+test('if Logic doesn\'t open it again, the answer says what is in the file, and how to open it', async () => {
+  const { go, hangUp, songs, inFront } = await studio();
+  songs.opensMs = Infinity;
+  const said = await go();
+  assert.match(said, /^Unknown: ".*Try\.logicx" should open|^Unknown: Logic was asked once to open ".*Try\.logicx"/);
+  assert.match(said, /\nBefore that, "Try" was closed\. In "Try", all 2 steps are done:\n1\. /);
+  assert.notEqual(inFront(), `${TRY}/`);
+  await hangUp();
+});

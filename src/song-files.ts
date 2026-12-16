@@ -63,17 +63,26 @@ export interface Changed extends Change { was: Change['to']; now: Change['to']; 
 /** Draws the volume anew between two places, both included. null is as far as the song goes. All points outside stay; without new ones the old ones are only taken out. */
 export interface LineChange { set: 'line'; track: number; called: string; to: { of: 'volume'; from: number | null; to: number | null; points: PointAt[] } }
 export interface LineChanged extends LineChange { was: PointAt[]; now: PointAt[]; also?: number[] }
+export type AnyChange = Change | LineChange;
+export type AnyChanged = Changed | LineChanged;
 export interface Copied { copy: string; savedBy: string; tracks: number; canChange: boolean }
+
+/** One of several changes can't be made. `at` says which, from 0. */
+export class CantChange extends Error {
+  constructor(message: string, readonly at: number) {
+    super(message);
+  }
+}
 
 /** All reject with a reason in words. */
 export interface SongFiles {
   read(song: string): Promise<SavedSong>;
   /** Beside the song. The song itself is only read, and nothing that is there is written over. */
   copy(song: string, name?: string): Promise<Copied>;
-  /** All of these or none, and only in a copy that copy() has made and nobody has saved since. */
-  change(song: string, changes: Change[]): Promise<{ changed: Changed[] }>;
-  /** As change(), and only if the song is still as read() has seen it. */
-  draw(song: string, changes: LineChange[], file: string): Promise<{ changed: LineChanged[] }>;
+  /** All of these or none, and only in a copy that copy() has made, that nobody has saved since, and that is still as read() has seen it: `file` is from there. */
+  change(song: string, changes: AnyChange[], file: string): Promise<{ changed: AnyChanged[] }>;
+  /** Whether change() would do it. Writes nothing. With `anySong`, as if the song were such a copy. */
+  rehearse(song: string, changes: AnyChange[], file: string, anySong?: boolean): Promise<void>;
   compare(song: string, other: string): Promise<{ differs: Difference[]; unknown: string[] }>;
 }
 

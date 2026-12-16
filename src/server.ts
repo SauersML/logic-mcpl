@@ -120,6 +120,12 @@ export class Server {
     return found !== undefined && (arg === undefined || arg in (found.args ?? {}));
   }
 
+  /** What is wrong with these arguments, if anything is. */
+  wrong(name: string, args: object): string | null | undefined {
+    const tool = this.tools.get(name);
+    return tool ? validateJson(schemaOf(tool), args) : `There is no ${name} here`;
+  }
+
   /** For a tool that is made of others: runs one of them within its own turn, on the terms that hold for everybody. */
   async within(name: string, args: object, cancelled: AbortSignal): Promise<Answer> {
     const tool = this.tools.get(name);
