@@ -185,12 +185,22 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
     let ours: Seen | undefined; // and the last place where we have put it
 
     const isAt = (at: number) => numbersOf(desk.transport.position).join() === placeOf(at, line).join();
-    const reach = async (at: number): Promise<boolean> => {
-      if (isAt(at)) return true;
+    const send = async (at: number): Promise<boolean> => {
       await inTheSong('playhead', async () => ui.playhead(await front(home), ...placeOf(at, line)));
       const there = await desk.until(() => isAt(at), MOVES_MS);
       landed = desk.transport.position;
-      if (!there) return false;
+      return there;
+    };
+    let went = false; // whether the playhead has gone to a place in this call
+    const reach = async (at: number): Promise<boolean> => {
+      if (isAt(at)) {
+        if (went) return true;
+        // It was there before us, right after opening the song for example. A fader follows its line only when the playhead moves,
+        // so until then it may show what it was without any line [guess]. So away first, and back.
+        await send(at > 0 ? 0 : line.bar);
+      }
+      if (!await send(at)) return false;
+      went = true;
       await pause(mover?.follows ?? FOLLOWS_MS);
       return true;
     };
