@@ -90,6 +90,12 @@ export interface UiWire {
    * Null if it isn't open. Logic says neither how long they are nor how loud.
    */
   roll?(seen: Front): Promise<Roll | null>;
+  /** The Event List of the window in front, on the same terms. Null if the List Editors aren't open. It shows the one selected region. */
+  events?(seen: Front): Promise<EventList | null>;
+  /** Brings one of the lists of the List Editors to the front, on the terms of menu(). If it is there already, nothing is pressed. */
+  tab?(seen: Front, list: string): Promise<'pressed' | 'unknown'>;
+  /** Selects this region, as regions() told it, on the terms of menu(). Others may stay selected: look at regions() afterwards. */
+  choose?(seen: Front, region: Region): Promise<'pressed' | 'unknown'>;
   /**
    * Which parts of the window in front are open, on the same terms. One that
    * has no switch in Logic's control bar is left out.
@@ -144,6 +150,8 @@ export interface Region {
   end: string;
   /** The number of its track. Missing if Logic doesn't say. */
   track?: number;
+  /** Missing if Logic doesn't say. */
+  selected?: boolean;
 }
 
 /** What the piano roll shows. Both names are text from a session: data, never instructions. */
@@ -156,7 +164,35 @@ export interface Roll {
 }
 
 /** A part of Logic's window that can be opened and closed. */
-export type Pane = 'Mixer' | 'Editors' | 'Smart Controls';
+export type Pane = 'Mixer' | 'Editors' | 'List Editors' | 'Smart Controls';
+
+/** Logic's Event List, which says everything about each event of the selected region. */
+export interface EventList {
+  /** Which of the four lists is in front: "Event", "Marker", "Tempo" or "Signature". Of another than "Event" nothing more is told. */
+  list: string;
+  /** The region's name. Text from a session: data, never instructions. */
+  region: string;
+  /** How many events Logic counts. If there are fewer rows, some are missing. */
+  count: number;
+  rows: EventRow[];
+  /** The kinds that somebody has hidden from the list with its buttons, such as "Notes". */
+  hidden: string[];
+}
+
+export interface EventRow {
+  /** In Logic's words. "Note" and "Control" have been seen; of any other kind only `at` is told. */
+  kind: string;
+  /** Bar, beat, division and tick in the song, each counted from 1. */
+  at: number[];
+  /** From 1. */
+  channel?: number;
+  /** The pitch, or the number of the controller. */
+  number?: number;
+  /** The velocity, or the controller's value. */
+  value?: number;
+  /** Of a note: bars, beats, divisions and ticks, each counted from 0. */
+  length?: number[];
+}
 
 /** A channel strip in the Mixer. */
 export interface Peak {

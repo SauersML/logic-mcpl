@@ -2,7 +2,7 @@
 import ctypes, os, struct, subprocess, sys, tempfile, threading, unittest
 
 sys.dont_write_bytecode = True
-from cardboard import CardboardMac, area, control_bar, header, helper, menu, rail, region, roll, song, strip
+from cardboard import CardboardMac, area, control_bar, event_list, header, helper, menu, rail, region, roll, song, strip
 import dialog
 from menus import menus
 from windows import Mac, Refused, Unread, Windows
@@ -979,6 +979,77 @@ class Song(unittest.TestCase):
             self.window(roll("Note at 1 bar , E1", legend=legend))
             self.fails(self.windows.roll, "which region it shows")
 
+    def test_the_event_list_row_by_row(self):
+        rows = [("1 1 1 1", "Control", 64, "64", 127, "64 = Sustain"), ("1 1 1 3", "Note", 40, "E1", 84, "0 0 3 218"), ("12 3 4 239", "Note", 127, "G8", 1, "3 1 0 0"), ("13 1 1 1", "Pitch Bend", 0, "0", 64, "")]
+        self.window(area(("Keys", [])), event_list(*rows))
+        self.assertEqual(self.windows.events(HOME), {"list": "Event", "region": "Eight notes", "count": 4, "hidden": [], "rows": [
+            {"kind": "Control", "at": [1, 1, 1, 1], "channel": 1, "number": 64, "value": 127},
+            {"kind": "Note", "at": [1, 1, 1, 3], "channel": 1, "number": 40, "value": 84, "length": [0, 0, 3, 218]},
+            {"kind": "Note", "at": [12, 3, 4, 239], "channel": 1, "number": 127, "value": 1, "length": [3, 1, 0, 0]},
+            {"kind": "Pitch Bend", "at": [13, 1, 1, 1]}]})
+        self.window(event_list(*rows[:2], items="1,741 Events", off=("Notes", "Pitch Bend")))
+        found = self.windows.events(HOME)
+        self.assertEqual((found["count"], len(found["rows"]), found["hidden"]), (1741, 2, ["Notes", "Pitch Bend"]))
+        self.window(event_list(*rows, front="Marker"))
+        self.assertEqual(self.windows.events(HOME), {"list": "Marker", "region": "", "count": 0, "rows": [], "hidden": []})
+        self.window(area(("Keys", [])), roll("Note at 1 bar , E1"))
+        self.assertIsNone(self.windows.events(HOME))
+
+    def test_an_event_list_that_speaks_differently_is_not_guessed_at(self):
+        note = ("1 1 1 3", "Note", 40, "E1", 84, "0 0 3 218")
+        for odd, why in ((("1 1 3", *note[1:]), "'1 1 3' under 'Position', not four numbers"), (("01:00:00:00.00 1 1 1", *note[1:]), "not four numbers"),
+                         ((*note[:5], "long"), "'long' under 'Length'"), ((note[0], None, *note[2:]), "of what kind")):
+            self.window(event_list(note, odd))
+            self.fails(self.windows.events, why)
+        def broken(change):
+            pane = event_list(note)
+            table = pane["AXChildren"][1]["AXChildren"][0]["AXChildren"][-1]["AXChildren"][0]["AXChildren"][0]["AXChildren"]
+            change(table)
+            self.window(pane)
+        for change, why in ((lambda table: table[0]["AXChildren"].pop(), "other cells"), (lambda table: table.pop(3), "other columns"),
+                            (lambda table: table[0]["AXChildren"][5]["AXChildren"].clear(), "nothing under 'Num'"),
+                            (lambda table: table[0]["AXChildren"][6]["AXChildren"][0].update(AXValueDescription="loud"), "'loud' under 'Val', not a number"),
+                            (lambda table: table[0]["AXChildren"][2].update(AXChildren=Unread("Logic did not say", -25200)), "Logic did not say")):
+            broken(change)
+            self.fails(self.windows.events, why)
+        for items in ("", "many Events", None):
+            pane = event_list(note)
+            pane["AXChildren"][1]["AXChildren"][0]["AXChildren"][-2]["AXValue"] = items
+            self.window(pane)
+            self.fails(self.windows.events, "how many events")
+
+    def test_the_event_list_is_left_alone_when_someone_types(self):
+        pane = event_list(*[("1 1 1 1", "Note", 60, "C3", 90, "0 1 0 0")] * 30)
+        table = pane["AXChildren"][1]["AXChildren"][0]["AXChildren"][-1]["AXChildren"][0]["AXChildren"][0]
+        table["AXChildren"][4]["AXRole"] = lambda: self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField"}) or "AXRow"
+        self.window(pane)
+        self.fails(self.windows.events, "while the window was read")
+
+    def test_another_list_comes_to_the_front(self):
+        self.window(event_list(front="Marker"))
+        self.assertEqual([self.windows.tab(HOME, "Event"), self.windows.tab(HOME, "Marker")], ["pressed", "pressed"])
+        self.assertEqual(self.mac.pressed, ["Event"])
+        self.mac.pressed.clear()
+        self.fails(lambda seen: self.windows.tab(seen, "Mixer"), "no list 'Mixer'")
+        self.window(roll("Note at 1 bar , E1"))
+        self.fails(lambda seen: self.windows.tab(seen, "Event"), "aren't open")
+
+    def test_one_region_is_selected_and_only_the_one_that_was_seen(self):
+        self.window(area(("Keys", [region("Verse", "1 bar", "5 bars", "MIDI"), region("Verse", "5 bars", "9 bars", "MIDI")]), ("Bass", [region("Verse", "5 bars", "9 bars", "MIDI")])))
+        third = self.windows.regions(HOME)[2]
+        self.assertEqual(third, {"name": "Verse", "start": "5 bars", "end": "9 bars", "track": 2})
+        self.assertEqual(self.windows.choose(HOME, third), "pressed")
+        self.assertEqual([one.get("selected") for one in self.windows.regions(HOME)], [None, None, True])
+        self.assertEqual(self.mac.pressed, ["Verse selected"])
+        self.mac.pressed.clear()
+        for other in ({"start": "9 bars"}, {"name": "Chorus"}, {"track": 3}, {"track": None}):
+            self.fails(lambda seen: self.windows.choose(seen, {**third, **other}), "No region is where")
+        self.window(area(("Keys", [region("Verse", "1 bar", "5 bars", "MIDI")] * 2)))
+        self.fails(lambda seen: self.windows.choose(seen, {"name": "Verse", "start": "1 bar", "end": "5 bars", "track": 1}), "More than one")
+        self.gone = True
+        self.window(area(("Keys", [region("Verse", "1 bar", "5 bars", "MIDI")])))
+        self.fails(lambda seen: self.windows.choose(seen, {"name": "Verse", "start": "1 bar", "end": "5 bars", "track": 1}), "client has left")
+
     def switches(self, **shown):
         """The control bar with these switches. In the bar that nobody sees they say nothing true."""
         boxes = lambda values: [{"AXRole": "AXCheckBox", "AXDescription": name.replace("_", " "), "AXValue": value} for name, value in values.items()]
@@ -1013,7 +1084,7 @@ class Song(unittest.TestCase):
         self.fails(lambda seen: self.windows.pane(seen, "Mixer", True), "client has left")
 
     def test_nothing_is_read_from_another_song_or_behind_a_dialog(self):
-        for look in (self.windows.tempo, self.windows.regions, self.windows.peaks, self.windows.panes, self.windows.roll):
+        for look in (self.windows.tempo, self.windows.regions, self.windows.peaks, self.windows.panes, self.windows.roll, self.windows.events):
             with self.assertRaisesRegex(Refused, "seen before"):
                 look({**HOME, "title": "Mine - Tracks"})
         self.assertNotIn("AXHelp", self.mac.asked)
