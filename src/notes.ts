@@ -45,8 +45,8 @@ Shape the sound while it plays, with a line for each thing that moves. It stays 
   expression   loudness inside the part, 0 to 127: each bar above swells and fades
   bend         semitones, -2 to 2. It bends every note that sounds
   mod          the modulation wheel, 0 to 127: vibrato in many sounds
-  pedal        down or up. Each further down, as in every bar here, lifts it on the beat and presses it again just after
-A ~ at the end of a line glides on into the next bar, or after the last one back to the line's first number. When the part is over, all of them go back to rest.
+  pedal        down or up. A down while it is down already lifts it on the beat and presses it again just after: here, a new pedal in each bar
+A ~ at the end of a line glides to the number that the next bar's line begins with, or if none follows, back to its own line's first number. After the whole part they go back to rest: expression 127, bend and mod 0, pedal up.
 
 Two lines for the same bar sound together. Before the bars you may put:
 
