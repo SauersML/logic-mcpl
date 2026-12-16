@@ -63,7 +63,7 @@ item('look at the instrument', { objectType = 'Button', midi = { CHOOSE, 2, 1 } 
 item('look at the effect', { objectType = 'Button', midi = { CHOOSE, 3, 1 } })
 item('look at nothing', { objectType = 'Button', midi = { CHOOSE, 4, 1 } })
 item('slot', { midi = { CHOOSE, 5, MIDI_LSB } })       -- 0 is the first effect
-item('automation', { midi = { CHOOSE, 6, MIDI_LSB } }) -- 0 off, 1 read, 2 touch, 3 latch, 4 write
+item('automation', { midi = { CHOOSE, 6, MIDI_LSB } }) -- 0 off, 1 read, 2 touch, 3 latch; we never send 4, write
 for _, name in ipairs { 'track', 'instrument', 'effect', 'count' } do item(name) end
 for i = 0, SLOTS - 1 do item('slot ' .. i) end
 
