@@ -331,7 +331,7 @@ export class Mixer {
   /** Which strip is this track, at this moment? Rejects unless the order of the strips proves it. */
   private async find(which: Which): Promise<number> {
     const { strip } = await this.look(which, proven);
-    if (strip < 0) throw refused("The desk can't tell for certain which of its strips is this track. Select the track in Logic and ask again");
+    if (strip < 0) throw refused("The desk can't tell for certain which of its strips is this track. Ask again with select: true in logic_set_track. If that doesn't settle it, the person can select the track in Logic");
     return strip;
   }
 

@@ -35,7 +35,7 @@ export const PRETENDED = 'This Logic is only pretended: nobody\'s song is here, 
   + 'Don\'t tell anybody that something is in their Logic now. ';
 
 /** `folder` gets a folder "Bounces". */
-export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk }; songs: { folder: string; shelf: Shelf } } {
+export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk; about: string }; songs: { folder: string; shelf: Shelf } } {
   const logic = new SimLogic();
   const first = { tempo: 120, beats: 4, unit: 4, markers: [], tracks: 0 };
   logic.songs.put(FIRST, { song: first });
@@ -82,6 +82,7 @@ export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; b
     },
     bounces: {
       folder: bounces,
+      about: 'These are plain, quiet tones and not the instruments. Compare this loudness with that of another bounce here, and never with real music.',
       disk: {
         ...disk,
         list: (path) => {

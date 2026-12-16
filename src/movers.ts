@@ -108,7 +108,9 @@ export async function theKnob(knobs: Knobs, track: string, called: string, plugi
       if (now && near(now.value, value, Number.isFinite(value) ? Math.max(Math.abs(value), straight ? span : 0) * CLOSE : 0)) return now;
       if (shows !== before) last = (await knobs.set(knob, before).catch(() => undefined))?.shows ?? before;
       if (cancelled?.aborted) throw new Error('Cancelled');
-      throw new Error(`The ${what} doesn't go to ${scale.say(value)}${shows === before ? `, and stays at ${quoted(shows, 60)}` : `. The nearest it shows is ${quoted(shows, 60)}`}`);
+      throw new Error(shows === before
+        ? `The ${what} was turned to ${scale.say(value)} and didn't move: it still shows ${quoted(shows, 60)}`
+        : `The ${what} doesn't go to ${scale.say(value)}. The nearest it shows is ${quoted(shows, 60)}`);
     },
   };
 }
