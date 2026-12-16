@@ -30,8 +30,11 @@ export interface Lying extends Region { from: number; to: number }
 
 export interface Listed {
   track: MidiTrack;
-  /** Events of kinds that we can't read yet, in words. */
+  /** Events of kinds that we can't read yet, in words, and how many of each. */
   left: string[];
+  others: Record<string, number>;
+  /** The kinds that somebody has hidden in the list. */
+  hidden: string[];
   /** Whatever else nobody should overlook, in sentences. */
   says: string[];
 }
@@ -141,6 +144,8 @@ function gathered(read: { region: Lying; list: EventList }[], time: string): Lis
   track.messages.sort((a, b) => a.at - b.at);
   return {
     track,
+    others: Object.fromEntries(others),
+    hidden: [...hidden],
     left: [...others].map(([kind, count]) => `${count} ${count === 1 ? 'event' : 'events'} of the kind ${quoted(kind, 40)}`),
     says: [
       hidden.size ? `Somebody has hidden ${[...hidden].map((kind) => quoted(kind)).join(', ')} in Logic's Event List, so it can't be told whether there are any.` : '',
