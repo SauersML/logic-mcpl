@@ -1,5 +1,6 @@
 import type { Desk } from '../desk.js';
 import type { Part, Session, Track, Transport } from '../logic.js';
+import type { Mixer } from '../mixer.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
 import { playPart, type Played } from '../play.js';
 import type { Tool } from '../server.js';
@@ -17,7 +18,7 @@ const UNEVEN = 20;
  * Records a part, played live, onto a new track of its own. It never touches
  * a track that was there before: if another one would record too, nothing starts.
  */
-export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal, saw?: Saw): Promise<string> {
+export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal, saw?: Saw, mixer?: Pick<Mixer, 'disarm'>): Promise<string> {
   if (part.notes.length === 0) throw new Error('The part has no notes. Nothing was done.');
   const { ui } = wires;
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. Nothing was done.");
@@ -77,6 +78,9 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   if (!played && !begun) throw new Error(`${empty(trouble).message}${still}`);
   if (!played) throw new Error(`${trouble}. The part is not complete: ${called} holds what was played until then.${still}`);
 
+  // If Logic leaves our track armed, the next part would be refused because of it. Only ours, and only after a take that went as planned.
+  const armed = still || !mixer ? '' : await disarm(mixer, track);
+
   const pitches = part.notes.map((note) => note.pitch);
   const [low, high] = [Math.min(...pitches), Math.max(...pitches)];
   const range = low === high ? pitchName(low) : `${pitchName(low)} to ${pitchName(high)}`;
@@ -88,7 +92,7 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const { position } = desk.transport;
   const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now.`;
   const answer = `Played ${count}, ${range}, into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${playhead} `
-    + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us.";
+    + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us." + armed;
   if (still) throw new Error(`${still.trim()} ${answer}`); // the notes are there, but it isn't plainly done
   return answer;
 }
@@ -104,6 +108,17 @@ async function endTake(desk: Desk): Promise<string> {
   const { state } = desk.transport;
   if (state === 'stopped' || state === 'playing') return '';
   return ` Logic ${state === 'recording' ? 'is' : 'may still be'} recording, and was left alone: ${why}.`;
+}
+
+/** Presses nothing if the track isn't armed. Returns what to say if it may still be. */
+async function disarm(mixer: Pick<Mixer, 'disarm'>, { number, name }: Track): Promise<string> {
+  let why = "Logic didn't show that it was disarmed";
+  try {
+    if ((await mixer.disarm({ number, name })).confirmed) return '';
+  } catch (error) {
+    why = reasonOf(error);
+  }
+  return ` The track may still be armed, and then no other part can be written until someone disarms it: ${why}.`;
 }
 
 /** Why something was refused, without a "Nothing was done" or "pressed" that isn't true any more. */
@@ -144,7 +159,7 @@ function bars({ from, bars: count }: Part): string {
   return count === 1 ? `bar ${from}` : `bars ${from}-${from + count - 1}`;
 }
 
-export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw): Tool {
+export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw, mixer?: Pick<Mixer, 'disarm'>): Tool {
   return {
     name: 'logic_write_part',
     description: 'Write notes into the song: they are recorded, played live, onto a new software instrument track below the selected one. '
@@ -162,7 +177,7 @@ export function writePartTool(wires: Wires, desk: Desk, session: () => Session, 
       const part = parsePart(text);
       const last = part.from + part.bars - 1;
       if (last > SOON && !canWait) throw new Error(`This would record from bar 1 to the end of bar ${last}${duration(last, part.time, session().tempo)}. If that is fine, call again with canWait: true. Nothing was done.`);
-      return writePart(part, wires, desk, cancelled, saw);
+      return writePart(part, wires, desk, cancelled, saw, mixer);
     },
   };
 }

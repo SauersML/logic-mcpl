@@ -3,7 +3,7 @@ import { MackieSurface } from '../src/mackie.js';
 import type { SimLogic } from '../src/sim/logic.js';
 
 /** Our hands on the desk of a simulated Logic, and the transport buttons they press. */
-export function atTheDesk(logic: SimLogic): { desk: Desk; presses: number[] } {
+export function atTheDesk(logic: SimLogic): { surface: MackieSurface; desk: Desk; presses: number[] } {
   const { clock, wires: { surface: wire } } = logic;
   const presses: number[] = [];
   const { send } = wire;
@@ -15,5 +15,5 @@ export function atTheDesk(logic: SimLogic): { desk: Desk; presses: number[] } {
   const surface = new MackieSurface(wire, () => clock.now());
   const desk = new Desk(surface, clock);
   surface.hello();
-  return { desk, presses };
+  return { surface, desk, presses };
 }

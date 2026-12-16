@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '../src/logic.js';
+import { Mixer } from '../src/mixer.js';
 import { SimLogic, type SimOptions } from '../src/sim/logic.js';
 import { writePartTool } from '../src/tools/write-part.js';
 import { atTheDesk } from './at-the-desk.js';
@@ -9,11 +10,11 @@ const BASS = '1-8 | A1 . A1 A1 . G1 . E1 |';
 
 async function setUp(options: SimOptions = {}) {
   const logic = new SimLogic({ tracks: ['Drums', { name: 'Vocals', kind: 'audio' }], ...options });
-  const { desk, presses } = atTheDesk(logic);
+  const { surface, desk, presses } = atTheDesk(logic);
   await logic.clock.pass(2000);
   const session: Session = { transport: {}, tracks: [], tempo: 120 };
   const cancel = new AbortController();
-  const tool = writePartTool(logic.wires, desk, () => session);
+  const tool = writePartTool(logic.wires, desk, () => session, undefined, new Mixer(surface, desk, logic.wires.ui, logic.clock));
   const write = (part: string, more: object = {}) =>
     logic.clock.finish((async () => String(await tool.run({ part, ...more }, cancel.signal)))().catch((error: Error) => error), 600_000);
   return { logic, desk, presses, write, cancel, notes: () => logic.tracks.map((track) => track.notes.length) };
@@ -90,6 +91,61 @@ test('a new track that arms itself is fine', async () => {
   assert.deepEqual(notes(), [0, 1, 0]);
 });
 
+/** New tracks are armed, and stay so. Whether the real Logic does that is not known yet. */
+function armsNewTracks(logic: SimLogic): string[] {
+  const add = logic.addTrack.bind(logic);
+  logic.addTrack = () => {
+    add();
+    logic.arm(logic.selected, true);
+  };
+  const armed: string[] = [];
+  const { send } = logic.wires.surface;
+  logic.wires.surface.send = (message) => {
+    const [status, button = 0, velocity = 0] = message;
+    if (status === 0x90 && button < 0x08 && velocity > 0) armed.push(`${button + 1} while ${logic.state}`);
+    send(message);
+  };
+  return armed;
+}
+
+test('if Logic leaves our track armed, we disarm it, or the next part would be refused', async () => {
+  const { logic, write, notes } = await setUp();
+  const pressed = armsNewTracks(logic);
+  for (const part of ['1 | C3 . . . |', '1 | D3 . . . |', '1 | E3 . . . |']) assert.match(String(await write(part)), /^Played 1 note.* not chosen by us\.$/);
+  assert.deepEqual(notes(), [0, 1, 1, 1, 0]);
+  assert.deepEqual(logic.tracks.map((track) => track.armed), [false, false, false, false, false]);
+  assert.deepEqual(pressed, ['2 while stopped', '3 while stopped', '4 while stopped']);
+});
+
+test('a track that is not armed gets no press', async () => {
+  const { logic, write } = await setUp();
+  const pressed = armsNewTracks(logic);
+  const arm = logic.arm.bind(logic);
+  logic.arm = (track) => arm(track, false);
+  await write('1 | C3 . . . |');
+  assert.deepEqual(pressed, []);
+});
+
+test('if it can\'t be disarmed, nothing else is, and the answer says so', async () => {
+  const cases: [RegExp, (logic: SimLogic) => void][] = [
+    [/^Played 1 note, .* may still be armed, .* someone disarms it: The desk doesn't show that this track is selected, or not whether it is armed\.$/, (logic) => logic.select(logic.tracks[0]!)],
+    [/^Played 1 note, .* may still be armed, .*: (Logic is showing a dialog|A dialog is open in Logic: "Save\?")\.$/, (logic) => logic.openDialog('Save?')],
+    [/^Played 1 note, .* may still be armed, .*: While Logic plays/, (logic) => logic.play()],
+  ];
+  for (const [message, happens] of cases) {
+    const { logic, desk, write } = await setUp();
+    const pressed = armsNewTracks(logic);
+    const end = desk.endOurTake.bind(desk);
+    desk.endOurTake = async () => {
+      const ended = await end();
+      happens(logic);
+      return ended;
+    };
+    assert.match(String(await write('1 | C3 . . . |')), message);
+    assert.deepEqual([pressed, logic.tracks.map((track) => track.armed)], [[], [false, true, false]]);
+  }
+});
+
 test('a refusal of the desk after the track was made is never called nothing', async () => {
   for (const step of ['toStart', 'record'] as const) {
     const { logic, desk, write } = await setUp();
@@ -120,7 +176,7 @@ test('nothing waits between the last look at the list and the press', async () =
     desk[step] = () => (steps.push(step), call());
   }
   await write('1 | C3 . . . |');
-  assert.deepEqual(steps.slice(-4), ['toStart', 'readyToRecord', 'list', 'record']);
+  assert.deepEqual(steps.slice(0, steps.indexOf('record') + 1).slice(-4), ['toStart', 'readyToRecord', 'list', 'record']);
 });
 
 test('someone who stops our take and starts their own keeps it, without a note of ours', async () => {

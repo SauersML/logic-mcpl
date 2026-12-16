@@ -28,6 +28,8 @@ const LOOKS = 4;
 const LOOK_AGAIN_MS = 1000;
 /** Guess. How much later than its window Logic changes the desk. In Logic 13 text came after 16 ms, a light after 80. */
 const DRAWN_MS = 150;
+/** An armed track's light is dark for 0.7 s at a time (seen in Logic 12.3). After this long it comes on again, or it is off. */
+const BLINK_MS = 1500;
 /** Guess. A fader that moved this recently may still be in somebody's hand. */
 const RESTING_MS = 500;
 /** Guess. After this long, Logic won't act any more on a push it hasn't answered. */
@@ -46,7 +48,7 @@ const guessFader = (db: number) => (db >= 0 ? UNITY + (db / 6) * (FADER_TOP - UN
 /** One height of a fader in dB: on our own scale, and as Logic wrote it. */
 interface Height { ours: number; logic: number }
 
-type Control = 'volume' | 'pan' | 'mute' | 'solo';
+type Control = 'volume' | 'pan' | 'mute' | 'solo' | 'arm';
 /** A track by its number in Logic's list, and its name as a check. */
 export interface Which {
   number: number;
@@ -154,7 +156,15 @@ export class Mixer {
     return this.switch(which, 'solo', on, ({ solo }) => solo);
   }
 
-  private switch(which: Which, button: 'mute' | 'solo', on: boolean, read: (strip: Strip) => boolean | undefined): Promise<Change<boolean>> {
+  /**
+   * Disarms a track, and only while it is the selected one: meant for the one we
+   * have just recorded on. Arming isn't offered, a take would then go there too.
+   */
+  disarm(which: Which): Promise<Change<boolean>> {
+    return this.switch(which, 'arm', false, ({ selected, armed }) => (selected ? armed : undefined));
+  }
+
+  private switch(which: Which, button: 'mute' | 'solo' | 'arm', on: boolean, read: (strip: Strip) => boolean | undefined): Promise<Change<boolean>> {
     return this.push(which, button, {
       read: (strip) => read(this.surface.strip(strip)),
       is: (now) => now === on,
@@ -189,7 +199,12 @@ export class Mixer {
     return this.desk.alone(async () => {
       const began = this.clock.now();
       this.ready(control);
-      const strip = await this.find(which);
+      let strip = await this.find(which);
+      // While an armed track's light is dark, a press could just as well arm it. Once it is on again, there is time to look and press.
+      for (let look = 1; control === 'arm' && look < LOOKS && read(strip) === undefined; look++) {
+        await this.desk.until(() => read(strip) !== undefined, BLINK_MS);
+        strip = await this.find(which);
+      }
       this.ready(control); // the look took a while
       const before = read(strip);
       if (before === undefined) throw refused(UNREAD[control]);
@@ -263,7 +278,8 @@ export class Mixer {
   /** Whether it holds within a few seconds, and still does a moment later. */
   private async settled(holds: () => boolean): Promise<boolean> {
     const end = this.clock.now() + SETTLE_MS;
-    while (this.clock.now() < end) if (await this.desk.shown(holds, end - this.clock.now())) return true;
+    // No message comes when a light has been dark for long enough, so we also look without one.
+    while (this.clock.now() < end) if (await this.desk.shown(holds, Math.min(DRAWN_MS, end - this.clock.now()))) return true;
     return false;
   }
 
@@ -310,6 +326,7 @@ const UNREAD: Record<Control, string> = {
   pan: "The desk doesn't show this track's pan as a number",
   mute: "While any track is soloed, Logic lights the mute light of all others too, so the desk can't tell which are muted. End the solo first",
   solo: "Logic hasn't shown whether this track is soloed",
+  arm: "The desk doesn't show that this track is selected, or not whether it is armed",
 };
 
 const isSelect = (heard: Heard) => heard.kind === 'light' && heard.id >= STRIP_BUTTON.select && heard.id < STRIP_BUTTON.select + STRIPS;

@@ -60,13 +60,14 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const problem = await server.between(() => list.read(), () => list.old('An edit is under way'));
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
+  const mixer = new Mixer(surface, desk, wires.ui, clock);
   const saw: Saw = (front, tracks, ours) => list.saw(front, tracks, ours);
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
-    transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw),
+    transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw, mixer),
+    setTrackTool(mixer),
   );
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
-  server.add(setTrackTool(new Mixer(surface, desk, wires.ui, clock)));
   try {
     surface.hello();
     await server.serve(conn);
