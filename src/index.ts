@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { McplConnection } from '@animalabs/mcpl-core';
 import { serve } from './app.js';
+import { shelf } from './mac/shelf.js';
 import { reachLogic } from './mac/wires.js';
 import { LEVELS } from './news.js';
 import { onSignal } from './signals.js';
@@ -39,6 +40,6 @@ if (word === '--pretend') {
   log(`This Logic is only pretended. Its bounces go to ${bounces.folder}`);
   await serve(conn, wires, { log, listening, bounces, before: PRETENDED });
 } else {
-  await serve(conn, await reachLogic(), { log, listening, bounces: { folder: process.env.LOGIC_MCPL_BOUNCES } });
+  await serve(conn, await reachLogic(), { log, listening, bounces: { folder: process.env.LOGIC_MCPL_BOUNCES }, songs: { shelf } });
 }
 process.stdin.destroy(); // after a signal it is still open, and would keep us here
