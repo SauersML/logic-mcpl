@@ -72,7 +72,7 @@ test('with a plug-in\'s window in front nothing is begun, because the Edit menu 
 test('while an editor is open nothing is cut, because that could be notes that a person has selected in it', async () => {
   const { write, ask, hangUp, logic, names, scores } = await studio();
   logic.pane('Editors', true);
-  const why = 'An editor is open below the tracks, such as the Piano Roll. Edit > Cut could take notes that are selected in it, so no part is moved then. Close it first; logic_show can do that, with shown: false.';
+  const why = 'An editor is open below the tracks, such as the Piano Roll. Edit > Cut could take what is selected in it. Close it first; logic_show can do that, with shown: false.';
   for (const answer of [await write(), await ask('logic_write_part', { part: PART })]) assert.equal(answer, `${why} Nothing was done.`);
   assert.deepEqual([names(), logic.scores.length, logic.imports.contents.size], [['Strings', 'Piano', 'Bass'], 1, 0]);
   logic.pane('Editors', false);

@@ -47,7 +47,7 @@ export function takeTrack(bytes: Uint8Array, wanted: string, { fromBar1 = false 
   const moving = track.messages.filter(moves);
   // What was set before the first note still holds there, so the last value of each goes along, and settings as they came.
   const early = moving.filter(({ at }) => at < start);
-  const before = [...early.filter(sets), ...new Map(early.filter((one) => !sets(one)).map((one) => [whatOf(one), one])).values()].map((one) => ({ ...one, at: start }));
+  const before = [...early.filter(isSetting), ...new Map(early.filter((one) => !isSetting(one)).map((one) => [whatOf(one), one])).values()].map((one) => ({ ...one, at: start }));
   const kept = [...before, ...moving.filter(({ at }) => at >= start)].map((message) => ({ ...message, at: message.at - start }));
   const notes = track.notes.map((note) => ({ ...note, start: note.start - start }));
   const bars = Math.max(1, Math.ceil(Math.max(kept.at(-1)?.at ?? 0, ...notes.map((note) => note.start + note.length)) / bar));
@@ -60,7 +60,7 @@ export function takeTrack(bytes: Uint8Array, wanted: string, { fromBar1 = false 
   const owns = ['volume', 'pan'].filter((one) => kept.some((message) => whatOf(message) === one)); // the fader: [measured]
   return {
     file: (name) => fileOf({ name, events: eventsOf(notes, kept, end), end }), from: first + 1, bars, notes: notes.length,
-    moves: [...new Set(kept.filter((one) => wheel === undefined || !sets(one)).map(whatOf))],
+    moves: [...new Set(kept.filter((one) => wheel === undefined || !isSetting(one)).map(whatOf))],
     remarks: [
       ...(times.length ? [] : ['The file names no time signature, so its bars were counted as 4/4.']),
       ...(exact ? [] : ["The file counts finer than Logic does, so some times were rounded to Logic's ticks."]),
@@ -77,12 +77,12 @@ const clean = (name: string) => name.normalize('NFC').trim().toLowerCase();
 /** Whether it shapes the notes. Program changes, banks and system messages choose a sound or talk to a device. */
 const moves = ({ bytes: [status = 0, number] }: Message) => (status === 0xb0 ? number !== 0 && number !== 32 : status < 0xf0 && status !== 0xc0);
 
-const sets = ({ bytes: [status, number = 0] }: Message) => status === 0xb0 && SETTINGS.includes(number);
+export const isSetting = ({ bytes: [status, number = 0] }: Message) => status === 0xb0 && SETTINGS.includes(number);
 
 /** How many semitones its pitch wheel goes each way, if it says so: setting 0 of those that all instruments have in common. */
 function wheelIn(messages: Message[]): number | undefined {
   let [high, low, range]: (number | undefined)[] = [];
-  for (const { bytes: [, number, value] } of messages.filter(sets)) {
+  for (const { bytes: [, number, value] } of messages.filter(isSetting)) {
     if (number === 101) high = value;
     else if (number === 100) low = value;
     else if (number === 98 || number === 99) high = undefined; // one of an instrument's own

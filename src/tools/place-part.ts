@@ -6,6 +6,7 @@ import { writeMidi } from '../midifile.js';
 import type { Mixer } from '../mixer.js';
 import type { Did, OurTracks } from '../ours.js';
 import type { LookAt } from '../picture.js';
+import { editorInTheWay, newcomers, sameRegions, theOnlyOne } from '../regions.js';
 import { MAY_GO_ON } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
@@ -104,11 +105,9 @@ export function notNowFor(front: Front): string | undefined {
 
 const BELOW = `${MAY_GO_ON}. The notes first come in on a new track at the very end, and we couldn't see it there. Someone has to scroll the tracks down to their end first`;
 
-/** With an editor open, Edit > Cut may mean the notes that are selected in it [guess], and those may be a person's. What can't be seen counts as open. */
 async function inTheWay(ui: PlaceUi, front: Front): Promise<string | undefined> {
-  const { Editors } = await ui.panes(front);
-  if (Editors === false) return undefined;
-  return `${Editors ? 'An editor is open below the tracks, such as the Piano Roll' : "It can't be seen whether an editor is open below the tracks"}. Edit > Cut could take notes that are selected in it, so no part is moved then. Close it first; logic_show can do that, with shown: false`;
+  const why = await editorInTheWay(ui, front, 'Cut');
+  return why && `${why}; logic_show can do that, with shown: false`;
 }
 
 /** The same before anything is begun, with a look at the list of tracks. */
@@ -224,10 +223,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
       tracks?.laid(own.number, newcomers(shifted(first, own.number), last.regions)[0]!, `a part for ${bars}`);
 
       // Out again. Only if nothing but our region would go.
-      const ours = (now: Song) => {
-        const picked = now.regions.filter(({ selected }) => selected !== false);
-        return picked.length === 1 && picked[0]!.track === own.number && theSelected(now)?.number === own.number;
-      };
+      const ours = (now: Song) => theOnlyOne(now.regions)?.track === own.number && theSelected(now)?.number === own.number;
       const noEditor = async (front: Front) => {
         const open = await inTheWay(ui, front);
         if (open) throw new Error(open);
@@ -331,19 +327,6 @@ function arrival(before: Song, now: Song): { now: Song; track?: Track } | string
 /** The regions as they read once a track has come in at `number`. */
 const shifted = ({ regions }: Song, number: number): Region[] => regions.map((one) => ({ ...one, track: theirNumber(one.track!, number) }));
 const theirNumber = (track: number, made: number): number => (track >= made ? track + 1 : track);
-
-const keyOf = ({ name, start, end, track }: Region) => JSON.stringify([name, start.trim(), end.trim(), track]);
-
-/** What `now` has more than `before`. */
-function newcomers(before: Region[], now: Region[]): Region[] {
-  const known = before.map(keyOf);
-  return now.filter((one) => {
-    const i = known.indexOf(keyOf(one));
-    if (i >= 0) known.splice(i, 1);
-    return i < 0;
-  });
-}
-const sameRegions = (one: Region[], other: Region[]) => one.length === other.length && newcomers(one, other).length === 0;
 
 const sameNames = (one: Track[], other: Track[], numbers = true) => one.length === other.length
   && one.every(({ name, number }, i) => name === other[i]!.name && (!numbers || number === other[i]!.number));
