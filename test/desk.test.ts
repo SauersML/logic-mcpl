@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Desk } from '../src/desk.js';
-import { BUTTON, MackieSurface, say } from '../src/mackie.js';
+import { BUTTON, LIGHT, MackieSurface, say } from '../src/mackie.js';
 
 type Lamp = 'play' | 'stop' | 'record' | 'cycle' | 'click';
 const STOPPED: Partial<Record<Lamp, boolean>> = { play: false, stop: true, record: false, cycle: false, click: true };
@@ -9,11 +9,13 @@ const STOPPED: Partial<Record<Lamp, boolean>> = { play: false, stop: true, recor
 /** A desk whose other end is played by the test. `press` says what Logic does when a button goes down. */
 function studio(lights: Partial<Record<Lamp, boolean>> = STOPPED) {
   const pressed: string[] = [];
+  const sent: string[] = [];
   const timers = new Set<{ at: number; run: () => void }>();
   let ms = 0;
   let toDesk = (_: Uint8Array) => {};
   const logic = {
     press: (_: string) => {},
+    say: (...bytes: number[]) => toDesk(Uint8Array.from(bytes)),
     show: (lamps: Partial<Record<Lamp, boolean>>) => {
       for (const [lamp, on] of Object.entries(lamps)) toDesk(Uint8Array.of(0x90, BUTTON[lamp as Lamp], on ? 0x7f : 0));
     },
@@ -21,7 +23,9 @@ function studio(lights: Partial<Record<Lamp, boolean>> = STOPPED) {
       toDesk(Uint8Array.of(0xf0, 0, 0, 0x66, 0x14, 0x10, ...[...text.padEnd(10)].reverse().map((c) => c.charCodeAt(0) & 0x3f), 0xf7)),
   };
   const surface = new MackieSurface({
-    send: ([status, id, value]) => {
+    send: (message) => {
+      sent.push(Buffer.from(message).toString('hex'));
+      const [status, id, value] = message;
       const button = Object.entries(BUTTON).find(([, number]) => number === id)?.[0];
       if (status !== 0x90 || value !== 0x7f || !button) return;
       pressed.push(button);
@@ -46,7 +50,7 @@ function studio(lights: Partial<Record<Lamp, boolean>> = STOPPED) {
     for (const timer of [...timers]) if (timer.at <= ms) { timers.delete(timer); timer.run(); }
     await settled();
   };
-  return { desk, logic, pressed, pass, timers };
+  return { desk, logic, pressed, sent, pass, timers };
 }
 
 test('play and stop are done when Logic shows it', async () => {
@@ -122,4 +126,82 @@ test('hello first lets go of whatever an earlier run may have held', () => {
   assert.deepEqual(sent.slice(0, 4), ['904600', '904700', '904800', '904900']);
   assert.deepEqual(sent.slice(4, 13), Array.from({ length: 9 }, (_, strip) => `90${(0x68 + strip).toString(16)}00`));
   assert.deepEqual(sent.slice(13), [Buffer.from(say.hello()).toString('hex')]);
+});
+
+/** Eight strips on the pan page as in Logic's greeting, every fader at 0x2000, and enough time gone by. */
+async function mixer() {
+  const room = studio();
+  const { logic } = room;
+  const labels = (text: string) => logic.say(0xf0, 0, 0, 0x66, 0x14, 0x12, 0, ...Buffer.from(text.padEnd(56)), 0xf7);
+  labels('DelCls DelCls Bass');
+  logic.say(0xb0, 0x4b, 0x10);
+  logic.say(0xb0, 0x4a, 0x0e);
+  logic.say(0x90, LIGHT.flip, 0);
+  for (let strip = 0; strip < 8; strip++) logic.say(...say.fader(strip, 0x2000));
+  await room.pass(1000);
+  return { ...room, labels };
+}
+
+const TOUCH_MOVE_LET_GO = ['906a7f', 'e20030', '906a00']; // strip 2 to 0x1800
+
+test('a fader move is touch, move and let go in one breath, and done when Logic shows it', async () => {
+  const { desk, logic, sent, pass } = await mixer();
+  const moving = desk.moveFader(2, 0x1800);
+  await pass(0);
+  assert.deepEqual(sent, TOUCH_MOVE_LET_GO);
+  logic.say(...say.fader(1, 0x1800)); // another strip proves nothing
+  logic.say(...say.fader(2, 0x17f8)); // Logic rounds
+  assert.deepEqual(await moving, { before: 0x2000, after: 0x17f8, confirmed: true });
+  assert.deepEqual(await desk.moveFader(2, 0x1800), { before: 0x17f8, after: 0x17f8, confirmed: true });
+  assert.equal(sent.length, 3, 'already there: nothing is sent');
+});
+
+test('the person wins: we push once and leave the fader where they put it', async () => {
+  const { desk, logic, sent, pass } = await mixer();
+  const moving = desk.moveFader(2, 0x1800);
+  await pass(100);
+  logic.say(...say.fader(2, 0x2abc));
+  await pass(60_000);
+  assert.deepEqual(await moving, { before: 0x2000, after: 0x2abc, confirmed: false });
+  assert.deepEqual(sent, TOUCH_MOVE_LET_GO);
+
+  logic.say(...say.fader(2, 0x2ac0)); // still at it
+  await assert.rejects(desk.moveFader(2, 0x1800), /is moving this fader. Nothing was done/);
+  assert.equal(sent.length, 3);
+});
+
+test('if the strips move on while we wait, the fader we see is not ours to report', async () => {
+  const { desk, logic, labels, pass } = await mixer();
+  const moving = desk.moveFader(2, 0x1800);
+  await pass(10);
+  labels('Kick   Snare  Hat');
+  logic.say(...say.fader(2, 0x1800));
+  await pass(60_000);
+  assert.deepEqual(await moving, { before: 0x2000, after: undefined, confirmed: false });
+});
+
+test('no fader moves unless it is surely the volume and surely safe', async () => {
+  const spoils: [(logic: ReturnType<typeof studio>['logic']) => void, RegExp][] = [
+    [(logic) => logic.show({ play: true, stop: false }), /automation/],
+    [(logic) => logic.show({ record: true }), /take is running/],
+    [(logic) => logic.say(0x90, LIGHT.flip, 0x7f), /may not be the volume/],
+    [(logic) => logic.say(0xb0, 0x4b, 0x05), /may not be the volume/], // another page
+    [(logic) => logic.say(0xb0, 0x4a, 0x4e), /may not be the volume/], // "PN." is one track across all eight knobs
+  ];
+  for (const [spoil, why] of spoils) {
+    const { desk, logic, sent } = await mixer();
+    spoil(logic);
+    await assert.rejects(desk.moveFader(2, 0x1800), why);
+    assert.deepEqual(sent, []);
+  }
+  const { desk, sent } = studio();
+  await assert.rejects(desk.moveFader(2, 0x1800), /Nothing was done/);
+  await assert.rejects(desk.moveFader(8, 0x1800), RangeError);
+  assert.deepEqual(sent, []);
+});
+
+test('an error in the middle still lets go of the fader', async () => {
+  const { desk, sent } = await mixer();
+  await assert.rejects(desk.moveFader(2, 0x4000), RangeError);
+  assert.deepEqual(sent, ['906a7f', '906a00']);
 });
