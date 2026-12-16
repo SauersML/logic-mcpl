@@ -10,6 +10,7 @@ import { quoted } from '../view.js';
 import type { Clock, Front, Strip, StripUi, UiWire } from '../wires.js';
 import { notNow } from './add-track.js';
 import { lowered, stripWatch } from './sound.js';
+import type { Placed } from './sound.js';
 
 /** In an effect slot it plays its tone at once, and goes on, whether Logic runs or not [manual]. Nobody should have that in their headphones. */
 const LOUD = 'Test Oscillator';
@@ -57,15 +58,18 @@ export function addedTo(before: string[], now: string[]): number | undefined {
 export type Adding = UiWire & { strip: StripUi & Required<Pick<StripUi, 'add'>> };
 export const canAddEffects = (ui: UiWire | undefined): ui is Adding => !!ui?.strip?.add;
 
-type Asked = { track: number; name: string; effect: string; another?: true };
+type Asked = { track: number; name: string; effect: string; another?: true; remove?: true };
 
 /** An effect in its slot. `said`: where it is now, `label`: what the slot says. */
 export interface InSlot { now: Front; strip: Strip; at: number; label: string; said: string }
 type Where = { whose: string; seen: Front; before: Strip; cancelled: AbortSignal; /** What to do if nobody knows what came of it. */ again?: string };
 
+const listed = (effects: string[]) => effects.map((one) => quoted(one, 40)).join(', ') || 'no effects';
+const effectWatch = (at: { ui: Adding; clock: Clock }) => stripWatch(at, ({ name, effects }) => `the strip of ${quoted(name, 60)} shows ${listed(effects)}`);
+
 /** One more effect on the strip that is in the inspector, `before` as it was just seen there. `whose`: 'Track 2 "Waltz"'. */
 export async function addEffect({ ui, clock }: { ui: Adding; clock: Clock }, { whose, seen, before, cancelled, again = 'Look before you try again, or it is there twice.' }: Where, wanted: Instrument): Promise<InSlot> {
-  const whenIt = stripWatch({ ui, clock }, ({ name, effects }) => `the strip of ${quoted(name, 60)} shows ${effects.map((one) => quoted(one, 40)).join(', ') || 'no effects'}`);
+  const whenIt = effectWatch({ ui, clock });
   await ui.strip.add(seen, { track: before.name, effects: before.effects }, pathOf(wanted)).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} Nothing was added.`); });
   const came = await whenIt(({ name, effects }) => name === before.name && addedTo(before.effects, effects) !== undefined, seen, cancelled);
   if (typeof came === 'string') throw new Error(`Unknown: ${quoted(wanted.name, 60)} was chosen once for ${whose}, but ${came}. It may still come. ${again}`);
@@ -90,19 +94,44 @@ export async function loadSetting(ui: Adding, { now, strip, at, label, said }: I
   return done;
 }
 
+/**
+ * Takes out one that we have put there. What a person has set in one of theirs would be lost for good, and Logic doesn't say whose it
+ * is: so only if all effects are still as we left them. Of two that fit, the lower one goes.
+ */
+async function takeOut({ ui, clock }: { ui: Adding; clock: Clock }, placed: Placed, { whose, seen, before, cancelled }: Where, number: number, wanted: Instrument): Promise<{ left: string[]; said: string }> {
+  const no = (why: string): never => { throw new Error(`${why.replace(/\.?$/, '.')} Nothing was taken out.`); };
+  const which = { number, name: before.name }, { effects } = before, fits = effects.flatMap((label, at) => (saysSo(label, wanted) ? [at] : []));
+  if (!ui.strip.remove) return no("An effect can't be taken out from here yet. The person can, with No Plug-in in the menu of its slot");
+  if (!fits.length) return no(`${whose} has no ${quoted(wanted.name, 60)}. It has ${listed(effects)}`);
+  const ours = placed.oursOf(seen, which, effects), at = fits.findLast((one) => ours?.[one]);
+  if (at === undefined) {
+    return no(`${quoted(effects[fits[0]!]!, 40)} stays on ${whose}. This tool takes out only what it has put there itself, and only if nobody has changed the track's effects since. The person can take it out, with No Plug-in in the menu of its slot`);
+  }
+  if (cancelled.aborted) return no('Cancelled');
+  await ui.strip.remove(seen, { track: before.name, effects, at }).catch((error: unknown) => no(whyOf(error)));
+  const left = effects.toSpliced(at, 1);
+  const came = await effectWatch({ ui, clock })((now) => now.name === before.name && now.effects.join('\n') === left.join('\n'), seen, cancelled);
+  if (typeof came === 'string') throw new Error(`Unknown: No Plug-in was chosen once for ${quoted(effects[at]!, 40)} on ${whose}, but ${came}. It may still go. Look before you try again.`);
+  placed.tookEffect(came.now, which, effects, at);
+  return { left, said: `Taken out of ${lowered(whose)}: ${quoted(wanted.name, 60)}, ${effects.length === 1 ? 'its only effect' : `number ${at + 1} of its ${effects.length} effects`}, with all that was set in it. It has ${listed(left)} now.` };
+}
+
 /** In an effect slot this one is loud at once, so none of our tools puts it there. */
 export const tooLoud = ({ name }: Instrument): string | undefined => (name === LOUD ? `In an effect slot, ${LOUD} plays a loud tone at once. If the person wants that, they can add it themselves.` : undefined);
 
 /** `settings`: which ones an effect has. `room`: whether logic_send is here for what several tracks share. */
 export function effectTool(
   { ui, clock }: { ui: Adding; clock: Clock }, settings: (effect: Instrument) => Setting[],
-  mixer: Pick<Mixer, 'select'>, session: () => Session, lookAt: LookAt, room = false,
+  mixer: Pick<Mixer, 'select'>, session: () => Session, placed: Placed, lookAt: LookAt, room = false,
 ): Tool {
+  const canRemove = ui.strip.remove !== undefined;
   return {
     name: 'logic_effect',
     description: "Put one more effect on a track, such as a reverb, after those it has. It is one of Logic's own, and can come with one of its own settings, which is the best way to a good sound. "
       + (room ? 'For one room or echo that several tracks share, logic_send. ' : '')
-      + 'Nothing that is there is replaced, and no tool here takes an effect out again: the person can, with No Plug-in in the menu of its slot. It selects the track. '
+      + (canRemove ? 'One that doesn\'t fit can go again: the same call with remove: true. That is only for what this tool has put there, while nobody else has changed the track\'s effects. All others stay, and nothing is replaced. Whether somebody has turned its knobs since can\'t be seen from here, so if the person may have worked with it, ask first. '
+        : 'Nothing that is there is replaced, and no tool here takes an effect out again: the person can, with No Plug-in in the menu of its slot. ')
+      + 'It selects the track. '
       + 'To see what there is, ask for something that is no effect: "reverb" lists the reverbs, "ChromaVerb > ?" its settings or the folders they are in, "ChromaVerb > Ambiences" what is in one. That adds nothing. '
       + 'Only while Logic is stopped. Nobody has listened: whether it fits, and is too much or too little, the person hears.',
     effect: 'edits',
@@ -111,28 +140,37 @@ export function effectTool(
       name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
       effect: { type: 'string', minLength: 1, maxLength: 200, description: '"ChromaVerb > Ambiences > Small Ambience", or "ChromaVerb" as Logic starts it. An Audio Unit is "Audio Units > its maker > its name"' },
       another: { enum: [true], description: 'Only if the track has this effect already and shall have a second one' },
+      ...canRemove && { remove: { enum: [true], description: 'Takes this effect out again, and with it all that is set in it. Of two with this name the lower one goes' } },
     },
     required: ['track', 'name', 'effect'],
     run: async (asked: Asked, cancelled) => {
       const meant = effectCalled(asked.effect, settings);
-      if (typeof meant === 'string') throw new Error(`${meant} Nothing was added.`);
-      if (isThere(meant)) return `${meant.there} Nothing was added.`;
+      const nothing = asked.remove ? 'Nothing was taken out.' : 'Nothing was added.';
+      if (typeof meant === 'string') throw new Error(`${meant} ${nothing}`);
+      if (isThere(meant)) return `${meant.there} ${nothing}`;
       const { instrument: wanted, path } = meant;
-      if (tooLoud(wanted)) throw new Error(`${tooLoud(wanted)} Nothing was added.`);
-      if (session().transport.state !== 'stopped') throw new Error('A new effect could interrupt what is playing. Stop first. Nothing was added.');
-      const none = (error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} Nothing was added.`); };
+      if (asked.remove && asked.another) throw new Error(`One more and one less at once: say either another or remove. ${nothing}`);
+      if (tooLoud(wanted) && !asked.remove) throw new Error(`${tooLoud(wanted)} ${nothing}`);
+      if (session().transport.state !== 'stopped') throw new Error(`${asked.remove ? 'That' : 'A new effect'} could interrupt what is playing. Stop first. ${nothing}`);
+      const none = (error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} ${nothing}`); };
       const { after: chosen, confirmed } = await mixer.select({ number: asked.track, name: asked.name, cancelled }).catch(none);
-      if (!confirmed) throw new Error(`The track couldn't be selected${chosen ? `: track ${chosen.number} is` : ''}. Nothing was added.`);
+      if (!confirmed) throw new Error(`The track couldn't be selected${chosen ? `: track ${chosen.number} is` : ''}. ${nothing}`);
 
       const seen = await ui.front(), why = notNow(seen);
-      if (why) throw new Error(`${why}. Nothing was added.`);
+      if (why) throw new Error(`${why}. ${nothing}`);
       const before = await ui.strip.look(seen).catch(none);
-      if (before.name !== asked.name) throw new Error(`The inspector shows ${quoted(before.name, 60)}, not ${quoted(asked.name, 60)}. Nothing was added.`);
-      const track = `Track ${asked.track} ${quoted(asked.name, 60)}`, there = before.effects.find((one) => saysSo(one, wanted));
+      if (before.name !== asked.name) throw new Error(`The inspector shows ${quoted(before.name, 60)}, not ${quoted(asked.name, 60)}. ${nothing}`);
+      const track = `Track ${asked.track} ${quoted(asked.name, 60)}`;
+      if (asked.remove) {
+        const { left, said } = await takeOut({ ui, clock }, placed, { whose: track, seen, before, cancelled }, asked.track, wanted);
+        return `${said} Nobody has listened.\n\n${await lookAt({ number: asked.track, name: before.name }, { effects: left })}`;
+      }
+      const there = before.effects.find((one) => saysSo(one, wanted));
       if (there !== undefined && !asked.another) throw new Error(`${track} has ${quoted(there, 40)} already. Nothing was added. If it shall have a second one, ask again with another: true.`);
       if (cancelled.aborted) throw new Error('Cancelled. Nothing was added.');
 
       const put = await addEffect({ ui, clock }, { whose: track, seen, before, cancelled }, wanted);
+      placed.addedEffect(put.now, { number: asked.track, name: put.strip.name }, put.strip.effects, put.at);
       const how = path ? await loadSetting(ui, put, path, cancelled) : 'It is as Logic starts it.';
       return `${put.said} ${how} Nobody has listened.\n\n${await lookAt({ number: asked.track, name: put.strip.name }, { effects: put.strip.effects })}`;
     },

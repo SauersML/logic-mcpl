@@ -58,9 +58,9 @@ Everything here works in the pretended Logic. That one is made from public docum
 | Save a song where it already is, with a picture of its window if you like | not yet |
 | Find a command or a sound by what it does | yes; it only reads Logic's own files |
 
-**Only with `--pretend` so far, until it has been tried in the real Logic:** choosing a track's sound, putting an effect such as a reverb on it, one room or echo that several tracks share, volume and pan that move during the song (automation), notes put onto a track without playing them, getting them back as text, taking back a track that your agent has made, another name for a track, bringing in audio files, reading and turning the knobs of a plug-in, and any other command of Logic's menu bar.
+**Only with `--pretend` so far, until it has been tried in the real Logic:** choosing a track's sound, putting an effect such as a reverb on it and taking it out again, one room or echo that several tracks share, volume and pan that move during the song (automation), notes put onto a track without playing them, getting them back as text, taking back a track that your agent has made, another name for a track, bringing in audio files, reading and turning the knobs of a plug-in, and any other command of Logic's menu bar.
 
-**Not possible yet:** taking an effect or a send out again, and changing the tempo of a song that is there.
+**Not possible yet:** taking out a send, or an effect that your agent hasn't put there itself, and changing the tempo of a song that is there.
 
 It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way for the server to speak first. So your agent hears it when you record or change something. With an ordinary MCP client all tools still work, and what happened waits for the agent's next look.
 

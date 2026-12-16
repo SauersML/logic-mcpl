@@ -216,7 +216,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   if (canRemove(wires.ui)) server.add(removePartTool(wires.ui, clock, desk, mixer, tracks, saw));
   if (canReadKnobs(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
-  if (canAddEffects(wires.ui)) server.add(effectTool({ ui: wires.ui, clock }, settings, mixer, session, lookAt, canSend(wires.ui)));
+  if (canAddEffects(wires.ui)) server.add(effectTool({ ui: wires.ui, clock }, settings, mixer, session, placed, lookAt, canSend(wires.ui)));
   if (canSend(wires.ui)) server.add(sendTool({ ui: wires.ui, clock }, settings, mixer, session));
   try {
     surface.hello();

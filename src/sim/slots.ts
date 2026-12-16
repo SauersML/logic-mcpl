@@ -41,8 +41,8 @@ export class SimSlots implements StripUi {
   /** Which settings an instrument has besides. With --pretend it is what logic_find names, so that each of its lines can be chosen. */
   settings: (instrument: Instrument) => Setting[] = () => [];
 
-  /** `check` rejects unless what was seen is still in front. `ask` opens a dialog, `show` tells the surface of a new name, `number` gives a knob its slot's number. */
-  constructor(private readonly clock: Clock, private readonly check: (seen: Front) => void, private readonly selected: () => SimStrip, private readonly ask: (text: string) => void, private readonly show: () => void, private readonly number: (track: SimStrip, knob: SimKnob, slot: number) => void) {}
+  /** `check` rejects unless what was seen is still in front. `ask` opens a dialog, `show` tells the surface of a new name, `number` gives a knob its slot's number or takes it away, `drop` takes the line of one that has gone. */
+  constructor(private readonly clock: Clock, private readonly check: (seen: Front) => void, private readonly selected: () => SimStrip, private readonly ask: (text: string) => void, private readonly show: () => void, private readonly number: (track: SimStrip, knob: SimKnob, slot: number | undefined) => void, private readonly drop: (track: SimStrip, knob: SimKnob) => void) {}
 
   async look(seen: Front): Promise<Strip> {
     this.check(seen);
@@ -65,10 +65,8 @@ export class SimSlots implements StripUi {
   }
 
   /** One more, after those that are there [guess]. */
-  async add(seen: Front, { track: name, effects }: { track: string; effects: string[] }, item: string[]): Promise<'pressed'> {
-    this.check(seen);
-    const track = this.selected();
-    if (track.name !== name || track.effects.join() !== effects.join()) throw new Error(`The effects are ${track.effects.join(', ')}, not ${effects.join(', ')}. Nothing was chosen.`);
+  async add(seen: Front, slot: { track: string; effects: string[] }, item: string[]): Promise<'pressed'> {
+    const track = this.withEffects(seen, slot);
     const path = only("The effect slot's menu", EFFECT_MENU.map((one) => one.path), item);
     this.chosen.push(path);
     if (this.stubborn !== 'insert') {
@@ -81,6 +79,39 @@ export class SimSlots implements StripUi {
       });
     }
     return 'pressed';
+  }
+
+  /** Those below it move up [guess]. */
+  async remove(seen: Front, slot: { track: string; effects: string[]; at: number }): Promise<'pressed'> {
+    const track = this.withEffects(seen, slot);
+    if (track.effects[slot.at] === undefined) throw new Error(`There is no effect ${slot.at + 1}. Nothing was chosen.`);
+    this.chosen.push('No Plug-in');
+    if (this.stubborn !== 'insert') this.clock.after(800, () => this.takeOut(track, slot.at));
+    return 'pressed';
+  }
+
+  /** Its knobs go with it. Those of the effects below it belong to the slot above now, and only where two have one name do they say its number [guess]. */
+  private takeOut(track: SimStrip, at: number): void {
+    track.effects.splice(at, 1);
+    const all = track.knobs ?? [];
+    for (const knob of all) if (knob.effect === at) this.drop(track, knob);
+    track.knobs = all.filter(({ effect }) => effect !== at);
+    // From the top down: a line can only take a name that the one above it has given up.
+    for (const knob of [...track.knobs].sort((a, b) => (a.effect ?? -1) - (b.effect ?? -1))) {
+      if (knob.effect === undefined) continue; // the instrument's
+      if (knob.effect > at) knob.effect -= 1;
+      if (knob.slot !== undefined) this.number(track, knob, track.effects.filter((says) => says === knob.plugin).length > 1 ? knob.effect + 1 : undefined);
+    }
+    const open = this.window?.track === track.name ? this.window.effect : undefined;
+    if (open === at) this.window = undefined;
+    else if (this.window && open !== undefined && open > at) this.window.effect = open - 1;
+  }
+
+  private withEffects(seen: Front, { track: name, effects }: { track: string; effects: string[] }): SimStrip {
+    this.check(seen);
+    const track = this.selected();
+    if (track.name !== name || track.effects.join() !== effects.join()) throw new Error(`The effects are ${track.effects.join(', ')}, not ${effects.join(', ')}. Nothing was chosen.`);
+    return track;
   }
 
   async load(seen: Front, slot: Slot & { effect?: number }, item: string[]): Promise<Loaded> {

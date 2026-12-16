@@ -27,6 +27,41 @@ test('a filter opens slowly, and a second one on the same track has knobs of its
   await hangUp();
 });
 
+test('when one of two filters goes, the other keeps its knobs and its line', async () => {
+  for (const [at, resonance, drawn, lane] of [[0, '70 %', [[0, 10]], undefined], [1, '20 %', [], 'AutoFilter > Cutoff']] as const) {
+    const { logic, ask, hangUp } = await start(), pad = logic.tracks[1]!;
+    const line = (name: string) => logic.automation.line(pad, name).map((point) => [point.at, Math.round(point.value * 100)]);
+    await ask('logic_effect', { ...PAD, effect: 'AutoFilter' });
+    await ask('logic_effect', { ...PAD, effect: 'AutoFilter', another: true });
+    assert.match(await ask('logic_plugin', { ...PAD, plugin: 'AutoFilter', slot: 2, set: [{ knob: 'Resonance', to: '70 %' }] }), /"Resonance" 70 % \(was 20 %\)/);
+    logic.automation.line(pad, 'AutoFilter 2 > Cutoff').push({ at: 0, value: 0.1 });
+    logic.automation.lanes.set(pad, 'AutoFilter 1 > Cutoff');
+
+    // logic_effect puts its own below the others, so the upper one of two only goes by a person's hand.
+    await logic.slots.remove(await logic.wires.ui!.front(), { track: 'Pad', effects: [...pad.effects], at });
+    await logic.clock.pass(1000);
+    assert.deepEqual(pad.effects, ['AutoFilter']);
+    assert.ok(pad.knobs!.length > 0 && pad.knobs!.every(({ effect, slot }) => effect === 0 && slot === undefined));
+    assert.ok((await ask('logic_plugin', { ...PAD, plugin: 'AutoFilter' })).includes(`"Resonance": ${resonance}`));
+    assert.deepEqual([line('AutoFilter > Cutoff'), line('AutoFilter 1 > Cutoff'), line('AutoFilter 2 > Cutoff')], [drawn, [], []]);
+    assert.equal(logic.automation.lanes.get(pad), lane);
+    await hangUp();
+  }
+});
+
+test('what stands below an effect that goes moves up, with its knobs and its lines', async () => {
+  const { logic, ask, hangUp } = await start(), pad = logic.tracks[1]!;
+  const line = (slot: number) => logic.automation.line(pad, `ChromaVerb ${slot} > Decay Time`).map(({ value }) => Math.round(value * 100));
+  for (const more of [{ effect: 'AutoFilter' }, { effect: 'ChromaVerb' }, { effect: 'ChromaVerb', another: true }]) await ask('logic_effect', { ...PAD, ...more });
+  for (const [slot, value] of [[2, 0.2], [3, 0.3]] as const) logic.automation.line(pad, `ChromaVerb ${slot} > Decay Time`).push({ at: 0, value });
+  logic.automation.lanes.set(pad, 'ChromaVerb 3 > Decay Time');
+  assert.match(await ask('logic_effect', { ...PAD, effect: 'AutoFilter', remove: true }), /^Taken out of track 2 "Pad": "AutoFilter", number 1 of its 3 effects/);
+  assert.deepEqual([1, 2, 3].map(line), [[20], [30], []]);
+  assert.deepEqual([...new Set(pad.knobs!.map(({ plugin, effect, slot }) => `${plugin} ${effect} ${slot}`))], ['ChromaVerb 0 1', 'ChromaVerb 1 2']);
+  assert.equal(logic.automation.lanes.get(pad), 'ChromaVerb 2 > Decay Time');
+  await hangUp();
+});
+
 test('each of them is listed by name, with a value in words', async () => {
   for (const [tool, what, says, knob] of [
     ['effect', 'AutoFilter', 'AutoFilter', '"LFO Rate": 1.00 Hz'], ['effect', 'Channel EQ', 'Channel EQ', '"Peak 2 Frequency": 500 Hz'], ['effect', 'Tape Delay', 'Tape Dly', '"Delay Time": 501 ms'],
