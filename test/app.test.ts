@@ -179,6 +179,20 @@ test('without push the same tools work, and nothing is sent', async () => {
   assert.match(await ask('logic_listen'), /^Set to companion, but your client takes no events/);
 });
 
+test('whoever was told "Playing." also hears that it ended, however soon', async () => {
+  let checked = 0;
+  for (let at = 0; at <= 800; at += 25) {
+    const { logic, ask, heard } = await together('mcpl');
+    logic.clock.after(at, () => logic.stop());
+    const answer = await ask('logic_transport', { action: 'play' });
+    await logic.clock.pass(2000);
+    if (answer !== 'Playing.' || logic.state !== 'stopped') continue; // the stop came before our press, or before Logic had answered it
+    assert.deepEqual(heard().map(([tags]) => tags), [['logic:stopped']], `stopped after ${at} ms`);
+    checked++;
+  }
+  assert.ok(checked > 20, `${checked}`);
+});
+
 test('a press Logic never answers is unknown, not done', async () => {
   const { logic, ask } = await together('mcpl');
   logic.wires.surface.send = () => {};
