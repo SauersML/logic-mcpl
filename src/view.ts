@@ -106,7 +106,7 @@ function table(tracks: Track[]): string[] {
 }
 
 /** A full name in quotes; a control surface's six letters end in "~", because they are not the name. */
-function nameOf({ name, label }: Track): string {
+export function nameOf({ name, label }: Track): string {
   if (name !== undefined) return quoted(name);
   return label === undefined ? '?' : `${quoted(label)}~`;
 }
@@ -116,13 +116,19 @@ const STEPS = [-48, -30, -18, -12, -6, -1, 1];
 function faderOf({ volumeDb: db }: Track): string {
   if (db === undefined) return '?';
   const bar = '▁▂▃▄▅▆▇█'[STEPS.filter((step) => db >= step).length];
+  return `${bar} ${decibels(db).padStart(5)}`;
+}
+
+export function decibels(db: number): string {
   const rounded = Math.round(db * 10) / 10 || 0; // no "-0.0"
-  const number = db === -Infinity ? '-∞' : `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)}`;
-  return `${bar} ${number.padStart(5)}`;
+  return db === -Infinity ? '-∞' : `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)}`;
 }
 
 function panOf({ pan }: Track): string {
-  if (pan === undefined) return '?';
+  return pan === undefined ? '?' : panned(pan);
+}
+
+export function panned(pan: number): string {
   return pan === 0 ? 'C' : `${pan < 0 ? 'L' : 'R'}${Math.abs(pan)}`;
 }
 
