@@ -1,11 +1,11 @@
 import type { Session } from '../logic.js';
-import { MOVES_MS } from '../panes.js';
+import { MOVES_MS, type Changed } from '../panes.js';
 import type { LookAt } from '../picture.js';
 import type { Tool } from '../server.js';
 import { until } from '../songs.js';
 import { viewSession } from '../view.js';
-import type { Clock, Front, Pane, UiWire, View } from '../wires.js';
-import { notNow, sameProject } from './add-track.js';
+import type { Clock, Pane, UiWire, View } from '../wires.js';
+import { notNow } from './add-track.js';
 import { reasonOf } from './bounce.js';
 
 type Looking = UiWire & Required<Pick<UiWire, 'panes' | 'views' | 'pane'>>;
@@ -32,13 +32,9 @@ export function canShow(ui: UiWire | undefined): ui is Looking {
 /**
  * Opens a part of Logic's window, leaves it so, and says what is there: the
  * person is to see it, and so is the agent. `refresh` reads tracks and faders,
- * and says what is wrong with that.
+ * and says what is wrong with that. `ours`: what our tools have changed there.
  */
-export function showTool({ ui, clock }: { ui: Looking; clock: Clock }, session: () => Session, refresh: () => Promise<string | undefined>, lookAt: LookAt): Tool {
-  /** What is different because of this tool, and how it was before, in this song. */
-  const changed = new Map<Part, boolean>();
-  let home: Front | undefined;
-
+export function showTool({ ui, clock, ours }: { ui: Looking; clock: Clock; ours: Changed }, session: () => Session, refresh: () => Promise<string | undefined>, lookAt: LookAt): Tool {
   const look = async (): Promise<Seen> => {
     const front = await ui.front();
     // The Mixer needn't wait for a switch elsewhere that can't be read.
@@ -85,8 +81,8 @@ export function showTool({ ui, clock }: { ui: Looking; clock: Clock }, session: 
     ].filter(Boolean).join('\n\n');
   };
 
-  /** Only what is still as this tool left it. What the person has changed since stays. */
-  const back = async (): Promise<string> => {
+  /** Only what is still as our tools left it. What the person has changed since stays. */
+  const back = async (changed: Map<Part, boolean>): Promise<string> => {
     // First what has to go, or there may be no room for what comes back.
     for (const [which, before] of [...changed].sort(([, one], [, other]) => Number(one) - Number(other))) {
       if (which !== 'Piano Roll') await turn(which, before); // no tab closes by itself
@@ -114,7 +110,7 @@ export function showTool({ ui, clock }: { ui: Looking; clock: Clock }, session: 
     name: 'logic_show',
     description: "Open a part of Logic's window for the person, and read what is there: the piano roll with the notes of the selected track, the Mixer with all faders, the Smart Controls of its instrument, or the automation on the tracks. "
       + (ui.regions ? 'If only you want to look, take logic_look. ' : '')
-      + `It stays open, and nothing in the song changes. Logic may close one part to make room for another, and the answer says so. "${BACK}" puts back what these calls have changed.`,
+      + `It stays open, and nothing in the song changes. Logic may close one part to make room for another, and the answer says so. "${BACK}" puts back what these calls${ui.lane ? ' and logic_automate' : ''} have changed.`,
     effect: 'edits',
     args: {
       what: { enum: [...Object.keys(PARTS), BACK] },
@@ -129,21 +125,14 @@ export function showTool({ ui, clock }: { ui: Looking; clock: Clock }, session: 
       const front = await ui.front().catch(nothing);
       const why = notNow(front);
       if (why) throw new Error(`${why}. Nothing was done.`);
-      if (home && !sameProject(front, home)) changed.clear(); // another song has a window of its own
-      home = front;
-      if (what === BACK) return changed.size ? back().catch((error) => { throw new Error(`Only in part: something is still different. ${reasonOf(error)}.`); }) : 'There is nothing to put back.';
+      const changed = ours.in(front);
+      if (what === BACK) return changed.size ? back(changed).catch((error) => { throw new Error(`Only in part: something is still different. ${reasonOf(error)}.`); }) : 'There is nothing to put back.';
 
       const before = await look().catch(nothing);
       try {
         return await go(what, shown, before).catch(nothing);
       } finally {
-        const after = await look().catch((): Seen => ({}));
-        for (const one of ALL) {
-          const [was, now] = [before[one], after[one]];
-          if (was === undefined || now === undefined || was === now) continue;
-          if (changed.get(one) === now) changed.delete(one);
-          else if (!changed.has(one)) changed.set(one, was);
-        }
+        ours.saw(front, ALL, before, await look().catch((): Seen => ({})));
       }
     },
   };

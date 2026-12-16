@@ -312,6 +312,52 @@ class Turning(Window):
             self.turn("Cutoff", 7, 100)
         self.assertEqual(self.mac.pressed, [])
 
+    def still(self, name="Cutoff", row=7, track="Lead"):
+        return plug_in.still(self.windows, FRONT, track, {"name": name, "row": row})
+
+    def test_how_a_knob_stands_while_the_window_stays_open(self):
+        self.keep()
+        self.cutoff(300.0)  # as when it follows its line
+        self.assertEqual(self.still()["knob"], {"name": "Cutoff", "row": 7, "kind": "Slider", "value": 300.0, "shows": "0.600", "low": 0.0, "high": 500.0, "enabled": True})
+        self.assertIs(self.still("Mono Mode Bend Range", 2)["knob"]["enabled"], False)
+        self.assertEqual(self.mac.pressed, [])
+        with self.assertRaisesRegex(Refused, "isn't in its row"):
+            self.still("Cutoff", 6)
+        self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField"}
+        with self.assertRaisesRegex(Refused, "typing"):
+            self.still()
+
+    def test_a_look_waits_until_number_and_words_agree(self):
+        self.keep()
+        self.plain["AXValue"], naps = 300.0, []
+        self.windows.sleep = lambda _: (naps.append(1), self.cutoff(300.0) if len(naps) == 3 else None)
+        self.assertEqual((self.still()["knob"]["shows"], len(naps)), ("0.600", 3))
+
+    def test_only_the_window_that_we_have_opened(self):
+        """Several can carry the same track's name. Whoever closes ours and opens another one is left alone."""
+        self.window["number"] = 41
+        what = self.keep()
+        theirs = {**self.window, "number": 42, "AXCloseButton": {**button("their close"), "does": self.fail}}
+        self.mac.logic["AXWindows"] = [self.song, theirs, self.window]
+        self.assertEqual(self.still()["knob"]["value"], 242.0)
+        self.assertEqual(self.turn("Cutoff", 7, 100.0)["knob"]["value"], 100.0)
+        self.mac.logic["AXWindows"] = [self.song, theirs]
+        for step in (self.still, lambda: self.turn("Cutoff", 7, 300.0)):
+            with self.assertRaisesRegex(Refused, "isn't open any more"):
+                step()
+        self.mac.pressed.clear()
+        plug_in.shut(self.windows, FRONT, "Lead", what["drawn"])
+        self.assertEqual((self.mac.pressed, self.plain["AXValue"]), ([], 100.0))
+
+    def test_without_a_window_of_ours_nothing_is_read_or_turned(self):
+        what = self.keep()
+        plug_in.shut(self.windows, FRONT, "Lead", what["drawn"])
+        self.open()  # by hand, and with the list
+        self.show(True)
+        for step in (self.still, lambda: self.turn("Cutoff", 7, 100.0)):
+            with self.assertRaisesRegex(Refused, "isn't open any more"):
+                step()
+
     def test_nothing_stays_open_if_reading_fails(self):
         with mock.patch.object(plug_in, "read", side_effect=Unread("no")), self.assertRaises(Unread):
             plug_in.knobs(self.windows, FRONT, SLOT, keep=True)

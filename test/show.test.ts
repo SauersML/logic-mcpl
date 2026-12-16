@@ -70,6 +70,28 @@ test('all that these calls have changed can be put back at once, and what the pe
   await hangUp();
 });
 
+test('a line that was drawn stays in sight, and that can be put back, too', async () => {
+  const { logic, ask, show, hangUp } = await studio();
+  const draw = (curve: string) => ask('logic_automate', { name: 'nylon', what: 'volume', curve });
+  assert.match(await draw('1 -12 ~ 3 -6'), /^The volume of track 1 "nylon" moves now/);
+  assert.equal(logic.automation.shown, true);
+  assert.equal(await show('as it was'), 'The window is as it was before.');
+  assert.deepEqual([logic.automation.shown, await show('as it was')], [false, 'There is nothing to put back.']);
+
+  assert.match(await draw('1 -12 ~ 3 -6'), /moves like that already/, 'nothing was drawn, and nothing shown');
+  assert.equal(await show('as it was'), 'There is nothing to put back.');
+
+  await draw('9 -6 ~ 11 -12');
+  await show('mixer');
+  assert.equal(await show('as it was'), 'The window is as it was before.');
+  assert.deepEqual([logic.automation.shown, logic.panes], [false, SHUT]);
+
+  logic.automation.shown = true; // this time it was the person's before the line came
+  assert.match(await draw('17 -12 ~ 19 -6'), /moves now/);
+  assert.deepEqual([await show('as it was'), logic.automation.shown], ['There is nothing to put back.', true]);
+  await hangUp();
+});
+
 test('what did not work is told, with what is different now, and what has nothing to do with it does no harm', async () => {
   const cases: [string, string, (logic: SimLogic) => void, RegExp][] = [
     ['an audio track has no piano roll', 'piano roll', (logic) => logic.select(logic.tracks[1]!), /^Only in part: the editor is open now, but it has no piano roll for what is selected\. It has one for a region with notes: select such a track first, with logic_set_track\.$/],

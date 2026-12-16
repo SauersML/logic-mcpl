@@ -266,6 +266,25 @@ test('it says which tracks are ready, where it stopped and what is left', async 
   await hangUp();
 });
 
+test('a track that is saved is told as finished, also if it stops before it has looked at it again', async () => {
+  const names = ['"pad"', '"sub"', '"rain (audio)"'];
+  for (const nth of [1, 3]) {
+    let saves = 0;
+    const { open, song, hangUp } = await visit(undefined, ({ wires }) => {
+      const ui = wires.ui!, { menu } = ui, strip = ui.strip!, look = strip.look.bind(strip);
+      ui.menu = async (path, seen) => { if (path.join(' > ') === 'File > Save') saves++; return menu(path, seen); };
+      strip.look = async (seen) => (saves === nth ? Promise.reject(new Error("The inspector can't be read")) : look(seen));
+    });
+    const left = names.slice(nth);
+    assert.equal(await open(), `Only in part: "Pad and Sub" is open in Logic. Finished and saved: ${names.slice(0, nth).join(', ')}. It stopped before it could look at ${names[nth - 1]} again: The inspector can't be read. `
+      + `${left.length ? `Not begun: ${left.join(', ')}. ` : ''}Once nothing is in the way, call this again with the same path, and it goes on from there.`);
+    saves = 10; // it can be read again
+    assert.match(await open(), new RegExp(`^"Pad and Sub" was open already, with ${nth} of these tracks in it\\.\nAll 3 tracks`));
+    assert.deepEqual(await song(), WHOLE);
+    await hangUp();
+  }
+});
+
 test('while something is left to do, a finished track is told as it was then, and not looked at again', async () => {
   for (const renamed of [false, true]) {
     const looked: string[] = [];
@@ -384,17 +403,17 @@ test("where Logic's Event List can't be read, nobody is offered to compare, and 
 });
 
 const POINT = 'Create 1 Automation Point for Visible Parameter';
-/** Logic makes no point the nth time. The pad's line has three. */
-const refuses = (nth: number) => ({ wires }: SimLogic) => {
+/** Logic makes no point the nth time. The pad's line has three. `tries`: a knob's is asked for once more, without the plug-in's window, and is refused then too. */
+const refuses = (nth: number, tries = 1) => ({ wires }: SimLogic) => {
   const ui = wires.ui!, { menu } = ui;
   let points = 0;
-  ui.menu = async (path, seen) => (path.at(-1) === POINT && ++points === nth ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : menu(path, seen));
+  ui.menu = async (path, seen) => (path.at(-1) === POINT && ++points >= nth && points < nth + tries ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : menu(path, seen));
 };
 /** The call that an answer offers for a line, as an agent would make it. */
 const offered = (said: string): object => JSON.parse(/logic_automate (\{.*?\})(?:\.|\n)/.exec(said)![1]!) as object;
 
 test("a knob's line that was not begun costs only the line, and the answer has all that logic_automate needs", async () => {
-  const { ask, open, song, hangUp } = await visit(undefined, refuses(1));
+  const { ask, open, song, hangUp } = await visit(undefined, refuses(1, 2));
   const said = await open();
   assert.match(said, /All 3 tracks[^]*Track 2 "Pad and Sub pad"[^]*  lines: none\n  not looked at: notes\n  12 notes[^\n]*\n  left out: [^\n]*"how 'Filter Cutoff' moves \(The menu item is greyed out\. Nothing was drawn\.[^"]*\)"\n  to draw it once that is mended: logic_automate [^\n]*\nTrack 3/);
   assert.deepEqual((await song())[1]!.lines, []);
@@ -402,19 +421,54 @@ test("a knob's line that was not begun costs only the line, and the answer has a
   assert.match(await ask('logic_automate', offered(said)), /^The knob "Filter Cutoff" \("Patina Test"\) of track 2 "Pad and Sub pad" moves now/);
   assert.deepEqual(await song(), WHOLE);
   const again = await open();
-  assert.match(again, /  not looked at: notes, lines\n  was there already, and what was on it was left as it is\n  "Filter Cutoff" moved already\. That line was left as it is, and nobody has compared it with Patina's\n/);
+  assert.match(again, /  not looked at: notes, lines\n  was there already, and what was on it was left as it is\n  "Filter Cutoff" moved already, and that line was left as it is\. It is as in Patina at all 3 corners\n/);
+  assert.match(again, /All 3 tracks of Patina's song are in it now, and it is saved\. /);
   assert.deepEqual(await song(), WHOLE);
   await hangUp();
 });
 
 test("a knob's line that stopped halfway stops the song, and the answer has the whole line", async () => {
-  const { logic, open, song, hangUp } = await visit(undefined, refuses(2));
+  const { logic, open, song, hangUp } = await visit(undefined, refuses(2, 2));
   const said = await open();
   assert.match(said, /^Only in part: .* It stopped at "pad": The menu item is greyed out\. 1 of 3 points were asked for, .* Edit > Undo in Logic takes them back one by one\. To draw the whole line again after that: logic_automate \{.*\}\. Not begun: "sub", "rain \(audio\)"\./s);
   assert.equal((offered(said) as { curve: string }).curve, 'time 7/4\n1.1 640 Hz ~ 3.1 900 Hz ~ 5.1 480 Hz');
   logic.automation.line(logic.tracks[1]!, 'Patina Test > Filter Cutoff').splice(0); // someone has taken it back
   assert.match(await open(), /^"Pad and Sub" was open already, with 0 of these tracks in it\.\nAll 3 tracks/);
   assert.deepEqual(await song(), WHOLE);
+  await hangUp();
+});
+
+test('half a line stops the song, also if automation can not be shown again after it', async () => {
+  const [pad, ...rest] = patina.tracks;
+  assert.ok(pad && isPlayed(pad));
+  const lanes = [...pad.lanes, { knob: 'Filter Resonance', id: 'res', points: [[0, 1], [13440, 2], [26880, 1]] as [number, number][] }, { on: 'strip' as const, knob: 'volume', id: 'vol', unit: 'dB', points: [[0, -6], [13440, -3]] as [number, number][] }];
+  const { logic, open, song, hangUp } = await visit(undefined, (one) => {
+    Object.assign(one.songs, { patina: async () => ({ ...patina, tracks: [{ ...pad, lanes }, ...rest] }) });
+    const ui = wires(one), { menu } = ui;
+    let points = 0;
+    ui.menu = async (path, seen) => {
+      if (path.at(-1) === POINT && ++points === 3 + 2) { // the second one of the second line, for which the first one was hidden
+        one.front.dialog = 'The disk is too slow.';
+        one.clock.after(100, () => { one.front.dialog = null; }); // somebody presses OK, and nothing is in the way of the next step
+      }
+      return menu(path, seen);
+    };
+  });
+  assert.match(await open(), /^Only in part: .* It stopped at "pad": .*\. 1 of 3 points were asked for, .* Automation was hidden for this, and may still be: A dialog is open in Logic, .*"The disk is too slow\."\. logic_show can show it again\. To draw the whole line again after that: logic_automate \{.*\}\. Not begun: "sub", "rain \(audio\)"\./s);
+  const { lines, volume } = (await song())[1]!;
+  assert.deepEqual([lines.map(({ knob, points }) => [knob, points.length]), volume, logic.songs.edited], [[['Filter Cutoff', 3], ['Filter Resonance', 1]], undefined, true], 'no other line was begun, and nothing was saved');
+  await hangUp();
+});
+
+test('half a line that nobody here remembers is left alone, and it says from where on it is another than in Patina', async () => {
+  const { logic, open, hangUp } = await visit();
+  await open();
+  const points = logic.automation.line(logic.tracks[1]!, 'Patina Test > Filter Cutoff');
+  points.pop(); // as if the server before had been stopped after two of three
+  const half = structuredClone(points), said = await open();
+  assert.match(said, /All 3 tracks of Patina's song are in it now, and it is saved, but 1 isn't as in Patina: track 2 "Pad and Sub pad"\. Below it says what is different\./);
+  assert.match(said, /  "Filter Cutoff" moved already, and that line was left as it is\. It is as in Patina at 2 of the 3 corners\. The first that isn't is at 5\.1: 900 Hz, not 480 Hz\. The person can take its points out, [^\n]* To draw Patina's whole after that: logic_automate \{"track":2,[^\n]*\}\n  left out: [^\n]*\nTrack 3/);
+  assert.deepEqual(logic.automation.line(logic.tracks[1]!, 'Patina Test > Filter Cutoff'), half);
   await hangUp();
 });
 
@@ -440,7 +494,7 @@ test('a line for the fader that stopped halfway is left to the person, and said'
   logic.automation.line(logic.tracks[2]!, 'Volume').push({ at: 20160, value: -9 });
   const said = await open();
   assert.match(said, /^"Pad and Sub" was open already, with 1 of these tracks in it\.\nAll 3 tracks/);
-  assert.match(said, /Track 3 "Pad and Sub sub"(?:(?!Track 4).)*  its volume is not all as in Patina, because an earlier try stopped there\. .* To draw it whole after that: logic_automate \{"track":3,.*\}\n/s);
+  assert.match(said, /Track 3 "Pad and Sub sub"(?:(?!Track 4).)*  its volume is not all as in Patina, because an earlier try stopped there\. It is as in Patina at \d of the \d corners\. .* To draw Patina's whole after that: logic_automate \{"track":3,.*\}\n/s);
   assert.deepEqual((await song())[2]!.volume, [[13439, -6], [13440, -6], [20160, -9]]);
   await hangUp();
 });
@@ -460,7 +514,7 @@ test('a line that was cut off halfway is told to the next one who asks, before a
   await giveUp('logic_open_patina_song', { path }, drawn);
   assert.match(await open(), /^Only in part: .* It stopped at "pad": From the try that was cut off, and Undo only fits if nobody has changed the song since: Cancelled\. 2 of 3 points were asked for, .* Edit > Undo in Logic takes them back one by one\. To draw the whole line again after that: logic_automate \{.*\}\. Not begun: "sub"/s);
   assert.deepEqual((await song()).map(({ name }) => name), ['GM Device 1', 'Pad and Sub pad']);
-  assert.match(await open(), /All 3 tracks[^]*Track 2 "Pad and Sub pad"(?:(?!Track 3)[^])*  "Filter Cutoff" is not all as in Patina, because an earlier try stopped there\. .* To draw it whole after that: logic_automate \{"track":2,.*\}\n/);
+  assert.match(await open(), /All 3 tracks[^]*Track 2 "Pad and Sub pad"(?:(?!Track 3)[^])*  "Filter Cutoff" is not all as in Patina, because an earlier try stopped there\. .* To draw Patina's whole after that: logic_automate \{"track":2,.*\}\n/);
   await hangUp();
 });
 

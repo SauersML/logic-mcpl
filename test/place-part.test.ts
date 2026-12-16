@@ -116,7 +116,7 @@ test('automation that cannot step aside, or cannot come back', async () => {
   assert.equal(await write(), "Automation is shown over the tracks, and then Logic doesn't tell what lies there. It was asked once to hide it, and it can't be seen that it did. No notes were written.");
   assert.equal(scores().length, 1);
   ui.pane = async (seen, which, shown) => (shown ? 'pressed' : pane!(seen, which, shown));
-  assert.match(await write(), /^6 notes, .*\n\nAutomation was hidden for this, and still is: Logic was asked once to show it, and it can't be seen that it did\. logic_show can show it again\.$/s);
+  assert.match(await write(), /^6 notes, .*\n\nAutomation was hidden for this, and may still be: Logic was asked once to show it, and it can't be seen that it did\. logic_show can show it again\.$/s);
   assert.deepEqual([logic.automation.shown, scores().length], [false, 2]);
   await hangUp();
 });

@@ -10,9 +10,9 @@ import { fulfil, type Fulfilled, type Stand } from './wishes.js';
 import type { Front, PlugInKnob, PlugInKnobs, PlugInSlot, Strip, StripUi, UiWire } from './wires.js';
 
 export type Readable = UiWire & { strip: StripUi & Required<Pick<StripUi, 'knobs'>> };
-export type Turnable = UiWire & { strip: StripUi & Required<Pick<StripUi, 'knobs' | 'turn' | 'shut'>> };
+export type Turnable = UiWire & { strip: StripUi & Required<Pick<StripUi, 'knobs' | 'turn' | 'still' | 'shut'>> };
 export const canReadKnobs = (ui: UiWire | undefined): ui is Readable => !!ui?.strip?.knobs;
-export const canTurnKnobs = (ui: UiWire | undefined): ui is Turnable => canReadKnobs(ui) && !!ui.strip.turn && !!ui.strip.shut;
+export const canTurnKnobs = (ui: UiWire | undefined): ui is Turnable => canReadKnobs(ui) && !!ui.strip.turn && !!ui.strip.still && !!ui.strip.shut;
 
 type Standing = Stand & { knob: PlugInKnob };
 export interface Turned extends Omit<Fulfilled<PlugInKnob>, 'before'> { before: PlugInKnob }
@@ -70,52 +70,85 @@ export function knobsInWindows(ui: Turnable, front: () => Promise<Front>): Knobs
     if (strip.name !== track) throw new Error(`The inspector shows ${quoted(strip.name, 60)}, not ${quoted(track, 60)}`);
     return { seen, strip };
   };
-  /** One knob again, by its row. If the list has changed since, all of it is read. */
-  const again = async (seen: Front, slot: PlugInSlot, name: string): Promise<PlugInKnob | undefined> => {
+  /** Only while a whole line is drawn: the window that stays open for it, once there is one. */
+  let line: { open?: { slot: PlugInSlot; drawn: boolean; seen: Front } } | undefined;
+  const rest = async (): Promise<boolean> => {
+    if (!line?.open) return false;
+    const { slot, drawn, seen } = line.open;
+    const closed = await ui.strip.shut(await ui.front().catch(() => seen), slot.track, drawn).then(() => true, () => false);
+    if (closed) line.open = undefined;
+    return closed;
+  };
+  /** One knob again, by its row. If the list has changed since, all of it is read. `stays`: only this plug-in can be meant, so for a line its window stays open. */
+  const again = async (seen: Front, slot: PlugInSlot, name: string, stays: boolean): Promise<PlugInKnob | undefined> => {
     const names = known.get(slot.holds), before = names && pick(names, name)[0];
+    const open = line?.open;
+    if (open && stays && before?.row !== undefined && open.slot.holds === slot.holds && open.slot.effect === slot.effect) {
+      return (await ui.strip.still(seen, slot.track, { name: before.name, row: before.row })).knob;
+    }
+    await rest(); // opening one closes whatever is open under this track's name
+    const look = async (only?: Pick<PlugInKnob, 'name' | 'row'>): Promise<PlugInKnobs> => {
+      if (!line || !stays) return ui.strip.knobs(seen, slot, { only });
+      const { drawn = false, ...found } = await ui.strip.knobs(seen, slot, { keep: true, only });
+      line.open = { slot, drawn: drawn || line.open?.drawn === true, seen };
+      return found;
+    };
     if (before) {
-      const [one, ...more] = (await ui.strip.knobs(seen, slot, { only: { name: before.name, row: before.row } })).knobs;
+      const [one, ...more] = (await look({ name: before.name, row: before.row })).knobs;
       if (one && !more.length && one.row === before.row) return one;
       known.delete(slot.holds);
     }
-    const { knobs, why } = await ui.strip.knobs(seen, slot);
+    const { knobs, why } = await look();
     known.set(slot.holds, knobs);
     if (why) unseen.set(slot.holds, why);
     return pick(knobs, name)[0];
   };
   return {
     async find(track, name, plugin, slot) {
-      const { seen, strip } = await here(track), found: FoundKnob[] = [];
-      for (const { holds, effect, twin } of slotsOf(strip, plugin, slot)) {
+      const { seen, strip } = await here(track), found: FoundKnob[] = [], places = slotsOf(strip, plugin, slot);
+      for (const { holds, effect, twin } of places) {
         const where = { track, holds, ...effect !== undefined && { effect } };
         const names = known.get(holds);
         if (names && !pick(names, name).length) continue;
-        const knob = await again(seen, where, name);
+        const knob = await again(seen, where, name, places.length === 1);
         if (!knob) continue;
         if (pick(known.get(holds)!, name).length > 1) throw new Error(`${quoted(holds, 60)} has several knobs called ${quoted(name, 60)}: ${pick(known.get(holds)!, name).map((one) => `"${called(known.get(holds)!, one)}"`).join(', ')}`);
         found.push({ track, plugin: holds, ...twin && effect !== undefined && { slot: effect + 1 }, name: called(known.get(holds)!, knob), shows: says(knob) });
       }
       if (found.length > 1) throw new Error(`Several plug-ins have a knob called ${quoted(name, 60)}: ${found.map((one) => quoted(one.plugin, 60) + (one.slot ? ` in slot ${one.slot}` : '')).join(', ')}`);
       if (!found.length) {
-        const looked = slotsOf(strip, plugin, slot), near = looked.flatMap(({ holds }) => alike(known.get(holds) ?? [], name)).slice(0, 8);
-        const where = plugin === undefined ? ' on this track' : ` in ${quoted(plugin, 60)}`, why = looked.map(({ holds }) => unseen.get(holds)).find(Boolean);
+        const near = places.flatMap(({ holds }) => alike(known.get(holds) ?? [], name)).slice(0, 8);
+        const where = plugin === undefined ? ' on this track' : ` in ${quoted(plugin, 60)}`, why = places.map(({ holds }) => unseen.get(holds)).find(Boolean);
         if (why && !near.length) throw new Error(`Whether a knob is called ${quoted(name, 60)}${where}, nobody can say here. ${why}. That says nothing about the real Logic`);
         throw new Error(`No knob is called ${quoted(name, 60)}${where}. ${near.length ? `There is ${near.join(', ')}` : 'logic_plugin lists them'}`);
       }
       return found[0]!;
     },
     async set({ track, plugin, slot, name }, wish, cancelled) {
-      const { seen, strip } = await here(track), [where] = slotsOf(strip, plugin, slot);
-      const names = known.get(plugin), one = names && pick(names, name)[0];
-      return withPlugIn(ui, seen, { track, holds: where!.holds, ...where!.effect !== undefined && { effect: where!.effect } }, async ({ knobs, turn }) => {
-        const [knob] = one ? knobs : pick(knobs, name);
+      const { seen, strip } = await here(track), [place] = slotsOf(strip, plugin, slot);
+      const where = { track, holds: place!.holds, ...place!.effect !== undefined && { effect: place!.effect } };
+      const turnIt = async (knob: PlugInKnob | undefined, turn: OpenPlugIn['turn']) => {
         if (!knob) throw new Error(`${quoted(plugin, 60)} has no knob ${quoted(name, 60)} any more. Nothing was turned.`);
         const { done, after, back, unknown } = await turn(knob, wish, cancelled);
         // `nearest`: what was asked for lies between two steps, and this is the closer one. Without it the knob doesn't go that far, or was put back.
         const how = { done, ...after && { shows: says(after) }, ...!done && !back && !unknown && knob.kind === 'Slider' && { nearest: true } };
         return how;
-      }, one && { name: one.name, row: one.row });
+      };
+      if (line) return turnIt(await again(seen, where, name, true), (...what) => turned(ui, seen, track, ...what));
+      const names = known.get(plugin), one = names && pick(names, name)[0];
+      return withPlugIn(ui, seen, where, ({ knobs, turn }) => turnIt((one ? knobs : pick(knobs, name))[0], turn), one && { name: one.name, row: one.row });
     },
+    async during(work) {
+      if (line) return work();
+      line = {};
+      try {
+        return await work();
+      } finally {
+        await rest(); // if that fails, it stays open, and that harms nothing
+        line = undefined;
+      }
+    },
+    rest,
   };
 }
 
