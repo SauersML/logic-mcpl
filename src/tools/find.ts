@@ -4,7 +4,7 @@ import type { Command, Findable, Found } from '../commands.js';
 import { elsewhere, NOTES, TOOLS } from '../elsewhere.js';
 import type { Texts } from '../mac/texts.js';
 import type { Server, Tool } from '../server.js';
-import { findSounds } from '../sounds.js';
+import { findSounds, nearestTo } from '../sounds.js';
 import type { Hit, Sound } from '../sounds.js';
 import { quoted } from '../view.js';
 
@@ -138,8 +138,11 @@ function names(commands: Command[]): string {
 function soundsFor(sounds: Sound[], wish: string, count: number, canChoose: boolean): string {
   const [here, away] = [sounds.filter((sound) => sound.here), sounds.filter((sound) => !sound.here)];
   const mine = here.filter((sound) => !canChoose || sound.instrument), found = findSounds(mine, wish, count);
-  const closer = (others: Sound[]) => findSounds(others, wish, 3).filter(({ score }) => score > (found[0]?.score ?? 0)).map(({ sound }) => `${path(sound)}${boxed(sound)}`).join('; ');
-  const [patches, missing] = [closer(here.filter((sound) => !mine.includes(sound))), closer(away)];
+  const near = nearestTo(mine, wish, found, count), shown = near?.hits ?? found;
+  const named = (hits: Hit[]) => hits.map(({ sound }) => `${path(sound)}${boxed(sound)}`).join('; ');
+  const closer = (others: Sound[]) => named(findSounds(others, wish, 3).filter(({ score }) => score > (found[0]?.score ?? 0)));
+  const patches = closer(here.filter((sound) => !mine.includes(sound)));
+  const missing = near?.away === undefined ? closer(away) : named(findSounds(away, near.away, 3).filter(({ score }, _, [best]) => score > best!.score * 0.6));
   const asked = (word: string) => Number(wish.toLowerCase().includes(word));
   const about = ({ sound, unmet }: Hit) => [
     [sound.plugIns.join(' and '), [...sound.words].sort((a, b) => asked(b) - asked(a)).slice(0, 7).join(', ')].filter(Boolean).join(': '),
@@ -151,11 +154,12 @@ function soundsFor(sounds: Sound[], wish: string, count: number, canChoose: bool
     ...missing || patches ? [`What fits ${quoted(wish, 60)} best can't be chosen from here:`] : [],
     ...missing ? [`- As far as we can tell, they need a download first, and that is for the person to decide: ${missing}.`] : [],
     ...patches ? [`- They are patches from Logic's Library, and no tool here can choose one yet: ${patches}.`] : [],
-    ...(missing || patches) && found.length ? ['Less close, but ready:'] : [],
-    ...found.map((hit, i) => `${i + 1}. ${path(hit.sound)}${about(hit) && `\n   ${about(hit)}`}`),
-    ...found.length ? [] : [`${missing || patches ? 'Nothing that is ready fits' : 'Nothing fits among those that are here'}. Try one word for the instrument and one for its character, such as "warm pad".`],
-    ...found.length && canChoose ? ['To put one on a track, give its line to logic_sound as "sound".'] : [],
-    `The words are Logic's own${found.some(({ sound }) => sound.ours) ? ', except for what an agent has made' : ''}. Nothing was chosen, and nobody has listened.`,
+    ...(near || missing || patches) && shown.length ? [near?.says ?? 'Less close, but ready:'] : [],
+    ...shown.map((hit, i) => `${i + 1}. ${path(hit.sound)}${about(hit) && `\n   ${about(hit)}`}`),
+    ...near?.more && shown.length ? [near.more] : [],
+    ...shown.length ? [] : [`${missing || patches ? 'Nothing that is ready fits' : 'Nothing fits among those that are here'}. Try one word for the instrument and one for its character, such as "warm pad".`],
+    ...shown.length && canChoose ? ['To put one on a track, give its line to logic_sound as "sound".'] : [],
+    `The words are Logic's own${shown.some(({ sound }) => sound.ours) ? ', except for what an agent has made' : ''}. Nothing was chosen, and nobody has listened.`,
   ].join('\n');
 }
 
