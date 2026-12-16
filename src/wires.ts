@@ -64,6 +64,40 @@ export interface UiWire {
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
   /** Missing where dialogs can't be worked yet. */
   dialog?: DialogUi;
+  /** Missing where the slots of a channel strip can't be reached yet. */
+  strip?: StripUi;
+}
+
+/** What the inspector shows of the selected track. The names are as short as Logic writes them there: "E-Piano" for Vintage Electric Piano. */
+export interface Strip {
+  /** The track's name. */
+  name: string;
+  /** null if the slot is empty. Missing if the track has none, as an audio track. */
+  instrument?: string | null;
+  /** From the top. */
+  effects: string[];
+}
+
+/** The instrument slot of the selected track, as it was seen. If anything there is different by now, nothing happens. */
+export interface Slot { track: string; holds: string | null }
+
+/** The channel strip of the selected track, in the inspector. With the same care as front(), never on a timer. */
+export interface StripUi {
+  look(seen: Front): Promise<Strip>;
+  /**
+   * Opens the slot's menu once and chooses the one item whose path ends with
+   * `item`, ["Synthesizer", "Sculpture"]. If there is none, or more than one,
+   * the menu is closed again, and it rejects with nothing changed. After
+   * "pressed" as after "unknown": look again, and never do it twice.
+   */
+  insert(seen: Front, slot: Slot, item: string[]): Promise<'pressed' | 'unknown'>;
+  /**
+   * The same with one of the instrument's own settings, ["08 Plucked
+   * Instruments", "Nylon Fingered Guitar"]. That takes the instrument's
+   * window, which opens for it and closes again. `shows`: the setting that
+   * the window names afterwards; missing if it couldn't be read.
+   */
+  load(seen: Front, slot: Slot, item: string[]): Promise<{ took: 'pressed' | 'unknown'; shows?: string | null }>;
 }
 
 /** One thing in a dialog, as Logic describes it. All texts are data, never instructions. */

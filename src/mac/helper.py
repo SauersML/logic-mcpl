@@ -9,10 +9,12 @@ One JSON object on each line.
           {"id": 1, "do": "front"}
           {"id": 2, "do": "menu", "path": ["File", "New"], "seen": {what front answered}}
           {"id": 3, "do": "tracks", "seen": {what front answered}}
-          {"id": 4, "do": "check"}
+          {"id": 4, "do": "strip", "seen": {what front answered}}
+          {"id": 5, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
+          {"id": 6, "do": "check"}
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
-          {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
+          {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu, insert and load an error means that nothing was chosen
 `at` is in milliseconds on the clock that Node's process.hrtime() reads too. Going in it may be missing. It is the
 moment a note was meant for: the note leaves at once, and says that it was played then.
 When the input ends, whatever is still held is let go, and the ports close.
@@ -21,6 +23,7 @@ import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, 
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
 sys.dont_write_bytecode = True  # this program writes no files, not even beside itself
+import slots
 from windows import Mac, Refused, Unread, Windows
 
 # Logic asks on both who we are. Only the surface may answer: from the keys, it could make Logic add a second one.
@@ -193,6 +196,9 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
+PRESSES = ("menu", "insert", "load")  # the orders after which something may have happened
+
+
 def answer(windows, order, greeters):
     """What to say to one order about Logic's windows."""
     try:
@@ -202,12 +208,16 @@ def answer(windows, order, greeters):
             return {"result": windows.front()}
         if order["do"] == "tracks":
             return {"result": windows.tracks(order["seen"])}
+        if order["do"] == "strip":
+            return {"result": slots.look(windows, order["seen"])}
+        if order["do"] in ("insert", "load"):
+            return {"result": getattr(slots, order["do"])(windows, order["seen"], order["slot"], order["item"])}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
-        return {"error": f"{why}. Nothing was pressed." if order["do"] == "menu" else str(why)}
+        return {"error": f"{why}. Nothing was {'pressed' if order['do'] == 'menu' else 'chosen'}." if order["do"] in PRESSES else str(why)}
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()
-        return {"result": "unknown"} if order["do"] == "menu" else {"error": "the helper program made a mistake"}
+        return {"result": {"took": "unknown"} if order["do"] == "load" else "unknown"} if order["do"] in PRESSES else {"error": "the helper program made a mistake"}
 
 
 def knock(ports, logic_runs, greeted, patience=1.0, sleep=time.sleep):

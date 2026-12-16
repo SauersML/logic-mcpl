@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import type { Clock, Condition, Front, MidiWire, UiWire, Wires } from '../wires.js';
+import type { Clock, Condition, Front, MidiWire, Strip, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -130,6 +130,11 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     front: () => ask<Front>({ do: 'front' }),
     menu: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'menu', path, seen }, 'unknown'),
     tracks: (seen) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen }),
+    strip: {
+      look: (seen) => ask<Strip>({ do: 'strip', seen }),
+      insert: (seen, slot, item) => ask<'pressed' | 'unknown'>({ do: 'insert', seen, slot, item }, 'unknown'),
+      load: (seen, slot, item) => ask<{ took: 'pressed' | 'unknown'; shows?: string | null }>({ do: 'load', seen, slot, item }, { took: 'unknown' }),
+    },
   };
   return {
     surface: port('surface'),

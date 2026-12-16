@@ -1,0 +1,264 @@
+"""What sits in the slots of the selected track's channel strip, and one choice from the menu of one slot. helper.py uses this.
+
+The strip is the left one in the inspector. Logic lists it from the bottom up: sends, effects, the instrument, MIDI effects
+[measured in 13.0.1]. A slot with something in it is a group with the buttons "open" and "list", and "list" opens the same
+menu as a click. Names there can be short: "E-Piano" for Vintage Electric Piano. All of a menu can be read as soon as it
+is open, without opening what is inside it [measured].
+"""
+import re
+from windows import NOT_PRESSED, Refused, Unread
+
+# How Logic's help begins for each part. It comes from Apple's own list of these texts, so it is English only.
+STRIP = "Left inspector channel strip."
+EMPTY_AUDIO, EMPTY_MIDI, EMPTY_INSTRUMENT = "Audio Effect slot.", "MIDI Effect slot.", "Instrument slot."  # the last: a guess, nobody has seen an empty one
+SETTINGS = "Settings pop-up menu."  # in a plug-in's own window; a guess until somebody has looked
+MOST = 5000  # elements in one search
+
+
+def look(windows, seen):
+    """As Strip in src/wires.ts. Presses nothing."""
+    with windows.mac.asking():
+        strip = Strip(windows, *in_front(windows, seen))
+        said = {"name": strip.name, "effects": strip.effects}
+        return {**said, "instrument": strip.instrument} if strip.has_instrument else said
+
+
+def insert(windows, seen, slot, item):
+    """Chooses the one item of the instrument slot's menu whose path ends with `item`. "pressed", or "unknown" if something
+    may have happened. Raises Refused or Unread if nothing did."""
+    with windows.mac.asking():
+        strip = as_seen(windows, seen, slot)
+        return from_menu(windows, strip.menu_button, item)
+
+
+def load(windows, seen, slot, item):
+    """The same for one of the instrument's own settings, in its window. Afterwards the window is closed again.
+    {"took": "pressed" or "unknown", "shows": what the window says it has now}
+
+    A plug-in's window carries only the name of the track, and several tracks can have one name. So whatever is open under
+    this name is closed first, and the one that then comes out of our slot is the right one."""
+    with windows.mac.asking():
+        strip = as_seen(windows, seen, slot)
+        if not strip.open_button:
+            raise Refused("The instrument slot is empty")
+        pid, mac = strip.pid, windows.mac
+        for window in named(windows, strip):
+            close(windows, pid, window)
+        if named(windows, strip):
+            raise Refused(f"A plug-in window called {strip.name!r} doesn't close")
+        error = mac.press(strip.open_button)
+        if error in NOT_PRESSED:
+            raise Refused(f"macOS would not open the instrument's window (error {error})")
+        for _ in range(5):
+            windows.sleep(1)
+            windows.wait_until_steady(pid)
+            if found := named(windows, strip):
+                break
+        if len(found) != 1:
+            raise Refused(f"The instrument's window {'came more than once' if found else 'did not come'}")
+        try:
+            button = settings_button(mac, found[0])
+            took = from_menu(windows, button, item)
+            try:
+                windows.sleep(1)
+                windows.wait_until_steady(pid)
+                return {"took": took, "shows": shown(mac.get, button)}
+            except Unread:  # it is chosen all the same
+                return {"took": took}
+        finally:
+            try:
+                close(windows, pid, found[0])
+            except Unread:  # then it stays open, and that harms nothing
+                pass
+
+
+def in_front(windows, seen):
+    pid = windows.logic()
+    windows.must_be_in_front(pid, seen)
+    return pid, windows.mac.app(pid)
+
+
+def as_seen(windows, seen, slot):
+    """The strip, if it is the one the caller means and nothing else is in front."""
+    strip = Strip(windows, *in_front(windows, seen))
+    if strip.name != slot["track"]:
+        raise Refused(f"The inspector shows {strip.name!r}, not {slot['track']!r}")
+    if not strip.has_instrument:
+        raise Refused("This track has no instrument slot")
+    if strip.instrument != slot["holds"]:
+        raise Refused(f"The instrument slot shows {strip.instrument!r}, not {slot['holds']!r}")
+    windows.must_be_in_front(strip.pid, seen)  # reading the strip took a while
+    if windows.leaving():
+        raise Refused("The client has left")
+    return strip
+
+
+class Strip:
+    """What the left strip in the inspector shows."""
+    def __init__(self, windows, pid, app):
+        get, self.pid, self.app = windows.mac.get, pid, app
+        self.name = self.instrument = self.menu_button = self.open_button = None
+        self.has_instrument, filled, empty = False, [], None
+        for part in get(find_strip(windows, app), "AXChildren") or []:
+            role = get(part, "AXRole")
+            if role == "AXTextField" and called(get, part) == "name":
+                self.name = get(part, "AXValue")
+            elif role == "AXGroup" and not self.has_instrument:  # after that come the MIDI effects
+                inside = {called(get, one): one for one in get(part, "AXChildren") or []}
+                if "open" in inside and "list" in inside:
+                    filled.append((called(get, part), inside["list"], inside["open"]))
+            elif role == "AXButton" and not self.has_instrument:
+                about = get(part, "AXHelp") or ""
+                if about.startswith(EMPTY_INSTRUMENT):
+                    empty = part
+                elif about.startswith(EMPTY_MIDI):  # only a track with an instrument has one, and it comes right after
+                    self.has_instrument = True
+                    if empty:
+                        self.menu_button = empty
+                    elif filled:
+                        self.instrument, self.menu_button, self.open_button = filled.pop()
+                    else:
+                        raise Unread("Logic didn't say what is in the instrument slot")
+        if not isinstance(self.name, str):
+            raise Unread("Logic didn't say which track the strip belongs to")
+        self.effects = [what for what, *_ in reversed(filled)]
+
+
+def find_strip(windows, app):
+    """In the inspector of the song's window, level by level."""
+    get, window = windows.mac.get, windows.song_window(app)
+    inspector = [part for part in get(window, "AXChildren") or [] if called(get, part) == "Inspector"] if window else []
+    if not inspector:
+        raise Unread("The song's window shows no inspector (View > Show Inspector)")
+    strip = first(get, inspector, lambda part: get(part, "AXRole") == "AXLayoutItem" and (get(part, "AXHelp") or "").startswith(STRIP))
+    if not strip:
+        raise Unread("The inspector shows no channel strip")
+    return strip
+
+
+def called(get, element):
+    return get(element, "AXTitle") or get(element, "AXDescription")
+
+
+def shown(get, button):
+    value = get(button, "AXValue")
+    return value if isinstance(value, str) and value else called(get, button)
+
+
+def first(get, level, fits, most=MOST):
+    """The first element that fits, level by level, and None if there is none among so many."""
+    while level:
+        below = []
+        for element in level:
+            most -= 1
+            if most < 0:
+                return None
+            if fits(element):
+                return element
+            below += get(element, "AXChildren") or []
+        level = below
+    return None
+
+
+def named(windows, strip):
+    """The plug-in windows that carry this track's name."""
+    get = windows.mac.get
+    return [window for window in get(strip.app, "AXWindows") or [] if windows.is_plug_in(window) and get(window, "AXTitle") == strip.name]
+
+
+def close(windows, pid, window):
+    """Closing a plug-in's window changes nothing in the song."""
+    button = windows.mac.get(window, "AXCloseButton")
+    if button:
+        windows.mac.press(button)
+        windows.sleep(0.5)
+        windows.wait_until_steady(pid)
+
+
+def settings_button(mac, window):
+    """It is at the top of the window. What stands beside it there chooses the side chain."""
+    found = []
+    first(mac.get, [window], lambda one: mac.get(one, "AXRole") == "AXPopUpButton" and found.append(one), 300)
+    fits = [one for one in found if (mac.get(one, "AXHelp") or "").startswith(SETTINGS)] or [one for one in found if not called(mac.get, one)]
+    if len(fits) != 1:
+        raise Refused(f"The instrument's window has {len(fits)} buttons that could be the one for its settings")
+    return fits[0]
+
+
+def from_menu(windows, button, wanted):
+    """Opens the button's menu and chooses one item. If it isn't there, the menu is closed again. From the first press on,
+    only a closed menu proves that nothing was changed; whatever else goes wrong is "unknown"."""
+    mac = windows.mac
+    error = mac.press(button)
+    if error in NOT_PRESSED:
+        raise Refused(f"macOS would not open the slot's menu (error {error})")
+    # Another error says nothing: this very button answers -25204, and its menu is open [measured].
+    menu, items = None, []
+    try:
+        for _ in range(8):
+            windows.sleep(0.5)
+            menu = menu or menu_at(mac, button)
+            items = list(everything(mac, menu)) if menu else []
+            if items:
+                break
+        item, why = the_one(mac, items, wanted)
+    except Unread:  # with a menu open, Logic can be slow to answer
+        items, item, why = [], None, ""
+    if item and not windows.leaving():
+        return "unknown" if mac.press(item) else "pressed"
+    if not menu or mac.perform(menu, "AXCancel"):
+        return "unknown"
+    windows.sleep(0.3)
+    if menu_at(mac, button) or not items:
+        return "unknown"
+    raise Refused(why or "The client has left")
+
+
+def menu_at(mac, button):
+    """The open menu. It hangs on the button or on something around it."""
+    element = button
+    for _ in range(9):
+        for one in mac.get(element, "AXChildren") or []:
+            if mac.get(one, "AXRole") == "AXMenu":
+                return one
+        element = mac.get(element, "AXParent")
+        if not element:
+            return None
+
+
+def everything(mac, menu, trail=()):
+    """Each item with its path and what is inside it."""
+    for item in mac.get(menu, "AXChildren") or []:
+        title = mac.get(item, "AXTitle")
+        if not title:  # a line between items
+            continue
+        inside = [one for one in mac.get(item, "AXChildren") or [] if mac.get(one, "AXRole") == "AXMenu"]
+        yield (*trail, title), item, inside
+        for one in inside:
+            yield from everything(mac, one, (*trail, title))
+
+
+def the_one(mac, items, wanted):
+    """The item to press, or None and why not."""
+    name = " > ".join(wanted)
+    found = [one for one in items if len(one[0]) >= len(wanted) and all(map(fits, one[0][-len(wanted):], wanted))]
+    if len(found) > 1:  # what the slot holds now stands once more at the top
+        found = [one for one in found if len(one[0]) > 1] or found
+    if len(found) != 1:
+        return None, f"The menu has {'more than one' if found else 'no'} {name!r}" + (": " + "; ".join(" > ".join(trail) for trail, *_ in found[:8]) if found else "")
+    trail, item, inside = found[0]
+    if inside:  # an instrument has its formats in there, "Stereo" and perhaps others
+        formats = [(mac.get(one, "AXTitle"), one) for menu in inside for one in mac.get(menu, "AXChildren") or [] if mac.get(one, "AXTitle")]
+        plain = [one for title, one in formats if title == "Stereo"] or [one for _, one in formats if len(formats) == 1]
+        if len(plain) != 1:
+            return None, f"{' > '.join(trail)} is no single thing. In it are: " + ", ".join(title for title, _ in formats[:12])
+        item = plain[0]
+    if mac.get(item, "AXEnabled") is False:
+        return None, f"{' > '.join(trail)} is greyed out"
+    return item, ""
+
+
+def fits(title, wanted):
+    """"Sculpture" for "Sculpture (Modeling Synth)", and "Plucked Instruments" for "08 Plucked Instruments"."""
+    bare = [re.sub(r"^\d+ +", "", name).strip() for name in (title, wanted)]
+    return bare[0] == bare[1] or bare[0].startswith(bare[1] + " (") and bare[0].endswith(")")

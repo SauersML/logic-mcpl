@@ -114,7 +114,10 @@ class Mac:
 
     def press(self, element):
         """The error, 0 for none. Never call it twice for one wish."""
-        return self.ax.AXUIElementPerformAction(element, self.name("AXPress"))
+        return self.perform(element, "AXPress")
+
+    def perform(self, element, action):
+        return self.ax.AXUIElementPerformAction(element, self.name(action))
 
     def allowed(self):
         """Whether the person allows Accessibility for the app that started us. This never makes macOS ask them."""
@@ -228,9 +231,10 @@ class Windows:
     def rail(self, app):
         """Where the headers are: in the front window, level by level, and never inside regions, strips or long lists."""
         get = self.mac.get
-        level = [window for window in get(app, "AXWindows") or [] if get(window, "AXMain")]
-        if not level:
+        window = self.song_window(app)
+        if window is None:
             raise Unread("no song is in front")
+        level = [window]
         left = 3000
         while level:
             below = []
@@ -285,7 +289,7 @@ class Windows:
                 return front
             dialogs = [dialog for window in windows for dialog in self.dialogs_in(window)]
             front["dialog"] = " / ".join(self.words(dialog) for dialog in dialogs) if dialogs else None
-            main = next((window for window in windows if get(window, "AXMain")), None)
+            main = self.song_window(app)
             if not windows:
                 front.update(title="", project=None)
             elif main is not None and main not in dialogs:
@@ -336,9 +340,31 @@ class Windows:
         self.steady = before
         return True
 
+    def song_window(self, app):
+        """The main window. If that is a plug-in's, the song's own is meant, as long as there is only one."""
+        get = self.mac.get
+        windows = get(app, "AXWindows") or []
+        main = next((window for window in windows if get(window, "AXMain")), None)
+        if main is None or not self.is_plug_in(main):
+            return main
+        songs = [window for window in windows if get(window, "AXSubrole") == "AXStandardWindow" and get(window, "AXModal") is False]
+        return songs[0] if len(songs) == 1 else None
+
+    def is_plug_in(self, window):
+        """A plug-in's window calls itself a dialog, but it isn't modal and asks nothing. At its top it has a View menu and a
+        switch to bypass the plug-in [seen in Logic 13.0.1 by our neighbours, who drove their own plug-in there]."""
+        get = self.mac.get
+        if get(window, "AXSubrole") not in DIALOGS or get(window, "AXModal") is not False:
+            return False
+        near = [(get(part, "AXRole"), {str(get(part, name)).lower() for name in ("AXTitle", "AXDescription")}) for part in get(window, "AXChildren") or []]
+        return any(role == "AXMenuButton" and "view" in names for role, names in near) and any("bypass" in names for _, names in near) \
+            and all(role != "AXSheet" for role, _ in near)
+
     def dialogs_in(self, window):
         get = self.mac.get
         if get(window, "AXRole") == "AXHelpTag":  # the mouse rests on something; it doesn't say whether it is modal [measured]
+            return
+        if self.is_plug_in(window):
             return
         modal = get(window, "AXModal")
         if modal or get(window, "AXSubrole") in DIALOGS:
