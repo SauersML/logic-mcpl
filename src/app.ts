@@ -13,6 +13,7 @@ import type { Texts } from './mac/texts.js';
 import { MackieSurface } from './mackie.js';
 import { Mixer } from './mixer.js';
 import { NewsStand } from './news.js';
+import { eyesOn } from './picture.js';
 import { Server } from './server.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
@@ -22,6 +23,7 @@ import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { findTool } from './tools/find.js';
 import { listenTool } from './tools/listen.js';
+import { lookTool } from './tools/look.js';
 import { newSongTool } from './tools/new-song.js';
 import type { Shelf } from './tools/new-song.js';
 import { sessionTool } from './tools/session.js';
@@ -107,6 +109,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const problem = await look();
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
+  /** For every tool that changes a track: the last lines of its answer. */
+  const lookAt = eyesOn(wires.ui, session);
   const saw: Saw = (front, tracks, ours) => list.saw(front, tracks, ours);
   // Logic never tells us the tempo, but its clock shows it while we play.
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
@@ -115,6 +119,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw, timed),
     findTool(texts, server, sounds),
   );
+  if (wires.ui?.regions) server.add(lookTool(wires.ui, session, lookAt, look));
   const left = new AbortController();
   if (wires.ui?.dialog) {
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
