@@ -9,10 +9,35 @@ export interface MidiWire {
   onMessage(listener: (message: Uint8Array) => void): void;
 }
 
+/** What is in front in Logic at this moment. `undefined` means it could not be read. */
+export interface Front {
+  /** Someone is typing in a text field. Then nothing else has been read, and nothing may be pressed. */
+  typing?: boolean;
+  /** The front project's file; null if it was never saved. */
+  project?: string | null;
+  /** The text of an open dialog; null if there is none. */
+  dialog?: string | null;
+}
+
 /** Logic's menus and windows, through macOS Accessibility. */
 export interface UiWire {
+  /**
+   * Look before every press, and only then: never on a timer. Asking Logic
+   * about its windows while a person renames a track can take the keyboard away
+   * from them, and the rest of the name then arrives as key commands. So the
+   * keyboard focus is read first, and nothing more if someone is typing.
+   */
+  front(): Promise<Front>;
   /** Choose a menu item by its path, e.g. ["File", "Save A Copy As…"]. Rejects if it is missing or greyed out. */
   menu(path: string[]): Promise<void>;
+}
+
+/** Time, so that tests can step it by hand and never really wait. */
+export interface Clock {
+  /** Milliseconds; only differences mean anything. */
+  now(): number;
+  /** Runs once after `ms`, unless the returned function is called first. */
+  after(ms: number, run: () => void): () => void;
 }
 
 export interface Wires {
@@ -22,5 +47,6 @@ export interface Wires {
   keys: MidiWire;
   /** Missing when the user has not allowed Accessibility. */
   ui?: UiWire;
+  clock: Clock;
   close(): Promise<void>;
 }
