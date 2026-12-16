@@ -10,10 +10,12 @@ from slots import as_seen, first, its_window
 from windows import Refused, Unread
 
 LIST, DRAWN = "Controls", "Editor"  # as the window's View menu calls them [seen in its help text]
-KNOBS = ("AXSlider", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTextField", "AXComboBox")
+KNOBS = ("AXSlider", "AXPopUpButton", "AXCheckBox", "AXRadioButton")
+OTHERS = ("AXTextField", "AXComboBox")  # nobody has seen one in the list. A row with one is counted, not read
 ASKED = ("AXRole", "AXChildren", "AXValue", "AXValueDescription", "AXMinValue", "AXMaxValue", "AXEnabled")
 TABLE = "AXTable"
 DEEP = 4  # from a row down to its knob: a cell, and perhaps a group in it
+EARLY = 20  # among so many rows Logic's list has a knob [guess]
 
 
 def knobs(windows, seen, slot):
@@ -26,7 +28,7 @@ def knobs(windows, seen, slot):
                 return read(windows.mac, the_list(windows.mac, window))
             finally:
                 if view:
-                    put_back(windows, view)
+                    put_back(windows, strip.pid, seen, view)
 
 
 def as_list(windows, pid, seen, window):
@@ -45,13 +47,14 @@ def as_list(windows, pid, seen, window):
         windows.wait_until_steady(pid)
         if the_list(windows.mac, window):
             return buttons[0]
-    put_back(windows, buttons[0])
+    put_back(windows, pid, seen, buttons[0])
     raise Unread("The plug-in's window doesn't show its list of knobs")
 
 
-def put_back(windows, button):
-    """The view that the person had. If that fails, the list stays, and that harms nothing."""
+def put_back(windows, pid, seen, button):
+    """The view that the person had. If that fails, or someone has begun to type, the list stays, and that harms nothing."""
     try:
+        windows.must_be_in_front(pid, seen)
         choose(windows, button, "The View menu", DRAWN)
         windows.sleep(0.5)
     except (Unread, Refused):
@@ -59,7 +62,19 @@ def put_back(windows, button):
 
 
 def the_list(mac, window):
-    return first(mac.get, [window], lambda part: mac.get(part, "AXRole") == TABLE)
+    """Logic's own list. A plug-in may draw a table too, so one only counts if a row of it has a name and one knob."""
+    return first(mac.get, [window], lambda part: mac.get(part, "AXRole") == TABLE and has_knobs(mac, part))
+
+
+def has_knobs(mac, table):
+    for row in (mac.get(table, "AXChildren") or [])[:EARLY]:
+        try:
+            texts, controls = inside(mac, mac.get(row, "AXChildren") or [])
+        except Unread:
+            continue
+        if texts and len(controls) == 1 and controls[0]:
+            return True
+    return False
 
 
 def read(mac, table):
@@ -78,7 +93,7 @@ def read(mac, table):
             title = texts[0] if len(texts) == 1 else title
         elif texts[:1] == ["-"]:
             continue
-        elif len(controls) == 1 and texts:
+        elif len(controls) == 1 and controls[0] and texts:
             found.append({"name": texts[0], **({"under": title} if title else {}), **controls[0]})
         else:
             missing += 1
@@ -98,6 +113,8 @@ def inside(mac, level):
                     texts.append(value.strip().removesuffix(":").rstrip())
             elif role in KNOBS:
                 controls.append(told(role, said))
+            elif role in OTHERS:
+                controls.append(None)
             else:
                 below += sure(said["AXChildren"]) or []
         level = below

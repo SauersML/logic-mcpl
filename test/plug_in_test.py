@@ -102,6 +102,37 @@ class Knobs(unittest.TestCase):
             self.read()
         self.assertNotIn("100%", self.mac.pressed)
 
+    def test_someone_begins_to_type_while_we_read(self):
+        """Then the View menu stays shut."""
+        cell = self.rows[1]["AXChildren"]
+
+        def read_and_type():
+            if self.listed:
+                self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField"}
+            return cell
+        self.rows[1]["AXChildren"] = read_and_type
+        self.assertEqual(len(self.read()["knobs"]), 4)
+        self.assertEqual(self.mac.pressed, ["open", "100%", "Controls", "close"])
+        self.assertTrue(self.listed)
+
+    def test_a_table_that_the_plug_in_draws_is_not_the_list(self):
+        zones = {"AXRole": "AXTable", "AXChildren": [row("Zone 1"), row("Name", {"AXRole": "AXTextField", "AXValue": "Kick"})]}
+        show = self.show
+
+        def with_zones(as_list):
+            show(as_list)
+            if not as_list:
+                self.window["AXChildren"].append(zones)
+        self.show = with_zones
+        self.show(False)
+        self.assertEqual(len(self.read()["knobs"]), 4)
+        self.assertEqual(self.mac.pressed, ["open", "100%", "Controls", "100%", "Editor", "close"])
+
+    def test_a_row_with_something_unknown_is_counted(self):
+        self.rows[:] = [row("Cutoff:", slider(0.5, "640 Hz")), row("Name:", {"AXRole": "AXTextField", "AXValue": "Lead"})]
+        found = self.read()
+        self.assertEqual(([knob["name"] for knob in found["knobs"]], found["missing"]), (["Cutoff"], 1))
+
     def test_a_list_that_never_comes(self):
         self.view["AXChildren"], self.show = [], lambda as_list: None
         with self.assertRaisesRegex(Unread, "doesn't show its list"):

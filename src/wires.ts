@@ -176,7 +176,8 @@ export interface StripUi {
   load(seen: Front, slot: Slot, item: string[]): Promise<Loaded>;
   /**
    * Every knob of the plug-in in this slot. Its window opens for it, and is
-   * closed again. No knob is touched. Missing where this can't be done yet.
+   * closed again, as are all plug-in windows of a track with this name. No
+   * knob is touched. Missing where this can't be done yet.
    */
   knobs?(seen: Front, slot: PlugInSlot): Promise<PlugInKnobs>;
 }

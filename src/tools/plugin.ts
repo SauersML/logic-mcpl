@@ -16,7 +16,7 @@ export function pluginTool(ui: Readable, mixer: Pick<Mixer, 'select'>, session: 
   return {
     name: 'logic_plugin',
     description: "What is on a track: its instrument and its effects. With `plugin`, all knobs of that one by name, and what each says now, in Logic's words. "
-      + 'It selects the track, and for the knobs it opens the plug-in\'s window and closes it again. Only while Logic is stopped. It changes no knob.',
+      + 'It selects the track, and for the knobs it opens the plug-in\'s window and closes it again, and with it any other plug-in window that was open under this track\'s name. Only while Logic is stopped. It changes no knob.',
     effect: 'edits', // the selection, and windows
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
