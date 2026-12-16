@@ -16,6 +16,7 @@ import type { Front, Wires } from '../wires.js';
 import { SimBounce } from './bounce.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
+import { SimSongs } from './songs.js';
 import { plain, squeeze } from './squeeze.js';
 
 const QUARTER = 960; // Logic's ticks
@@ -30,7 +31,7 @@ export interface SimNote {
 
 export interface Strip {
   name: string;
-  kind: 'instrument' | 'audio' | 'stereo-out' | 'master';
+  kind: 'instrument' | 'audio' | 'external' | 'stereo-out' | 'master';
   volumeDb: number;
   pan: number;
   mute: boolean;
@@ -93,11 +94,13 @@ export class SimLogic {
 
   /** Its bounce windows. */
   readonly bounce: SimBounce;
+  /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
+  readonly songs: SimSongs;
 
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
 
-  private readonly bar: number;
+  private bar: number;
   private readonly countIn: number;
   private readonly answerMs: number;
   private readonly apartMs: number;
@@ -140,6 +143,14 @@ export class SimLogic {
       this.front.dialog = open ? { settings: 'Destination Start: End:', save: 'Save As:', working: 'Bouncing…' }[open] : null;
       this.front.typing = open === 'save'; // the cursor stands in the name [guess]
     });
+    this.songs = new SimSongs(this.clock, () => this.front, (song) => {
+      this.tracks.splice(0, Infinity, ...Array.from({ length: song?.tracks ?? 0 }, (_, i) => strip({ name: `GM Device ${i + 1}`, kind: 'external' })));
+      this.selected = this.tracks[0] ?? this.stereoOut;
+      if (song) [this.tempo, this.bar] = [song.tempo, song.beats * 4 * QUARTER / song.unit];
+      this.place = 0;
+      this.show();
+    });
+    const window = () => (this.songs.open ? this.songs : this.bounce);
     this.wires = {
       surface: {
         send: (message) => this.carry(message, 'logic', () => this.fromSurface(message)),
@@ -149,7 +160,13 @@ export class SimLogic {
         },
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
-      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen), dialog: this.bounce },
+      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen),
+        dialog: { controls: () => window().controls(), set: (seen, which, to) => window().set(seen, which, to), press: (seen, which) => window().press(seen, which) },
+        open: async (path, seen) => {
+          this.mustBeInFront(seen);
+          this.clock.after(200, () => this.songs.take(path));
+          return 'pressed';
+        } },
       clock: this.clock,
       close: async () => {
         this.closed = true;
@@ -357,6 +374,8 @@ export class SimLogic {
     const upper = cells.map((one) => (one ? label(one) : '').padEnd(7)).join('');
     const lower = cells.map((one) => (one && one.kind !== 'master' ? panText(one.pan) : '').padEnd(7)).join('');
     const { message, dialog } = this;
+    // With no song open, two lights are on that say nothing about one, and all else is dark and empty [measured].
+    if (this.front.title === '') return { lights: new Map([[0x2a, true], [0x72, true]]), faders: new Array<number>(9).fill(0), rings: new Array<number>(8).fill(0), text: ' '.repeat(112), digits: [...new Array<number>(10).fill(0), 0x0e, 0x10] };
     const faders = [...cells, this.master].map((one) => (one ? toFader(one.volumeDb) : 0));
     if (dialog) {
       const buttons = dialog.buttons.slice(0, 8).map((name) => squeeze(name).padEnd(7)).join('');
@@ -561,7 +580,11 @@ export class SimLogic {
     const items: Record<string, () => void> = {
       'Track > New Software Instrument Track': () => this.addTrack(),
       'File > Bounce > Project or Section…': () => this.bounce.start(),
+      'File > Close Project': () => this.songs.close(),
+      'File > Save': () => this.songs.save(),
+      'File > Save As…': () => this.songs.saveAs(),
     };
+    if (this.front.title === '') throw new Error('No song is open, so the menu item is greyed out. Nothing was pressed.');
     const does = items[path.join(' > ')];
     if (!does) throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
     this.clock.after(200, does); // Logic takes its time after a press [guess]

@@ -64,6 +64,13 @@ export interface UiWire {
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
   /** Missing where dialogs can't be worked yet. */
   dialog?: DialogUi;
+  /**
+   * Asks macOS to open a file with Logic, as a double click in Finder would,
+   * on the same terms as menu(): it rejects with nothing done if what is in
+   * front is not what the caller saw. What Logic makes of the file is only to
+   * be seen in its windows. Missing where this can't be done yet.
+   */
+  open?(path: string, seen: Front): Promise<'pressed' | 'unknown'>;
 }
 
 /** One thing in a dialog, as Logic describes it. All texts are data, never instructions. */

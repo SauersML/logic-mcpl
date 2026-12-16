@@ -1,0 +1,198 @@
+/**
+ * How the simulated Logic opens, saves and closes songs, with the disk they
+ * lie on. [measured] in Logic 13.0.1: a MIDI file brings its tempo, time
+ * signature and markers; Logic makes a song "Untitled" of it, with a file of
+ * its own, and a track "GM Device 1" of a track with notes; a saved song
+ * closes without a question; what the save window is made of. The texts of its
+ * questions are from Logic's own files. Their buttons, and all times, are a
+ * [guess].
+ */
+import type { SongDisk, Times } from '../songs.js';
+import type { Clock, Control, DialogUi, Front } from '../wires.js';
+
+export interface SimSong {
+  tempo: number;
+  beats: number;
+  unit: number;
+  markers: { at: number; name: string }[];
+  /** Tracks that have notes. */
+  tracks: number;
+}
+
+const NEW = '/Music/Logic/Untitled.logicx';
+
+export class SimSongs implements DialogUi, SongDisk {
+  /** What is on the disk, by its path: a song, or a MIDI file. */
+  readonly files = new Map<string, Times & { song?: SimSong; midi?: Uint8Array }>();
+  /** The open song has something that isn't saved. */
+  edited = false;
+  /** The folder that the save window begins with, and what its pop-up offers. */
+  where = 'Bounces';
+  folders = ['Bounces', 'Logic', 'Desktop'];
+  /** Named here, a control doesn't take a change, and a button does nothing. */
+  stubborn?: string;
+  /** How long Logic takes to write a song, and to open one; Infinity if it never does. */
+  savesMs = 800;
+  opensMs = 3000;
+  /** Logic shows this instead of doing what it should: a question, or with `busy` a window that shows how far it is. */
+  shows?: string;
+  busy?: string;
+  /** Every button that was pressed. */
+  readonly pressed: string[] = [];
+  open?: 'question' | 'busy' | 'save';
+  private name = '';
+
+  /** `inFront` is Logic's own, to be changed here. `changed`: another song is open now, or none. */
+  constructor(private readonly clock: Clock, private readonly inFront: () => Front, private readonly changed: (song: SimSong | undefined) => void) {}
+
+  private get front(): Front {
+    return this.inFront();
+  }
+
+  /** Puts something on the disk, made and written at this moment. */
+  put(path: string, what: { song?: SimSong; midi?: Uint8Array } = {}): void {
+    this.files.set(path, { born: this.clock.now(), written: this.clock.now(), ...what });
+  }
+
+  async times(path: string): Promise<Times | undefined> {
+    const file = this.files.get(path);
+    return file && { born: file.born, written: file.written };
+  }
+
+  // --- The menu, and a file that macOS hands over ---
+
+  save(): void {
+    if (/^Untitled/.test(this.front.title!)) return this.saveAs(); // it needs a name first [measured]
+    if (this.shows) return this.to('question', this.shows);
+    const file = this.files.get(this.front.project!.replace(/\/$/, ''));
+    this.edited = false;
+    if (file && this.savesMs < Infinity) this.clock.after(this.savesMs, () => { file.written = this.clock.now(); });
+  }
+
+  saveAs(): void {
+    this.name = this.front.title!.replace(/ - .*$/, '');
+    this.to('save', 'Save As:');
+  }
+
+  close(): void {
+    if (this.edited || this.shows) this.to('question', this.shows ?? `Do you want to save the changes made to the document “${this.front.title!.replace(/ - .*$/, '')}“?`);
+    else if (this.stubborn !== 'Close Project') this.show(undefined, null, '');
+  }
+
+  take(path: string): void {
+    if (this.shows) return this.to('question', this.shows);
+    if (this.busy) this.to('busy', this.busy);
+    if (this.opensMs === Infinity) return;
+    this.clock.after(this.opensMs, () => {
+      this.to(undefined, null);
+      const { song, midi } = this.files.get(path)!;
+      if (midi) this.put(NEW, { song: readSong(midi) });
+      this.show(song ?? this.files.get(NEW)!.song, midi ? NEW : path);
+      this.edited = midi !== undefined;
+    });
+  }
+
+  // --- The window in front ---
+
+  async controls(): Promise<Control[] | undefined> {
+    const button = (name: string, id?: string): Control => ({ kind: 'Button', name, ...(id && { id }), enabled: true });
+    if (this.open === undefined) return undefined;
+    if (this.open === 'busy') return [{ kind: 'StaticText', value: this.front.dialog! }, button('Cancel')];
+    if (this.open === 'question') return [{ kind: 'StaticText', value: this.front.dialog! }, button('Don’t Save'), button('Cancel'), button('Save')];
+    return [
+      { kind: 'StaticText', value: 'Save As:' }, { kind: 'TextField', id: 'saveAsNameTextField', value: this.name, enabled: true },
+      { kind: 'PopUpButton', id: 'where popup', value: this.where, enabled: true }, button('Cancel', 'CancelButton'), button('Save', 'OKButton'),
+    ];
+  }
+
+  async set(seen: Control[], which: number, to: string | boolean): Promise<'pressed'> {
+    const { id } = await this.found(seen, which);
+    if (id === 'where popup' && !this.folders.includes(String(to))) throw new Error(`"${id}" has no "${to}". Nothing was changed.`);
+    this.clock.after(100, () => {
+      if (id === this.stubborn) return;
+      if (id === 'where popup') this.where = String(to);
+      else this.name = String(to);
+    });
+    return 'pressed';
+  }
+
+  async press(seen: Control[], which: number): Promise<'pressed'> {
+    const { name } = await this.found(seen, which);
+    this.pressed.push(name!);
+    if (name === this.stubborn) return 'pressed';
+    const { open } = this;
+    this.clock.after(300, () => {
+      this.to(undefined, null);
+      if (name !== 'Save' || open !== 'save') return; // only a person may answer a question in another way than by Cancel
+      const { song } = this.files.get(this.front.project!.replace(/\/$/, ''))!;
+      const path = `/Music/${this.where}/${this.name}.logicx`;
+      this.front.project = `${path}/`;
+      this.front.title = `${this.name}.logicx - Tracks`;
+      this.edited = false;
+      this.clock.after(this.savesMs, () => this.put(path, { song }));
+    });
+    return 'pressed';
+  }
+
+  private async found(seen: Control[], which: number): Promise<Control> {
+    if (JSON.stringify(await this.controls()) !== JSON.stringify(seen)) throw new Error('The window is not what was seen before. Nothing was changed.');
+    return seen[which]!;
+  }
+
+  private to(open: SimSongs['open'], text: string | null): void {
+    this.open = open;
+    this.front.dialog = text;
+    this.front.typing = open === 'save'; // the cursor stands in the name [measured]
+  }
+
+  /** Another song is in front, or none. macOS ends its path with a slash, and Finder may show all endings [measured]. */
+  show(song: SimSong | undefined, path: string | null, title = `${path!.replace(/^.*\//, '')} - Tracks`): void {
+    this.front.project = path && `${path}/`;
+    this.front.title = title;
+    this.edited = false;
+    this.changed(song);
+  }
+}
+
+/** What stands in a MIDI file, read by the standard and not by how we write one. */
+export function readSong(file: Uint8Array): SimSong {
+  const song: SimSong = { tempo: 120, beats: 4, unit: 4, markers: [], tracks: 0 };
+  const data = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  const quarter = data.getUint16(12);
+  let i = 14;
+  const number = () => {
+    let n = 0;
+    for (;;) {
+      const byte = data.getUint8(i++);
+      n = n * 128 + (byte & 127);
+      if (byte < 128) return n;
+    }
+  };
+  for (let tracks = data.getUint16(10); tracks > 0; tracks--) {
+    if (data.getUint32(i) !== 0x4d54726b) throw new Error('No track begins here.');
+    const end = i + 8 + data.getUint32(i + 4);
+    i += 8;
+    let at = 0;
+    let notes = 0;
+    while (i < end) {
+      at += number();
+      const status = data.getUint8(i++);
+      if (status >= 0x80 && status < 0xc0) {
+        if (status >= 0x90 && status < 0xa0 && data.getUint8(i + 1) > 0) notes++;
+        i += 2;
+      } else if (status === 0xff) {
+        const kind = data.getUint8(i++);
+        const length = number();
+        const inside = file.subarray(i, i + length);
+        i += length;
+        if (kind === 0x51) song.tempo = Math.round(6e10 / (inside[0]! * 65536 + inside[1]! * 256 + inside[2]!)) / 1000;
+        if (kind === 0x58) [song.beats, song.unit] = [inside[0]!, 2 ** inside[1]!];
+        if (kind === 0x06) song.markers.push({ at: at * 960 / quarter, name: new TextDecoder().decode(inside) });
+        if (kind === 0x2f && i !== end) throw new Error('The track goes on after its end.');
+      } else throw new Error(`The simulator doesn't know the MIDI event 0x${status.toString(16)}.`);
+    }
+    if (i !== end) throw new Error('The last event goes on after the end of its track.');
+    if (notes) song.tracks++;
+  }
+  return song;
+}
