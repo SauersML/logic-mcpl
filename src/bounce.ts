@@ -70,16 +70,17 @@ export async function target(folder: string, name: string, { list }: Pick<Disk, 
 
 /**
  * Waits until the file is there, has stopped growing and is complete. Rejects
- * with "Unknown" if that can't be told: then the file may still come.
+ * with "Unknown" if that can't be told: then the file may still come. That is
+ * so after `patience` ms in which nothing has happened.
  */
-export async function finished({ folder, name }: Target, clock: Clock, cancelled: AbortSignal, from: Disk = disk): Promise<Bounced> {
+export async function finished({ folder, name }: Target, clock: Clock, cancelled: AbortSignal, from: Disk = disk, patience = PATIENCE_MS): Promise<Bounced> {
   let last = '';
   let since = clock.now();
   /** What we saw last, and what may still happen. An agent that hears "no file" while one is growing would bounce again. */
   const none = [`no file called ${quoted(name, 100)} has come into ${quoted(folder, 300)}`, 'It may still come.'] as const;
   let [why, then] = none as readonly [string, string];
   const lost = () => {
-    throw new Error(`Unknown: ${why}, and now the folder can't be read any more. ${then} Look in Logic before you try again.`);
+    throw new Error(`Unknown: ${why}, and now the folder can't be read any more. ${then} Ask the person whether Logic is still bouncing before you try again.`);
   };
   for (;;) {
     if (cancelled.aborted) throw new Error(`Cancelled, so nobody watches any more. Unknown: ${why}. ${then}`);
@@ -98,7 +99,7 @@ export async function finished({ folder, name }: Target, clock: Clock, cancelled
       // Where no header says that all of it is there, only time can. And reading takes a while, meanwhile it may have gone on.
       else if ((typeof sound !== 'string' || still >= STILL_UNREAD_MS) && await state(folder, files, from).catch(lost) === now) return { path, sound, also: also.map((one) => join(folder, one)) };
     }
-    if (still >= PATIENCE_MS) throw new Error(`Unknown: ${why}, and nothing has happened there for ${PATIENCE_MS / 1000} s. ${then} Look in Logic before you try again.`);
+    if (still >= patience) throw new Error(`Unknown: ${why}, and nothing has happened there for ${patience < 120_000 ? `${patience / 1000} s` : `${patience / 60_000} minutes`}. ${then} Ask the person whether Logic is still bouncing before you try again.`);
     await new Promise<void>((resolve) => clock.after(LOOK_EVERY_MS, resolve));
   }
 }

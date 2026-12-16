@@ -64,12 +64,14 @@ test('swing moves every second note of its kind, and the note before lasts until
   assert.deepEqual(times('swing 58 1/16\n1 | [C3 D3 E3 F3] . . . |'), [[0, 278], [278, 480], [480, 758], [758, 960]]);
   assert.deepEqual(times('swing 67% 1/8\n1 | C3 D3 E3 _ _ F3 . . |'), [[0, 643], [643, 960], [960, 2563], [2563, 2880]]);
   assert.deepEqual(times('swing 67 1/8\nlate 10\n1 | . D3\' . D3+5 . . . . |'), [[653, 811], [1618, 1935]]);
-  assert.deepEqual(times('swing 58 1/16\n1 | C3 D3 . . |'), [[0, 960], [960, 1920]]); // nothing here is off the beat
   assert.deepEqual(times('time 6/8\nswing 60 1/16\n1 | [C3 D3] E3 . . . . |'), [[0, 288], [288, 480], [480, 960]]);
 });
 
+/** One more bar, so that the swing has something to move. */
+const withSwing = (text: string, beats = 4) => parsePart(`${text}\n9 | [. C-1 . .] [. C-1]${' .'.repeat(beats - 2)} |`).notes.filter(({ pitch }) => pitch > 12);
+
 test('with swing, triplets and other groups off its grid stay even', () => {
-  const starts = (text: string) => parsePart(text).notes.map((n) => n.start);
+  const starts = (text: string) => withSwing(text).map((n) => n.start);
   assert.deepEqual(starts('swing 60 1/16\n1 | [C3 D3 E3] . [C3 D3 E3 F3 G3 A3] . |'), [0, 320, 640, 1920, 2080, 2240, 2400, 2560, 2720]);
   assert.deepEqual(starts('swing 60 1/8\n1 | [C3 D3 E3 F3 G3 A3] . . . |'), [0, 160, 320, 480, 640, 800]);
   assert.deepEqual(starts('swing 60 1/8\n1 | . [C3 D3 E3] . . . . . . |'), [576, 704, 832]); // a triplet that begins on the late eighth has less room
@@ -77,7 +79,7 @@ test('with swing, triplets and other groups off its grid stay even', () => {
 });
 
 test('a group inside an even group is even too, also where it would meet the grid again', () => {
-  const times = (text: string) => parsePart(text).notes.map((n) => [n.start, n.length]);
+  const times = (text: string) => withSwing(text, 3).map((n) => [n.start, n.length]);
   assert.deepEqual(times('time 3/4\nswing 67 1/8\n1 | [B3 [C4 [C3 D3 E3]] F3 G3] |'), times('time 3/4\n1 | [B3 [C4 [C3 D3 E3]] F3 G3] |'));
   assert.deepEqual(times('time 3/4\nswing 67 1/8\n1 | [[C3 D3 E3] F3 G3 A3] |'), times('time 3/4\n1 | [[C3 D3 E3] F3 G3 A3] |'));
 });
@@ -120,6 +122,9 @@ test('every mistake is named, with its line and bar', () => {
     ['swing 58\n1 | C3 |', /line 1: "swing 58" doesn't say how much and which notes\. Write it like swing 58 1\/16/],
     ['swing 80 1/8\n1 | C3 |', /swing 80 is outside 50 \(straight\) to 75/],
     ['swing 60 1/8\ntime 6/8\n1 | C3 |', /^swing 60 1\/8 doesn't fit 6\/8: what swings has to be shorter than a beat there, like 1\/16$/],
+    ['swing 56 1/16\n1 | A1 _ _ . A1 . C2 _ |\n2 | A1 _ _ . . G1 E1 _ |', /^swing 56 1\/16 moves nothing: no note begins on a second sixteenth\. Your offbeats are eighths, so write swing 56 1\/8, or take the line out$/],
+    ['swing 56 1/16\n1 | C3 D3 . . |', /^swing 56 1\/16 moves nothing: no note begins on a second sixteenth\. Take the line out$/],
+    ['swing 67 1/8\n1 | [C3 D3 E3] . . . |', /^swing 67 1\/8 moves nothing: no note begins on a second eighth\. Take the line out$/],
     ['late soon\n1 | C3 |', /line 1: "soon" is not a number of ticks/],
     ['1 | C3 |\nlate 40\n2 | C3 |', /line 2: "late 40" must come before the first bar\. For one line only, write it there: 9 late 40 \|/],
     ['1 | C3 |\n1 bend late 20 | 0 |', /line 2: .*Write late 20 before the first bar/],

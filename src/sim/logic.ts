@@ -13,6 +13,7 @@
 
 import type { Track } from '../logic.js';
 import type { Front, MenuBar, MenuItem, Wires } from '../wires.js';
+import { SimBounce } from './bounce.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
 import { plain, squeeze } from './squeeze.js';
@@ -90,6 +91,9 @@ export class SimLogic {
    */
   gremlin?: (message: Uint8Array, to: 'surface' | 'logic') => Fate;
 
+  /** Its bounce windows. */
+  readonly bounce: SimBounce;
+
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
 
@@ -131,6 +135,11 @@ export class SimLogic {
     this.answerMs = options.answerMs ?? 30;
     this.apartMs = options.apartMs ?? 20;
     this.first = options.firstStrip ?? 0;
+    this.bounce = new SimBounce(this.clock, () => this.front.title?.replace(/ - Tracks$/, '') ?? '', () => {
+      const { open } = this.bounce;
+      this.front.dialog = open ? { settings: 'Destination Start: End:', save: 'Save As:', working: 'Bouncing…' }[open] : null;
+      this.front.typing = open === 'save'; // the cursor stands in the name [guess]
+    });
     this.wires = {
       surface: {
         send: (message) => this.carry(message, 'logic', () => this.fromSurface(message)),
@@ -140,7 +149,7 @@ export class SimLogic {
         },
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
-      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen), more: { menus: async (seen) => this.menus(seen) } },
+      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen), dialog: this.bounce, more: { menus: async (seen) => this.menus(seen) } },
       clock: this.clock,
       close: async () => {
         this.closed = true;
@@ -553,7 +562,11 @@ export class SimLogic {
     const item = MENUS.find((one) => one.path.join(' > ') === name);
     if (!item) throw new Error(`Logic has no menu item ${name}. Nothing was pressed.`);
     if (!item.on) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
-    this.clock.after(200, () => this.addTrack()); // Logic takes its time after a press [guess]
+    const does: Record<string, () => void> = {
+      'Track > New Software Instrument Track': () => this.addTrack(),
+      'File > Bounce > Project or Section…': () => this.bounce.start(),
+    };
+    this.clock.after(200, does[name]!); // Logic takes its time after a press [guess]
     return 'pressed';
   }
 
@@ -586,9 +599,10 @@ export class SimLogic {
   }
 }
 
-/** The real Logic has about a thousand. Only the first does something here; Undo is grey in a new song [guess]. */
+/** The real Logic has about a thousand. Those that are on do something here; Undo is grey in a new song [guess]. */
 const MENUS: MenuItem[] = [
   { path: ['Track', 'New Software Instrument Track'], on: true, keys: '⌥⌘S' },
+  { path: ['File', 'Bounce', 'Project or Section…'], on: true, keys: '⌘B' },
   { path: ['Edit', 'Undo'], on: false, keys: '⌘Z' },
 ];
 const label = (one: Strip) => (one.kind === 'stereo-out' ? 'St Out' : squeeze(one.name)); // "St Out" [measured]

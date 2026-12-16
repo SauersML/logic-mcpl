@@ -43,7 +43,8 @@ export function readCommands(strings: string, quickHelp = ''): Command[] {
       if (!/[a-z]/i.test(name) || name.includes('%')) continue; // "%@" is filled in while Logic runs
       const command = found.get(name) ?? { name, keys: [], menus: [] };
       found.set(name, command);
-      for (const [, key, , place = ''] of uses as RegExpExecArray[]) {
+      for (const [, key, , noted = ''] of uses as RegExpExecArray[]) {
+        const place = noted.replace(/^[^:>]*!\s*/, ''); // "always disabled! Record > …" is a word to the translator
         const places = key ? command.keys : command.menus;
         if (!places.includes(place)) places.push(place);
       }
@@ -96,6 +97,7 @@ const SAME: [said: string, logic: string][] = [
   ['duplicate', 'repeat'], ['duplicate', 'duplicate settings'], ['copy', 'repeat'], ['times', 'multiple times'], ['move', 'nudge position'],
   ['open', 'show'], ['close', 'hide'], ['remove', 'delete'], ['get rid', 'delete'], ['erase', 'delete'], ['throw away', 'delete'],
   ['unmute', 'mute off'], ['unsolo', 'clear solo'], ['solos', 'clear solo'], ['take back', 'undo'], ['last thing', 'undo'],
+  ['hidden', 'unhide'], ['lock', 'protect'], ['legato', 'note end to following notes'], ['connect notes', 'note end to following notes'], ['no gaps', 'note end to following notes'], ['without gaps', 'note end to following notes'],
   ['cut out', 'delete section between locators'], ['cut out', 'cut section between locators'], ['set tempo', 'create tempo change'], ['copy section', 'copy section between locators'],
   ['render', 'bounce'], ['mix down', 'bounce'], ['mixdown', 'bounce project'], ['mp3', 'bounce project'], ['highlight', 'select'], ['bring in', 'import'], ['load', 'import'],
   // things
@@ -103,11 +105,11 @@ const SAME: [said: string, logic: string][] = [
   ['clip', 'region'], ['part', 'region'], ['parts', 'regions'], ['recording', 'audio region'], ['group', 'create track stack'], ['bus', 'create summing stack'],
   ['comp', 'take folder'], ['takes', 'take folder'], ['lyrics', 'note pad'], ['sheet music', 'score'], ['notation', 'score'], ['shortcuts', 'key commands'],
   ['folder', 'folder stack'], ['pieces', 'regions'], ['each track', 'all tracks as audio files'], ['send to someone', 'bounce project'],
-  ['verse', 'section'], ['chorus', 'section'], ['bad bit', 'section between locators'], ['another try', 'take folder'], ['spotify', 'mastering'], ['loud', 'mastering'],
+  ['next section', 'next marker'], ['previous section', 'previous marker'], ['verse', 'section'], ['chorus', 'section'], ['bad bit', 'section between locators'], ['another try', 'take folder'], ['spotify', 'mastering'], ['loud', 'mastering'],
   ['metronome', 'metronome click'], ['midi', 'midi file'], ['tuning', 'flex pitch'], ['tune', 'flex pitch'], ['autotune', 'flex pitch'], ['notes', 'events'],
   ['loop', 'cycle'], ['drummer', 'drummer si'], ['bass player', 'bass player si'], ['color', 'assign color'], ['colour', 'assign color'], ['picture', 'icon'],
   ['mic', 'input monitoring'], ['headphones', 'low latency'], ['latency', 'low latency'], ['hearing late', 'low latency'], ['computer keys', 'musical typing'], ['crackles', 'track freeze'], ['cpu', 'track freeze'],
-  ['humanize', 'transform'], ['practise', 'cycle mode'], ['practice', 'cycle mode'], ['this bit', 'section between locators'], ['wrong note', 'piano roll'], ['drums', 'drummer'],
+  ['humanize', 'transform'], ['same velocity', 'open transform'], ['fixed velocity', 'open transform'], ['equally strong', 'open transform'], ['equally loud', 'open transform'], ['practise', 'cycle mode'], ['practice', 'cycle mode'], ['this bit', 'section between locators'], ['wrong note', 'piano roll'], ['drums', 'drummer'],
   // how much, where, when
   ['bpm', 'tempo'], ['how fast', 'tap tempo'], ['twice', 'repeat section'], ['speed', 'tempo'], ['slower', 'tempo'], ['faster', 'tempo'], ['slow down', 'create tempo change'], ['speed up', 'create tempo change'],
   ['time', 'time signature'], ['meter', 'time signature'], ['key', 'key signature'], ['louder', 'gain +1 db'], ['harder', 'gain +1 db'], ['quieter', 'gain -1 db'], ['level', 'gain'],
@@ -119,7 +121,7 @@ const SAME: [said: string, logic: string][] = [
 ];
 /** Said by everyone and meaning little. The second list may still be part of a pair above. */
 const EMPTY = new Set('a an and are be by can could do does few i is it its just less let like me more my of one oops please should so some that the them then there those us want we why would you your'.split(' '));
-const VAGUE = new Set('at away back be change down for from get here how in into make off on out put set switch these this to turn two up what whole with'.split(' ').map(stem));
+const VAGUE = new Set('again at away back be change down for from get here how in into make off on out put set switch these this to turn two up what whole with'.split(' ').map(stem));
 /** Windows that most people rarely open. Their commands come later, unless the window is named. */
 const RARE = /score|environment|control surface|step |sampler|sysex|midi monitor|movie|hyper|drum machine|live loops|cell editor|audio file editor|project audio|mapped|beat editor|transform|event list|marker:/i;
 /** Whoever wants one of these says so. And "all automation on this track" must not find the one for all tracks. */
@@ -209,10 +211,13 @@ export class Finder<T extends Findable> {
 
 /**
  * The same for commands that do the same: "All Tracks as Audio Files…" in File > Export, and the key command "Export All
- * Tracks as Audio Files…". With Live Loops in view, "Regions" is called "Regions/Cells".
+ * Tracks as Audio Files…". With Live Loops in view, "Regions" is called "Regions/Cells". Every other word counts, and their
+ * order too: "Fade-In" is the opposite of "Fade-Out", and "Name Track by Region Name" that of "Name Regions by Track Name".
  */
-export function meaning({ name, menus = [] }: Findable): string {
-  return words(inMenu(name, menus[0] ?? '').replace(/\/(?:cells?|scenes?)\b/gi, '')).sort().join(' ');
+export function meaning({ name, menus: [menu = ''] = [] }: Findable): string {
+  const said = `${menu === 'Settings' ? 'settings' : ''} ${inMenu(name, menu)}`.replace(/\/(?:cells?|scenes?)\b/gi, '').replace(/#/g, ' sharp').replace(/\bopen in\b/i, 'open');
+  const words = plain(said).split(/ |(?<=[a-z])-/).filter((word) => !/^(?:|a|an|the|set|toggle)$/.test(word)).map((word) => word.replace(/(?<=\w{3})s$/, ''));
+  return [...new Set(words)].join(' '); // "New Track > New Track With Duplicate Settings"
 }
 
 /** A command with the name of its submenu. */
