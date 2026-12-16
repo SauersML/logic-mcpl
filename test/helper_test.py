@@ -233,7 +233,7 @@ class Looking(unittest.TestCase):
         self.refused("can't be seen whether someone is typing")
 
     def test_when_logic_does_not_know_who_has_the_keyboard_the_keyboard_itself_tells(self):
-        for answer in (None, {"AXHelp": "Logic doesn't say what it is"}, Unread("no", -25200)):
+        for answer in (None, Unread("no", -25200)):
             self.mac.logic.update(AXFocusedUIElement=answer)
             self.mac.quiet, self.mac.asked = 9.9, []  # somebody was here a moment ago
             self.assertEqual(self.windows.front(), {})
@@ -249,8 +249,9 @@ class Looking(unittest.TestCase):
         self.mac.quiet = 3600
         self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField"}  # a name left half typed
         self.refused("Someone is typing")
-        for slow in (Unread("no", -25204), Unread("no")):  # Logic didn't answer in time, or we don't know why
-            self.mac.logic["AXFocusedUIElement"] = slow
+        # Logic didn't answer in time, or we don't know why; or something has the keyboard and doesn't say what it is.
+        for unclear in (Unread("no", -25204), Unread("no"), {"AXHelp": "nothing more"}, {"AXRole": Unread("no", -25200)}):
+            self.mac.logic["AXFocusedUIElement"] = unclear
             self.assertEqual(self.windows.front(), {})
         self.mac.logic.update(AXFocusedUIElement=Unread("no", -25200), AXFrontmost=False)  # an error says nothing about who types
         self.mac.quiet = 0
@@ -387,6 +388,21 @@ class Headers(unittest.TestCase):
         read = self.show(header(1, "Strings", stack=1), header(2, "Cello"), header(3, "Brass", stack=0), header(9, "Choir", stack=0))
         self.assertEqual(read["shut"], [3, 9])
         self.assertEqual([track["number"] for track in read["tracks"]], [1, 2, 3, 9])
+
+    def test_a_list_may_go_on_unless_the_window_shows_its_end(self):
+        ten = [header(number, "Long") for number in range(1, 11)]
+        for claim, more, headers, view in (
+            ("eight that end in sight, a little scrolled, as measured", None, ten[2:], {"scrolled": 30}),
+            ("the last one goes to the edge", True, ten[:4], {"high": 452}),
+            ("the last one is cut by the edge", True, ten[:4], {"high": 400}),
+            ("one below the edge is listed", None, ten, {"high": 400}),
+            ("one above the edge is listed", None, ten[:5], {"high": 400, "scrolled": 120}),
+            ("no tracks", None, [], {}),
+        ):
+            with self.subTest(claim):
+                self.assertEqual(self.show(*headers, **view).get("more"), more)
+        ten[-1]["AXDescription"] = lambda: ten[-1].update(height=None) or "Track 10 “Long”"  # its place can't be read
+        self.assertIs(self.show(*ten)["more"], True)
 
     def test_it_stops_when_someone_types_or_a_window_opens(self):
         for happens in (lambda: self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField"}), lambda: self.mac.numbers.append(2)):

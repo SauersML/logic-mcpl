@@ -60,8 +60,9 @@ export interface UiWire {
    * A track in a closed stack has no header: if the numbers have gaps, there
    * are tracks that nobody can see here, whatever `all` says. `shut` has the
    * numbers of the closed stacks: at the end of the list there is no gap.
+   * `more`: there may be tracks after the last one, scrolled out of sight.
    */
-  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
+  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[]; more?: boolean }>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
   /** Puts the playhead at the beginning of this bar, or at a beat, sixteenth and tick in it, each from 1, on the terms of menu(). Look at the desk's position afterwards. */

@@ -25,6 +25,9 @@ export function outOfSight(list: List): string | undefined {
   return gaps.join(', ') || undefined;
 }
 
+/** For a list that may go on below what can be seen of it. */
+export const MAY_GO_ON = "There may be tracks below the last one that Logic's window shows";
+
 /** What the song in front is called, by its file or else its window; undefined if neither can be read. */
 export function songName({ project, title }: Front): string | undefined {
   // "Untitled - Tracks": what comes after the dash is the window, not the project. [guess]
@@ -74,7 +77,7 @@ export class TrackList {
   /** Also for a tool that has read the list itself. `ours`: all that is different since the last time is that tool's doing. */
   saw(front: Front, list: List, ours = false): void {
     this.takeProject(front);
-    this.takeTracks(list.tracks, list.all && !endsShut(list), ours);
+    this.takeTracks(list.tracks, list.all && !endsShut(list) && !list.more, ours);
     this.readAt = this.clock.now();
     this.latest = list;
   }
@@ -100,7 +103,10 @@ export class TrackList {
 
   private hidden(list: List): string | undefined {
     const numbers = outOfSight(list);
-    return numbers && `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and what is listed for them may be old.`;
+    return [
+      numbers && `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and what is listed for them may be old.`,
+      list.more && `${MAY_GO_ON}. Someone can scroll down to see.`,
+    ].filter(Boolean).join(' ') || undefined;
   }
 
   /**

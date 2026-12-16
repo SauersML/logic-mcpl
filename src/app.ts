@@ -101,12 +101,18 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     gone = why;
     news.tell({ text: why, tags: ['logic:trouble'], level: 'quiet' });
   });
-  const look = () => server.between(async () => {
+  const lookOnce = async () => {
     const levels = mixer.levels();
     const problem = await list.read();
     // As ours, so that it is no news: automation moves faders too, and so does our own scale when it learns.
     for (const track of list.latest ? await levels(list.latest) : []) state.heard('surface', { track }, { ours: true });
     return problem;
+  };
+  const look = () => server.between(async () => {
+    const problem = await lookOnce();
+    // Worth two seconds only if there is a track that we know nothing of.
+    const blank = state.session.tracks.some(({ volumeDb, pan }) => volumeDb === undefined && pan === undefined);
+    return blank && await mixer.unclear() ? lookOnce() : problem;
   }, () => list.old('An edit is under way'));
   const refresh = async () => {
     if (gone) return [gone, news.collect(flush)];
@@ -120,7 +126,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
     sessionTool(session, refresh), listenTool(news, () => server.mayPush),
-    transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw, timed),
+    transportTool(desk, list, session), addTrackTool(wires, saw, mixer), writePartTool(wires, desk, session, saw, timed, mixer),
     findTool(texts, server, sounds),
   );
   if (wires.ui?.regions) server.add(lookTool(wires.ui, session, lookAt, look));
@@ -134,7 +140,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const ours = new OurSongs();
     server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf }, session, ours), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
       folder: songs.folder ?? join(homedir(), 'Music/Logic'), shelf: songs.shelf, ours, saw,
-      told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }),
+      told: ({ tempo, time }) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true }), select: (which) => mixer.select(which),
     }));
   }
   if (canDraw(wires.ui)) server.add(automateTool({ ui: wires.ui, desk, mixer, clock, time: () => session().timeSignature }));
