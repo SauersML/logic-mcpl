@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { McplConnection } from '@animalabs/mcpl-core';
 import type { Disk } from './bounce.js';
 import { canHearClips, Clips } from './clips.js';
+import { closedYet } from './closed.js';
 import { canCompare, songComparer } from './compare-song.js';
 import { Desk } from './desk.js';
 import { gather } from './events.js';
@@ -222,7 +223,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     lines,
     lookAt: async (...track) => { await lookNow(); return lookAt(...track); } })); // its fader stands where the line is now
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts, undone: () => lines.maybeGone() }));
-  if (check) server.add(checkTool(async () => gone ?? check(), look));
+  if (check) server.add(checkTool(async () => gone ?? check(), look, closedYet(wires.ui)));
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
   desk.onTransport((seen, ours) => {
     if (seen.state === 'recording') tracks.recording();

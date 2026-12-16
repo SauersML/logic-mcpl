@@ -2,7 +2,7 @@
 
 Four tracks with [Patina](https://github.com/SauersML/patina), named, with notes, one line on a fader, and a file. Our tests make these calls in this order in the pretended Logic. Take other notes or another synth as you like.
 
-In the real Logic, begin with `logic_check`. It says what is still closed, and how the person opens it.
+In the real Logic, begin with `logic_check`. It says what the person has to open first, and what this version can't do yet.
 
 **Read each answer before the next call.** It says what changed, and which number a track has now. "Nothing was done" means that you can ask again once the reason is gone. After "Unknown" or "Only in part", look with `logic_session` first.
 

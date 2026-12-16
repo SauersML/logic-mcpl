@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkTool } from '../src/tools/check.js';
 import type { Condition } from '../src/wires.js';
+import { onTheMac } from './on-the-mac.js';
+import { together } from './together.js';
 
 const FINE: Condition = { running: 1, greeted: true, locked: false, allowed: true, lowered: [] };
 
@@ -32,6 +34,28 @@ test('nobody looks at the windows when the screen is locked, Accessibility is no
 test('it names what stands behind all others, and only as a fact', async () => {
   assert.match((await check({ lowered: ['Logic Pro', 'logic-mcpl', "logic-mcpl's helper"] })).text,
     /Slow: something on this Mac has put Logic Pro, logic-mcpl and logic-mcpl's helper behind all other programs\. The sound can drop out/);
+});
+
+test('what nobody has seen in the real Logic yet comes with what the person can do, and goes once it is open', async () => {
+  const told = async (untried?: string) => {
+    const asThere = untried === undefined ? undefined : await onTheMac(untried);
+    const { ask, hangUp } = await together('mcp', undefined, undefined, (logic) => {
+      logic.wires.check = async () => FINE; // the pretended one has none
+      asThere?.(logic);
+    });
+    const text = await ask('logic_check');
+    await hangUp();
+    return text.split('\n').filter((line) => line.startsWith('- '));
+  };
+  const all = await told('');
+  assert.equal(all.length, 11, all.join('\n'));
+  for (const line of all) assert.match(line, /: .*\b(?:the person|you) .*[^.…]\.$/);
+  for (const [untried, gone] of [
+    ['rename', /^- Names for tracks/], ['playhead', /^- A later bar/], ['playhead,lane', /^- (?:A later bar|logic_automate)/],
+    ['sends,effects,out', /^- logic_(?:effect|send)/], ['read,drag', /^- (?:logic_read_part|Writing some bars)/],
+  ] as const) assert.deepEqual(await told(untried), all.filter((line) => !gone.test(line)), untried);
+  assert.match((await told('effects')).join('\n'), /^- Taking out an effect/m);
+  assert.deepEqual(await told(), [], 'the pretended Logic has everything');
 });
 
 test('if Logic cannot be reached at all, the reason is the answer', async () => {
