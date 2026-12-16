@@ -145,7 +145,7 @@ test('lights going out for a dialog are never taken for "off, as asked"', async 
     first(logic);
     await pass(100);
     then(logic);
-    assert.equal((await finish(off)).confirmed, false);
+    assert.deepEqual(await finish(off), { before: true, after: undefined, confirmed: false });
   }
 });
 
