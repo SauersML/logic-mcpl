@@ -62,6 +62,8 @@ export interface SimOptions {
   /** How long Logic takes to answer, and how much later the second half of the answer comes. [guess] */
   answerMs?: number;
   apartMs?: number;
+  /** False where the helper on the Mac can't bring files in. Then parts are played live. */
+  files?: boolean;
 }
 
 /** What becomes of a message on its way. `late`: so many ms, and whatever comes after it waits too, because a MIDI port keeps the order. */
@@ -196,7 +198,7 @@ export class SimLogic {
         },
         dialog: {
           controls: () => dialog().controls(), set: (...change) => dialog().set(...change), press: (...press) => dialog().press(...press),
-          file: (seen, path) => this.imports.file(seen, path),
+          ...(options.files !== false && { file: (seen, path) => this.imports.file(seen, path) }),
         },
       },
       clock: this.clock,

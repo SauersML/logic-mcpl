@@ -1,5 +1,5 @@
 import { messagesOf } from './curves.js';
-import type { Part } from './logic.js';
+import type { Note, Part } from './logic.js';
 import { checkPart } from './notes.js';
 
 /** Logic's ticks, and this file's: 960 to a quarter note. */
@@ -17,23 +17,27 @@ export interface MidiEvent { at: number; bytes: number[] }
  */
 export function writeMidi(part: Part, { name, pad }: { name: string; pad: boolean }): Uint8Array {
   checkPart(part);
-  const events: Array<{ at: number; order: number; bytes: number[] }> = [];
-  for (const { start, length, pitch, velocity } of part.notes) {
+  const [beats, unit] = part.time.split('/').map(Number) as [number, number];
+  return fileOf({ name, events: eventsOf(part.notes, messagesOf(part), { pad }), end: part.bars * beats * QUARTER * 4 / unit });
+}
+
+/** Notes, and what moves beside them, as MIDI on one channel in the order it has to come. `pad` as above. */
+export function eventsOf(notes: Note[], messages: MidiEvent[], { pad }: { pad: boolean }): MidiEvent[] {
+  const events: Array<MidiEvent & { order: number }> = [];
+  for (const { start, length, pitch, velocity } of notes) {
     events.push({ at: start, order: 2, bytes: [0x90, pitch, velocity] });
     // At the same tick, an ending note goes before a new one, or a repeated note would be cut.
     events.push({ at: start + length, order: 0, bytes: [0x80, pitch, 0] });
   }
   // A bend or a pedal belongs to the note that starts with it, not to the one that ends.
-  for (const { at, bytes } of messagesOf(part)) events.push({ at, order: 1, bytes });
+  for (const { at, bytes } of messages) events.push({ at, order: 1, bytes });
   events.sort((a, b) => a.at - b.at || a.order - b.order);
   if (pad && events[0] && events[0].at > 0) events.unshift({ at: 0, order: 0, bytes: [0xb0, 110, 0] });
-
-  const [beats, unit] = part.time.split('/').map(Number) as [number, number];
-  return fileOf({ name, events, end: part.bars * beats * QUARTER * 4 / unit, unit: QUARTER });
+  return events;
 }
 
-/** One track with these events, in this order, that ends at `end`. `unit`: how many ticks a quarter note has. */
-export function fileOf({ name, events, end, unit }: { name: string; events: MidiEvent[]; end: number; unit: number }): Uint8Array {
+/** A file with one track that has these events, in this order, and ends at `end`. */
+export function fileOf({ name, events, end }: { name: string; events: MidiEvent[]; end: number }): Uint8Array {
   const title = new TextEncoder().encode(name);
   const track = [0, 0xff, 0x03, ...variable(title.length), ...title];
   let now = 0;
@@ -43,7 +47,7 @@ export function fileOf({ name, events, end, unit }: { name: string; events: Midi
   }
   track.push(...variable(Math.max(0, end - now)), 0xff, 0x2f, 0);
   return Uint8Array.from([
-    ...ascii('MThd'), ...big(6, 4), ...big(0, 2), ...big(1, 2), ...big(unit, 2),
+    ...ascii('MThd'), ...big(6, 4), ...big(0, 2), ...big(1, 2), ...big(QUARTER, 2),
     ...ascii('MTrk'), ...big(track.length, 4), ...track,
   ]);
 }

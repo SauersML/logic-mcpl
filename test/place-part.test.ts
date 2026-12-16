@@ -188,14 +188,15 @@ test('notes from a file come as they are, and its tempo and markers stay behind'
 test('a file that is wrong changes nothing, and the answer says what it has', async () => {
   const { write, hangUp, files, logic } = await studio();
   const name = (text: string) => [0, 0xff, 0x03, text.length, ...chars(text)];
-  files.set('/a.mid', midiFile(96, [[name('One'), [0, 0x90, 60, 9], [96, 0x80, 60, 0]], [name('Two'), [0, 0x90, 60, 9], [0, 0x91, 60, 9], [9, 0x80, 60, 0], [0, 0x81, 60, 0]], [name('Long'), [0, 0x90, 60, 9]]]));
+  files.set('/long.mid', midiFile(96, [[name('Long'), [0, 0x90, 60, 9]]]));
+  files.set('/a.mid', midiFile(96, [[name('One'), [0, 0x90, 60, 9], [96, 0x80, 60, 0]], [name('Two'), [0, 0x90, 60, 9], [0, 0x91, 60, 9], [9, 0x80, 60, 0], [0, 0x81, 60, 0]]]));
   files.set('/b.mid', Uint8Array.from(chars('RIFF and so on, no MIDI at all')));
   files.set('/c.mid', files.get('/a.mid')!.slice(0, 40));
   for (const [args, says] of [
     [{ from: 'a.mid', part: 'One' }, /^"a\.mid" needs its whole path/], [{ from: '/no.mid', part: 'One' }, /^"\/no\.mid" can't be read: there is no such file/],
-    [{ from: '/a.mid', part: 'Three' }, /^The file has no track with notes called "Three"\. With notes it has: "One", "Two", "Long"/],
-    [{ from: '/a.mid', part: 'Two' }, /^"Two" is on more than one MIDI channel/], [{ from: '/a.mid', part: 'Long' }, /^"Long" has a note that never ends/],
-    [{ from: '/b.mid', part: 'One' }, /^This is no MIDI file/], [{ from: '/c.mid', part: 'One' }, /^This MIDI file is cut short/],
+    [{ from: '/a.mid', part: 'Three' }, /^The file has no track with notes called "Three"\. With notes it has: "One", "Two"/],
+    [{ from: '/a.mid', part: 'Two' }, /^"Two" is on more than one MIDI channel/], [{ from: '/long.mid', part: 'Long' }, /^This MIDI file is damaged: a note never ends/],
+    [{ from: '/b.mid', part: 'One' }, /^This is not a MIDI file/], [{ from: '/c.mid', part: 'One' }, /^This MIDI file is cut short/],
   ] as const) assert.match(await write(args), new RegExp(says.source + '.*\\. Nothing was done\\.$'));
   assert.equal(logic.imports.contents.size, 0);
   await hangUp();
