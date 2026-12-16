@@ -111,6 +111,19 @@ function chordOf(name: string): number[] {
   return [bass, ...notes];
 }
 
+/** The name of a chord of three notes or more, from the lowest, if {…} makes exactly these of it. `flat`: which black keys are written with a b. */
+export function chordName(pitches: number[], flat: (pitch: number) => boolean): string | undefined {
+  const called = (pitch: number) => (flat(pitch) ? FLATS : SHARPS)[pitch % 12]!;
+  const plain = (notes: number[]) => {
+    const root = notes[0]!;
+    const kind = notes.length > 2 && root >= 48 && root < 60 ? Object.keys(CHORDS).find((name) => CHORDS[name]!.join() === notes.map((pitch) => pitch - root).join()) : undefined;
+    return kind === undefined ? undefined : called(root) + kind;
+  };
+  const [bass = 0, ...upper] = pitches;
+  const over = bass >= 36 && bass < 48 ? plain(upper) : undefined;
+  return plain(pitches) ?? (over && `${over}/${called(bass)}`);
+}
+
 function velocityOf(text: string | undefined, otherwise: number): number {
   const v = text === undefined ? otherwise : Number(text);
   if (v < 1 || v > 127) throw new Error(`velocity ${v} is outside 1 to 127`);
