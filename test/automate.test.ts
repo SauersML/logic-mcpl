@@ -84,7 +84,7 @@ test('nothing is touched if the call is wrong', async () => {
   const before = logic.position;
   assert.equal(await line({ what: 'filter cutoff' }), 'Only volume and pan can move with this tool yet, not "filter cutoff". Nothing was done.');
   assert.match(await line({ what: 'gain' }), /You may mean volume\. Nothing was done\.$/);
-  assert.match(await line({ track: undefined, name: 'Stereo Out', curve: '13 | 0 ~ ~ -inf |' }), /^"Stereo Out" is no track, .*Create Volume Fade-Out on Main Output\. Nothing was done\.$/);
+  assert.match(await line({ track: undefined, name: 'Stereo Out', curve: '13 | 0 ~ ~ -inf |' }), /^"Stereo Out" is no track, .*Track > Show Output Track in Logic.*give every track the same line\. Nothing was done\.$/);
   assert.match(await line({ name: 'Piano' }), /^Track 2 is "Bass", not "Piano"\. Nothing was done\.$/);
   assert.equal(logic.position, before);
   assert.equal(logic.selected, logic.tracks[0]);
@@ -151,9 +151,11 @@ test('whatever gets in between ends it, and nothing lands anywhere else', async 
 test('when nobody waits any more, no further point is made', async () => {
   const { line, drawn, hangUp, logic } = await studio();
   void line().catch(() => {});
-  while (drawn(2).length < 2) await logic.clock.pass(500);
+  for (let i = 0; i < 100 && drawn(2).length < 2; i++) await logic.clock.pass(500);
+  assert.equal(drawn(2).length, 2);
   await logic.clock.finish(hangUp());
-  assert.ok(drawn(2).length < 5, `${drawn(2).length}`);
+  await logic.clock.pass(30_000);
+  assert.equal(drawn(2).length, 2);
 });
 
 test('an open end looks for old points up to the last region', async () => {

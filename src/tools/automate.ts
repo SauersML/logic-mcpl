@@ -178,7 +178,7 @@ function movingOf(called: string): Moving {
 /** The track that is meant. The outputs aren't in the list, so whoever wants to fade the song hears how. */
 function chosen({ tracks, all }: Awaited<ReturnType<UiWire['tracks']>>, asked: { number?: number; name: string }): { number: number; name: string } {
   if (asked.number === undefined && /^(st(ereo)? ?out(put)?|master|main( out(put)?)?|output)$/i.test(asked.name.trim()) && !tracks.some(({ name }) => name === asked.name)) {
-    throw new Error(`${quoted(asked.name)} is no track, so it can't have a line here. To fade out the whole song, give every track the same line, or ask the person for Logic's own Create Volume Fade-Out on Main Output`);
+    throw new Error(`${quoted(asked.name)} is no track, so it can't have a line here. To fade out the whole song, ask the person to choose Track > Show Output Track in Logic: then it stands in the track list, and this may work. Or give every track the same line`);
   }
   const { number, name = asked.name } = findTrack({ transport: {}, tracks, allTracksSeen: all }, asked);
   return { number, name };
