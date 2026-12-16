@@ -174,14 +174,15 @@ def as_seen(windows, seen, which):
     return found[which]
 
 
-def choose(windows, button, called, wanted, unfold=None):
+def choose(windows, button, called, wanted, unfold=None, opens=None, finds=None):
     """Opens the button's menu and chooses one item. If it isn't there, the menu is closed again. From the first press on,
     only a closed menu proves that nothing was changed; whatever else goes wrong is "unknown".
 
     `unfold`, if given, looks for the item inside submenus too, as slots.py does: it gets the menu and returns the item, or
-    None, and why there is none."""
+    None, and why there is none. `opens` and `finds`, if given, stand for the press and for the look at where a menu hangs."""
     mac = windows.mac
-    error = mac.press(button)
+    finds = finds or (lambda: menu_at(mac, button))
+    error = opens() if opens else mac.press(button)
     if error in NOT_PRESSED:
         raise Refused(f"macOS would not touch {called} (error {error})")
     # Another error says nothing: one such button gave an error, and its menu was open [measured].
@@ -189,7 +190,7 @@ def choose(windows, button, called, wanted, unfold=None):
     try:
         for _ in range(20):
             windows.sleep(0.2)
-            menu = menu_at(mac, button) or menu
+            menu = finds() or menu
             items = mac.get(menu, "AXChildren") or [] if menu else []
             if items:
                 break
@@ -199,16 +200,16 @@ def choose(windows, button, called, wanted, unfold=None):
         items, item = [], None
     if item and not windows.leaving():
         return "unknown" if mac.press(item) else "pressed"
-    if not menu or mac.perform(menu, "AXCancel") or not items or not gone(windows, button):
+    if not menu or mac.perform(menu, "AXCancel") or not items or not gone(windows, finds):
         return "unknown"
     raise Refused(f"{called} {why}" if why else "The client has left")
 
 
-def gone(windows, button):
-    """Whether its menu isn't there any more."""
+def gone(windows, finds):
+    """Whether the menu isn't there any more."""
     windows.sleep(0.3)
     try:
-        return not menu_at(windows.mac, button)
+        return not finds()
     except Unread:
         return False
 

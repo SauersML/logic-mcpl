@@ -24,6 +24,7 @@ One JSON object on each line.
           {"id": 17, "do": "tab", "name": "Event", "seen": {what front answered}}
           {"id": 18, "do": "choose", "region": {one that regions answered}, "seen": {what front answered}}
           {"id": 11, "do": "pane", "name": "Mixer", "shown": true, "seen": {what front answered}}
+          {"id": 20, "do": "lane", "seen": {...}, "parameter": "Cutoff", "plugin": "Retro Synth"}; without a plug-in it is one of the channel strip, like "Volume"
           {"id": 14, "do": "strip", "seen": {what front answered}}
           {"id": 15, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
           {"id": 15, "do": "add", "seen": {...}, "slot": {"track": "Bass", "effects": ["Comp"]}, "item": ["Reverb", "ChromaVerb"]}
@@ -43,7 +44,7 @@ import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, 
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
 sys.dont_write_bytecode = True  # nothing appears beside this program
-import dialog, plug_in, presets, slots
+import dialog, lanes, plug_in, presets, slots
 from menus import menus
 from windows import Mac, Refused, Unread, Windows
 
@@ -251,6 +252,8 @@ def answer(windows, order, greeters):
             return {"result": windows.choose(order["seen"], order["region"])}
         if order["do"] == "open":
             return {"result": windows.open(order["path"], order["seen"])}
+        if order["do"] == "lane":
+            return {"result": lanes.show(windows, order["seen"], order["parameter"], order.get("plugin"), order.get("slot"))}
         if order["do"] == "output":
             return {"result": slots.output(windows, order["seen"])}
         if order["do"] == "strip":
