@@ -292,7 +292,12 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     // Is it there, all of it, and nothing else touched?
     const more = newcomers(first.regions, last.regions);
     const gone = newcomers(last.regions, first.regions);
-    left = `The notes are in the song: ${more.map((region) => `on track ${region.track}, ${placeOf(region)}`).join('; ')}. Edit > Undo in Logic takes them back`;
+    // One that Logic has shortened looks new, too. Whoever took it for ours could delete what is left of it.
+    const [mine, ...twins] = more.length === 1 && !gone.length ? more : more.filter((one) => one.track === number && one.name === load.name && fills(one, from, until));
+    const rest = more.filter((one) => one !== mine);
+    left = mine && !twins.length
+      ? `The notes are in the song: on track ${mine.track}, ${placeOf(mine)}. Edit > Undo in Logic takes them back${rest.length ? `. New or different, too, but not your notes: ${told(rest, true)}` : ''}`
+      : `New or different now: ${told(more, true)}. It can't be told which of them has your notes, so look before you delete any. Edit > Undo in Logic takes the notes back`;
     if (gone.length) throw new Error(`Logic has changed what was there before: ${told(gone)}`);
     const [region, ...others] = more;
     if (!region || others.length || region.track !== number) throw new Error(`They should be one region on track ${number}, and aren't`);
@@ -397,15 +402,21 @@ function overlaps(region: Region, from: number, until: number): boolean {
   return barOf(region.start).bar < until && (end.exact ? end.bar : end.bar + 1) > from;
 }
 
+/** From the beginning of the one bar to the beginning of the other. */
+function fills(region: Region, from: number, until: number): boolean {
+  const [start, end] = [barOf(region.start), barOf(region.end)];
+  return start.exact && end.exact && start.bar === from && end.bar === until;
+}
+
 function placeOf({ start, end }: Region): string {
   const [first, last] = [barOf(start), barOf(end)];
   if (!first.exact || !last.exact) return `from ${start.trim()} to ${end.trim()}`;
   return last.bar - first.bar === 1 ? `bar ${first.bar}` : `bars ${first.bar}-${last.bar - 1}`;
 }
 
-function told(regions: Region[]): string {
+function told(regions: Region[], tracks = false): string {
   const more = regions.length > 6 ? ` and ${regions.length - 6} more` : '';
-  return regions.slice(0, 6).map((region) => `${quoted(region.name, 60)}, ${placeOf(region)}`).join('; ') + more;
+  return regions.slice(0, 6).map((region) => `${quoted(region.name, 60)}${tracks ? ` on track ${region.track}` : ''}, ${placeOf(region)}`).join('; ') + more;
 }
 
 export function reasonOf(error: unknown): string {
