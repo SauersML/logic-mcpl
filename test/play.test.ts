@@ -4,18 +4,24 @@ import { parsePart } from '../src/notes.js';
 import { playPart, type OnTime } from '../src/play.js';
 import { SimLogic, type SimOptions } from '../src/sim/logic.js';
 
-/** The time display, read as the manual describes it, after every single digit: also places that never were. */
+/** The time display, read as the manual describes it: a place is whole when no more digits come. */
 function display(logic: SimLogic): OnTime {
   const digits = Array<number>(10).fill(0);
   const listeners = new Set<Parameters<OnTime>[0]>();
+  let forget = () => {};
   logic.wires.surface.onMessage(([status = 0, a = 0, b = 0]) => {
     if (status !== 0xb0 || a < 0x40 || a > 0x49) return;
     digits[a - 0x40] = b & 0x3f;
+    const at = logic.clock.now();
+    forget();
+    forget = logic.clock.after(5, () => tell(at));
+  });
+  const tell = (at: number) => {
     const text = digits.map((digit) => String.fromCharCode(digit)).reverse().join('');
     const [bar, beat, sixteenth, tick] = [text.slice(0, 3), text.slice(3, 5), text.slice(5, 7), text.slice(7)].map(Number) as [number, number, number, number];
     if (Number.isNaN(bar + beat + sixteenth + tick)) return; // a dialog's kind, not a time
-    for (const listener of listeners) listener({ bar, beat, sixteenth, tick }, logic.clock.now());
-  });
+    for (const listener of listeners) listener({ bar, beat, sixteenth, tick }, at);
+  };
   return (listener) => (listeners.add(listener), () => void listeners.delete(listener));
 }
 
