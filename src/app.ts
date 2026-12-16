@@ -91,7 +91,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const left = new AbortController();
   if (wires.ui?.dialog) {
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
-    server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, news, { folder, left: left.signal, disk: bounces.disk }));
+    server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk }));
   }
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));

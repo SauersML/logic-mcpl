@@ -45,7 +45,7 @@ test('from the menu to the file: every setting is checked, and what was changed 
   await hangUp();
 });
 
-test('nothing is opened while Logic runs, with cycle or click on, over an old file, or beside a dialog', async () => {
+test('nothing is opened while Logic runs, with cycle, click or a solo on, over an old file, or beside a dialog', async () => {
   const { ask, hangUp, logic, bounce, old } = await studio(['Porch Light.aif']);
   const refused = async (name: string, why: RegExp) => {
     assert.match(await ask('logic_bounce', { name }), why);
@@ -57,7 +57,9 @@ test('nothing is opened while Logic runs, with cycle or click on, over an old fi
   await refused('Porch Light', /^Cycle is on, .*Nothing was done\.$/);
   logic.cycle.on = false; logic.click = true; logic.show(); await logic.clock.pass(1000);
   await refused('Porch Light', /^The click is on, .*Nothing was done\.$/);
-  logic.click = false; logic.show(); await logic.clock.pass(1000);
+  logic.click = false; logic.tracks[1]!.solo = true; logic.show(); await logic.clock.pass(1000);
+  await refused('Porch Light', /^A track is soloed, .*Nothing was done\.$/);
+  logic.tracks[1]!.solo = false; logic.show(); await logic.clock.pass(1000);
   logic.front.dialog = 'Save the changes?';
   await refused('Porch Light', /^A dialog is open in Logic: "Save the changes\?"\. Nothing was done\.$/);
   logic.front.dialog = null;
@@ -68,7 +70,12 @@ test('nothing is opened while Logic runs, with cycle or click on, over an old fi
 
 test('a window that is not as it should be is left to a person, and then we hear of the file', async () => {
   const cases: [string, (all: Awaited<ReturnType<typeof studio>>) => void, RegExp][] = [
-    ['the end is too early', ({ bounce }) => { bounce.settings['End:'] = '34 1 1 1'; }, /"End" is at bar 34, so bar 34 would be missing or cut off/],
+    ['the end is too early', ({ bounce }) => { bounce.settings['End:'] = '34 1 1 1'; }, /"End" is at bar 34, so bar 34 would be missing or cut off\. Perhaps something is selected/],
+    ['the end is too early, in the middle of a bar', ({ bounce }) => { bounce.settings['End:'] = '34 3 1 1'; }, /"End" is within bar 34, so bar 34 would/],
+    ['a selected region begins at bar 5', ({ bounce }) => { bounce.settings['Start:'] = '5 1 1 1'; }, /"Start" is at bar 5, so the beginning would be missing\. Perhaps something is selected/],
+    ['a selected region begins within bar 1', ({ bounce }) => { bounce.settings['Start:'] = '1 3 1 1'; }, /"Start" is within bar 1, so the beginning/],
+    ['the start is written in another way', ({ bounce }) => { bounce.settings['Start:'] = '01:00:00:00.00'; }, /where the bounce begins can't be read/],
+    ['the end is gone', ({ bounce }) => { delete bounce.settings['End:']; }, /where the bounce ends can't be read/],
     ['a setting does not change', ({ bounce }) => { bounce.stubborn = 'Normalize:'; }, /"Normalize:" should be "Off", but it shows "Overload Protection Only"/],
     ['another folder', ({ bounce }) => { bounce.where = 'Desktop'; }, /the file would go to "Desktop", and not to "\/Music\/Logic\/Bounces"/],
     ['the name is not taken', ({ bounce }) => { bounce.stubborn = 'saveAsNameTextField'; }, /the name should be "Porch Light", but it shows "Porch"/],
@@ -97,6 +104,16 @@ test('a window that is not as it should be is left to a person, and then we hear
   }
 });
 
+test('a part of the song only if it was asked for, and a song may begin before bar 1', async () => {
+  const { ask, hangUp, bounce } = await studio();
+  bounce.settings['Start:'] = '5 1 1 1';
+  assert.match(await ask('logic_bounce', { name: 'Chorus', firstBar: 5, lastBar: 34 }), /^Bounced to [^]*It goes from bar 5 to the beginning of bar 35\.$/);
+  bounce.settings['Start:'] = '-1 1 1 1';
+  bounce.settings['End:'] = '35 1 1 120';
+  assert.match(await ask('logic_bounce', { name: 'All' }), /^Bounced to [^]*It goes from bar -1 to within bar 35\. You gave no last bar, so make sure that the song has nothing after that\.$/);
+  await hangUp();
+});
+
 test('a long bounce comes as news, and nobody is told of it twice', async () => {
   const { ask, heard, hangUp, logic, bounce } = await studio();
   bounce.takesMs = 90_000;
@@ -106,6 +123,21 @@ test('a long bounce comes as news, and nobody is told of it twice', async () => 
   assert.deepEqual([tags, more], [['logic:bounce'], []]);
   assert.match(text, /^Bounced to "\/Music\/Logic\/Bounces\/Porch Light\.wav"/);
   assert.equal(bounce.made.length, 1);
+  await hangUp();
+});
+
+test('the time in the windows counts too, so that a call ends before the client gives up', async () => {
+  const { ask, hangUp, logic, bounce } = await studio();
+  bounce.takesMs = 90_000;
+  const controls = bounce.controls.bind(bounce);
+  bounce.controls = async () => {
+    await new Promise<void>((resolve) => logic.clock.after(2000, resolve)); // a busy Mac
+    return controls();
+  };
+  const began = logic.clock.now();
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Logic is still bouncing "Porch Light"/);
+  const took = logic.clock.now() - began;
+  assert.ok(took > 39_000 && took < 41_000, `${took}`);
   await hangUp();
 });
 
