@@ -119,7 +119,7 @@ export class Server {
    * it hasn't allowed events, refused this one, or didn't answer. Never rejects.
    */
   async push({ text, tags, at = new Date() }: LogicEvent): Promise<boolean> {
-    if (!this.conn || !this.mayPush()) return false;
+    if (!this.conn || !this.mayPush) return false;
     try {
       const event: PushEventParams = {
         featureSet: EVENTS,
@@ -136,7 +136,8 @@ export class Server {
     }
   }
 
-  private mayPush(): boolean {
+  /** Whether the host takes events. */
+  get mayPush(): boolean {
     return this.grant.ready
       && capabilityGranted(this.grant.effectiveCapabilities, 'pushEvents')
       && featureSetSelected(this.grant, EVENTS);
@@ -186,7 +187,7 @@ export class Server {
     const { state, malformed, conflicts } = grantFromUpdate(null, params, 'request');
     if (malformed) throw new RpcError(-32602, `Both granted and denied: ${conflicts.join(', ')}`);
     this.grant = state;
-    if (this.mayPush()) return { accepted: true };
+    if (this.mayPush) return { accepted: true };
     const granted = capabilityGranted(state.effectiveCapabilities, 'pushEvents');
     return {
       accepted: true,

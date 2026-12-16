@@ -45,8 +45,8 @@ const VALUES: Record<string, [name: string, show: (value: unknown) => string]> =
   key: ['key', (key) => quoted(String(key))],
 };
 
-/** Listens to the state from now on. */
-export function gather(state: State, clock: Clock, tell: (news: News) => void): void {
+/** Listens to the state from now on. Call what it returns to hear at once what is still being gathered. */
+export function gather(state: State, clock: Clock, tell: (news: News) => void): () => void {
   const { session } = state;
   const edits = new Map<string, Edit>();
   let firstEdit = 0;
@@ -82,6 +82,8 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
       tell({ text: `${name} is open now.`, tags: ['logic:project'], level: 'companion' });
     });
   });
+
+  return () => tellEdits();
 
   function transport(change: Change): void {
     if (change.field === 'state') {
