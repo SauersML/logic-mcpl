@@ -238,7 +238,7 @@ test('a track of ours can still be taken back afterwards', async () => {
   const { ask, logic, hangUp } = await studio();
   assert.match(await ask('logic_write_part', { part: PART }), /^13 notes, with pedal, are on track 2 "Inst 3"/);
   assert.match(await ask('logic_write_part', { part: THIRD, replace: '3', track: 2, name: 'Inst 3' }), /The region is called "Inst 3 2" now/);
-  assert.match(await ask('logic_remove_part', { track: 2, name: 'Inst 3' }), /^Took back track 2 "Inst 3"/);
+  assert.match(await ask('logic_remove_track', { track: 2, name: 'Inst 3' }), /^Took back track 2 "Inst 3"/);
   assert.deepEqual(logic.tracks.map(({ name }) => name), ['Drums', 'Piano']);
   await hangUp();
 });

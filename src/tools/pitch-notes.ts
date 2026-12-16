@@ -1,3 +1,4 @@
+import { rangeOf } from '../bars.js';
 import type { PitchNote, PitchRegion, PitchTrack } from '../mac/pitch-data.js';
 import type { Session } from '../logic.js';
 import { pitchName } from '../notes.js';
@@ -8,7 +9,6 @@ import { barsIn } from '../timeline.js';
 import type { TimeLine } from '../timeline.js';
 import { duration, findTrack, quoted } from '../view.js';
 import type { UiWire } from '../wires.js';
-import { rangeOf } from './read-part.js';
 
 /** More than these are counted, not told one by one. */
 const MOST = 200;

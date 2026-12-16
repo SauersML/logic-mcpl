@@ -38,10 +38,10 @@ import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { doTool } from './tools/do.js';
 import { canAddEffects, effectTool } from './tools/effect.js';
+import { eventsTool } from './tools/events.js';
 import { findTool } from './tools/find.js';
 import { canImportAudio, importAudioTool } from './tools/import-audio.js';
 import type { Listen } from './tools/import-audio.js';
-import { listenTool } from './tools/listen.js';
 import { canSetLocators, locatorsTool } from './tools/locators.js';
 import { lookTool } from './tools/look.js';
 import { newSongTool } from './tools/new-song.js';
@@ -57,7 +57,7 @@ import { canTurnKnobs, hasStrip, knobsInWindows, windowsShut } from './plug-in.j
 import { pluginTool } from './tools/plugin.js';
 import { canRead, readPartTool } from './tools/read-part.js';
 import { renamer } from './tools/rename.js';
-import { canRemove, removePartTool } from './tools/remove-part.js';
+import { canRemove, removeTrackTool } from './tools/remove-track.js';
 import { saveTool } from './tools/save.js';
 import { canSelect, selectTool } from './tools/select.js';
 import { canCutSections, sectionTool } from './tools/section.js';
@@ -194,7 +194,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   // Logic never tells us the tempo, but its clock shows it while we play.
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
-    sessionTool(session, refresh), listenTool(news, () => server.mayPush),
+    sessionTool(session, refresh), eventsTool(news, () => server.mayPush),
     transportTool(desk, list, session), addTrackTool(wires, saw, mixer, rename),
     canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(OURS), read: parts.read ?? ((path) => readFile(path)), lookAt, saw, ours: tracks, rename, time: () => session().timeSignature }) : writePartTool(wires, desk, session, saw, timed, mixer, tracks),
     findTool(texts, server, sounds, pluginWindows),
@@ -210,7 +210,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const changed = new Changed();
   if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock, ours: changed }, session, lookNow, lookAt));
   if (canSetLocators(wires.ui)) server.add(locatorsTool(wires.ui, desk));
-  if (canCutSections(wires.ui)) server.add(sectionTool({ ui: wires.ui, desk, clock, time: () => session().timeSignature, forget: () => lines.maybeGone() }));
+  if (canCutSections(wires.ui)) server.add(sectionTool({ ui: wires.ui, desk, clock, forget: () => lines.maybeGone() }));
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
   if (canGo(wires.ui)) server.add(playheadTool(wires.ui, desk));
   if (canSelect(wires.ui)) server.add(selectTool(wires.ui, clock));
@@ -249,7 +249,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
     (number) => session().tracks.find((track) => track.number === number) ?? {},
     rename));
-  if (canRemove(wires.ui)) server.add(removePartTool(wires.ui, clock, desk, mixer, tracks, saw));
+  if (canRemove(wires.ui)) server.add(removeTrackTool(wires.ui, clock, desk, mixer, tracks, saw));
   if (hasStrip(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));
   if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw, rename));
   if (canAddEffects(wires.ui)) server.add(effectTool({ ui: wires.ui, clock }, settings, mixer, session, placed, lookAt, canSend(wires.ui)));

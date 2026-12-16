@@ -52,7 +52,7 @@ export const elsewhere = (has: (tool: string) => boolean, windows = true): Elsew
     help: "In Logic's Edit menu. Undo takes back the last step, whoever made it, so it may be the person's. Undo History… shows all steps: a click goes back to one, "
       + "and by Apple's older manuals a Command-click takes back only that one and keeps what came after it. "
       + (has('logic_do') ? 'logic_do can press the first, once it is told which step: only take back your own.' : 'No tool here does either: set back what you changed, or ask the person.')
-      + (has('logic_remove_part') ? ' A track that you have made goes with logic_remove_part, whatever came after it.' : ''),
+      + (has('logic_remove_track') ? ' A track that you have made goes with logic_remove_track, whatever came after it.' : ''),
   },
   {
     name: 'the song as MIDI',
@@ -83,12 +83,12 @@ export const TOOLS: Record<string, string[]> = {
   logic_locators: ['set locators', 'left locator', 'right locator', 'where are locators', 'cycle area', 'set cycle area'],
   logic_section: ['cut out bars', 'cut out section', 'delete bars', 'remove bars', 'insert empty bars', 'insert bars', 'make space', 'repeat section', 'repeat bars', 'chorus twice', 'make song shorter', 'make song longer'],
   logic_check: ['is logic connected', 'is logic set up', 'connection to logic', 'nothing works', 'why does nothing work', 'permission missing', 'control surface missing'],
-  logic_listen: ['events', 'leave alone', 'be quiet', 'notify'],
+  logic_events: ['events', 'leave alone', 'be quiet', 'notify'],
   logic_add_track: ['make drums', 'add instrument track', 'new software instrument track', 'add track'],
   logic_write_part: ['write notes', 'write part', 'write melody', 'write chords', 'add chords', 'bass line', 'drum beat', 'midi notes'],
   logic_read_part: ['read notes', 'see notes', 'show notes', 'which notes', 'what did i write', 'notes on track', 'look at melody', 'change notes', 'edit notes', 'fix wrong note'],
   logic_pitch_notes: ['read flex pitch', 'flex pitch notes', 'what was sung', 'which notes were sung', 'is singer in tune', 'how far off pitch', 'pitch corrections', 'melody of vocal', 'vocal notes'],
-  logic_remove_part: ['take back part', 'take back last part', 'remove part', 'remove part you wrote', 'delete part you wrote', 'remove track you made', 'undo part', 'remove empty first track'],
+  logic_remove_track: ['take back part', 'take back last part', 'remove part', 'remove part you wrote', 'delete part you wrote', 'remove track you made', 'undo part', 'remove empty first track'],
   logic_set_track: ['track volume', 'set volume', 'track louder', 'track quieter', 'pan track', 'pan left', 'pan right', 'more to left', 'more to right', 'mute track', 'solo track', 'fader'],
   logic_plugin: ['plug-in settings', 'plugin parameters', 'read knobs', 'which plug-ins', 'which effects'],
   logic_effect: ['put effect on track', 'audio effect slot'],

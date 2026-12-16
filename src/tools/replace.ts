@@ -4,6 +4,7 @@
  * when it is right to the tick does the old one go, whole. Nothing is ever cut,
  * so whatever goes wrong on the way, the old region is still what it was.
  */
+import { rangeOf } from '../bars.js';
 import { canList, lyingOn, notesOn } from '../event-list.js';
 import type { Listing, Lying } from '../event-list.js';
 import { isSetting, whatOf } from '../midi-in.js';
@@ -19,7 +20,6 @@ import type { Region, UiWire } from '../wires.js';
 import { sameProject, whyCut } from './add-track.js';
 import { barsOf, canPlace, listed as listOf, notYet, placeRegion, reasonOf } from './place-part.js';
 import type { Placing } from './place-part.js';
-import { rangeOf } from './read-part.js';
 
 type SwapUi = Placing['ui'] & Listing & Taking;
 /** Whether we can read a region, lay down another, and take the old one out. */

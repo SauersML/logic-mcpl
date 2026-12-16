@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Listening } from '../src/events.js';
 import { NewsStand } from '../src/news.js';
 import type { LogicTag } from '../src/tags.js';
-import { listenTool } from '../src/tools/listen.js';
+import { eventsTool } from '../src/tools/events.js';
 
 function stand(takes: boolean | Promise<boolean>) {
   let now = 0;
@@ -73,7 +73,7 @@ test('what is on its way to the host is not in the answer too, unless the host r
 
 test('each level is told as a whole sentence', () => {
   const { news } = stand(true);
-  const { run } = listenTool(news, () => true);
+  const { run } = eventsTool(news, () => true);
   const said = (level: Listening) => run({ level }, new AbortController().signal);
   assert.equal(said('quiet'), 'Listening: quiet. You get an event when a take ends, and when Logic can\'t be reached any more.');
   assert.equal(said('companion'), 'Listening: companion. You get an event when a take begins or ends, when someone stops what you play, when the output clipped while the person played, '

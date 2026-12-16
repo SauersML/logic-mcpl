@@ -6,7 +6,7 @@ const OLD = { tempo: 90, beats: 3, unit: 4, markers: [], tracks: 2 };
 const NIGHT_BUS = '/Music/Logic/Night Bus.logicx';
 const LINE = '1 -12 ~ 3 -3 ~ 5 -9';
 const NOT_OURS = '\nNo line in it is known here as one of yours. So logic_automate draws nothing where something moves already, also if you have drawn that before this server started.'
-  + '\nNone of its tracks is known here as one of yours, so logic_remove_part takes none of them away.';
+  + '\nNone of its tracks is known here as one of yours, so logic_remove_track takes none of them away.';
 
 /** An agent, and a simulated Logic with somebody's song open. */
 async function studio() {
@@ -43,7 +43,7 @@ test('a song of ours is closed and opened anew: all that was saved is there, and
 
   assert.match(await draw('1 -10 ~ 3 -2 ~ 5 -8'), /Before, the line there was: /, 'so a line can still be corrected');
   assert.deepEqual(points(), [[1, -10], [3, -2], [5, -8]]);
-  assert.match(await ask('logic_remove_part', { track: 2, name: song()[1]![0] }), /Nothing was done|undo|taken/i);
+  assert.match(await ask('logic_remove_track', { track: 2, name: song()[1]![0] }), /Nothing was done|undo|taken/i);
   await hangUp();
 });
 

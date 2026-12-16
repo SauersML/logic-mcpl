@@ -620,7 +620,7 @@ test('if another track goes in its place, that one is brought back at once, and 
   assert.equal(await write(), `${MEANT}Edit > Undo Delete Track has brought it back, and all tracks and regions are as they were. ${CUT} The empty track, "GM Device 1", is still in the list.`);
   assert.deepEqual([names(), scores()], [['Strings', 'Piano', 'Bass', 'GM Device 1'], ['Melody: bars 1-4 on Piano, no notes']]);
   assert.deepEqual(chosen.filter((item) => /Delete|Undo|Paste/.test(item)), ['Delete Track', 'Undo Delete Track']);
-  assert.match(await ask('logic_remove_part', { track: 3, name: 'Bass' }), / stays\. /);
+  assert.match(await ask('logic_remove_track', { track: 3, name: 'Bass' }), / stays\. /);
   assert.equal(names().length, 4);
   await hangUp();
 });
@@ -814,7 +814,7 @@ test('a new part is called as the agent says, and so is its track', async () => 
   assert.match(await ask('logic_write_part', { part: PART, name: 'Felt Piano' }), /^6 notes, with pedal, are on track 2 "Felt Piano", bars 5-6: one region, which opens in the Piano Roll\. They were not played\.\n\nTrack 2 "Felt Piano"/);
   assert.deepEqual([scores().at(-1), names()], ['Felt Piano: bars 5-6 on Felt Piano, 6 notes', ['Strings', 'Felt Piano', 'Piano', 'Bass']]);
   // It is still ours: it can go again.
-  assert.match(await ask('logic_remove_part', { track: 2, name: 'Felt Piano' }), /^Took back track 2 "Felt Piano"/);
+  assert.match(await ask('logic_remove_track', { track: 2, name: 'Felt Piano' }), /^Took back track 2 "Felt Piano"/);
   assert.deepEqual(names(), ['Strings', 'Piano', 'Bass']);
   for (const name of ['  ', 'two\nlines']) assert.equal(await ask('logic_write_part', { part: PART, name }), 'name has to be one line with something in it, 100 characters at most. Nothing was done.');
   assert.deepEqual(names(), ['Strings', 'Piano', 'Bass']);

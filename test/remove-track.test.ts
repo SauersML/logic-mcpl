@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Mixer } from '../src/mixer.js';
 import { OurTracks } from '../src/ours.js';
 import { SimLogic } from '../src/sim/logic.js';
-import { canRemove, removePartTool } from '../src/tools/remove-part.js';
+import { canRemove, removeTrackTool } from '../src/tools/remove-track.js';
 import { atTheDesk } from './at-the-desk.js';
 import { together } from './together.js';
 
@@ -25,7 +25,7 @@ function handle(song: Awaited<ReturnType<typeof together>>) {
     names: () => logic.tracks.map(({ name, notes }) => `${name} ${notes.length}`),
     /** How often Delete Track was pressed since the last time this was asked. */
     presses: () => [presses, presses = 0][0],
-    remove: (number: number, name: string) => ask('logic_remove_part', { track: number, name }),
+    remove: (number: number, name: string) => ask('logic_remove_track', { track: number, name }),
   };
 }
 
@@ -141,7 +141,7 @@ async function newSong(more: string[] = [PART]) {
   const song = handle(await together('mcpl', {}));
   song.logic.songs.show(undefined, null, '');
   await song.logic.clock.pass(1000);
-  assert.match(await song.ask('logic_new_song', { name: 'Dawn', tempo: 88 }), /Logic has put "GM Device 1" into it, .* Once there is another track, logic_remove_part takes that one away\./);
+  assert.match(await song.ask('logic_new_song', { name: 'Dawn', tempo: 88 }), /Logic has put "GM Device 1" into it, .* Once there is another track, logic_remove_track takes that one away\./);
   for (const part of more) assert.match(await song.ask('logic_write_part', { part }), /on track \d "Inst 1"/);
   await song.logic.clock.pass(5000);
   song.presses();
@@ -418,7 +418,7 @@ test('who cancels before Logic has asked gets no yes', async () => {
     deleteTrack.call(logic);
     cancel.abort();
   };
-  const tool = removePartTool(ui, logic.clock, desk, {} as Mixer, ours, (_, list, byUs, did) => ours.saw(list, byUs, did));
+  const tool = removeTrackTool(ui, logic.clock, desk, {} as Mixer, ours, (_, list, byUs, did) => ours.saw(list, byUs, did));
   await assert.rejects(logic.clock.finish(Promise.resolve(tool.run({ track: 2, name: 'Hook' }, cancel.signal))), /^Error: Track 2 "Hook": Cancelled\. The track is still there\.$/);
   assert.deepEqual([logic.tracks.length, logic.front.dialog], [2, null]);
 });

@@ -79,7 +79,7 @@ const WISHES: Wish[] = [
     wish: 'Take back the last thing you did',
     calls: [
       ['logic_set_track', { track: 2, name: 'Bass', volumeDb: -6 }], ['logic_set_track', { track: 2, name: 'Bass', volumeDb: 0 }],
-      ['logic_write_part', { part: '1-2 | C3 E3 G3 E3 |' }], ['logic_remove_part', { track: 2, name: 'Inst 3' }],
+      ['logic_write_part', { part: '1-2 | C3 E3 G3 E3 |' }], ['logic_remove_track', { track: 2, name: 'Inst 3' }],
     ],
     check({ tracks }, [first, , , last]) {
       assert.match(first!, /volume -6\.0 dB \(was about 0\.0\)/); // or nobody would know where to go back to
@@ -91,7 +91,7 @@ const WISHES: Wish[] = [
   },
   {
     wish: 'Deliver the song and each track separately as WAV files',
-    calls: [['logic_bounce', { name: 'Song', lastBar: 34 }]],
+    calls: [['logic_bounce', { name: 'Song', bars: '1-34' }]],
     check({ bounce: { made } }, [answer]) {
       assert.ok(answer!.startsWith(`Bounced to "${FOLDER}/Song.wav"`));
       assert.deepEqual(made.map(({ name, settings }) => [name, settings['File Type:'], settings['Normalize:']]), [['Song', 'WAVE', 'Off']]);

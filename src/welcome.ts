@@ -20,7 +20,7 @@ const WISHES: { what: string; by?: string | string[]; but?: [tool: string, arg: 
   { what: 'seeing regions', by: 'logic_look' },
   { what: 'seeing notes', by: 'logic_read_part' },
   { what: 'selecting a region', by: 'logic_select' },
-  { what: 'taking back a part', by: ['logic_remove_part', 'logic_do'] },
+  { what: 'taking back a part', by: ['logic_remove_track', 'logic_do'] },
   { what: "removing a track of the person's", by: 'logic_do' }, // Delete Track is in a menu, and logic_do asks before it
   { what: "and whatever else is only in Logic's menus, such as cutting, copying, stacks, colors and undo", by: 'logic_do' },
 ];
@@ -39,7 +39,7 @@ const WAY: [tool: string, does?: string][] = [
 export const CHECKED = [
   // One on each line: so two new tools don't get in each other's way.
   'logic_session',
-  'logic_listen',
+  'logic_events',
   'logic_transport',
   'logic_locators',
   'logic_section',
@@ -64,7 +64,7 @@ export const CHECKED = [
   'logic_plugin',
   'logic_read_part',
   'logic_pitch_notes',
-  'logic_remove_part',
+  'logic_remove_track',
   'logic_effect',
   'logic_send',
   'logic_open_patina_song',

@@ -84,7 +84,7 @@ export function openSongTool({ ui, clock }: { ui: UiWire; clock: Clock }, sessio
         list ? `Logic shows ${list.tracks.length === 1 ? 'one track' : `${list.tracks.length} tracks`} in it${list.more ? ', and there may be more below' : ''}.` : "Its tracks couldn't be read yet; logic_session shows them.",
         ...(missing ? [missing] : []),
         ...(line === false ? ['No line in it is known here as one of yours. So logic_automate draws nothing where something moves already, also if you have drawn that before this server started.'] : []),
-        ...(track === false ? ['None of its tracks is known here as one of yours, so logic_remove_part takes none of them away.'] : []),
+        ...(track === false ? ['None of its tracks is known here as one of yours, so logic_remove_track takes none of them away.'] : []),
       ].join('\n');
     },
   };

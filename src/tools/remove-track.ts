@@ -37,7 +37,7 @@ export function canRemove(ui: UiWire | undefined): ui is Ready {
 
 interface Seen { front: Front; tracks: Track[]; mine: Mine; selected: boolean }
 
-export function removePartTool(ui: Ready, clock: Clock, desk: Desk, mixer: Pick<Mixer, 'select'>, ours: OurTracks, saw: Saw): Tool {
+export function removeTrackTool(ui: Ready, clock: Clock, desk: Desk, mixer: Pick<Mixer, 'select'>, ours: OurTracks, saw: Saw): Tool {
   const aside = automationAside({ ui, clock }, () => (desk.transport.state === 'stopped' ? undefined : "Logic isn't stopped"));
   /** Everything that has to be so before a track may go. Throws with what isn't. */
   const look = async (which: { number: number; name: string }): Promise<Seen> => {
@@ -143,7 +143,7 @@ export function removePartTool(ui: Ready, clock: Clock, desk: Desk, mixer: Pick<
   };
 
   return {
-    name: 'logic_remove_part',
+    name: 'logic_remove_track',
     description: 'Take back a track that you have made, with the part you have written on it. Everything below moves up by one. '
       + "Only for tracks that this server has made since it started, and only if they are as you left them; the person's own tracks always stay. "
       + 'The empty track that Logic puts into a new song of yours goes the same way, once there is another one. '

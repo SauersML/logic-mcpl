@@ -182,7 +182,7 @@ test('in a new song the empty first track goes, and what we have put on the othe
   assert.match(await ask('logic_add_track'), /^Track 2 /);
   const { name } = logic.tracks[1]!;
   assert.match(await ask('logic_effect', { track: 2, name, effect: 'AutoFilter' }), /its only effect/);
-  assert.match(await ask('logic_remove_part', { track: 1, name: 'GM Device 1' }), /^Took back track 1 "GM Device 1"/);
+  assert.match(await ask('logic_remove_track', { track: 1, name: 'GM Device 1' }), /^Took back track 1 "GM Device 1"/);
   assert.match(await ask('logic_sound', { track: 1, name, sound: 'Sculpture' }), /has "Sculpture" now, in place of "E-Piano"/, 'the sound that came with it may go, too');
   assert.match(await ask('logic_effect', { ...GONE, track: 1, name }), /^Taken out of track 1 ".*": "AutoFilter", its only effect/);
   await hangUp();
@@ -196,7 +196,7 @@ test('on a track of the person\'s it stays ours, whatever we add or take out abo
   const { name } = logic.tracks[1]!;
   assert.match(await ask('logic_effect', { ...GONE, track: 3 }), /^Taken out of track 3 "Waltz": "AutoFilter"/);
   await ask('logic_effect', { ...WALTZ, track: 3, effect: 'AutoFilter' });
-  assert.match(await ask('logic_remove_part', { track: 2, name }), /^Took back track 2 /);
+  assert.match(await ask('logic_remove_track', { track: 2, name }), /^Took back track 2 /);
   assert.match(await ask('logic_effect', GONE), /^Taken out of track 2 "Waltz": "AutoFilter"/);
   await hangUp();
 });

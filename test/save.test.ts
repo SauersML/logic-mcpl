@@ -101,7 +101,7 @@ test('behind another program the song is closed with "Save" and opened again, an
 
   logic.behind = false;
   const { name } = logic.tracks[1]!;
-  assert.match(await ask('logic_remove_part', { track: 2, name }), /^Took back track 2 /);
+  assert.match(await ask('logic_remove_track', { track: 2, name }), /^Took back track 2 /);
   await hangUp();
 });
 

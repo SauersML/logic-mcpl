@@ -55,8 +55,8 @@ The chords climb from -24 dB at bar 1 to -8 dB at bar 5, and stay there. [Lines 
 ```
 logic_transport {"action": "click off"}
 logic_play_through {"lastBar": 8}
-logic_bounce {"name": "Four Doors Down", "lastBar": 8}
+logic_bounce {"name": "Four Doors Down", "bars": "1-8"}
 logic_save {}
 ```
 
-`logic_play_through` plays aloud, so ask the person first. It says how loud each track and the output got. If the output went over 0 dB, turn the tracks down and play again. The bounce makes no sound in the room. It needs the click off, and tells you where the file is. `lastBar` is the last bar with notes in it; what still rings after that is in the file, too. For a file with one track alone, solo it with `logic_set_track`, bounce with `soloed: true`, and end the solo again. Then let the person listen: you can't.
+`logic_play_through` plays aloud, so ask the person first. It says how loud each track and the output got. If the output went over 0 dB, turn the tracks down and play again. The bounce makes no sound in the room. It needs the click off, and tells you where the file is. `bars` are the ones with notes in them; what still rings after that is in the file, too. For a file with one track alone, solo it with `logic_set_track`, bounce with `soloed: true`, and end the solo again. Then let the person listen: you can't.
