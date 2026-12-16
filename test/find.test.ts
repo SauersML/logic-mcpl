@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { Finder, readCommands } from '../src/commands.js';
+import type { Command } from '../src/commands.js';
+import { TOOLS } from '../src/elsewhere.js';
+import { readTexts } from '../src/mac/texts.js';
+import { findTool } from '../src/tools/find.js';
+import { PHRASES } from './phrases.js';
+
+/** Made up, in the form of Logic's two files. */
+const STRINGS = String.raw`/* Alert Button
+   Key Command (Global)
+   Menu Item (Song > Send Off) */
+"Sing" = "Sing";
+
+/* Key command (Kazoo Window)
+Key Command (Legacy Kazoo) */
+"Buzz#key" = "Buzz \"Loudly\"…";
+
+/*    Menu item (Kazoo: View) */
+"Tune" = "Tune";
+
+/* Submenu Item (Song) */
+"Send Off" = "Send Off";
+
+/* Explanation why a menu item is disabled */
+"it is asleep" = "it is asleep";
+
+/* Key Command (Legacy Kazoo) */
+"Wax Cylinder" = "Wax Cylinder";
+
+/* Key Command (Global) */
+"Sing %@" = "Sing %@";
+`;
+const HELP = `<plist><dict>
+  <key>KCE_001_Sing</key><dict><key>Anchor</key><string>a</string>
+    <key>_LOCALIZABLE_</key><dict><key>Text</key><string>High &amp; low.</string><key>Title</key><string>Sing</string></dict></dict>
+  <key>PAB_002_Sing</key><dict>
+    <key>_LOCALIZABLE_</key><dict><key>Text</key><string>Not this one.</string><key>Title</key><string>Sing</string></dict></dict>
+  <key>AFE_003_Tune</key><dict>
+    <key>_LOCALIZABLE_</key><dict><key>Text</key><string>One of two.</string><key>Title</key><string>Tune</string></dict></dict>
+  <key>MIX_004_Tune</key><dict>
+    <key>_LOCALIZABLE_</key><dict><key>Text</key><string>The other.</string><key>Title</key><string>Tune</string></dict></dict>
+</dict></plist>`;
+
+test("reads commands from Logic's notes, and only the explanation that is surely theirs", () => {
+  assert.deepEqual(readCommands(STRINGS, HELP), [
+    { name: 'Sing', keys: ['Global'], menus: ['Song > Send Off'], help: 'High & low.' },
+    { name: 'Buzz "Loudly"…', keys: ['Kazoo Window'], menus: [], help: undefined },
+    { name: 'Tune', keys: [], menus: ['Kazoo: View'], help: undefined },
+  ]);
+});
+
+/** The commands that the phrases mean, and those that come close: names and places as in Logic 13.0.1. */
+const some: Command[] = readFileSync(new URL('commands.txt', import.meta.url), 'utf8').trim().split('\n').map((line) => {
+  const [name = '', keys, menus] = line.split(/ \| ?/);
+  return { name, keys: keys ? keys.split('; ') : [], menus: menus ? menus.split('; ') : [] };
+});
+
+/** The phrases for which nothing right is among the first three answers, with what came instead. */
+function lost(commands: Command[]): string[] {
+  const tool = findTool(() => ({ commands }), (name) => name in TOOLS);
+  return PHRASES.flatMap(([said, ...right]) => {
+    const answer = tool.run({ for: said, count: 3 }, new AbortController().signal) as string;
+    const names = [...answer.matchAll(/^(?:\d+\.|   or:) (.*?)(?: - (?:menu|key command) .*)?$/gm)].map(([, name]) => name!);
+    return right.some((name) => names.includes(name)) ? [] : [`${said}: ${names.join(' / ')}`];
+  });
+}
+
+test('everyday phrases find the right command', () => assert.deepEqual(lost(some), []));
+
+const HERE = '/Applications/Logic Pro.app';
+test("the same among all commands of the real Logic", { skip: !existsSync(HERE) && 'no Logic Pro on this computer' }, () => {
+  const { commands } = readTexts(HERE);
+  assert.ok(commands.length > 2000, `only ${commands.length} commands`);
+  assert.deepEqual(lost(commands), []);
+});
+
+test('what deletes is found by whoever asks for it, and never more than that', () => {
+  const finder = new Finder(some);
+  const first = (said: string) => finder.find(said)[0]?.thing.name;
+  assert.equal(first('add a marker here'), 'Create Marker');
+  assert.equal(first('delete all automation on this track'), 'Delete All Automation on Selected Track');
+});
+
+test('says where a command is, puts the same ones together, and sends nobody to a tool that is missing', () => {
+  const ask = (said: string, ...tools: string[]) => findTool(() => ({ version: '13.0.1', commands: some }), (name) => tools.includes(name))
+    .run({ for: said, count: 1 }, new AbortController().signal) as string;
+  const lines = ask('export stems').split('\n');
+  assert.equal(lines[0], `From the ${some.length} commands of Logic Pro 13.0.1:`);
+  assert.equal(lines[1], '1. All Tracks as Audio Files… - menu File > Export');
+  assert.equal(lines[2], '   or: Export All Tracks as Audio Files… - key command (Global)');
+  assert.match(lines[3]!, /^Nothing was pressed\./);
+  assert.match(ask('freeze this track'), /1\. Toggle Track Freeze - key command \(Tracks\)[^]*we know no menu that has it\./);
+  assert.match(ask('insert a reverb'), /1\. an effect\n {3}Not a command:/);
+  assert.match(ask('play the song', 'logic_transport'), /1\. logic_transport\n/);
+  assert.doesNotMatch(ask('play the song'), /logic_transport/);
+  assert.match(ask('flibbertigibbet'), /^Nothing fits among the /);
+});
+
+test('without a Logic it says so', () => {
+  assert.throws(() => readTexts('/no/such.app'), /^Error: The names of Logic's commands can't be read: ENOENT/);
+});

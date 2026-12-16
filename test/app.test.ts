@@ -200,3 +200,16 @@ test('a press Logic never answers is unknown, not done', async () => {
   assert.match(await ask('logic_transport', { action: 'stop' }), /last press of play.*Nothing was done/);
   assert.equal(logic.state, 'stopped');
 });
+
+test('how something is done can be asked even without a way into Logic', async () => {
+  const up = new PassThrough();
+  const down = new PassThrough();
+  const texts = () => ({ commands: [{ name: 'Sing', keys: ['Global'], menus: [] }] });
+  const served = serve(McplConnection.fromStreams(up, down), { problem: 'There are no ports.' }, { texts });
+  const host = McplConnection.fromStreams(down, up);
+  await host.sendRequest('initialize', { protocolVersion: '2024-11-05', clientInfo: { name: 'test', version: '0' }, capabilities: {} });
+  const { content } = await host.sendRequest('tools/call', { name: 'logic_find', arguments: { for: 'sing' } }) as { content: { text: string }[] };
+  assert.match(content[0]!.text, /^1\. Sing - key command \(Global\)$/m);
+  up.end();
+  await served;
+});

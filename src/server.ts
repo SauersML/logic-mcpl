@@ -83,6 +83,10 @@ export class Server {
     return this;
   }
 
+  has(tool: string): boolean {
+    return this.tools.has(tool);
+  }
+
   /**
    * For a look at Logic's windows, which may not come in the middle of an
    * edit: `ifEditing` instead while one is running or waiting, and none starts
