@@ -181,13 +181,18 @@ test('while a dialog is open nothing is known and nothing is pressed', async () 
   assert.deepEqual(pressed, []);
 });
 
-test('hello first lets go of whatever an earlier run may have held', () => {
+test('coming and leaving touches nothing: we let go only of what we hold', () => {
   const sent: string[] = [];
   const surface = new MackieSurface({ send: (message) => void sent.push(Buffer.from(message).toString('hex')), onMessage: () => {} });
   surface.hello();
-  assert.deepEqual(sent.slice(0, 4), ['904600', '904700', '904800', '904900']);
-  assert.deepEqual(sent.slice(4, 13), Array.from({ length: 9 }, (_, strip) => `90${(0x68 + strip).toString(16)}00`));
-  assert.deepEqual(sent.slice(13), [Buffer.from(say.hello()).toString('hex')]);
+  surface.letGo();
+  assert.deepEqual(sent.splice(0), [Buffer.from(say.hello()).toString('hex')]);
+  surface.touch(3, true);
+  surface.touch(5, true);
+  surface.touch(5, false);
+  surface.letGo();
+  surface.letGo();
+  assert.deepEqual(sent, ['906b7f', '906d7f', '906d00', '906b00']);
 });
 
 /** Eight strips on the pan page as in Logic's greeting, every fader at 0x2000, and enough time gone by. */

@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
-"""logic-mcpl's hands on this Mac. Node can't open MIDI ports by itself, so this does it.
+"""logic-mcpl's hands and eyes on this Mac. Node can't open MIDI ports or look at windows by itself, so this does it.
 
 Started by wires.ts, not by a person. Needs Python 3.9 or newer and nothing to install. It opens no network
 connection, writes no file and starts no program.
 
 One JSON object on each line.
     in    {"to": "surface", "bytes": "905e7f", "at": 81234.5}
-    out   {"ready": true}, or {"failed": "why"} and the end
+          {"id": 1, "do": "front"}
+          {"id": 2, "do": "menu", "path": ["File", "New"], "seen": {what front answered}}
+    out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
+          {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
 `at` is in milliseconds on the clock that Node's process.hrtime() reads too. Going in it may be missing. It is the
 moment a note was meant for: the note leaves at once, and says that it was played then.
 When the input ends, whatever is still held is let go, and the ports close.
 """
-import ctypes, json, os, platform, signal, struct, sys, threading, time
+import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, traceback
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
+sys.dont_write_bytecode = True  # this program writes no files, not even beside itself
+from windows import Mac, Refused, Unread, Windows
+
+# Logic asks on both who we are. Only the surface may answer: from the keys, it could make Logic add a second one.
 # Logic knows a port again by its number. Those of the surface are also in tools/check_logic.py, with which it is set up.
 PORTS = {
     "surface": ("logic-mcpl", (0x4C4D4350, 0x4C4D4351)),
@@ -172,7 +179,20 @@ class Ports:
         self.midi.MIDIClientDispose(self.client)
 
 
-def main(make_ports=Ports):
+def answer(windows, order):
+    """What to say to one order about Logic's windows."""
+    try:
+        if order["do"] == "front":
+            return {"result": windows.front()}
+        return {"result": windows.menu(order["path"], order["seen"])}
+    except (Unread, Refused) as why:
+        return {"error": str(why) if order["do"] == "front" else f"{why}. Nothing was pressed."}
+    except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
+        traceback.print_exc()
+        return {"result": "unknown"} if order["do"] == "menu" else {"error": "the helper program made a mistake"}
+
+
+def main(make_ports=Ports, make_mac=Mac):
     writing = threading.Lock()  # CoreMIDI calls from a thread of its own
 
     def tell(**what):
@@ -194,14 +214,27 @@ def main(make_ports=Ports):
         tell(failed=str(why))
         return 1
     held = {port: Held() for port in PORTS}
+    mac, orders, leaving = make_mac(), queue.SimpleQueue(), threading.Event()
+
+    def look():  # beside the MIDI, because Logic may take seconds to answer
+        windows = Windows(mac, leaving.is_set)
+        while not leaving.is_set():
+            order = orders.get()
+            tell(id=order["id"], **answer(windows, order))
+
+    threading.Thread(target=look, daemon=True).start()
     try:
-        tell(ready=True)
+        tell(ready=True, windows=bool(mac.allowed()))
         for line in iter(sys.stdin.buffer.readline, b""):
             order = json.loads(line)
+            if "do" in order:
+                orders.put(order)
+                continue
             port, message = order["to"], bytes.fromhex(order["bytes"])
             held[port].saw(message)
             ports.send(port, message, order.get("at"))
     finally:
+        leaving.set()
         for port, keys in held.items():
             for release in keys.releases():
                 ports.send(port, release)
