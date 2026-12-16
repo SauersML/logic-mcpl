@@ -156,6 +156,11 @@ class CardboardMac:
         element[attribute] = text
         return self.error
 
+    def put_number(self, element, attribute, number):
+        self.pressed.append(f"{attribute} = {number:g}")
+        element.get("takes", lambda number: element.update({attribute: number}))(number)
+        return self.error
+
     def select(self, table, rows):
         self.pressed.append(f"{len(rows)} selected")
         for row in table["AXChildren"]:

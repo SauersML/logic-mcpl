@@ -92,7 +92,7 @@ class Sounds(unittest.TestCase):
         (self.root / "Presets").chmod(0o555)
         self.addCleanup((self.root / "Presets").chmod, 0o755)
         with self.assertRaisesRegex(Refused, "^Clocks pad.aupreset can't be put into .*Patina Test .Permission denied.$"):
-            presets.keep(str(self.pad), "Patina Test", ["logic-mcpl"], self.place)
+            presets.offer(str(self.pad), "Patina Test", ["logic-mcpl"], self.place)
 
 
 if __name__ == "__main__":

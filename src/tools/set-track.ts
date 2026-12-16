@@ -3,17 +3,18 @@ import { whyOf } from '../mixer.js';
 import type { Mixer, Moved, Volume } from '../mixer.js';
 import type { Tool } from '../server.js';
 import { decibels, nameOf, panned, quoted } from '../view.js';
+import type { Rename, Renamed } from './rename.js';
 
-interface Asked { track: number; name: string; select?: true; volumeDb?: number; pan?: number; mute?: boolean; solo?: boolean }
+interface Asked { track: number; name: string; select?: true; volumeDb?: number; pan?: number; mute?: boolean; solo?: boolean; newName?: string }
 
 /** Says what Logic shows now. Throws if that isn't what was asked for. */
 type Step = [what: string, set: () => Promise<string>];
 
-/** `tell` gets what Logic has confirmed, as facts about the track. `moves`: what follows a line on it, as far as we know. */
-export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { number: number }) => void = () => {}, moves: (track: number) => Track['moves'] = () => []): Tool {
+/** `tell` gets what Logic has confirmed, as facts about the track. `moves`: what follows a line on it, as far as we know. `rename`: only where a name can be given. */
+export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { number: number }) => void = () => {}, moves: (track: number) => Track['moves'] = () => [], rename?: Rename): Tool {
   return {
     name: 'logic_set_track',
-    description: "Set one track's volume, pan, mute or solo, or select it, several at once if you like. Takes a few seconds for each. "
+    description: `Set one track's volume, pan, mute or solo, ${rename ? 'select it, or give it another name' : 'or select it'}, several at once if you like. ` + "Takes a few seconds for each. "
       + 'Only while Logic is stopped. In projects with more than eight tracks it works for the selected track and some around it, so select it first. '
       + "If the person moves the same fader, it stays where they put it. The volume isn't written to the track's automation.",
     effect: 'edits',
@@ -25,12 +26,15 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
       pan: { type: 'integer', minimum: -64, maximum: 63, description: '-64 is left, 0 the middle, 63 right' },
       mute: { type: 'boolean' },
       solo: { type: 'boolean', description: 'Silences all tracks that are not soloed, for the person too' },
+      ...rename && { newName: { type: 'string', minLength: 1, maxLength: 100, description: 'What it is called from now on, "Melody". Selects it, too. A name that the person has given stays, unless they want another' } },
     },
     required: ['track', 'name'],
     run: async (asked: Asked, cancelled) => {
       const which = `Track ${asked.track} ${quoted(asked.name, 60)}`;
-      const steps = stepsFor(asked, mixer, cancelled, (fact) => tell({ number: asked.track, ...fact }));
-      if (steps.length === 0) throw new Error('Give at least one of select, volumeDb, pan, mute and solo. Nothing was done.');
+      const newName = asked.newName?.trim();
+      if (newName !== undefined && (!rename || !newName || /\p{Cc}/u.test(newName))) throw new Error(`${rename ? 'newName has to be one line with something in it' : "A track can't get another name from here yet"}. Nothing was done.`);
+      const steps = stepsFor({ ...asked, ...newName !== undefined && { newName } }, mixer, cancelled, (fact) => tell({ number: asked.track, ...fact }), rename);
+      if (steps.length === 0) throw new Error(`Give at least one of select, volumeDb, pan, mute${rename ? ', solo and newName' : ' and solo'}. Nothing was done.`);
       const said: string[] = [];
       for (const [i, [, set]] of steps.entries()) {
         try {
@@ -59,7 +63,7 @@ const goesBack = (what: string) => `logic_automate has drawn a line for its ${wh
 class Unsure extends Error {}
 
 /** A solo ends first and begins last: while one is on, the desk can't tell what is muted. */
-function stepsFor({ track, name, select, volumeDb, pan, mute, solo }: Asked, mixer: Mixer, cancelled: AbortSignal, tell: (fact: Partial<Track>) => void): Step[] {
+function stepsFor({ track, name, select, volumeDb, pan, mute, solo, newName }: Asked, mixer: Mixer, cancelled: AbortSignal, tell: (fact: Partial<Track>) => void, rename?: Rename): Step[] {
   const which = { number: track, name, cancelled };
   const steps: Step[] = [];
   /** Passes the change on, once Logic has confirmed it. */
@@ -71,7 +75,7 @@ function stepsFor({ track, name, select, volumeDb, pan, mute, solo }: Asked, mix
     const change = await mixer.setSolo(which, solo!);
     return switched(told(change, { solo: change.after }), 'solo', ['not soloed', 'soloed']);
   }];
-  if (select) steps.push(['select', async () => chosen(await mixer.select(which))]);
+  if (select || newName !== undefined) steps.push(['select', async () => chosen(await mixer.select(which))]);
   if (solo === false) steps.push(soloStep);
   if (volumeDb !== undefined) {
     steps.push(['volume', async () => {
@@ -93,6 +97,14 @@ function stepsFor({ track, name, select, volumeDb, pan, mute, solo }: Asked, mix
     }]);
   }
   if (solo === true) steps.push(soloStep);
+  if (newName !== undefined) { // last, for until then the old name is the check
+    steps.push(['name', async () => {
+      if (newName === name) return 'called that already';
+      const seen = await rename!(which, newName);
+      if (seen.after === newName) tell({ name: newName });
+      return called(seen, name, newName);
+    }]);
+  }
   return steps;
 }
 
@@ -101,6 +113,12 @@ function chosen({ before, after, confirmed }: Change<Track>): string {
   throw new Unsure(after
     ? `Track ${after.number} ${nameOf(after)} is the selected one now, not this one. Someone may have clicked it, or the desk's letters were misleading.`
     : "Unknown: select was pressed once, and the track list doesn't show which track is selected now. Look with logic_session before you try again.");
+}
+
+function called({ after, twin, why }: Renamed, before: string, wanted: string): string {
+  if (after === wanted) return `called ${quoted(after, 100)} now${twin ? ', as another track is, too' : ''}`;
+  if (after !== undefined && after !== before) throw new Unsure(`The track is called ${quoted(after, 100)} now, not ${quoted(wanted, 100)}. Someone may have named it at the same moment.`);
+  throw new Unsure(`Unknown: the name ${quoted(wanted, 100)} was given once, and ${why}. It may still come. Look with logic_session before you try again.`);
 }
 
 function volume({ before, after, about, confirmed, why }: Volume, wanted: number): string {

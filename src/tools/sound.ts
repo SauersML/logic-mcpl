@@ -22,6 +22,12 @@ export class Placed {
     this.known.set(key(front, number, name), { holds, ...what !== undefined && { what } });
   }
 
+  /** What we have put there stays ours when the track gets another name. */
+  renamed(front: Front, { number, name }: { number: number; name: string }, to: string): void {
+    const known = this.known.get(key(front, number, name));
+    if (known && this.known.delete(key(front, number, name))) this.known.set(key(front, number, to), known);
+  }
+
   isOurs(front: Front, { number, name }: { number: number; name?: string }, holds: string, what?: string): boolean {
     const known = this.known.get(key(front, number, name));
     return known?.holds === holds && (what === undefined || known.what === what);

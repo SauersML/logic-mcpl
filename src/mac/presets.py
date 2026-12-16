@@ -113,7 +113,7 @@ def write_list(place, ours):
     os.replace(fresh, place / LIST)
 
 
-def keep(sound, plug_in, inside, place):
+def offer(sound, plug_in, inside, place):
     """One sound for a plug-in, asked for by our server. Only the plug-in of this folder has a place where we may put any."""
     if plug_in != place.name:
         raise Refused(f"Sounds may only be put there for {place.name}, not for {plug_in}")

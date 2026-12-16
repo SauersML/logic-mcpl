@@ -41,9 +41,9 @@ const conn = McplConnection.fromStreams(process.stdin, process.stdout);
 onSignal(() => conn.close());
 
 if (word === '--pretend') {
-  const { wires, bounces, songs } = pretendLogic(join(tmpdir(), 'logic-mcpl-pretend'));
+  const { wires, bounces, songs, parts } = pretendLogic(join(tmpdir(), 'logic-mcpl-pretend'));
   log(`This Logic is only pretended. Its bounces go to ${bounces.folder}`);
-  await serve(conn, wires, { log, listening, bounces, songs, patina, before: PRETENDED });
+  await serve(conn, wires, { log, listening, bounces, songs, parts, patina, before: PRETENDED });
 } else {
   await serve(conn, await reachLogic(), { log, listening, bounces: { folder: process.env.LOGIC_MCPL_BOUNCES }, songs: { shelf }, patina });
 }

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isPlayed, readPatina } from '../src/patina-folder.js';
 import type { SimLogic, SimOptions } from '../src/sim/logic.js';
+import { laneOf } from '../src/sim/automation.js';
 import { understudyIn } from '../src/sim/understudy.js';
 import { midiAt } from '../src/songs.js';
 import type { Sound } from '../src/sound.js';
@@ -32,7 +33,8 @@ async function visit(options?: SimOptions, prepare?: (logic: SimLogic) => void) 
     const { selected } = logic, tracks = [];
     for (const track of logic.tracks) {
       logic.selected = track;
-      const { notes, lines } = await understudy.look(await logic.wires.ui!.front()), { name, volumeDb, pan, instrument, setting } = track;
+      const { name, volumeDb, pan, notes, instrument, setting, knobs = [] } = track;
+      const lines = knobs.map((knob) => ({ knob: knob.name, points: logic.automation.line(track, laneOf(knob)).map(({ at, value }) => [at, knob.shows(value)]) })).filter(({ points }) => points.length);
       const volume = logic.automation.line(track, 'Volume').map(({ at, value }) => [at, Math.round(value * 10) / 10]);
       tracks.push({ name, volumeDb, pan, notes: notes.length, lines, ...(volume.length && { volume }), ...(instrument && { instrument, setting }), files: logic.audio.filter(({ on }) => on === track).map((one) => `${one.name}, bar ${one.bar}`) });
     }
@@ -45,7 +47,7 @@ async function visit(options?: SimOptions, prepare?: (logic: SimLogic) => void) 
 const SOUND: Sound = { seconds: 11, channels: 2, sampleRate: 44_100, peakDb: -9, lufs: -20, picture: '▁▃▅▇' };
 const WHOLE = [
   { name: 'GM Device 1', volumeDb: 0, pan: 0, notes: 0, lines: [], files: [] },
-  { name: 'Pad and Sub pad', volumeDb: -4.2, pan: -8, notes: 12, instrument: 'Patina Test', setting: 'Pad and Sub pad', lines: [{ knob: 'Filter Cutoff', points: [[0, 640], [13440, 900], [26880, 480]] }], files: [] },
+  { name: 'Pad and Sub pad', volumeDb: -4.2, pan: -8, notes: 12, instrument: 'Patina Test', setting: 'Pad and Sub pad', lines: [{ knob: 'Filter Cutoff', points: [[0, '640 Hz'], [13440, '900 Hz'], [26880, '480 Hz']] }], files: [] },
   { name: 'Pad and Sub sub', volumeDb: -6, pan: 0, notes: 8, instrument: 'Patina Test', setting: 'Pad and Sub sub', lines: [], volume: [[13439, -6], [13440, -6], [20160, -12.5]], files: [] },
   { name: 'Audio 1', volumeDb: -12, pan: 20, notes: 0, lines: [], files: ['rain, bar 1'] },
 ];
@@ -93,7 +95,7 @@ test('wherever it stops, a second call goes on from there and doubles nothing', 
   type Does = (...args: unknown[]) => Promise<unknown>;
   const IMPORT = 'File > Import > Audio File…';
   for (const [part, times] of [
-    ['Track > New Software Instrument Track', 2], ['insert', 2], ['load', 2], ['notes', 2], ['line', 1], ['Track > New Audio Track', 1], [IMPORT, 1], ['File > Save', 3],
+    ['Track > New Software Instrument Track', 2], ['insert', 2], ['load', 2], ['notes', 2], ['Track > New Audio Track', 1], [IMPORT, 1], ['File > Save', 3],
   ] as const) {
     for (let nth = 1; nth <= times; nth++) for (const late of [false, true]) {
       const what = `${part} ${nth}${late ? ', late' : ''}`;
@@ -142,23 +144,58 @@ test('it says which tracks are ready, where it stopped and what is left', async 
   await hangUp();
 });
 
-test('a knob that the plug-in does not have costs only its line', async () => {
-  const slider = (name: string) => ({ name, kind: 'Slider', value: 0.5 });
-  for (const [missing, names, lines] of [[0, ['Resonance'], 0], [1, ['Resonance'], 1], [0, ['Resonance', 'Filter Cutoff'], 1], [0, [], 1]] as const) {
-    const { open, song, hangUp } = await visit(undefined, ({ slots }) => { slots.knobsOf['Patina Test'] = { missing, knobs: names.map(slider) }; });
-    const said = await open(), what = `${missing} missing, ${names.join()}`;
-    assert.deepEqual((await song()).map(({ notes, lines }) => [notes, lines.length]), [[0, 0], [12, lines], [8, 0], [0, 0]], what);
-    assert.equal(said.includes('left out: "reverb_send 0.3", "stereo 1.5", "how \'Filter Cutoff\' moves (its plug-in has no knob of that name)"'), !lines, `${what}: ${said}`);
+const POINT = 'Create 1 Automation Point for Visible Parameter';
+/** Logic makes no point the nth time. The pad's line has three. */
+const refuses = (nth: number) => ({ wires }: SimLogic) => {
+  const ui = wires.ui!, { menu } = ui;
+  let points = 0;
+  ui.menu = async (path, seen) => (path.at(-1) === POINT && ++points === nth ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : menu(path, seen));
+};
+/** The call that an answer offers for a line, as an agent would make it. */
+const offered = (said: string): object => JSON.parse(/logic_automate (\{.*?\})(?:\.|\n)/.exec(said)![1]!) as object;
+
+test("a knob's line that was not begun costs only the line, and the answer has all that logic_automate needs", async () => {
+  const { ask, open, song, hangUp } = await visit(undefined, refuses(1));
+  const said = await open();
+  assert.match(said, /All 3 tracks[^]*Track 2 "Pad and Sub pad"[^]*  lines: none\n  left out: [^\n]*"how 'Filter Cutoff' moves \(The menu item is greyed out\. Nothing was drawn\.[^"]*\)"\n  to draw it once that is mended: logic_automate [^\n]*\nTrack 3/);
+  assert.deepEqual((await song())[1]!.lines, []);
+  assert.deepEqual(offered(said), { track: 2, name: 'Pad and Sub pad', what: 'Filter Cutoff', plugin: 'Patina Test', curve: 'time 7/4\n1.1 640 Hz ~ 3.1 900 Hz ~ 5.1 480 Hz' });
+  assert.match(await ask('logic_automate', offered(said)), /^The knob "Filter Cutoff" \("Patina Test"\) of track 2 "Pad and Sub pad" moves now/);
+  assert.deepEqual(await song(), WHOLE);
+  const again = await open();
+  assert.match(again, /  not looked at: lines\n  was there already, and what was on it was left as it is\n  "Filter Cutoff" moved already\. That line was left as it is, and nobody has compared it with Patina's\n/);
+  assert.deepEqual(await song(), WHOLE);
+  await hangUp();
+});
+
+test("a knob's line that stopped halfway stops the song, and the answer has the whole line", async () => {
+  const { logic, open, song, hangUp } = await visit(undefined, refuses(2));
+  const said = await open();
+  assert.match(said, /^Only in part: .* It stopped at "pad": The menu item is greyed out\. 1 of 3 points were asked for, .* Edit > Undo in Logic takes them back one by one\. To draw the whole line again after that: logic_automate \{.*\}\. Not begun: "sub", "rain \(audio\)"\./s);
+  assert.equal((offered(said) as { curve: string }).curve, 'time 7/4\n1.1 640 Hz ~ 3.1 900 Hz ~ 5.1 480 Hz');
+  logic.automation.line(logic.tracks[1]!, 'Patina Test > Filter Cutoff').splice(0); // someone has taken it back
+  assert.match(await open(), /^"Pad and Sub" was open already, with 0 of these tracks in it\.\nAll 3 tracks/);
+  assert.deepEqual(await song(), WHOLE);
+  await hangUp();
+});
+
+test('a knob that the plug-in does not have, or that nothing can turn, costs only its line', async () => {
+  const [pad, ...others] = patina.tracks;
+  assert.ok(isPlayed(pad!));
+  const warm = { ...patina, tracks: [{ ...pad, lanes: [{ knob: 'Volume', id: 'warm', points: [[0, 0.2], [6720, 0.7]] as [number, number][] }, ...pad.lanes] }, ...others] };
+  for (const [turns, why, lines] of [[true, "how 'Volume' moves \\(No knob is called 'Volume' in 'Patina Test'\\.", 1], [false, "how 'Volume' moves \\(nothing here can turn a plug-in's knob yet\\)\", \"how 'Filter Cutoff' moves \\(nothing", 0]] as const) {
+    const { open, song, hangUp } = await visit(undefined, (logic) => {
+      Object.assign(logic.songs, { patina: async () => warm });
+      if (!turns) Object.assign(logic.slots, { turn: undefined });
+    });
+    assert.match(await open(), new RegExp(`All 3 tracks[^]*  left out: [^\\n]*"${why}`));
+    assert.deepEqual((await song()).map(({ notes, lines }) => [notes, lines.length]), [[0, 0], [12, lines], [8, 0], [0, 0]]);
     await hangUp();
   }
 });
 
 test('a line for the fader that stopped halfway is left to the person, and said', async () => {
-  const { logic, open, song, hangUp } = await visit(undefined, ({ wires }) => {
-    const ui = wires.ui!, { menu } = ui;
-    let points = 0;
-    ui.menu = async (path, seen) => (path.at(-1)!.startsWith('Create 1 Automation Point') && ++points === 3 ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : menu(path, seen));
-  });
+  const { logic, open, song, hangUp } = await visit(undefined, refuses(3 + 3));
   assert.match(await open(), /^Only in part: .* Finished and saved: "pad"\. It stopped at "sub": The menu item is greyed out\. 2 of 3 points were asked for, .* Edit > Undo in Logic takes them back one by one.*Not begun: "rain \(audio\)"\./);
   // Someone lets the line slope a little, and nobody has taken it back.
   logic.automation.line(logic.tracks[2]!, 'Volume').push({ at: 20160, value: -9 });
@@ -170,11 +207,7 @@ test('a line for the fader that stopped halfway is left to the person, and said'
 });
 
 test('a line for the fader that was not begun costs only the line, and the next call draws it', async () => {
-  const { open, song, hangUp } = await visit(undefined, ({ wires }) => {
-    const ui = wires.ui!, { menu } = ui;
-    let points = 0;
-    ui.menu = async (path, seen) => (path.at(-1)!.startsWith('Create 1 Automation Point') && ++points === 1 ? Promise.reject(new Error('The menu item is greyed out. Nothing was pressed.')) : menu(path, seen));
-  });
+  const { open, song, hangUp } = await visit(undefined, refuses(3 + 1));
   const said = await open();
   assert.match(said, /All 3 tracks[^]*Track 3 "Pad and Sub sub": volume -6\.0 dB(?:(?!Track 4)[^])*  left out: [^\n]*"how its volume moves \(The menu item is greyed out\. Nothing was drawn\.[^"]*\)"\n/);
   assert.deepEqual((await song())[2]!.volume, undefined);
@@ -213,8 +246,8 @@ test('a song that was begun before this server started needs a word for it', asy
   });
   assert.match(await open(), /^"Pad and Sub" is open in Logic, and it wasn't made since this server started\. .* call again with goOn: true\..*Nothing was done\.$/);
   assert.equal(logic.tracks.length, 2);
-  assert.match(await open({ goOn: true }), /not as in Patina: it has "Patina Test" there/);
-  assert.deepEqual((await song()).map(({ name, notes, lines }) => [name, notes, lines.length]), [['GM Device 1', 0, 0], ['pad', 12, 1], ['Pad and Sub sub', 8, 0], ['Audio 1', 0, 0]]);
+  assert.match(await open({ goOn: true }), /not as in Patina: it has "Patina Test" there\n  left out: [^\n]*"how 'Filter Cutoff' moves \(It has no 'Patina Test'\./);
+  assert.deepEqual((await song()).map(({ name, notes, lines }) => [name, notes, lines.length]), [['GM Device 1', 0, 0], ['pad', 12, 0], ['Pad and Sub sub', 8, 0], ['Audio 1', 0, 0]]);
   await hangUp();
 });
 

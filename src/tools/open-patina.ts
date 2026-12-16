@@ -29,6 +29,8 @@ export const canLay = (ui: UiWire | undefined): ui is LayUi => ui?.regions !== u
 
 export interface Means {
   ui: LayUi;
+  /** Whether logic_automate can turn the knobs of plug-ins. */
+  knobs: boolean;
   clock: Clock;
   session(): Session;
   /** Reads the tracks and what the desk shows of them, for session(). */
@@ -57,7 +59,7 @@ interface Laid { number: number; said: string; fresh: boolean }
  * Patina's if it, or a region on it, has the name of that one or of its sound,
  * which Logic gives to a new track; or a region with the name of its audio file.
  */
-export function openPatinaTool({ ui, clock, session, refresh, folder, disk, read, ours, use, saw, lookAt }: Means): Tool {
+export function openPatinaTool({ ui, knobs, clock, session, refresh, folder, disk, read, ours, use, saw, lookAt }: Means): Tool {
   /** A track that was begun and isn't finished, for the next call. Logic may still call it "Inst 3", and without a name nobody has seen yet whether it came. */
   let begun: { home: string; track: string; number: number; name?: string } | undefined;
 
@@ -87,7 +89,7 @@ export function openPatinaTool({ ui, clock, session, refresh, folder, disk, read
 
   const lay = async (track: PatinaTrack, song: PatinaSong, home: string, cancelled: AbortSignal): Promise<Laid> => {
     const now = () => survey(home, cancelled);
-    /** The notes and lines on the selected track. */
+    /** The notes on the selected track. */
     const look = async () => ui.understudy.look(await calm(home, cancelled));
     /** Does one thing once, and waits until Logic shows it. */
     const step = async (what: string, press: (front: Front) => Promise<unknown>, is: (has: Marks) => boolean): Promise<void> => {
@@ -130,7 +132,7 @@ export function openPatinaTool({ ui, clock, session, refresh, folder, disk, read
     // The notes come last. So a track with notes has its sound and its place in the mix, and is left as it is.
     const levels = ({ number, name }: Seat) => use('logic_set_track', { track: number, name, volumeDb: onFader(track.volumeDb), pan: track.pan }, cancelled);
     let setting: string | undefined;
-    const drawn: Lane[] = [], kept: Lane[] = [], without: string[] = [];
+    const drawn: Lane[] = [], kept: Lane[] = [], without: string[] = [], again: string[] = [];
     if (isPlayed(track)) {
       if (!full) {
         const { makerName, name: plugIn } = track.plugIn, place = await ui.offer(track.sound, track.plugIn, song.name);
@@ -144,22 +146,26 @@ export function openPatinaTool({ ui, clock, session, refresh, folder, disk, read
         await levels(seat);
         await step(`its ${track.notes} notes`, (front) => ui.understudy.notes(front, song.midi, track.name), ({ notes }) => notes.length > 0);
       }
-      const { lines } = await look(), wanted = track.lanes.filter(({ on, knob }) => !on && !lines.some((line) => line.knob === knob));
-      const absent = wanted.length ? await strangers(seat, wanted, await calm(home, cancelled)) : [];
-      without.push(...absent.map(({ knob }) => `how ${quoted(knob, 40)} moves (its plug-in has no knob of that name)`));
-      for (const { knob, points } of wanted.filter((lane) => !absent.includes(lane))) {
-        await step(`the line for ${quoted(knob, 60)}`, (front) => ui.understudy.line(front, knob, points), (has) => has.lines.some((line) => line.knob === knob));
-      }
-      for (const lane of track.lanes.filter(({ on }) => on)) {
+      for (const lane of track.lanes) {
+        if (!lane.on && !knobs) {
+          without.push(`how ${its(lane)} moves (nothing here can turn a plug-in's knob yet)`);
+          continue;
+        }
         await use('logic_transport', { action: 'to start' }, cancelled); // logic_automate goes back there, and then its fader says how the song begins
+        const line = { track: seat.number, name: seat.name, what: lane.knob, ...(!lane.on && { plugin: track.plugIn.name }), curve: lineText(withinReach(lane), song.frame.time) };
+        const call = `logic_automate ${JSON.stringify(line)}`;
         try {
-          await use('logic_automate', { track: seat.number, name: seat.name, what: lane.knob, curve: lineText(withinReach(lane), song.frame.time) }, cancelled);
+          await use('logic_automate', line, cancelled);
           drawn.push(lane);
-          if (lane.knob === 'volume' && lane.points.some(([, db]) => db > HIGHEST)) without.push(`its volume above ${HIGHEST} dB, because Logic's fader ends there`);
+          if (isVolume(lane) && lane.points.some(([, db]) => db > HIGHEST)) without.push(`its volume above ${HIGHEST} dB, because Logic's fader ends there`);
         } catch (error) {
-          if (error instanceof HalfALine || cancelled.aborted) throw error;
+          if (error instanceof HalfALine) throw new Error(`${reasonOf(error)}. To draw the whole line again after that: ${call}`);
+          if (cancelled.aborted) throw error;
           if (/ moves already where /.test(reasonOf(error))) kept.push(lane);
-          else without.push(`how its ${lane.knob} moves (${reasonOf(error)})`); // nothing of it was drawn, and the next time it is tried again
+          else { // nothing of it was drawn, and the next time it is tried again
+            without.push(`how ${its(lane)} moves (${reasonOf(error)})`);
+            again.push(call);
+          }
         }
       }
     } else if (fresh) await levels(seat);
@@ -168,22 +174,14 @@ export function openPatinaTool({ ui, clock, session, refresh, folder, disk, read
 
     if (!fresh || drawn.length) await refresh(); // somebody may have moved its fader since, or now its line does
     const marks = await look(), { instrument, effects } = await ui.strip.look(await calm(home, cancelled));
-    const picture = await lookAt(seat, { ...inWords(marks, drawn, track, song), effects, ...(instrument && { sound: { instrument, ...(setting !== undefined && { setting }) } }) });
-    return { number: seat.number, fresh, said: [picture, ...remarks(track, seat, marks, instrument, { drawn, kept, without, fresh })].join('\n') };
-  };
-
-  /** Those of these lines whose knob the plug-in doesn't have. Only a whole list of its knobs can tell. */
-  const strangers = async ({ name }: Seat, lanes: Lane[], front: Front): Promise<Lane[]> => {
-    const { instrument } = await ui.strip.look(front);
-    if (!instrument || !ui.strip.knobs) return [];
-    const { knobs, missing } = await ui.strip.knobs(front, { track: name, holds: instrument });
-    return knobs.length && !missing ? lanes.filter((lane) => !knobs.some((knob) => knob.name === lane.knob)) : [];
+    const picture = await lookAt(seat, { ...inWords(marks, drawn, song), ...(fresh && !kept.length && !drawn.length && { lines: [] }), effects, ...(instrument && { sound: { instrument, ...(setting !== undefined && { setting }) } }) });
+    return { number: seat.number, fresh, said: [picture, ...remarks(track, seat, marks, instrument, { drawn, kept, without, again, fresh })].join('\n') };
   };
 
   /** What isn't as in Patina, and what Logic doesn't do of it. It goes below the picture that every tool gives of a track. */
-  const remarks = (track: PatinaTrack, { number, name }: Seat, { notes }: Marks, instrument: string | null | undefined, { drawn, kept, without, fresh }: { drawn: Lane[]; kept: Lane[]; without: string[]; fresh: boolean }): string[] => {
+  const remarks = (track: PatinaTrack, { number, name }: Seat, { notes }: Marks, instrument: string | null | undefined, { drawn, kept, without, again, fresh }: { drawn: Lane[]; kept: Lane[]; without: string[]; again: string[]; fresh: boolean }): string[] => {
     const { volumeDb, pan } = session().tracks.find((one) => one.number === number) ?? {};
-    const rides = (knob: string) => [...drawn, ...kept].some((lane) => lane.knob === knob); // then it stands wherever its line is
+    const rides = (knob: string) => [...drawn, ...kept].some((lane) => lane.on && lane.knob === knob); // then it stands wherever its line is
     const off = [
       isPlayed(track) && notes.length !== track.notes && `it has ${track.notes} notes there`,
       isPlayed(track) && instrument !== track.plugIn.name && `it has ${quoted(track.plugIn.name, 60)} there`,
@@ -197,8 +195,9 @@ export function openPatinaTool({ ui, clock, session, refresh, folder, disk, read
       ...(isPlayed(track) ? [] : [`  a sound file, because: ${quoted(track.why, 120)}`]),
       ...(fresh ? [] : ['  was there already, and what was on it was left as it is']),
       ...(off.length ? [`  not as in Patina: ${off.join('; ')}`] : []),
-      ...kept.map(({ knob }) => `  its ${knob} moved already. That line was left as it is, and nobody has compared it with Patina's`),
+      ...kept.map((lane) => `  ${its(lane)} moved already. That line was left as it is, and nobody has compared it with Patina's`),
       ...(missing.length ? [`  left out: ${missing.map((one) => quoted(one, 240)).join(', ')}`] : []),
+      ...again.map((call) => `  to draw it once that is mended: ${call}`),
     ];
   };
 
@@ -206,7 +205,7 @@ export function openPatinaTool({ ui, clock, session, refresh, folder, disk, read
     name: 'logic_open_patina_song',
     description: 'Lay a Patina song out in Logic, as a song that the person can go on with there. It makes a new song with the tempo, time signature and markers of this one. '
       + 'Each of its tracks gets one in Logic, with its plug-in and sound, its notes in the Piano Roll, its fader and pan, and its moving knobs as automation. What no plug-in can play comes as audio. '
-      + 'It takes about a minute for each track, and saves after each. If it stops on the way, call it again with the same path: it goes on from there, and makes no track twice. '
+      + 'It takes about a minute for each track, longer for one with moving knobs, and saves after each. If it stops on the way, call it again with the same path: it goes on from there, and makes no track twice. '
       + 'The answer says what is on each track now, and what Patina does there that is left out in Logic. The open song is closed first, and only if it has nothing unsaved.',
     effect: 'edits',
     busy: 'A Patina song is being laid out in Logic',
@@ -259,26 +258,29 @@ const namesOf = (track: PatinaTrack): string[] => [track.name, ...(isPlayed(trac
 
 const onFader = (db: number) => Math.min(HIGHEST, Math.max(LOWEST, db));
 
+const isVolume = ({ on, knob }: Lane) => on !== undefined && knob === 'volume';
+/** The fader and the pan are the track's own. A knob is called as its plug-in calls it. */
+const its = ({ on, knob }: Lane) => (on ? `its ${knob}` : quoted(knob, 60));
+
 /** Patina's volume can go higher than a fader. */
-const withinReach = (lane: Lane): Lane => (lane.knob === 'volume' ? { ...lane, points: lane.points.map(([at, db]) => [at, Math.min(HIGHEST, db)]) } : lane);
+const withinReach = (lane: Lane): Lane => (isVolume(lane) ? { ...lane, points: lane.points.map(([at, db]) => [at, Math.min(HIGHEST, db)]) } : lane);
 
-const onStrip = ({ knob }: Lane, value: number) => (knob === 'pan' ? SCALES.pan.say(Math.round(value)) : SCALES.volume.say(value < LOWEST ? -Infinity : Math.min(HIGHEST, value)));
+function valueOf({ on, knob, unit }: Lane, value: number): string {
+  if (!on) return `${value}${unit ? ` ${unit}` : ''}`;
+  return knob === 'pan' ? SCALES.pan.say(Math.round(value)) : SCALES.volume.say(value < LOWEST ? -Infinity : Math.min(HIGHEST, value));
+}
 
-/** What was read from Logic, for the picture of the track. `drawn`: lines on its strip. logic_automate has read them back. */
-function inWords({ notes, lines }: Marks, drawn: Lane[], track: PatinaTrack, { frame, bars }: PatinaSong): Pick<Known, 'notes' | 'lines'> {
+/** What was read from Logic, for the picture of the track. The lines are those that logic_automate has drawn and read back. Of others we know nothing. */
+function inWords({ notes }: Marks, drawn: Lane[], { frame, bars }: PatinaSong): Pick<Known, 'notes' | 'lines'> {
   const { bar } = meter(frame.time);
   const barOf = (at: number) => Math.min(bars, Math.floor(at / bar) + 1);
   const [places, pitches] = [notes.map(({ at }) => barOf(at)), notes.map(({ pitch }) => pitch)];
-  const spanOf = (what: string, points: Lane['points'], say: (value: number) => string) => {
-    const values = points.map(([, value]) => value);
-    return { what, from: barOf(points[0]![0]), to: barOf(points.at(-1)![0]), low: say(Math.min(...values)), high: say(Math.max(...values)) };
-  };
-  const unitOf = (knob: string) => (isPlayed(track) ? track.lanes.find((lane) => lane.knob === knob)?.unit : undefined);
+  const lines = drawn.map((lane) => {
+    const { knob, points } = lane, values = points.map(([, value]) => value);
+    return { what: lane.on ? knob : quoted(knob, 60), from: barOf(points[0]![0]), to: barOf(points.at(-1)![0]), low: valueOf(lane, Math.min(...values)), high: valueOf(lane, Math.max(...values)) };
+  });
   return {
     notes: notes.length ? [{ from: Math.min(...places), to: Math.max(...places), count: notes.length, low: pitchName(Math.min(...pitches)), high: pitchName(Math.max(...pitches)) }] : [],
-    lines: [
-      ...drawn.map((lane) => spanOf(lane.knob, lane.points, (value) => onStrip(lane, value))),
-      ...lines.map(({ knob, points }) => spanOf(quoted(knob, 60), points, (value) => `${value}${unitOf(knob) ? ` ${unitOf(knob)}` : ''}`)),
-    ],
+    ...(lines.length && { lines }),
   };
 }

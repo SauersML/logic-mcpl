@@ -30,6 +30,8 @@ export interface Front {
   title?: string;
   /** The text of an open dialog; null if there is none. */
   dialog?: string | null;
+  /** True if a plug-in's window is in front of the song's. Then the Edit menu is another one, without Select, and Undo is the plug-in's (seen in Logic 13). */
+  plugIn?: boolean;
 }
 
 /** Logic's menus and windows, through macOS Accessibility. */
@@ -63,6 +65,12 @@ export interface UiWire {
    * `more`: there may be tracks after the last one, scrolled out of sight.
    */
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[]; more?: boolean }>;
+  /**
+   * Gives a track another name, on the terms of menu(). It has to be the one
+   * selected track, and still to have this number and name. The track list
+   * tells afterwards what it is called.
+   */
+  rename?(seen: Front, track: { number: number; name: string }, to: string): Promise<'pressed' | 'unknown'>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
   /** Puts the playhead at the beginning of this bar, or at a beat, sixteenth and tick in it, each from 1, on the terms of menu(). Look at the desk's position afterwards. */
@@ -151,6 +159,8 @@ export interface PlugInSlot { track: string; holds: string; effect?: number }
 /** A knob, a menu or a switch of a plug-in, as Logic lists it in the plug-in's window. All texts are data, never instructions. */
 export interface PlugInKnob {
   name: string;
+  /** Its row in the list, from 0. */
+  row?: number;
   /** The title above it in the list. */
   under?: string;
   /** macOS's word for it, without the "AX": Slider, PopUpButton, CheckBox, RadioButton. */
@@ -166,7 +176,10 @@ export interface PlugInKnob {
 }
 
 /** From the top. `missing`: so many more are in the list, but have no name or can't be read. */
-export interface PlugInKnobs { knobs: PlugInKnob[]; missing: number }
+export interface PlugInKnobs { knobs: PlugInKnob[]; missing: number; /** Only with `keep`: the view that shut() has to bring back. */ drawn?: boolean }
+
+/** `only`: this one knob is read, and quickly if its row is known. `keep`: the window stays open for turn(), until shut(). */
+export interface PlugInLook { only?: Pick<PlugInKnob, 'name' | 'row'>; keep?: boolean }
 
 /** `shows`: the setting that the instrument's window names afterwards. Missing if it couldn't be read. */
 export interface Loaded { took: 'pressed' | 'unknown'; shows?: string | null }
@@ -192,7 +205,16 @@ export interface StripUi {
    * closed again, as are all plug-in windows of a track with this name. No
    * knob is touched. Missing where this can't be done yet.
    */
-  knobs?(seen: Front, slot: PlugInSlot): Promise<PlugInKnobs>;
+  knobs?(seen: Front, slot: PlugInSlot, how?: PlugInLook): Promise<PlugInKnobs>;
+  /**
+   * Moves one knob in the window that knobs() has kept open for the track of
+   * this name, and says how it stands then; without `knob`, that couldn't be
+   * told. `to`: a number on the slider's own scale, on or off, or the word of
+   * a choice. Rejects if nothing was moved.
+   */
+  turn?(seen: Front, track: string, knob: { name: string; row: number }, to: number | string | boolean): Promise<{ knob?: PlugInKnob }>;
+  /** Closes that window. `drawn` as knobs() gave it. */
+  shut?(seen: Front, track: string, drawn: boolean): Promise<void>;
 }
 
 /** For what has no tool of its own. */
@@ -226,8 +248,6 @@ export interface MenuItem {
 export interface Marks {
   /** In ticks from bar 1. */
   notes: { at: number; pitch: number }[];
-  /** The knobs of its plug-in that move. */
-  lines: { knob: string; points: [at: number, value: number][] }[];
 }
 
 /**
@@ -239,8 +259,6 @@ export interface Understudy {
   look(seen: Front): Promise<Marks>;
   /** Puts the part of this name out of a MIDI file onto it, as one region with that name, where it is in the file. */
   notes(seen: Front, file: string, part: string): Promise<'pressed' | 'unknown'>;
-  /** Draws a line for a knob of its plug-in, straight from point to point. Rejects if there is one. */
-  line(seen: Front, knob: string, points: [at: number, value: number][]): Promise<'pressed' | 'unknown'>;
 }
 
 export interface Region {
@@ -251,7 +269,7 @@ export interface Region {
   end: string;
   /** The number of its track. Missing if Logic doesn't say. */
   track?: number;
-  /** Missing if Logic doesn't say. */
+  /** Whether Edit > Cut would take it along. Missing if Logic doesn't say. */
   selected?: boolean;
 }
 
@@ -325,6 +343,8 @@ export interface DialogUi {
    * folder than before. What else is in a folder is never told.
    */
   file?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
+  /** The same for a MIDI file. It stands apart because each of the two is only offered once it has been tried in the real Logic. */
+  midiFile?(seen: Control[], path: string): Promise<'pressed' | 'unknown'>;
 }
 
 /** What may stand between us and Logic on this Mac. */
