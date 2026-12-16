@@ -135,6 +135,31 @@ test('whatever comes up instead of the new song is left alone, and the answer sa
   }
 });
 
+test('a new song that opens behind another program is saved all the same, unless somebody is at the Mac', async () => {
+  for (const behind of ['quiet', 'busy'] as const) {
+    const { ask, hangUp, logic, song, songs } = await studio(undefined);
+    logic.behind = behind;
+    const said = await ask('logic_new_song', HARD);
+    if (behind === 'quiet') {
+      assert.match(said, /^Made "Goes Hard": .* It is open in Logic and saved as "\/Music\/Logic\/Goes Hard\.logicx", and that file says the same\.\n/);
+      assert.doesNotMatch(said, /brought to the front/);
+      assert.deepEqual([song(PATH)!.tempo, songs.pressed, logic.behind], [140, ['Save'], 'quiet'], 'the other program is in front again');
+    } else {
+      assert.match(said, /^Only in part: the new song is open in Logic, at 140 bpm in 4\/4, but it isn't saved: The menu item File > Save As… is greyed out while another program is in front, and Logic only comes to the front when nobody has touched this Mac for 10 seconds\. The person can save it with File > Save As…, /);
+      assert.deepEqual([song(PATH), songs.pressed, logic.behind], [undefined, [], 'busy']);
+    }
+    await hangUp();
+  }
+});
+
+test('if the program that was in front before does not come back, the answer says so', async () => {
+  const { ask, hangUp, logic, song } = await studio(undefined);
+  Object.assign(logic, { behind: 'quiet', shy: true });
+  assert.match(await ask('logic_new_song', HARD), /^Made "Goes Hard": [^]*\nLogic was brought to the front for this and is still there: the program that was in front before doesn't come back by itself\.$/);
+  assert.deepEqual([song(PATH)!.tempo, logic.behind], [140, undefined]);
+  await hangUp();
+});
+
 test('a song that is there but not as it should be is never called made', async () => {
   const cases: [string, (all: Awaited<ReturnType<typeof studio>>) => void, RegExp, string[]][] = [
     ['the folder is not to be had', ({ songs }) => { songs.folders = ['Bounces']; }, /^Only in part: the new song is open in Logic, at 140 bpm in 4\/4, but it isn't saved: .*"Logic".*\. The person can save it with File > Save As…, as "Goes Hard" in "\/Music\/Logic"\. Don't make it again\.$/, ['Cancel']],

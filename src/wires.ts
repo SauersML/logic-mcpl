@@ -50,9 +50,17 @@ export interface UiWire {
    * not what the caller saw or can't be read. "unknown" means pressed, but
    * Logic did not answer: it may have happened, so never press again. And
    * "pressed" only means that Logic took it: look for what it should do.
-   * This never brings Logic to the front.
+   * Logic comes to the front only if the item is greyed out behind another
+   * program, and only if nobody has touched this Mac for a while. back()
+   * undoes that.
    */
   menu(path: string[], seen: Front): Promise<'pressed' | 'unknown'>;
+  /**
+   * Once an edit is over: if Logic was brought to the front for it, the program
+   * that was there before comes back. If it doesn't, or if someone has used the
+   * Mac since, it says so in a sentence for the answer.
+   */
+  back?(): Promise<string | undefined>;
   /**
    * The track headers in Logic's window, read once from the top: number, full
    * name, and which are selected, armed, muted and soloed. With the same care

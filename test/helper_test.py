@@ -135,8 +135,8 @@ HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog"
 
 class Orders(unittest.TestCase):
     """Each order as src/mac/wires.ts sends it, with what the client takes for the answer if none comes. Only what may press something has that."""
-    # These change nothing in the song: they read, close a plug-in's window, choose what a lane shows, bring a bus's strip into the inspector, or put a sound beside Logic. Whoever adds an order puts it here, or into PRESSES.
-    HARMLESS = {"offer", "output", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "still", "controls", "menus", "shut", "lane", "sends", "buses", "follow"}
+    # These change nothing in the song: they read, close a plug-in's window, choose what a lane shows, bring a bus's strip into the inspector, bring another program back to the front, or put a sound beside Logic. Whoever adds an order puts it here, or into PRESSES.
+    HARMLESS = {"offer", "output", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "still", "controls", "menus", "shut", "lane", "sends", "buses", "follow", "back"}
     LOST = {"'unknown'": "unknown", "{ took: 'unknown' }": {"took": "unknown"}, "{}": {}}
 
     def sent(self):
@@ -357,6 +357,66 @@ class Looking(unittest.TestCase):
         self.refused("isn't running")
         self.mac.pids = [1, 2]
         self.refused("More than one Logic")
+
+    def test_an_item_that_is_grey_behind_another_program_brings_logic_to_the_front(self):
+        logic, new = self.mac.logic, self.mac.logic["AXMenuBar"]["AXChildren"][0]["AXChildren"][0]["AXChildren"][0]
+        behind = lambda **more: (self.mac.pressed.clear(), logic.update(AXFrontmost=False, **more))
+        self.mac.quiet = 10
+        behind()
+        self.assertEqual(self.windows.menu(["File", "New"], HOME), "pressed")
+        self.assertEqual(self.mac.pressed, ["New"])  # it isn't grey, so Logic stays where it is
+        new["AXEnabled"] = lambda: logic["AXFrontmost"] is True
+        behind()
+        self.assertEqual(self.windows.menu(["File", "New"], HOME), "pressed")
+        self.assertEqual(self.mac.pressed, ["to the front", "New"])
+
+        self.mac.quiet = 9.9
+        behind()
+        self.refused("New is greyed out while another program is in front, and Logic only comes to the front when nobody has touched this Mac for 10 seconds$")
+        self.mac.quiet, self.gone = 10, True
+        self.refused("client has left")
+        self.gone = False
+        for how, why in (({"comes": lambda: None}, "doesn't come to the front. A window of macOS"), ({"comes": lambda: logic.update(AXFrontmost=True, AXFocusedUIElement={"AXRole": "AXTextField"})}, "Someone is typing")):
+            behind(**how)
+            with self.assertRaisesRegex(Refused, why):
+                self.windows.menu(["File", "New"], HOME)
+            self.assertEqual(self.mac.pressed, ["to the front"])
+        behind(comes=lambda: logic.update(AXFrontmost=True), AXFocusedUIElement={"AXRole": "AXLayoutArea"})
+        with self.assertRaisesRegex(Refused, "Save is greyed out, with Logic in front as well$"):
+            self.windows.menu(["File", "Save"], HOME)
+
+    def test_the_program_that_was_in_front_before_comes_back_there(self):
+        logic, other, new = self.mac.logic, self.mac.other, self.mac.logic["AXMenuBar"]["AXChildren"][0]["AXChildren"][0]["AXChildren"][0]
+        new["AXEnabled"] = lambda: logic["AXFrontmost"] is True
+
+        def press(**more):
+            logic.update(AXFrontmost=False)
+            other.clear()
+            other.update(AXFrontmost=True, **more)
+            self.mac.quiet = 10
+            self.assertEqual(self.windows.menu(["File", "New"], HOME), "pressed")
+            self.mac.pressed.clear()
+            self.time += 5
+            self.mac.quiet = 15
+
+        self.assertIsNone(self.windows.back())  # Logic was in front all the time
+        self.assertEqual(self.mac.pressed, [])
+        press()
+        self.assertIsNone(self.windows.back())
+        self.assertEqual((self.mac.pressed, logic["AXFrontmost"], other["AXFrontmost"]), (["the other to the front"], False, True))
+        self.assertIsNone(self.windows.back())  # only once
+        self.assertEqual(self.mac.pressed, ["the other to the front"])
+
+        press()
+        self.mac.quiet = 4.9
+        self.assertRegex(self.windows.back(), "still there: someone has used this Mac since, so it was left to them\\.$")
+        press()
+        logic["AXFrontmost"] = False  # they have chosen something else
+        self.assertIsNone(self.windows.back())
+        self.assertEqual(self.mac.pressed, [])
+        press(comes=lambda: None)
+        self.assertRegex(self.windows.back(), "still there: the program that was in front before doesn't come back by itself\\.$")
+        self.assertEqual(self.mac.pressed, ["the other to the front"])
 
     def test_another_song_that_comes_up_while_the_item_is_looked_for(self):
         other = lambda: self.mac.logic.update(AXWindows=[song("Mine - Tracks")]) or True

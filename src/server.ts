@@ -79,6 +79,8 @@ export class Server {
      * running"). Not knowing whether Logic records is a reason too.
      */
     whyNoEdits(): string | undefined;
+    /** Asked once each edit is over, however it went: what else there is to say in its answer. */
+    afterEdit?(): Promise<string | undefined>;
     log?(line: string): void;
   }) {}
 
@@ -272,12 +274,27 @@ export class Server {
       this.busy = tool.busy;
       done = edits.then(() => {
         refuseIf(cancelled.aborted ? 'Cancelled' : conn?.isClosed ? 'The client hung up' : tool.checksItself ? undefined : this.about.whyNoEdits());
-        return run();
+        return this.toItsEnd(run());
       }).finally(() => { if (tool.busy) this.busy = undefined; });
     }
     this.editing++;
     this.edits = Promise.allSettled([edits, done]).finally(() => { this.editing--; });
     return done;
+  }
+
+  private async toItsEnd(edit: Promise<Answer>): Promise<Answer> {
+    if (!this.about.afterEdit) return edit;
+    const also = () => this.about.afterEdit!().catch((error: unknown) => { this.log('after an edit', error); return undefined; });
+    let answer: Answer;
+    try {
+      answer = await edit;
+    } catch (error) {
+      const more = await also();
+      throw more ? new Error(`${messageOf(error)} ${more}`) : error;
+    }
+    const more = await also();
+    if (!more) return answer;
+    return typeof answer === 'string' ? `${answer}\n${more}` : [...answer, textContent(more)];
   }
 
   private log(where: string, error: unknown): void {

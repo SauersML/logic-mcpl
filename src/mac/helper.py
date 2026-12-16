@@ -287,6 +287,8 @@ def answer(windows, order, greeters):
             return {"result": sends.turn(windows, order["seen"], order["slot"], order["db"])}
         if order["do"] == "follow":
             return {"result": sends.follow(windows, order["seen"], order["slot"])}
+        if order["do"] == "back":
+            return {"result": windows.back()}
         if order["do"] == "offer":  # Logic isn't asked, and shows it when its plug-in's menu is opened the next time [guess]
             return {"result": presets.offer(order["sound"], order["plug_in"], order["inside"], presets.PLACE, presets.OLDER)}
         if order["do"] == "menus":

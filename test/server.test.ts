@@ -314,6 +314,28 @@ test('a tool that fails says why, and the server carries on', async () => {
   await hangUp();
 });
 
+test('what is to be done after an edit is done however it went, and its answer tells of it', async () => {
+  const { log, tools } = desk();
+  let more: string | undefined, fails = false;
+  const server = new Server({ version: '0', whyNoEdits: () => undefined, log: (line) => log.push(line), afterEdit: async () => {
+    log.push('after');
+    if (fails) throw new Error('no idea');
+    return more;
+  } }).add(...tools, { name: 'broken', description: 'Break.', effect: 'edits', run: () => { throw new Error('It broke.'); } });
+  const { call, hangUp } = await plugIn(server, 'mcp');
+  const says = async (name: string, args?: object) => { const { content, isError } = await call(name, args); return [content[0].text, isError]; };
+  assert.deepEqual(await says('louder', { db: 1 }), ['Louder.', undefined]);
+  more = 'And the lights are on.';
+  assert.deepEqual(await says('louder', { db: 1 }), ['Louder.\nAnd the lights are on.', undefined]);
+  assert.deepEqual(await says('broken'), ['It broke. And the lights are on.', true]);
+  assert.deepEqual(await says('session'), ['Fine.', undefined]); // no edit
+  assert.deepEqual(await says('transport', { action: 'stop' }), ['stop', undefined]); // another edit may be in the middle of something
+  fails = true;
+  assert.deepEqual(await says('louder', { db: 1 }), ['Louder.', undefined]);
+  assert.deepEqual(log, ['louder', 'after', 'louder', 'after', 'after', 'session', 'stop', 'louder', 'after', 'after an edit: no idea']);
+  await hangUp();
+});
+
 test('two tools cannot share a name', () => {
   const server = new Server({ version: '0', whyNoEdits: () => undefined });
   assert.throws(() => server.add(louder, louder), /louder/);
