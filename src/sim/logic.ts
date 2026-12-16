@@ -1250,15 +1250,19 @@ const ring = (pan: number) => (pan === 0 ? 0x40 : 0) | 0x10 | (6 + Math.round((p
 const dbText = (db: number) => (db === -Infinity ? '-oo dB' : `${db < 0 ? '' : '+'}${db.toFixed(1)}dB`);
 
 /**
- * Fader positions in dB. 12443 is 0.0 dB [measured] and the top +6 dB; the
- * curve between is a [guess], so nothing may be built on it: read the display.
- * Logic keeps tenths of a dB [guess].
+ * Fader positions in dB. Two straight lines from 12443, that is 0.0 dB, to
+ * 8178, that is -9.0 dB [measured in 13.0.1], and the top is +6 dB. Below and
+ * above the curve is a [guess], so nothing may be built on it: read the
+ * display. Logic keeps tenths of a dB [guess].
  */
 const UNITY = 12443;
 const TOP = 16383;
+const [BENT, LOW] = [10450, 8178]; // -5 and -9 dB
 const toDb = (value: number) => {
   if (value === 0) return -Infinity;
-  const db = value >= UNITY ? (6 * (value - UNITY)) / (TOP - UNITY) : 40 * Math.log10(value / UNITY);
+  const db = value >= UNITY ? (6 * (value - UNITY)) / (TOP - UNITY) : value >= BENT ? (-5 * (UNITY - value)) / (UNITY - BENT)
+    : value >= LOW ? -9 + (4 * (value - LOW)) / (BENT - LOW) : -9 + 33.6 * Math.log10(value / LOW);
   return Math.round(db * 10) / 10;
 };
-const toFader = (db: number) => Math.round(db >= 0 ? UNITY + (db / 6) * (TOP - UNITY) : UNITY * 10 ** (db / 40));
+const toFader = (db: number) => Math.round(db >= 0 ? UNITY + (db / 6) * (TOP - UNITY) : db >= -5 ? UNITY + (db / 5) * (UNITY - BENT)
+  : db >= -9 ? LOW + ((db + 9) / 4) * (BENT - LOW) : LOW * 10 ** ((db + 9) / 33.6));

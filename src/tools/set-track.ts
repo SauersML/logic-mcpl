@@ -84,7 +84,7 @@ function stepsFor({ track, name, select, volumeDb, pan, mute, solo, newName }: A
     steps.push(['volume', async () => {
       const change = await mixer.setVolume(which, volumeDb);
       const { after, about } = change;
-      return volume(told(change, { volumeDb: after ?? about, volumeAbout: after === undefined }), volumeDb);
+      return volume(told(change, { volumeDb: after ?? about, volumeAbout: after === undefined, volumeUnder: undefined, volumeOver: undefined }), volumeDb);
     }]);
   }
   if (pan !== undefined) {

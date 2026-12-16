@@ -13,6 +13,7 @@ test('what was set is in the next look, and it is no news', async () => {
   const look = await ask('logic_session');
   assert.equal(rows(look)[1], '2  "Bass"  -6.0  L20  muted');
   assert.match(look, /≈ is our own estimate/);
+  assert.doesNotMatch(look, /lower or higher/);
   assert.doesNotMatch(look, /Since you last looked/); // before, its own mute came back to it as news
 
   // The person moves a fader. The next look has it.
@@ -74,7 +75,7 @@ test('a line that may have been taken back only may be followed, until it is dra
 test('a look right after the first selection has the levels, too', async () => {
   const { ask, hangUp } = await together('mcp', { tracks: ['Drums', { name: 'nylon', volumeDb: -20 }, 'Keys'] });
   assert.match(await ask('logic_set_track', { track: 2, name: 'nylon', select: true }), /selected/);
-  assert.deepEqual(rows(await ask('logic_session')), ['1  "Drums"  0.0  C', '2  "nylon"  ≈-20.0  C  selected', '3  "Keys"  0.0  C']);
+  assert.deepEqual(rows(await ask('logic_session')), ['1  "Drums"  0.0  C', '2  "nylon"  <-9.0  C  selected', '3  "Keys"  0.0  C']);
   await hangUp();
 });
 
@@ -101,7 +102,7 @@ test('while Logic plays, automation may move the faders, so the last level from 
   assert.match(rows(await ask('logic_session'))[1]!, /^2 {2}"Bass" {2}0\.0 {2}C {2}\(level seen 1\d s ago\)$/);
   await ask('logic_transport', { action: 'stop' });
   await logic.clock.pass(1000);
-  assert.equal(rows(await ask('logic_session'))[1], '2  "Bass"  ≈-20.0  C');
+  assert.equal(rows(await ask('logic_session'))[1], '2  "Bass"  <-9.0  C');
   await hangUp();
 });
 

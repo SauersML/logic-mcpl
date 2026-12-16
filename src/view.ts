@@ -22,6 +22,7 @@ export function viewSession(session: Session, { from = 1, count = 32 }: { from?:
   lines.push(...table(shown));
   if (shown.some((t) => t.name === undefined && t.label !== undefined)) lines.push('', "~ is the mixer's short label, not the track's name.");
   if (shown.some((t) => t.volumeAbout)) lines.push('', '≈ is our own estimate, from where the fader stands.');
+  if (shown.some((t) => t.volumeUnder !== undefined || t.volumeOver !== undefined)) lines.push('', '< and > only say that the fader stands lower or higher than that. How much, nobody knows until logic_set_track has set it once.');
   const [moves, mayMove] = [shown.some((t) => t.moves?.length), shown.some((t) => t.mayMove?.length)];
   if (moves || mayMove) {
     lines.push('', `What follows a line (logic_automate) stands where the line is at the playhead, and moves when the song plays. ${mayMove ? 'Where it says "may", something was undone since we have drawn the line, or another song was in front, so it may be gone. ' : ''}`
@@ -120,10 +121,18 @@ export function nameOf({ name, label }: Track): string {
 
 const STEPS = [-48, -30, -18, -12, -6, -1, 1];
 
-function faderOf({ volumeDb: db, volumeAbout }: Track): string {
-  if (db === undefined) return '?';
+function faderOf(track: Track): string {
+  const { volumeDb: db } = track;
+  if (db === undefined) return volumeOf(track, '≈', '<', '>') ?? '?';
   const bar = '▁▂▃▄▅▆▇█'[STEPS.filter((step) => db >= step).length];
-  return `${bar} ${((volumeAbout ? '≈' : '') + decibels(db)).padStart(5)}`;
+  return `${bar} ${volumeOf(track, '≈', '<', '>')!.padStart(5)}`;
+}
+
+/** The volume without "dB", with what is known about it: `about`, `under` and `over` are what to put before it then. */
+export function volumeOf({ volumeDb, volumeAbout, volumeUnder, volumeOver }: Track, about: string, under: string, over: string): string | undefined {
+  if (volumeDb !== undefined) return (volumeAbout ? about : '') + decibels(volumeDb);
+  if (volumeUnder !== undefined) return under + decibels(volumeUnder);
+  return volumeOver === undefined ? undefined : over + decibels(volumeOver);
 }
 
 export function decibels(db: number): string {

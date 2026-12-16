@@ -5,7 +5,7 @@
  */
 import type { Session, Track } from './logic.js';
 import { pitchName } from './notes.js';
-import { decibels, nameOf, panned, quoted } from './view.js';
+import { nameOf, panned, quoted, volumeOf } from './view.js';
 import type { Region, UiWire } from './wires.js';
 
 /**
@@ -79,9 +79,9 @@ const MOST = 6;
 
 /** `noNotes` is why the notes weren't looked at, if there is more to say than that. */
 export function pictureOf(track: Track, known: Known, regions: Region[] | string, noNotes?: string): string {
-  const { volumeDb, pan, mute, solo, armed } = track;
+  const { pan, mute, solo, armed } = track, volume = volumeOf(track, 'about ', 'under ', 'over ');
   const strip = [
-    volumeDb !== undefined && `volume ${decibels(volumeDb)} dB`, pan !== undefined && `pan ${panned(pan)}`,
+    volume !== undefined && `volume ${volume} dB`, pan !== undefined && `pan ${panned(pan)}`,
     mute && 'muted', solo && 'solo', armed && 'armed',
   ].filter(Boolean);
   const { sound, effects, notes, lines } = known;

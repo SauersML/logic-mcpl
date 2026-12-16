@@ -23,6 +23,10 @@ export interface Track {
   volumeDb?: number;
   /** `volumeDb` is our own estimate from where the fader stands: Logic hasn't written it. */
   volumeAbout?: boolean;
+  /** In place of `volumeDb`: the fader stands lower than where Logic has this volume, and nobody knows how much. */
+  volumeUnder?: number;
+  /** The same, but higher. */
+  volumeOver?: number;
   /** -64 (left) to +63 (right), as Logic shows it. */
   pan?: number;
   mute?: boolean;

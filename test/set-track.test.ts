@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Desk } from '../src/desk.js';
 import { LIGHT, MackieSurface } from '../src/mackie.js';
-import { Mixer } from '../src/mixer.js';
+import { guessDb, guessFader, Mixer } from '../src/mixer.js';
 import { SimLogic, type SimOptions, type Strip } from '../src/sim/logic.js';
 import { setTrackTool } from '../src/tools/set-track.js';
 import type { MidiWire } from '../src/wires.js';
@@ -63,7 +63,7 @@ test('volume, pan, mute and solo of one track, and no other track is touched', a
   assert.equal(said, 'Track 3 "Lead Vocal": volume -12.0 dB (was about 0.0), pan L20 (was C), muted, soloed.');
   assert.deepEqual(logic.tracks.map(looks), BAND.map((name) => (name === 'Lead Vocal' ? { name, volumeDb: -12, pan: -20, mute: true, solo: true } : { name, ...NEW })));
   assert.equal(logic.selected, logic.tracks[0], 'the selection stays the person’s');
-  assert.deepEqual(pushed, ['906a7f', 'e25c30', 'b01254', '90127f', '900a7f']); // touch, fader, 20 clicks to the left, MUTE, SOLO
+  assert.deepEqual(pushed, ['906a7f', 'e20234', 'b01254', '90127f', '900a7f']); // touch, fader, 20 clicks to the left, MUTE, SOLO
 });
 
 test('what is so already is not pushed again', async () => {
@@ -91,18 +91,59 @@ const bent = (bend: (value: number) => number, back: (value: number) => number) 
   return { send: (message) => inner.send(through(message, bend)), onMessage: (listener) => inner.onMessage((message) => listener(through(message, back))) };
 };
 
+/** One whose decibels are `by` times ours. Both agree at 0 dB, as measured. */
+const steeper = (by: number) => bent((value) => guessFader(guessDb(value) * by), (value) => guessFader(guessDb(value) / by));
+
 test("our scale is a guess, so the volume Logic writes decides, and next time we know it", async () => {
-  for (const power of [0.6, 1.6]) { // both scales agree at 0 dB, as measured
-    const other = bent((value) => 12443 * (value / 12443) ** power, (value) => 12443 * (value / 12443) ** (1 / power));
-    const { logic, clock, set, pushed } = await studio(BAND, other);
-    assert.match(String(await clock.finish(set(2, { volumeDb: -12 }))), /volume -1[12]\.\d dB/, `${power}`);
-    assert.ok(Math.abs(logic.tracks[1]!.volumeDb + 12) < 0.15, `${power}: ${logic.tracks[1]!.volumeDb}`);
+  for (const by of [0.6, 1.6]) {
+    const { logic, clock, set, pushed } = await studio(BAND, steeper(by));
+    assert.match(String(await clock.finish(set(2, { volumeDb: -12 }))), /volume -1[12]\.\d dB/, `${by}`);
+    assert.ok(Math.abs(logic.tracks[1]!.volumeDb + 12) < 0.15, `${by}: ${logic.tracks[1]!.volumeDb}`);
     const before = pushed.length;
     assert.ok(before > 2, 'it took more than one push');
     await clock.finish(set(3, { volumeDb: -12 }));
     assert.ok(Math.abs(logic.tracks[2]!.volumeDb + 12) < 0.15);
     assert.equal(pushed.length - before, 2, 'touch and move, once');
   }
+});
+
+test('from -9 to 0 dB our scale is Logic\'s own', () => {
+  // Where the faders of a song stood in Logic 13.0.1, and what it wrote for them, in tenths.
+  for (const [fader, db] of [[8178, -9], [8739, -8], [8795, -7.9], [9524, -6.6], [9874, -6], [10650, -4.5], [10889, -3.9], [11487, -2.4], [11606, -2.1], [12443, 0]] as const) {
+    assert.ok(Math.abs(guessDb(fader) - db) <= 0.05, `${fader}: ${guessDb(fader)}, not ${db}`);
+  }
+  let below = -Infinity;
+  for (let fader = 0; fader <= 16383; fader += 13) {
+    assert.ok(guessDb(fader) > below || fader === 0, `${fader}: higher is louder`);
+    below = guessDb(fader);
+    if (fader) assert.ok(Math.abs(guessFader(below) - fader) < 0.001, `${fader}: there and back`);
+  }
+  assert.deepEqual([guessDb(0), guessDb(16383), guessFader(-Infinity)], [-Infinity, 6, 0]);
+});
+
+test('a volume that nobody has measured is no number, only a side', async () => {
+  const at = async (wire?: Parameters<typeof studio>[1]) => {
+    const all = await studio([{ name: 'Kick', volumeDb: -6 }, { name: 'Bass', volumeDb: -20 }, { name: 'Strings', volumeDb: 3 }, { name: 'Bell', volumeDb: -30 }, { name: 'Toms', volumeDb: -1 }], wire);
+    const levels = async (guess?: true) => {
+      await all.clock.pass(3000);
+      const compare = all.mixer.levels(guess);
+      const list = await all.logic.wires.ui!.tracks(await all.logic.wires.ui!.front());
+      return (await all.clock.finish(compare(list))).map(({ volumeDb, volumeAbout, volumeUnder, volumeOver }) =>
+        (volumeDb !== undefined ? `${volumeAbout ? 'about ' : ''}${volumeDb.toFixed(1)}` : volumeUnder !== undefined ? `under ${volumeUnder}` : volumeOver !== undefined ? `over ${volumeOver}` : '?'));
+    };
+    return { ...all, levels };
+  };
+  const { levels, clock, set } = await at();
+  assert.deepEqual(await levels(), ['about -6.0', 'under -9', 'over 0', 'under -9', 'about -1.0']);
+  assert.deepEqual(await levels(true), ['-6.0', '-20.0', '3.0', '-30.0', '-1.0'], 'to compare two looks our own scale is good enough');
+  assert.equal(await clock.finish(set(2, { volumeDb: -16 })), 'Track 2 "Bass": volume -16.0 dB.', 'and nobody knows what it was before');
+  assert.deepEqual(await levels(), ['about -6.0', '-16.0', 'over 0', 'under -16', 'about -1.0'], 'now Logic has written one');
+  assert.equal(await clock.finish(set(2, { volumeDb: -12 })), 'Track 2 "Bass": volume -12.0 dB (was about -16.0).');
+
+  // This Logic has another scale, so what was measured elsewhere counts for nothing here.
+  const other = await at(steeper(1.6));
+  await other.clock.finish(other.set(1, { volumeDb: -8 }));
+  assert.deepEqual(await other.levels(), ['-8.0', 'under -12.8', 'over 0', 'under -12.8', 'under 0'], '-12.8 was the first try');
 });
 
 test('a Logic that never writes the volume is told apart from one that does', async () => {
@@ -155,7 +196,7 @@ test('the person wins: a fader they move while we do stays where they put it', a
 });
 
 test('and one they move between two pushes of ours stays too', async () => {
-  const { logic, clock, set, pushed } = await studio(BAND, bent((value) => 12443 * (value / 12443) ** 1.6, (value) => 12443 * (value / 12443) ** (1 / 1.6)));
+  const { logic, clock, set, pushed } = await studio(BAND, steeper(1.6));
   const list = logic.wires.ui!.tracks.bind(logic.wires.ui);
   let reads = 0;
   logic.wires.ui!.tracks = async (seen) => {
@@ -648,9 +689,9 @@ test('a fader that may only have its first value is not known', async () => {
 });
 
 test('a first value on the desk is no volume the track had, and nothing is "so already" because of it', async () => {
-  for (const [volumeDb, wanted] of [[-4, -12], [-4, -7.3], [-7.3, -7.3], [-20, -7]] as const) {
+  for (const [volumeDb, wanted] of [[-4, -12], [-4, -9], [-9, -9], [-20, -7]] as const) {
     const { logic, clock, set, says } = await studio([{ name: 'Kick', volumeDb }, { name: 'Bass' }]);
-    says(0xe0, 0x00, 0x40); // the last message of the recorded greeting: about -7.3 dB on our scale
+    says(0xe0, 0x00, 0x40); // the last message of the recorded greeting: about -9.0 dB
     await clock.pass(1000);
     assert.equal(await clock.finish(set(1, { volumeDb: wanted })), `Track 1 "Kick": volume ${wanted.toFixed(1)} dB.`);
     assert.equal(logic.tracks[0]!.volumeDb.toFixed(1), wanted.toFixed(1));
@@ -669,7 +710,7 @@ test('a first value on the desk, and Logic has another scale, writes only the ol
     await clock.pass(1000);
     return { logic, said: await clock.finish(set(1, { volumeDb: wanted })).then(String, (error: Error) => error.message) };
   };
-  const scale = bent((value) => 12443 * (value / 12443) ** 1.6, (value) => 12443 * (value / 12443) ** (1 / 1.6));
+  const scale = steeper(1.6);
   const other = await start(-12, scale);
   assert.equal(other.said, 'Track 1 "Kick": volume -12.0 dB.');
   assert.ok(Math.abs(other.logic.tracks[0]!.volumeDb + 12) < 0.15);
@@ -689,7 +730,7 @@ test('a first value on the desk, and Logic has another scale, writes only the ol
   assert.equal(both.said, `Track 1 "Kick": the fader is where -12.0 dB should be, but that is our own estimate: Logic hasn't written the volume.`);
   assert.ok(Math.abs(both.logic.tracks[0]!.volumeDb + 12) < 0.15);
 
-  const deaf = await start(-7.3, undefined, (logic) => { logic.gremlin = (_, where) => (where === 'logic' ? 'lost' : 'arrives'); });
+  const deaf = await start(-9, undefined, (logic) => { logic.gremlin = (_, where) => (where === 'logic' ? 'lost' : 'arrives'); });
   assert.match(deaf.said, /^Unknown: volume was sent/);
 });
 
