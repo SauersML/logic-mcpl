@@ -172,6 +172,58 @@ class Looking(unittest.TestCase):
         self.mac.logic["AXWindows"][0] = {"AXRole": "AXWindow"}  # any other window that doesn't say what it is
         self.assertNotIn("dialog", self.windows.front())
 
+    def plug_in(self, *more, **how):
+        """As Logic 13.0.1 shows one: it carries the track's name."""
+        return {"AXRole": "AXWindow", "AXSubrole": "AXDialog", "AXModal": False, "AXTitle": "Bass", "AXChildren": [
+            {"AXRole": "AXCheckBox", "AXDescription": "bypass"}, {"AXRole": "AXMenuButton", "AXDescription": "View", "AXTitle": "100%"}, *more], **how}
+
+    def test_an_open_plug_in_is_no_dialog_and_the_song_is_still_found(self):
+        mine = song("Mine - Tracks", "file:///Users/me/Mine.logicx/")
+        self.mac.logic["AXWindows"] = [mine]
+        before = self.windows.front()
+        self.mac.logic["AXWindows"] = [self.plug_in(), mine]
+        self.assertEqual(self.windows.front(), before)
+        self.mac.logic["AXWindows"] = [self.plug_in(AXMain=True), {**mine, "AXMain": False}]
+        self.assertEqual(self.windows.front(), before)
+        self.assertEqual(self.windows.menu(["File", "New"], before), "pressed")
+
+    def test_a_question_still_stops_us_while_a_plug_in_is_open(self):
+        text = {"AXRole": "AXStaticText", "AXValue": "Save the changes?"}
+        for asks in ([{"AXRole": "AXWindow", "AXSubrole": "AXDialog", "AXModal": True, "AXMain": True, "AXChildren": [text]}, self.plug_in(), {**song(), "AXMain": False}],
+                     [{"AXRole": "AXWindow", "AXSubrole": "AXDialog", "AXModal": False, "AXMain": True, "AXChildren": [text]}, self.plug_in(), {**song(), "AXMain": False}],
+                     [self.plug_in({"AXRole": "AXSheet", "AXChildren": [text]}), song()],
+                     [self.plug_in(), {**song(), "AXChildren": [{"AXRole": "AXSheet", "AXChildren": [text]}]}],
+                     [self.plug_in(text, AXModal=True), song()]):
+            self.mac.logic["AXWindows"] = asks
+            self.assertIn("Save the changes?", self.windows.front()["dialog"])
+            self.refused("not what was seen before .(dialog|project|title)")
+            self.refused("A dialog is open|not what was seen before", seen=self.windows.front())
+
+    def test_a_window_is_a_plug_ins_only_with_its_view_menu_and_its_bypass(self):
+        whole = self.plug_in()["AXChildren"]
+        for some in ([], whole[:1], whole[1:], [{**whole[1], "AXRole": "AXButton"}, whole[0]]):
+            self.mac.logic["AXWindows"] = [self.plug_in(AXChildren=some), song()]
+            self.assertEqual(self.windows.front()["dialog"], "Bass")
+        self.mac.logic["AXWindows"] = [self.plug_in(AXModal=None), song()]  # it doesn't say
+        self.assertEqual(self.windows.front()["dialog"], "Bass")
+
+    def test_with_a_plug_in_in_front_of_two_songs_nobody_knows_which_is_meant(self):
+        one, two = ({**song(title), "AXMain": False} for title in ("One - Tracks", "Two - Tracks"))
+        self.mac.logic["AXWindows"] = [self.plug_in(AXMain=True), one, two]
+        self.assertEqual(self.windows.front(), {"typing": False, "dialog": None})
+        self.refused("not what was seen before", seen={**HOME, "title": "One - Tracks"})
+        self.mac.logic["AXWindows"] = [self.plug_in(), one, {**two, "AXMain": True}]
+        self.assertEqual(self.windows.front()["title"], "Two - Tracks")
+
+    def test_a_cursor_in_a_plug_ins_field_is_someone_typing(self):
+        field = {"AXRole": "AXTextField"}
+        self.mac.logic.update(AXWindows=[self.plug_in(field, AXMain=True), {**song(), "AXMain": False}], AXFocusedUIElement=field)
+        self.assertEqual(self.windows.front(), {"typing": True})
+        self.refused("Someone is typing")
+        field["AXWindow"] = self.mac.logic["AXWindows"][0]
+        with self.assertRaisesRegex(Unread, "Someone is typing"):
+            dialog.controls(self.windows)
+
     def test_what_cannot_be_read_is_left_out(self):
         self.mac.logic["AXWindows"] = Unread("no")
         self.assertEqual(self.windows.front(), {"typing": False})
