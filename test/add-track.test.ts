@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SimLogic } from '../src/sim/logic.js';
 import { addTrackTool } from '../src/tools/add-track.js';
+import { together } from './together.js';
 
 function setUp(tracks: string[]) {
   const logic = new SimLogic({ tracks });
@@ -26,6 +27,38 @@ test('it works in an empty project, and among tracks with the same name', async 
   assert.match(String(await setUp([]).add()), /^Track 1 "Inst 1"/);
   const twins = setUp(['Inst 2']); // the new one gets the same name
   assert.match(String(await twins.add()), /^Track 2 "Inst 2" is new/);
+});
+
+test('if no track is selected, the last one is first, and the new one comes below it', async () => {
+  const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', 'Bass'] });
+  logic.select(logic.stereoOut); // as in a song that Logic has made from a MIDI file: no track is selected
+  await logic.clock.pass(1000);
+  assert.equal(await ask('logic_add_track'), 'Track 3 "Inst 3" is new and empty, and selected. None of the tracks in sight was selected, so track 2 "Bass" was selected first, and the new one is below it. '
+    + 'Its instrument was not chosen by us. Any track below it has moved down by one.');
+  assert.deepEqual(logic.tracks.map(({ name }) => name), ['Drums', 'Bass', 'Inst 3']);
+  await hangUp();
+});
+
+test('if that can\'t be done, or the menu item is grey all the same, the answer says what is seen', async () => {
+  const none = await together('mcp', { tracks: ['Drums', 'Bass'] });
+  none.logic.select(none.logic.stereoOut);
+  await none.logic.clock.pass(1000);
+  none.logic.select = () => {}; // Logic doesn't do it
+  assert.match(await none.ask('logic_add_track'), /^None of the tracks in sight is selected\. The desk's button for track 2 "Bass" was pressed once, and Logic doesn't show it as selected\. No track was added\.$/);
+  await none.hangUp();
+
+  const busy = await together('mcp', { tracks: ['Drums', 'Bass'] });
+  busy.logic.select(busy.logic.stereoOut);
+  busy.logic.play();
+  await busy.logic.clock.pass(1000);
+  assert.match(await busy.ask('logic_add_track'), /^None of the tracks in sight is selected, so we tried to select track 2 "Bass": Logic is playing\. Nothing was done\.$/);
+  await busy.hangUp();
+
+  const grey = setUp(['Drums', 'Bass']);
+  grey.logic.wires.ui!.menu = async () => { throw new Error('The menu item Track > New Software Instrument Track is greyed out. Nothing was pressed.'); };
+  await assert.rejects(Promise.resolve(addTrackTool({ clock: grey.logic.clock, ui: grey.logic.wires.ui! }).run({}, grey.cancel.signal)),
+    /^Error: The menu item Track > New Software Instrument Track is greyed out\. In front is "[^"]+", and track 1 "Drums" is selected\. No track was added\.$/);
+  for (const { logic } of [none, busy, grey]) assert.deepEqual(logic.tracks.map(({ name }) => name), ['Drums', 'Bass']);
 });
 
 test('it never takes someone\'s own track for the new one', async () => {

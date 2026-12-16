@@ -586,6 +586,7 @@ export class SimLogic {
     };
     if (this.front.title === '') throw new Error('No song is open, so the menu item is greyed out. Nothing was pressed.');
     const does = items[path.join(' > ')];
+    if (path.at(-1) === 'New Software Instrument Track' && this.tracks.length > 0 && !this.isTrack(this.selected)) throw new Error(`The menu item ${path.join(' > ')} is greyed out. Nothing was pressed.`); // [measured]
     if (!does) throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
     this.clock.after(200, does); // Logic takes its time after a press [guess]
     return 'pressed';
