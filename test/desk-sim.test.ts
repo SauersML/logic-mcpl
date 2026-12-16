@@ -149,8 +149,6 @@ test('after a step of ours no strip can be picked for a moment, whatever Logic w
 
 test('a take: from stopped, with its count-in, and ended only when asked by that word', async () => {
   const { logic, clock, desk, told } = await studio();
-  await assert.rejects(clock.finish(desk.record()), /can't tell yet/); // a light just drawn dark may be a blink
-  await clock.pass(1000);
   assert.deepEqual(await clock.finish(desk.record()), { before: 'stopped', after: 'recording', confirmed: true });
   assert.equal(logic.state, 'recording');
   await assert.rejects(clock.finish(desk.record()), /A take is running/);
@@ -168,7 +166,7 @@ test('no take while another track in view is armed, and none out of playback', a
   logic.arm(logic.tracks[2]!, true);
   for (let at = 0; at < 3000; at += 100) { // lit or dark, at any point of the blink
     await clock.pass(100);
-    await assert.rejects(clock.finish(desk.record()), /Another track is armed|can't tell yet/);
+    await assert.rejects(clock.finish(desk.record()), /Another track is armed/);
   }
   logic.arm(logic.tracks[2]!, false);
   logic.arm(logic.tracks[0]!, true); // the selected one may be
@@ -180,21 +178,80 @@ test('no take while another track in view is armed, and none out of playback', a
   assert.equal(logic.state, 'playing');
 });
 
-test('to the start, from anywhere, with cycle on or off', async () => {
-  for (const [cycle, from] of [[false, 0], [false, 20], [true, 0], [true, 20], [true, 8]] as const) {
+test('record waits by itself until it can tell what is armed, and looks at everything again before the press', async () => {
+  const meanwhile: [string, RegExp | undefined, (logic: SimLogic) => void][] = [
+    ['nothing', undefined, () => {}],
+    ['another track is armed', /Another track is armed/, (logic) => logic.arm(logic.tracks[2]!, true)],
+    ['somebody picks another track', /Another track was selected/, (logic) => logic.select(logic.tracks[2]!)],
+    ['somebody plays', /only from stopped/, (logic) => logic.play()],
+    ['somebody records', /A take is running/, (logic) => logic.record()],
+    ['a dialog opens', /dialog/, (logic) => logic.openDialog('Save?')],
+  ];
+  for (const [name, refusal, happens] of meanwhile) {
     const { logic, clock, desk } = await studio();
-    Object.assign(logic.cycle, { on: cycle, from: 8 * 960, to: 16 * 960 });
     logic.show();
+    const taking = clock.finish(desk.record());
+    clock.after(200, () => happens(logic));
+    if (refusal) await assert.rejects(taking, refusal, name);
+    else assert.equal((await taking).confirmed, true);
+    assert.equal(logic.state, name === 'nothing' || name === 'somebody records' ? 'recording' : name === 'somebody plays' ? 'playing' : 'stopped', name);
+  }
+});
+
+test('to the start with one press, from anywhere; with cycle on it stays where it is', async () => {
+  for (const from of [0, 8, 20]) {
+    const { logic, clock, desk } = await studio();
     if (from) {
       logic.play();
       await clock.pass(from * 500);
       logic.stop();
     }
     await clock.pass(1000);
-    const said = `cycle ${cycle}, from beat ${from}`;
+    const place = logic.position;
+    logic.setCycle(true);
+    await clock.pass(1000);
+    await assert.rejects(clock.finish(desk.toStart()), /Cycle is on.*Nothing was done/);
+    assert.equal(logic.position, place);
+    logic.setCycle(false);
+    await clock.pass(1000);
     const change = await clock.finish(desk.toStart());
-    assert.deepEqual([change.after, change.confirmed, logic.position], ['1 1 1 1', true, 0], said);
+    assert.deepEqual([change.after, change.confirmed, logic.position], ['1 1 1 1', true, 0], `from beat ${from}`);
   }
+});
+
+test('we end the take we began, and never the one a person began after it', async () => {
+  const stories: [string, boolean, (logic: SimLogic, pass: (ms: number) => Promise<void>) => Promise<void>][] = [
+    ['nobody else does anything', true, async () => {}],
+    ['a dialog comes and goes', true, async (logic, pass) => { logic.openDialog('Hello'); await pass(3000); logic.closeDialog(); await pass(1000); }],
+    ['the person starts one of their own', false, async (logic, pass) => { logic.stop(); await pass(300); logic.record(); await pass(1000); }],
+    ['and does it at once', false, async (logic, pass) => { logic.stop(); await pass(60); logic.record(); await pass(1000); }],
+    ['the person stops it', false, async (logic) => logic.stop()],
+  ];
+  for (const first of ['display', 'lights'] as const) {
+    for (const [name, ours, happens] of stories) {
+      const { logic, clock, desk } = await studio();
+      logic.drawsFirst = first;
+      assert.equal((await clock.finish(desk.record())).confirmed, true);
+      await happens(logic, (ms) => clock.pass(ms));
+      await clock.pass(200);
+      const before = logic.state;
+      if (ours) assert.equal((await clock.finish(desk.endOurTake())).confirmed, true, name);
+      else await assert.rejects(clock.finish(desk.endOurTake()), /No take of ours is running. Nothing was done/, name);
+      assert.equal(logic.state, ours ? 'stopped' : before, name);
+    }
+  }
+  const { logic, clock, desk } = await studio();
+  logic.record();
+  await clock.pass(1000);
+  await assert.rejects(clock.finish(desk.endOurTake()), /No take of ours/);
+  assert.equal(logic.state, 'recording');
+  logic.stop();
+  await clock.pass(2000);
+  await clock.finish(desk.record());
+  logic.openDialog('Hello');
+  await clock.pass(1000);
+  await assert.rejects(clock.finish(desk.endOurTake()), /dialog/);
+  assert.equal(logic.state, 'recording');
 });
 
 test('the time as it runs gives the tempo, count-in included', async () => {

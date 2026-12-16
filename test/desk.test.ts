@@ -404,17 +404,28 @@ test('a take of ours that ends by way of "playing" is still ended by us', async 
   assert.deepEqual(told, [[{ state: 'playing' }, true], [{ state: 'stopped' }, true]]);
 });
 
-test('on the way to bar 1 we do not stop a person who presses play', async () => {
-  const { desk, logic, pressed, finish } = studio();
-  logic.say(0x90, LIGHT.beats, 0x7f);
-  logic.clock('  9 1 1  1');
-  logic.press = () => {
-    logic.press = () => logic.show({ play: false, stop: true });
-    logic.clock('  5 1 1  1'); // cycle is on, so the first press goes to its start
-    logic.show({ play: true, stop: false });
-    logic.clock('  5 1 1 20');
-  };
-  assert.equal((await finish(desk.toStart())).confirmed, false);
-  assert.deepEqual(pressed, ['stop']);
-  assert.equal(desk.transport.state, 'playing');
+test('a take punched out and in again by a person is not ours', async () => {
+  const { desk, logic, pressed, pass, finish } = studio();
+  logic.say(0x90, LIGHT.replace, 0);
+  for (let strip = 0; strip < 8; strip++) logic.say(0x90, 0x18 + strip, strip ? 0 : 0x7f);
+  for (let strip = 0; strip < 8; strip++) logic.say(0x90, strip, 0);
+  await pass(2000);
+  logic.press = () => logic.show({ record: true, play: true, stop: false });
+  assert.equal((await finish(desk.record())).confirmed, true);
+  await pass(200);
+  logic.show({ record: false });
+  await pass(200);
+  logic.show({ record: true });
+  await pass(200);
+  await assert.rejects(finish(desk.endOurTake()), /No take of ours/);
+  assert.deepEqual(pressed, ['record']);
+});
+
+test('if what is armed stays unclear, record gives up after a while', async () => {
+  const { desk, logic, pressed, pass, finish } = studio();
+  logic.say(0x90, LIGHT.replace, 0);
+  for (let strip = 0; strip < 8; strip++) logic.say(0x90, 0x18 + strip, strip ? 0 : 0x7f);
+  await pass(2000); // no word about the arm lights
+  await assert.rejects(finish(desk.record()), /can't tell.*Nothing was done/);
+  assert.deepEqual(pressed, []);
 });
