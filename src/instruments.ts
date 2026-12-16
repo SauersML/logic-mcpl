@@ -83,8 +83,11 @@ export const like = (name: string): ((one: Setting) => boolean) => {
 };
 
 /** What there is, for somebody who asked just that: "ChromaVerb > ?", or a folder. It is an answer and no mistake, and nothing is chosen. */
-export interface There { there: string }
+export interface There { there: string; /** The one plug-in that was asked about, "ChromaVerb > ?". */ of?: string }
 export const isThere = (meant: object | string): meant is There => typeof meant === 'object' && 'there' in meant;
+
+/** `knobs`: whether logic_plugin is here. Settings are all that the disk tells; knobs can only be read in a plug-in that is on a track. */
+export const whatThere = ({ there, of }: There, knobs: boolean): string => `${there}${of !== undefined && knobs ? ` Once it is on a track, logic_plugin lists the knobs of ${of} and what each says.` : ''}`;
 
 const listed = (names: string[]) => `${names.slice(0, 40).join(', ')}${names.length > 40 ? ` and ${names.length - 40} more` : ''}`;
 
@@ -98,7 +101,7 @@ function contents(all: Setting[]): string {
 export function settingCalled(asked: string, all: Setting[], of: string): Setting | There | string {
   const said = parts(asked), asks = said.at(-1) === '?', whole = asks ? said.slice(0, -1) : said;
   const path = whole.slice(0, -1), name = whole.at(-1) ?? '', ours = all.filter(({ own }) => !own);
-  if (asks && !whole.length) return { there: ours.length ? `${of} has ${ours.length} setting${ours.length === 1 ? '' : 's'}. ${contents(ours)}` : `As far as we can see on this Mac, Logic brings no settings for ${of}. Its own menu in Logic may have some.` };
+  if (asks && !whole.length) return { there: ours.length ? `${of} has ${ours.length} setting${ours.length === 1 ? '' : 's'}. ${contents(ours)}` : `As far as we can see on this Mac, Logic brings no settings for ${of}. Its own menu in Logic may have some.`, of };
   const named = asks ? [] : all.filter((one) => bare(one.name) === bare(name)), found = named.filter(inside(path));
   if (found.length === 1) return found[0]!;
   const shown = (some: Setting[]) => some.filter(({ own }) => !own).slice(0, 12).map(({ place, name }) => [...place, name].join(' > ')).join('; ');

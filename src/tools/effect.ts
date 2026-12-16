@@ -1,10 +1,11 @@
 import { EFFECTS } from '../effects.js';
-import { isThere, letters, like, pathOf, parts, saysSo, settingInMenu } from '../instruments.js';
+import { isThere, letters, like, pathOf, parts, saysSo, settingInMenu, whatThere } from '../instruments.js';
 import type { Chosen, Instrument, Setting, There } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import type { LookAt } from '../picture.js';
+import { canReadKnobs } from '../plug-in.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, Strip, StripUi, UiWire } from '../wires.js';
@@ -147,7 +148,7 @@ export function effectTool(
       const meant = effectCalled(asked.effect, settings);
       const nothing = asked.remove ? 'Nothing was taken out.' : 'Nothing was added.';
       if (typeof meant === 'string') throw new Error(`${meant} ${nothing}`);
-      if (isThere(meant)) return `${meant.there} ${nothing}`;
+      if (isThere(meant)) return `${whatThere(meant, canReadKnobs(ui))} ${nothing}`;
       const { instrument: wanted, path } = meant;
       if (asked.remove && asked.another) throw new Error(`One more and one less at once: say either another or remove. ${nothing}`);
       if (tooLoud(wanted) && !asked.remove) throw new Error(`${tooLoud(wanted)} ${nothing}`);
