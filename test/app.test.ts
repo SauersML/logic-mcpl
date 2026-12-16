@@ -224,3 +224,21 @@ test('a press Logic never answers is unknown, not done', async () => {
   assert.match(await ask('logic_transport', { action: 'stop' }), /last press of play.*Nothing was done/);
   assert.equal(logic.state, 'stopped');
 });
+
+test('a track armed out of the desk\'s view while we get ready is never recorded onto', async () => {
+  let refused = 0;
+  for (let at = 0; at <= 2000; at += 40) {
+    const { logic, ask } = await together('mcp', { tracks: Array.from({ length: 12 }, (_, i) => `Take ${i + 1}`) });
+    logic.show(); // all lights have just been drawn, so the desk has to wait
+    const far = logic.tracks[11]!;
+    logic.clock.after(at, () => { if (logic.state === 'stopped') logic.arm(far, true); });
+    const answer = await ask('logic_transport', { action: 'record' });
+    if (/^Recording on 1 /.test(answer)) assert.equal(far.armed, false, `armed after ${at} ms`);
+    else {
+      assert.match(answer, /12 "Take 12"\. Nothing was done/);
+      assert.equal(logic.state, 'stopped');
+      refused++;
+    }
+  }
+  assert.ok(refused > 5, `${refused}`);
+});

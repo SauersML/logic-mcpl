@@ -33,7 +33,7 @@ export function transportTool(desk: Desk, list: TrackList, session: () => Sessio
     required: ['action'],
     duringTake: ({ action }: Args) => action === 'stop', // doesn't wait for other edits; the desk refuses to end a take
     async run({ action, endTake = false }: Args, cancelled) {
-      const onto = action === 'record' ? await onlyTrack(list, session) : undefined;
+      const onto = action === 'record' ? await onlyTrack(desk, list, session) : undefined;
       if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
 
       const [done, press] = ACTIONS[action];
@@ -50,8 +50,12 @@ export function transportTool(desk: Desk, list: TrackList, session: () => Sessio
   };
 }
 
-/** The one track a take would go to. The desk sees only eight, so this looks at them all, in Logic's window. */
-async function onlyTrack(list: TrackList, session: () => Session): Promise<string> {
+/**
+ * The one track a take would go to. The desk sees only eight, so this looks at
+ * them all, in Logic's window, and last: so little time is left for a change.
+ */
+async function onlyTrack(desk: Desk, list: TrackList, session: () => Session): Promise<string> {
+  await desk.readyToRecord();
   const problem = await list.read();
   if (problem) throw new Error(`${problem} Another track may be armed, and would be recorded too. Nothing was done.`);
   const { tracks } = session();
