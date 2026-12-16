@@ -1,7 +1,7 @@
 import { AREAS, areasOf, BESIDE } from '../areas.js';
-import { Finder, meaning } from '../commands.js';
+import { Finder, meaning, RIGHT_CLICK, telling } from '../commands.js';
 import type { Command, Findable, Found } from '../commands.js';
-import { elsewhere, TOOLS } from '../elsewhere.js';
+import { elsewhere, NOTES, TOOLS } from '../elsewhere.js';
 import type { Texts } from '../mac/texts.js';
 import type { Server, Tool } from '../server.js';
 import { findSounds } from '../sounds.js';
@@ -52,8 +52,10 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
       // A hint in the wrong direction is worse than none, above all to a tool that records.
       const hits = finder.find(wish, count * 3).filter(({ thing, score, whole }) => whole || score > 0.5 || !aside.has(thing));
       const close = hits.filter(({ thing, score, whole }) => aside.has(thing) && whole && score > hits[0]!.score * 0.8);
-      const ranked = [...close, ...hits.filter((hit) => !close.includes(hit))], missing = [...new Set(ranked[0]?.unmet)];
-      for (const { thing } of ranked) {
+      const exact = hits.filter((hit) => !close.includes(hit) && plain(hit.thing.name) === plain(wish));
+      const ranked = [...new Set([...close, ...exact, ...hits])], missing = [...new Set(ranked[0]?.unmet)];
+      const met = telling(wish).filter((word) => !missing.includes(word)); // if only "all" or "new" fits, nothing does
+      if (met.length || !missing.length) for (const { thing } of ranked) {
         const same = groups.get(meaning(thing));
         if (same) same.push(thing);
         else if (groups.size < count) groups.set(meaning(thing), [thing]);
@@ -64,16 +66,18 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
       const found = [...groups.values()].map((same) => same.sort((a, b) => a.name.length - b.name.length));
       const keysOnly = found.some((same) => same.some(({ keys }) => keys?.length) && !same.some(({ menus }) => menus?.length));
       return [
-        `From ${source}:`, ...sure(wish, ranked) ? [] : [`Not sure. Rather read the area ${nearest(wish, ranked).map((name) => `"${name}"`).join(' or ')}.`], ...missing.length ? [`Only part of it fits: the first one says nothing about "${missing.join('", "')}".`] : [], ...found.map((same, i) => `${i + 1}. ${same.map(line).join('\n   or: ')}${explained(same)}`),
+        `From ${source}:`, ...sure(wish, ranked) ? [] : [`Not sure. Rather read the area ${nearest(wish, ranked).map((name) => `"${name}"`).join(' or ')}.`], ...missing.length ? [`Only part of it fits: the first one says nothing about "${missing.join('", "')}". Logic may have nothing for that.`] : [], ...found.map((same, i) => `${i + 1}. ${same.map(line).join('\n   or: ')}${explained(same)}`),
         ...end(), ...translated, ...keysOnly ? [NO_MENU] : [],
       ].join('\n');
     },
   };
 }
 
+const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9+-]+/g, ' ').trim();
+
 /** Either all of its name was said and nothing else, or just this stands in the names of one or two and no more: "tuner". */
 function sure(wish: string, [first, ...others]: Found<Findable>[]): boolean {
-  const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9+-]+/g, ' ').trim();
+  if (plain(first!.thing.name) === plain(wish)) return true;
   // The search passes over these small words, but in "zoom in" it is half of what was asked.
   const way = / (?:in|out|up|down)$/.exec(plain(wish))?.[0];
   if (way && !new RegExp(`[ -]${way.trim()}\\b`).test(plain(first!.thing.name))) return false;
@@ -151,20 +155,24 @@ function translated(language: string | undefined): string[] {
 }
 
 function line({ name, menus = [], keys = [] }: Findable): string {
-  const where = [...menus.length ? [`menu ${menus.map(inWindow).join(', or ')}`] : [], ...keys.length ? [`key command (${keys.join(', ')})`] : []];
+  const [clicks, real] = [menus.filter(clicked), menus.filter((menu) => !clicked(menu))];
+  const where = [...real.length ? [`menu ${real.map(inWindow).join(', or ')}`] : [], ...clicks.map(inWindow), ...keys.length ? [`key command (${keys.join(', ')})`] : []];
   return (where.length ? `${name} - ${where.join('; ')}` : name) + (CHANGES_FILE.test(`${menus[0]} > ${name}`) ? '. It changes the audio file itself, and so every region that uses it' : '');
 }
 
 /** Apple's manual calls these destructive. The rest of that menu only searches, or sets something. */
 const CHANGES_FILE = /^Audio File Editor: Functions > (?!search|adjust|function settings)/i;
 
+const clicked = (menu: string) => menu.endsWith(`: ${RIGHT_CLICK}`);
+
 /** "Piano Roll: Functions" is no menu at the top of the screen, but one inside that part of the window. */
 function inWindow(menu: string): string {
   const [, part, path] = /^([^:>]+): (.+)$/.exec(menu) ?? [];
-  return path ? `${path} (inside ${part === 'Tracks' ? 'the Tracks area' : `the ${part}`})` : menu;
+  const window = part === 'Tracks' ? 'the Tracks area' : `the ${part}`;
+  return clicked(menu) ? `right-click in ${window}` : path ? `${path} (inside ${window})` : menu;
 }
 
 function explained(same: Findable[]): string {
-  const help = same.find((one) => one.help)?.help;
+  const help = same.find((one) => one.help)?.help ?? NOTES.find(([names]) => same.some(({ name }) => names.test(name)))?.[1];
   return help ? `\n   ${help}` : '';
 }

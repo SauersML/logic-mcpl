@@ -10,7 +10,7 @@ export interface Command {
   name: string;
   /** Where it is a key command, e.g. "Global" or "Mixer". Empty if it is none. */
   keys: string[];
-  /** The menus it is in, e.g. "File > Export", or "Piano Roll: Functions" for a menu inside a window. */
+  /** The menus it is in, e.g. "File > Export", or "Piano Roll: Functions" for a menu inside a window. "Tracks: …" is what a right-click opens there. */
   menus: string[];
   /** Logic's own explanation, if there is one. */
   help?: string;
@@ -27,8 +27,12 @@ export interface Findable {
 
 const NOTE = /\/\*([\s\S]*?)\*\/\s*((?:"(?:[^"\\]|\\.)*"\s*=\s*"(?:[^"\\]|\\.)*"\s*;\s*)+)/g;
 const PAIR = /"(?:[^"\\]|\\.)*"\s*=\s*"((?:[^"\\]|\\.)*)"/g;
-/** Each line of a note is one use of the text: "Key Command (Tracks)", "Menu Item (File > Export)". */
-const USE = /^(?:(key comman)d?|(menu item))\s*\(([^)]+)\)/i;
+/** Each line of a note is one use of the text: "Key Command (Tracks)", "Menu Item (File > Export)". Some are written in other ways. */
+const USE = /^(?:(key comman)d?|(menu item)|(context menu item))\s*\(([^)]+)/i;
+const IN_OTHER_WORDS: [RegExp, string][] = [[/^edit menu$/i, 'Menu Item (Edit)'], [/^key command for (stem splitter preset)$/i, 'Key Command ($1)']];
+const used = (line: string) => USE.exec(IN_OTHER_WORDS.reduce((said, [other, usual]) => said.replace(other, usual), line.trim()));
+/** In the place of a menu's name, so that no search takes it for a word. */
+export const RIGHT_CLICK = '…';
 /** Parts of Logic that nobody meets any more. */
 const GONE = /legacy|garageband/i;
 
@@ -36,15 +40,15 @@ const GONE = /legacy|garageband/i;
 export function readCommands(strings: string, quickHelp = ''): Command[] {
   const found = new Map<string, Command>();
   for (const [, note = '', pairs = ''] of strings.matchAll(NOTE)) {
-    const uses = note.split('\n').map((line) => USE.exec(line.trim())).filter((use) => use !== null && !GONE.test(use[3]!));
+    const uses = note.split('\n').map(used).filter((use) => use !== null && !GONE.test(use[4]!));
     if (!uses.length) continue;
     for (const [, text = ''] of pairs.matchAll(PAIR)) {
       const name = text.replace(/\\[nt]/g, ' ').replace(/\\(.)/g, '$1').replace(/\s+/g, ' ').trim();
       if (!/[a-z]/i.test(name) || name.includes('%')) continue; // "%@" is filled in while Logic runs
       const command = found.get(name) ?? { name, keys: [], menus: [] };
       found.set(name, command);
-      for (const [, key, , noted = ''] of uses as RegExpExecArray[]) {
-        const place = noted.replace(/^[^:>]*!\s*/, ''); // "always disabled! Record > …" is a word to the translator
+      for (const [, key, , context, noted = ''] of uses as RegExpExecArray[]) {
+        const place = noted.replace(/^[^:>]*!\s*/, '') + (context ? `: ${RIGHT_CLICK}` : ''); // "always disabled! Record > …" is a word to the translator
         const places = key ? command.keys : command.menus;
         if (!places.includes(place)) places.push(place);
       }
@@ -132,6 +136,9 @@ const ENOUGH = 0.3;
 
 /** `whole`: every word of its name was said, and not only guessed. `unmet`: what was said, and isn't in it. */
 export interface Found<T> { thing: T; score: number; whole: boolean; unmet: string[] }
+
+/** The words of a wish that say what it is about, as they were said. */
+export const telling = (wish: string) => plain(wish).split(' ').filter((word) => word && !EMPTY.has(word) && !VAGUE.has(stem(word)));
 
 /** Finds the best fits for plain words, best first; of two that fit as well, the one that was given first. A score is 1 at most. */
 export class Finder<T extends Findable> {
