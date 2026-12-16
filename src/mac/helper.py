@@ -16,6 +16,7 @@ One JSON object on each line.
           {"id": 8, "do": "photo", "seen": {what front answered}}
           {"id": 9, "do": "peaks", "seen": {what front answered}}
           {"id": 10, "do": "panes", "seen": {what front answered}}
+          {"id": 12, "do": "roll", "seen": {what front answered}}
           {"id": 11, "do": "pane", "name": "Mixer", "shown": true, "seen": {what front answered}}
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
@@ -211,7 +212,7 @@ def answer(windows, order, greeters):
             return {"result": condition(windows.mac, greeters)}
         if order["do"] == "front":
             return {"result": windows.front()}
-        if order["do"] in ("tracks", "tempo", "peaks", "photo", "panes"):
+        if order["do"] in ("tracks", "tempo", "peaks", "photo", "panes", "roll"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
         if order["do"] == "regions":
             return {"result": windows.regions(order["seen"], order.get("track"))}

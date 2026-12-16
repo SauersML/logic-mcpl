@@ -26,6 +26,9 @@ PANES = ("Mixer", "Editors", "Smart Controls")
 # What a channel strip says about its meter [measured in 13.0.1]. That the clip light says "on" is a guess.
 METER, PEAK, CLIPS = "peak level meter", re.compile(r"peak level meter(?:, ([+-]?\d+(?:\.\d+)?) dB)?"), {"signal clipping on": True, "signal clipping off": False}
 
+# A note in the piano roll, as in "Note at 1 bar 2 beats 3 ticks , B1" [measured in 13.0.1]. Below C0 Logic slips: "C18,446,744,073,709,551,614" is C-2.
+NOTE, STEPS = re.compile(r"Note at (.+?)\s*, ([A-G])([♯♭]?)(-?\d[\d,]*)", re.DOTALL), {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11, "♯": 1, "♭": -1, "": 0}
+
 AREA, REGION = "Tracks contents", re.compile(r"Region starts at (.+?)\s+and ends at (.+?)\s*,[^,.]* region\.", re.DOTALL)
 # With these errors macOS never handed the press to Logic: a bad argument, Accessibility not allowed. No other error says
 # so for sure: a pop-up button answered -25205, "no such attribute", and opened [measured].
@@ -404,27 +407,70 @@ class Windows:
         with self.mac.asking():
             pid = self.logic()
             self.must_be_in_front(pid, seen)
-            app = self.mac.app(pid)
-            waiting = [part for part in get(self.main(app), "AXChildren") or [] if get(part, "AXDescription") != "Inspector" and get(part, "AXTitle") != "Inspector"]
-            strips, left = [], 6000
-            while waiting:
-                part, left = waiting.pop(0), left - 1
-                if left < 0:
-                    raise Unread("the window holds too much to find every strip in it")
-                if left % 10 == 0 and (self.keyboard(app).get("typing") is not False or self.mac.window_numbers(pid) != self.steady or self.leaving()):
-                    raise Unread("someone began to type, or a window came or went, while the meters were read")
-                role = get(part, "AXRole")
-                if role in ("AXTable", "AXOutline", "AXBrowser") or (role == "AXGroup" and (get(part, "AXDescription") or "").strip() in (AREA, RAIL)):
-                    continue
-                inside = get(part, "AXChildren") or []
-                if role != "AXLayoutItem":
-                    waiting += inside
-                    continue
-                for meter in inside:
-                    if get(meter, "AXDescription") == METER:
-                        strips.append(self.peak(inside, meter))
-                        break
+            strips = []
+            for role, _, inside in self.parts(pid):
+                meter = role == "AXLayoutItem" and next((part for part in inside if get(part, "AXDescription") == METER), None)
+                if meter:
+                    strips.append(self.peak(inside, meter))
             return strips
+
+    def roll(self, seen):
+        """The notes in the piano roll of the front window, and whose they are; None if it isn't open."""
+        get = self.mac.get
+        called = lambda part: get(part, "AXDescription") or get(part, "AXTitle") or ""
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            area = legend = None
+            for role, part, inside in self.parts(pid):
+                if role == "AXLayoutArea" and called(part) == "Piano Roll":
+                    area, items = part, inside
+                elif role == "AXGroup" and called(part) == "Piano Roll legend":
+                    legend = [called(text) for text in inside if get(text, "AXRole") == "AXStaticText"]
+                if area and legend:
+                    break
+            if not area:
+                return None
+            if not legend or len(legend) != 2 or not legend[1].startswith("on Track "):
+                raise Unread("the piano roll doesn't say as expected which region it shows")
+            notes = []
+            for i, item in enumerate(items):
+                if i % 10 == 0:
+                    self.must_be_calm(pid)
+                if get(item, "AXRole") != "AXLayoutItem":
+                    continue
+                said = NOTE.fullmatch(called(item))
+                octave = int(said[4].replace(",", "")) if said else 0
+                pitch = said and (octave - (1 << 64 if octave >> 63 == 1 else 0) + 2) * 12 + STEPS[said[2]] + STEPS[said[3]]
+                if not said or not 0 <= pitch < 128:
+                    raise Unread("something in the piano roll doesn't say its place and its pitch as expected")
+                notes.append({"at": said[1], "pitch": pitch})
+            if len(get(area, "AXChildren") or []) != len(items):
+                raise Unread("the notes changed while they were read")
+            return {"region": legend[0], "track": legend[1].removeprefix("on Track "), "notes": notes}
+
+    def must_be_calm(self, pid):
+        if self.keyboard(self.mac.app(pid)).get("typing") is not False or self.mac.window_numbers(pid) != self.steady or self.leaving():
+            raise Unread("someone began to type, or a window came or went, while the window was read")
+
+    def parts(self, pid):
+        """What is in the front window, with its role and its children: down to regions, strips and notes, but not into the inspector, the tracks or long lists."""
+        get = self.mac.get
+        waiting = [part for part in get(self.main(self.mac.app(pid)), "AXChildren") or [] if get(part, "AXDescription") != "Inspector" and get(part, "AXTitle") != "Inspector"]
+        left = 6000
+        while waiting:
+            part, left = waiting.pop(0), left - 1
+            if left < 0:
+                raise Unread("the window holds too much to find everything in it")
+            if left % 10 == 0:
+                self.must_be_calm(pid)
+            role = get(part, "AXRole")
+            if role in ("AXTable", "AXOutline", "AXBrowser") or (role == "AXGroup" and (get(part, "AXDescription") or "").strip() in (AREA, RAIL)):
+                continue
+            inside = get(part, "AXChildren") or []
+            yield role, part, inside
+            if role != "AXLayoutItem":
+                waiting += inside
 
     def peak(self, parts, meter):
         """The strip itself can still be called as it was once; its name field has the name that people see [measured]."""

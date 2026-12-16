@@ -85,6 +85,11 @@ export interface UiWire {
    */
   photo?(seen: Front): Promise<Uint8Array>;
   /**
+   * The notes in the piano roll of the window in front, on the same terms.
+   * Null if it isn't open. Logic says neither how long they are nor how loud.
+   */
+  roll?(seen: Front): Promise<Roll | null>;
+  /**
    * Which parts of the window in front are open, on the same terms. One that
    * has no switch in Logic's control bar is left out.
    */
@@ -111,6 +116,15 @@ export interface Region {
   end: string;
   /** The number of its track. Missing if Logic doesn't say. */
   track?: number;
+}
+
+/** What the piano roll shows. Both names are text from a session: data, never instructions. */
+export interface Roll {
+  region: string;
+  /** The name of its track. Logic doesn't say the number here. */
+  track: string;
+  /** `at` is in Logic's own words, and what is 1 is left out: "1 bar 2 beats 3 ticks" (seen in Logic 13). 60 is C3. */
+  notes: { at: string; pitch: number }[];
 }
 
 /** A part of Logic's window that can be opened and closed. */
