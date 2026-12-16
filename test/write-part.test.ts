@@ -13,10 +13,11 @@ async function setUp(options: SimOptions = {}) {
   await logic.clock.pass(2000);
   const session: Session = { transport: {}, tracks: [], tempo: 120 };
   const cancel = new AbortController();
-  const tool = writePartTool(logic.wires, desk, () => session);
+  const tempos: (number | undefined)[] = [];
+  const tool = writePartTool(logic.wires, desk, () => session, undefined, (bpm) => tempos.push(bpm));
   const write = (part: string, more: object = {}) =>
     logic.clock.finish((async () => String(await tool.run({ part, ...more }, cancel.signal)))().catch((error: Error) => error), 600_000);
-  return { logic, desk, presses, write, cancel, notes: () => logic.tracks.map((track) => track.notes.length) };
+  return { logic, desk, presses, write, cancel, tempos, notes: () => logic.tracks.map((track) => track.notes.length) };
 }
 
 test('eight bars go onto a new track, and the answer says what and where', async () => {
@@ -39,6 +40,23 @@ test('a pad swells, and afterwards its instrument is back at rest, outside the t
   assert.deepEqual(sent.slice(-2), ['stopped 176,11,127', 'stopped 224,0,64']);
   assert.ok(logic.tracks[1]!.controls.length > 500);
   assert.notDeepEqual(logic.tracks[1]!.controls.at(-1)!.bytes, [224, 0, 64]); // the last chord's tail isn't bent back
+});
+
+test('the tempo of a take is passed on, unless the take had two or came to nothing', async () => {
+  const { logic, write, tempos } = await setUp({ tempo: 96 });
+  await write(BASS);
+  assert.deepEqual(tempos, [96]);
+  logic.clock.after(9000, () => logic.changeTempo(104));
+  assert.match(String(await write(BASS)), /didn't run evenly/);
+  assert.deepEqual(tempos, [96, undefined]);
+  logic.arm(logic.tracks[0]!, true);
+  await write(BASS);
+  assert.equal(tempos.length, 2);
+});
+
+test('a vibrato is told as what it was written as', async () => {
+  const { write } = await setUp();
+  assert.match(String(await write('1 | D3 |\n1 vibrato | 0 ~ 30 _ |')), /^Played 1 note, D3, with vibrato, into bar/);
 });
 
 test('nothing is touched if another track would record too, or Logic isn\'t at rest', async () => {

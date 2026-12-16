@@ -29,6 +29,12 @@ test('a session at a glance', () => {
 4  "Choir"    ▁    -∞  C    solo`.trimStart());
 });
 
+test('a tempo from an earlier take says how old it is', () => {
+  const song = (more: Partial<Session>) => viewSession({ transport: {}, tracks: [], ...more }).split('\n')[0];
+  assert.equal(song({ tempo: 96, tempoAge: 200_000 }), 'Project ?  96 bpm (measured 3 min 20 s ago)  meter ?  key ?');
+  assert.equal(song({ tempoAge: 200_000 }), 'Project ?  tempo ?  meter ?  key ?');
+});
+
 test('what Logic has not told us shows as unknown, never as off or zero', () => {
   assert.equal(viewSession({ transport: {}, tracks: [] }), `
 Project ?  tempo ?  meter ?  key ?

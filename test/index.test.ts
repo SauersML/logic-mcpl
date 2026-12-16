@@ -37,12 +37,37 @@ test('the program starts, shows what the window says while the desk is silent, a
   assert.deepEqual(await exit, [0, null]);
 });
 
+test('the program offers every tool, and logic_check asks this Mac', async (t) => {
+  const program = start(t);
+  const exit = once(program, 'exit');
+  const client = McplConnection.fromStreams(program.stdout, program.stdin);
+  const { tools } = await client.sendRequest('tools/list', {}) as { tools: { name: string }[] };
+  const offered = tools.map(({ name }) => name);
+  // One lost line in app.ts takes a tool away, and nothing else would notice.
+  for (const name of [
+    'logic_add_track',
+    'logic_check',
+    'logic_find',
+    'logic_listen',
+    'logic_session',
+    'logic_set_track',
+    'logic_transport',
+    'logic_write_part',
+  ]) assert.ok(offered.includes(name), name);
+  const answer = await client.sendRequest('tools/call', { name: 'logic_check', arguments: {} }) as any;
+  assert.match(answer.content[0].text, /^Logic Pro is running\.\nPlay, record and faders: closed\..*\nTrack names and menus: open\.\nSlow: something on this Mac has put Logic Pro behind/);
+  program.stdin.end();
+  assert.deepEqual(await exit, [0, null]);
+});
+
 test('without ports there is still the look, and it says what is wrong', async (t) => {
   const program = start(t, 'taken');
   const exit = once(program, 'exit');
   const client = McplConnection.fromStreams(program.stdout, program.stdin);
-  const answer = await client.sendRequest('tools/call', { name: 'logic_session', arguments: {} }) as any;
-  assert.match(answer.content[0].text, /Logic can't be reached\. Another program has our MIDI ports/);
+  for (const name of ['logic_session', 'logic_check']) {
+    const answer = await client.sendRequest('tools/call', { name, arguments: {} }) as any;
+    assert.match(answer.content[0].text, /Logic can't be reached\. Another program has our MIDI ports/, name);
+  }
   program.stdin.end();
   assert.deepEqual(await exit, [0, null]);
 });

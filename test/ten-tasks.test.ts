@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SimLogic } from '../src/sim/logic.js';
-import { together } from './together.js';
+import { diskOf, together } from './together.js';
 
 /**
  * Ten things people ask for, done as an agent would with the tools there are.
@@ -21,6 +21,7 @@ interface Wish {
 }
 
 const NO_SOUND = 'choosing the sound';
+const FOLDER = '/Music/Logic/Bounces';
 
 const WISHES: Wish[] = [
   {
@@ -31,32 +32,76 @@ const WISHES: Wish[] = [
   },
   {
     wish: 'Make a warm pad play four chords, each swelling and fading',
-    calls: [['logic_write_part', { part: '1-4 | {Am7} | {Fmaj7} | {C} | {G} |' }]],
-    check: ({ tracks }) => assert.equal(tracks.find(({ notes }) => notes.length)?.notes.length, 14),
-    missing: [NO_SOUND, 'a swell inside a part'],
+    calls: [['logic_write_part', { part: '1-4 | {Am7} | {Fmaj7} | {C} | {G} |\n1-4 expression | 30 ~ ~ ~ 110 ~ ~ ~ |' }]],
+    check({ tracks }) {
+      const { notes, controls } = tracks.find((track) => track.notes.length)!;
+      assert.equal(notes.length, 14);
+      const loud = controls.filter(({ bytes: [status, number] }) => status === 0xb0 && number === 11).map(({ at, bytes }) => ({ at, value: bytes[2]! }));
+      for (const bar of [0, 1, 2, 3]) {
+        const values = loud.filter(({ at }) => at >= bar * 3840 - 5 && at < (bar + 1) * 3840 - 5).map(({ value }) => value);
+        const top = values.indexOf(110);
+        assert.ok(top > 0 && values[0]! < 35 && values.at(-1)! < 35, `bar ${bar + 1} goes ${values[0]}, ${Math.max(...values)}, ${values.at(-1)}`);
+        assert.ok(values.every((value, i) => i === 0 || (i <= top ? value >= values[i - 1]! : value <= values[i - 1]!)), `bar ${bar + 1} doesn't rise once and fall once`);
+      }
+    },
+    missing: [NO_SOUND],
   },
   {
     wish: 'Write a bass line with a lazy feel, slightly behind the beat',
-    calls: [['logic_write_part', { part: '1-4 | A0+40 _ . A0+40 . G0+40 A0+40 . |' }]],
+    calls: [['logic_write_part', { part: 'late 40\n1-4 | A0 _ . A0 . G0 A0 . |' }]],
     check({ tracks }) {
       const { notes } = tracks.find((track) => track.notes.length)!;
       assert.equal(notes.length, 16);
       for (const { at } of notes) assert.ok(Math.abs((at % 480) - 40) <= 4, `a note at ${at}`);
     },
-    missing: [NO_SOUND, 'saying it once for the whole line'],
+    missing: [NO_SOUND],
   },
-  { wish: 'Bend one guitar note up a whole tone, slowly, with vibrato at the end', missing: ['bends and vibrato', NO_SOUND] },
-  { wish: 'Make the chorus louder, but not louder than the drop', missing: ['a volume that changes over time', 'hearing how loud each is'], waitsFor: ['logic_bounce'] },
+  {
+    wish: 'Bend one guitar note up a whole tone, slowly, with vibrato at the end',
+    calls: [['logic_write_part', { part: '1 | E3 _ _ _ |\n1 bend | -2 ~ 0 _ |\n1 vibrato | 0 _ ~ 30 |' }]],
+    check({ tracks }) {
+      const { controls } = tracks.find((track) => track.notes.length)!;
+      // In cents, if the sound bends by two semitones, as most do.
+      const bend = controls.filter(({ bytes }) => bytes[0] === 0xe0).map(({ at, bytes: [, low, high] }) => ({ at, cents: ((low! + high! * 128 - 8192) * 200) / 8192 }));
+      const up = bend.filter(({ at }) => at < 1915).map(({ cents }) => cents);
+      assert.ok(up.length > 50 && up[0] === -200 && up.at(-1)! > -5 && up.every((one, i) => i === 0 || one > up[i - 1]!), 'not one slow bend from D to E');
+      const end = bend.filter(({ at }) => at > 2850).map(({ cents }) => cents); // from just before the last quarter, where a wave begins
+      assert.ok(Math.abs(Math.max(...end) - 30) < 1 && Math.abs(Math.min(...end) + 30) < 1, `the end sways from ${Math.min(...end)} to ${Math.max(...end)} cents`);
+      assert.equal(end.filter((one, i) => i > 0 && one > 0 && end[i - 1]! <= 0).length, 3, 'waves in the last quarter');
+    },
+    missing: [NO_SOUND],
+  },
+  { wish: 'Make the chorus louder, but not louder than the drop', missing: ['a volume that changes over time', 'how loud each of them is (a bounce draws the level, but not where the parts begin)'] },
   { wish: 'Change the tempo to 92 and slow down over the last two bars', missing: ['setting the tempo'] },
   { wish: 'Put an echo on the voice, only on the last word of each line', missing: ['effects and sends', 'a send that changes over time', 'where the words are'], waitsFor: ['logic_plugin'] },
-  { wish: 'Find out why the mix sounds muddy', missing: ['hearing the mix'], waitsFor: ['logic_bounce'] },
-  { wish: 'Take back the last thing you did', missing: ['a way back from our own edits'], waitsFor: ['logic_set_track'] },
-  { wish: 'Deliver the song and each track separately as WAV files', missing: ['a bounce', 'an export of each track'], waitsFor: ['logic_bounce'] },
+  { wish: 'Find out why the mix sounds muddy', missing: ['how loud the lows, mids and highs are, and on which track (a bounce tells only the level)'] },
+  {
+    wish: 'Take back the last thing you did',
+    calls: [['logic_set_track', { number: 2, name: 'Bass', volumeDb: -6 }], ['logic_set_track', { number: 2, name: 'Bass', volumeDb: 0 }]],
+    check({ tracks }, [first]) {
+      assert.match(first!, /volume -6\.0 dB \(was about 0\.0\)/); // or nobody would know where to go back to
+      assert.ok(Math.abs(tracks[1]!.volumeDb) < 0.15, `the fader is at ${tracks[1]!.volumeDb}`);
+    },
+    missing: ['taking back a new track or a part', 'one call for it, whatever it was'],
+    waitsFor: ['logic_do'],
+  },
+  {
+    wish: 'Deliver the song and each track separately as WAV files',
+    calls: [['logic_bounce', { name: 'Song', lastBar: 34 }]],
+    check({ bounce: { made } }, [answer]) {
+      assert.ok(answer!.startsWith(`Bounced to "${FOLDER}/Song.wav"`));
+      assert.deepEqual(made.map(({ name, settings }) => [name, settings['File Type:'], settings['Normalize:']]), [['Song', 'WAVE', 'Off']]);
+    },
+    missing: ['an export of each track'],
+  },
 ];
 
 for (const [i, { wish, calls = [], check, missing, waitsFor = [] }] of WISHES.entries()) {
   test(`wish ${i + 1}: ${wish}`, async (t) => {
-    const { logic, ask, offered, hangUp } = await together('mcp', { tracks: ['Drums', 'Bass', { name: 'Voice', kind: 'audio' }], tempo: 120 });
+    let song: SimLogic | undefined;
+    const disk = diskOf(() => song, { seconds: 70, channels: 2, sampleRate: 44100, peakDb: -6, lufs: -19, picture: '▁▃▅▇▅▃▁' });
+    const { logic, ask, offered, hangUp } = await together('mcp', { tracks: ['Drums', 'Bass', { name: 'Voice', kind: 'audio' }], tempo: 120 }, { folder: FOLDER, disk });
+    song = logic;
     const answers: string[] = [];
     for (const [tool, args] of calls) answers.push(await ask(tool, args));
     const tools = await offered();

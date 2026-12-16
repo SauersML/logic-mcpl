@@ -39,6 +39,8 @@ export interface Transport {
 export interface Session {
   project?: string;
   tempo?: number;
+  /** How long ago the tempo was seen, in ms. Missing if it is from right now. */
+  tempoAge?: number;
   timeSignature?: string;
   key?: string;
   transport: Transport;
@@ -94,6 +96,8 @@ export interface Point {
 
 export interface Curve {
   shape: Shape;
+  /** What it was written as, if that isn't its shape: "vibrato". */
+  called?: string;
   points: Point[];
 }
 

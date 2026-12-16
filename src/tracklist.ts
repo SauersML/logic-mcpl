@@ -75,7 +75,8 @@ export class TrackList {
 
   private takeProject({ project, title }: Front): void {
     // "Untitled - Tracks": what comes after the dash is the window, not the project. [guess]
-    const name = project ? project.replace(/^.*\//, '').replace(/\.logicx$/, '') : title?.replace(/ - [^-]*$/, '');
+    // A project is a folder, and macOS may write a slash after it. If Finder shows all endings, the title has one too [measured].
+    const name = (project ? project.replace(/\/+$/, '').replace(/^.*\//, '') : title?.replace(/ - [^-]*$/, ''))?.replace(/\.logicx$/, '');
     const which = project ?? name;
     if (project === undefined || which === undefined) return; // it couldn't be read
     if (this.project !== undefined && this.project !== which) {

@@ -7,6 +7,10 @@
  * the track in its place, twins too. If two tracks share a strip, or one is
  * hidden in Logic's window, the count disagrees and nothing is said.
  *
+ * In a long song the desk can stand at any bank, and tracks that the list
+ * doesn't have can bear the same names as those it has. There the only sure pin
+ * is the one selected track, and what hangs together with it.
+ *
  * What it can't notice: two such things between the same two pins that make up
  * for each other.
  */
@@ -23,15 +27,16 @@ interface Pin { strip: number; number: number; alone?: boolean }
 /**
  * The track number of each strip, or undefined where it isn't certain.
  * `tracks` must be the whole list that Logic's window shows, and `strips` some
- * that stand side by side. `fromFirst`: the first of them is the first of all.
+ * that stand side by side. `whole`: they begin with the first of all, and no
+ * track comes after them, whether the list has it or not.
  *
  * Both must be from the same moment. If somebody selects another track after
  * the list was read, the light can make one twin look like the other.
  */
-export function numbersOf(strips: SeenStrip[], tracks: Track[], fromFirst: boolean): (number | undefined)[] {
+export function numbersOf(strips: SeenStrip[], tracks: Track[], whole: boolean): (number | undefined)[] {
   const certain: (number | undefined)[] = strips.map(() => undefined);
   const byNumber = new Map(tracks.map((track) => [track.number, track]));
-  const pins = findPins(strips, tracks, fromFirst);
+  let pins = findPins(strips, tracks, whole);
 
   /** As many strips as numbers from one pin to the next, and all that can be compared agrees. */
   const agree = (a: Pin | undefined, b: Pin | undefined): boolean => {
@@ -47,19 +52,41 @@ export function numbersOf(strips: SeenStrip[], tracks: Track[], fromFirst: boole
     return true;
   };
 
+  const lit = pins.findIndex((pin) => pin.alone);
+  const litStrip = pins[lit]?.strip;
+  if (!whole) {
+    let [from, to] = [lit, lit];
+    while (agree(pins[from - 1], pins[from])) from--;
+    while (agree(pins[to], pins[to + 1])) to++;
+    pins = lit < 0 ? [] : pins.slice(from, to + 1);
+  }
   for (const [i, pin] of pins.entries()) {
     const next = pins[i + 1];
     const right = agree(pin, next);
-    if (pin.alone || (right && agree(pins[i - 1], pin))) certain[pin.strip] = pin.number;
+    // Letters of its own and the right distance from the light: that is as good as a pin on either side.
+    const held = pin.alone || !whole || (right && agree(pins[i - 1], pin));
+    if (held && byNumber.has(pin.number)) certain[pin.strip] = pin.number;
     if (right && next) for (let k = 1; k < next.strip - pin.strip; k++) certain[pin.strip + k] = pin.number + k;
   }
   // A track called "Master" could be the Master itself. Only the light tells them apart.
-  const lit = pins.find((pin) => pin.alone)?.strip;
-  return certain.map((number, i) => (i !== lit && OUTPUT.test(strips[i]!.label.trim()) ? undefined : number));
+  return certain.map((number, i) => (i !== litStrip && OUTPUT.test(strips[i]!.label.trim()) ? undefined : number));
 }
 
-function findPins(strips: SeenStrip[], tracks: Track[], fromFirst: boolean): Pin[] {
-  const pins: Pin[] = fromFirst ? [{ strip: -1, number: 0 }] : [];
+/**
+ * The one strip that could be this track and no other in the list, or -1. This is no proof: a track that the list doesn't
+ * have can look the same. So it is only for what does no harm and can be checked afterwards.
+ */
+export function likelyStrip(strips: SeenStrip[], tracks: Track[], number: number): number {
+  const found = strips.flatMap((strip, i) => {
+    const could = tracks.filter((track) => couldBe(strip, track));
+    return could.length === 1 && could[0]!.number === number ? [i] : [];
+  });
+  return found.length === 1 ? found[0]! : -1;
+}
+
+function findPins(strips: SeenStrip[], tracks: Track[], whole: boolean): Pin[] {
+  // Nothing comes before track 1. If the desk stands at another bank, the count disagrees.
+  const pins: Pin[] = [{ strip: -1, number: 0 }];
   const oneLit = strips.filter((strip) => strip.selected).length === 1;
   const behindLast = Math.max(0, ...tracks.map((track) => track.number)) + 1;
   for (const [i, strip] of strips.entries()) {
@@ -70,7 +97,7 @@ function findPins(strips: SeenStrip[], tracks: Track[], fromFirst: boolean): Pin
     else if (!tracks.some((track) => fits(strip.label, track.name))) pins.push({ strip: i, number: behindLast });
   }
   // With as many tracks as strips there is no output in view. But what comes after the last strip comes after the last track.
-  if (fromFirst && strips.length === behindLast - 1) pins.push({ strip: strips.length, number: behindLast });
+  if (whole && strips.length === behindLast - 1) pins.push({ strip: strips.length, number: behindLast });
   // No track has two strips. Where one seems to, at least one of them is something else.
   const claims = (number: number) => pins.filter((pin) => pin.number === number).length;
   return pins.filter((pin) => pin.alone || pin.number === behindLast || claims(pin.number) === 1);

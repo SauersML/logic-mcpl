@@ -19,7 +19,7 @@ test('the first song', async () => {
   const { logic, ask, heard, hangUp } = await together('mcpl', { tracks: ['Humming', 'Guitar'], tempo: 100 });
 
   // It looks around first.
-  assert.match(await ask('logic_session'), /■ Stopped[^]*\n1 +"Humming"[^]*\n2 +"Guitar"/);
+  assert.match(await ask('logic_session'), /tempo \?[^]*■ Stopped[^]*\n1 +"Humming"[^]*\n2 +"Guitar"/);
 
   // A bass, then drums. Each gets a track of its own, below the last one, and the guitar moves down.
   assert.match(await ask('logic_write_part', { part: BASS }), /^Played 40 notes, E1 to A1, into bars 1-8 of the new track 2 "Inst 3", at 100 bpm\./);
@@ -30,7 +30,7 @@ test('the first song', async () => {
   // Not yet: levels and pans.
 
   // "Have a listen."
-  assert.match(await ask('logic_session'), /■ Stopped at 9 [^]*\n1 +"Humming"[^]*\n2 +"Inst 3"[^]*\n3 +"Inst 4"[^]*\n4 +"Guitar"/);
+  assert.match(await ask('logic_session'), /100 bpm \(measured \d+ s ago\)[^]*■ Stopped at 9 [^]*\n1 +"Humming"[^]*\n2 +"Inst 3"[^]*\n3 +"Inst 4"[^]*\n4 +"Guitar"/);
   assert.equal(await ask('logic_transport', { action: 'to start' }), 'At bar 1.');
   assert.equal(await ask('logic_transport', { action: 'play' }), 'Playing.');
   await logic.clock.pass(8 * 4 * 600);

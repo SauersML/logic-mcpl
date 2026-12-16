@@ -282,9 +282,226 @@ test('if the person starts playback or a take while we read the list, nothing is
   }
 });
 
-test('more tracks than strips, or an order that proves nothing: it says so and leaves all as it is', async () => {
-  const many = await studio(Array.from({ length: 9 }, (_, i) => `Track ${i + 1}`));
-  await assert.rejects(many.clock.finish(many.set(1, { mute: true })), /There are 9 tracks, and so far .* up to 8\. Nothing was done/);
+const PORCH = ['Deluxe Classic', 'Nylon Plucked Bass', 'Realistic Vibraphones', 'Plucked Nylon Guitar', 'Smooth and Gentle', 'Delicate Bells', 'Deluxe Classic', 'Drum Synth Kit'];
+const PIECES = ['Kick', 'Snare', 'Clap', 'Hi-Hat', 'Tom', 'Crash', 'Ride', 'Cowbell'];
+
+test('a drum kit brings a stack of tracks, and the eight before them can still be set, whether it is open or closed', async () => {
+  for (const closed of [false, true]) {
+    for (const number of [8, 7, 5, 1]) { // the last strip, a twin, a name of its own, the first strip
+      const { logic, clock, set } = await studio([...PORCH, ...PIECES.map((name) => ({ name, noHeader: closed }))]);
+      if (closed) {
+        const list = logic.wires.ui!.tracks.bind(logic.wires.ui);
+        logic.wires.ui!.tracks = async (seen) => ({ ...await list(seen), shut: [8] });
+      }
+      logic.select(logic.tracks[7]!); // the kit went to the selected track
+      await clock.pass(3000);
+      assert.match(String(await clock.finish(set(number, { volumeDb: -16 }))), /volume -16\.0 dB/, `track ${number}`);
+      assert.deepEqual([...logic.tracks, logic.stereoOut, logic.master].flatMap(({ volumeDb }, i) => (volumeDb ? [i + 1] : [])), [number]);
+    }
+  }
+});
+
+test('in a long song the desk goes where the selection goes, and only what is near it can be set', async () => {
+  const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES, ...PORCH]);
+  await assert.rejects(clock.finish(set(18, { mute: true })), /Select the track in Logic and ask again. Nothing was done/);
+  logic.select(logic.tracks[17]!);
+  await clock.pass(3000);
+  assert.equal(await clock.finish(set(18, { mute: true })), 'Track 18 "Nylon Plucked Bass": muted.');
+  const before = pushed.length;
+  await assert.rejects(clock.finish(set(2, { mute: true })), /Select the track in Logic and ask again. Nothing was done/, 'its double is in view');
+  assert.equal(pushed.length, before);
+  assert.deepEqual(logic.tracks.flatMap((track, i) => (track.mute ? [i + 1] : [])), [18]);
+});
+
+test('tracks that the list does not have are never taken for those of the same name that it has', async () => {
+  const hidden = (names: string[]) => names.map((name) => ({ name, noHeader: true }));
+  const songs: [string, Parameters<typeof studio>[0], number[], number, number][] = [ // closed stacks, selected, wanted
+    ['the selected one is among them', [...PORCH, ...hidden(PORCH)], [], 10, 4],
+    ['they are in a closed stack at the end, and the person has moved the desk there', [...PORCH, ...hidden(PORCH)], [8], 8, 4],
+    ['they are in a closed stack further up', ['Kick', 'Bass', 'Choir', ...hidden(['Piano', 'Organ', 'Flute']), 'Vocals', 'Snare', 'Piano', 'Organ', 'Flute'], [3], 1, 10],
+  ];
+  for (const [what, song, shut, selected, wanted] of songs) {
+    const { logic, clock, set, pushed } = await studio(song);
+    const list = logic.wires.ui!.tracks.bind(logic.wires.ui);
+    logic.wires.ui!.tracks = async (seen) => ({ ...await list(seen), shut });
+    logic.select(logic.tracks[selected - 1]!);
+    await clock.pass(3000);
+    if (selected === 8) {
+      logic['first'] = 8;
+      logic.show();
+      await clock.pass(1000);
+    }
+    await assert.rejects(clock.finish(set(wanted, { mute: true })), /Select the track in Logic and ask again. Nothing was done/, what);
+    assert.deepEqual(pushed, [], what);
+  }
+});
+
+/** `shut`: the closed stacks, as the real helper names them. */
+function closedStacks(logic: SimLogic, shut: number[]): void {
+  const list = logic.wires.ui!.tracks.bind(logic.wires.ui);
+  logic.wires.ui!.tracks = async (seen) => ({ ...await list(seen), shut });
+}
+const mutedOf = (logic: SimLogic) => logic.tracks.flatMap((track, i) => (track.mute ? [i + 1] : []));
+const [LEFT, RIGHT] = ['902e7f', '902f7f'];
+
+test('if the kit takes the selection to a drum of its own, the desk is at another bank, and select brings track 8 back', async () => {
+  for (const closed of [false, true]) {
+    const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES.map((name) => ({ name, noHeader: closed }))]);
+    if (closed) closedStacks(logic, [8]);
+    logic.select(logic.tracks[9]!);
+    await clock.pass(3000);
+    await assert.rejects(clock.finish(set(8, { volumeDb: -16 })), /Nothing was done/);
+    assert.deepEqual(pushed, []);
+    const said = String(await clock.finish(set(8, { volumeDb: -16, select: true })));
+    assert.match(said, /^Track 8 "Drum Synth Kit": selected, volume -16\.0 dB/);
+    assert.equal(logic.selected, logic.tracks[7]);
+    assert.deepEqual([...logic.tracks, logic.stereoOut, logic.master].flatMap(({ volumeDb }, i) => (volumeDb ? [i + 1] : [])), [8]);
+    assert.deepEqual(pushed.slice(0, 2), [LEFT, '901f7f']);
+  }
+});
+
+test('select finds a track three banks away, and does nothing if it is selected already', async () => {
+  const song = [...PORCH, ...PIECES, ...PORCH, 'Violin', 'Cello', 'Harp', 'Flute', 'Oboe', 'Horn'];
+  const { logic, clock, set, pushed } = await studio(song);
+  assert.equal(await clock.finish(set(28, { select: true })), 'Track 28 "Flute": selected.');
+  assert.equal(logic.selected, logic.tracks[27]);
+  assert.deepEqual(pushed.filter((message) => message === RIGHT).length, 3);
+  const before = pushed.length;
+  assert.equal(await clock.finish(set(28, { select: true })), 'Track 28 "Flute": selected already.');
+  assert.equal(pushed.length, before);
+  // Two banks that look the same: then nobody can tell whether there is another one.
+  const wall = await studio([...Array<string>(24).fill('Deluxe Classic'), 'Flute']);
+  await assert.rejects(wall.clock.finish(wall.set(25, { select: true })), /Select it in Logic by hand. Nothing was done/);
+});
+
+test('of twins none is tried, and the desk goes back to where it was', async () => {
+  for (const selected of [1, 12]) {
+    const { logic, clock, surface, set, pushed } = await studio([...PORCH, ...PIECES, ...PORCH]);
+    logic.select(logic.tracks[selected - 1]!);
+    await clock.pass(3000);
+    const labels = () => Array.from({ length: 8 }, (_, i) => surface.strip(i).label);
+    const before = labels();
+    await assert.rejects(clock.finish(set(18, { select: true, mute: true })), /Select it in Logic by hand. Nothing was done\.$/);
+    assert.deepEqual(labels(), before, `from track ${selected}`);
+    assert.ok(pushed.length > 0 && pushed.every((message) => [LEFT, RIGHT].includes(message)));
+    assert.equal(logic.selected, logic.tracks[selected - 1]);
+  }
+});
+
+test('if select hits a double that the list does not have, it says so, and nothing else is done', async () => {
+  const { logic, clock, set } = await studio([...PORCH, ...PORCH.map((name) => ({ name, noHeader: true }))]);
+  closedStacks(logic, [8]);
+  logic.select(logic.tracks[9]!);
+  await clock.pass(3000);
+  await assert.rejects(clock.finish(set(4, { select: true, mute: true })), /^Error: Unknown: select was pressed once.*Look with logic_session before you try again\. Not tried: mute\.$/);
+  assert.deepEqual(mutedOf(logic), []);
+});
+
+test('the person wins: a track they select during our search or after our press stays selected', async () => {
+  const counts = { before: 0, after: 0, sure: 0, crossed: 0 };
+  for (const clicked of [1, 3, 12]) {
+    for (let wait = 40 * clicked; wait <= 6500; wait += 230) {
+      const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES]);
+      logic.select(logic.tracks[9]!);
+      await clock.pass(3000);
+      let pressed: boolean | undefined;
+      clock.after(wait, () => {
+        pressed = pushed.includes('901f7f');
+        logic.select(logic.tracks[clicked - 1]!);
+      });
+      const said = await clock.finish(set(8, { select: true })).then(String, (error: Error) => error.message);
+      const click = `${clicked} after ${wait} ms, ${pressed === undefined ? 'later than all' : pressed ? 'after our press' : 'before'}: ${said}`;
+      if (pressed === false && /Nothing was done/.test(said)) counts.before++;
+      else if (pressed === false && wait > 100) { // the desk went to their bank just before our press arrived, or we hadn't seen it yet
+        counts.crossed++;
+        assert.match(said, /is the selected one now, not this one|: selected\.$/, click);
+      }
+      else if (pressed) counts.after++;
+      if (said.endsWith('selected.')) counts.sure++;
+      await clock.pass(10_000);
+      if (pressed !== false || /Nothing was done/.test(said)) assert.equal(logic.selected, logic.tracks[clicked - 1], click);
+    }
+  }
+  assert.ok(counts.before > 20 && counts.after > 1 && counts.sure > 1 && counts.crossed < 4, JSON.stringify(counts));
+});
+
+test('if the person selects the very track we are looking for, nothing is pressed', async () => {
+  for (const wait of [100, 1500, 3000, 4100, 5500]) { // the click covers the letters for a while
+    const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES]);
+    logic.select(logic.tracks[9]!);
+    await clock.pass(3000);
+    clock.after(wait, () => logic.select(logic.tracks[7]!));
+    assert.equal(await clock.finish(set(8, { select: true })), 'Track 8 "Drum Synth Kit": selected.', `after ${wait} ms`);
+    assert.ok(!pushed.includes('901f7f'));
+  }
+});
+
+test('what is selected in the end is what the list says once the light has come, not what we pressed for', async () => {
+  // A person clicks another track just after our press.
+  const { logic, clock, set } = await studio(BAND);
+  const press = logic.select.bind(logic);
+  logic.select = (target) => {
+    press(target);
+    if (target === logic.tracks[1]) clock.after(40, () => press(logic.tracks[2]!));
+  };
+  await assert.rejects(clock.finish(set(2, { select: true, mute: true })), /^Error: Track 3 "Lead Vocal" is the selected one now, not this one\..* Not tried: mute\.$/);
+  assert.deepEqual(mutedOf(logic), []);
+
+  // The list is slower than the desk.
+  const slow = await studio(BAND);
+  const list = slow.logic.wires.ui!.tracks.bind(slow.logic.wires.ui);
+  const [first] = slow.logic.tracks;
+  let known = first;
+  const select = slow.logic.select.bind(slow.logic);
+  slow.logic.select = (target) => {
+    select(target);
+    slow.clock.after(60, () => { known = target; });
+  };
+  slow.logic.wires.ui!.tracks = async (seen) => {
+    const { tracks, all } = await list(seen);
+    return { tracks: tracks.map((track) => ({ ...track, selected: slow.logic.tracks[track.number - 1] === known })), all };
+  };
+  assert.equal(await slow.clock.finish(slow.set(2, { select: true })), 'Track 2 "Bass": selected.');
+
+  // Two are selected all the time.
+  const both = await studio(BAND);
+  const one = both.logic.wires.ui!.tracks.bind(both.logic.wires.ui);
+  both.logic.wires.ui!.tracks = async (seen) => {
+    const { tracks, all } = await one(seen);
+    return { tracks: tracks.map((track) => ({ ...track, selected: track.selected || track.number === 4 })), all };
+  };
+  await assert.rejects(both.clock.finish(both.set(2, { select: true })), /^Error: Unknown: select was pressed once/);
+});
+
+test('select waits for nobody: no take, no playback, no dialog', async () => {
+  for (const [spoil, why] of [[(logic: SimLogic) => logic.play(), /Logic is playing/], [(logic: SimLogic) => logic.record(), /A take is running/], [(logic: SimLogic) => logic.openDialog('Save?'), /dialog/]] as const) {
+    const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES]);
+    spoil(logic);
+    await clock.pass(100);
+    await assert.rejects(clock.finish(set(3, { select: true })), (error: Error) => why.test(error.message) && error.message.endsWith('Nothing was done.'));
+    assert.deepEqual(pushed, []);
+  }
+});
+
+test('whichever track a person selects in a long song, and whenever: no other track is set and called done', async () => {
+  let sure = 0;
+  for (const to of [1, 6, 8, 12, 17, 22]) {
+    for (let wait = 0; wait <= 400; wait += 10) {
+      const { logic, clock, set } = await studio([...PORCH, ...PIECES, ...PORCH]);
+      slowList(logic, 100);
+      clock.after(wait, () => logic.select(logic.tracks[to]!));
+      const done = await clock.finish(set(2, { mute: true })).then(() => true, () => false);
+      const muted = logic.tracks.flatMap((track, i) => (track.mute ? [i + 1] : []));
+      if (done) {
+        sure++;
+        assert.deepEqual(muted, [2], `${to + 1} selected after ${wait} ms`);
+      }
+    }
+  }
+  assert.ok(sure > 60, `${sure} times sure`);
+});
+
+test('an order that proves nothing: it says so and leaves all as it is', async () => {
   // Seven tracks, but the desk shows a strip too few for that, as if two of them shared one.
   const { logic, clock, set, pushed } = await studio(Array<string>(6).fill('Deluxe Classic'));
   const read = logic.wires.ui!.tracks.bind(logic.wires.ui);
@@ -293,7 +510,7 @@ test('more tracks than strips, or an order that proves nothing: it says so and l
     return { tracks: [...tracks, { ...tracks[0]!, number: 7, selected: false }], all };
   };
   await assert.rejects(clock.finish(set(5, { mute: true })), /Select the track in Logic and ask again. Nothing was done/);
-  assert.deepEqual([many.pushed, pushed], [[], []]);
+  assert.deepEqual(pushed, []);
   logic.select(logic.tracks[4]!);
   await clock.pass(3000);
   assert.equal(await clock.finish(set(5, { mute: true })), 'Track 5 "Deluxe Classic": muted.');
