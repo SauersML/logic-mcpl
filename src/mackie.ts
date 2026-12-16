@@ -229,6 +229,7 @@ export class MackieSurface {
     this.wire.send(say.touch(strip, down));
   }
 
+  /** One move at a time: after a second one before the echo, both echoes count as not ours. */
   moveFader(strip: number, value: number): void {
     const message = say.fader(strip, value);
     this.sent.set(strip, { value, until: this.now() + ECHO_MS });

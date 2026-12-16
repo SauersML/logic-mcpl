@@ -5,11 +5,13 @@
  */
 
 import type { Change, Transport } from './logic.js';
-import { BUTTON, ECHO_STEP, STRIPS, type MackieSurface } from './mackie.js';
+import { ECHO_STEP, STRIPS, type MackieSurface } from './mackie.js';
 import type { Clock } from './wires.js';
 
 /** Guess. In recordings of Logic 12.3 the first answer took about 0.3 s. */
 const ANSWER_MS = 2000;
+/** Guess. How long a result must last before we believe it: a dialog puts all lights out, and may say only after that that it is there. */
+const LASTS_MS = 150;
 
 /** Guess. A fader that moved this recently may still be in somebody's hand. */
 const RESTING_MS = 500;
@@ -19,7 +21,7 @@ type Button = 'play' | 'stop' | 'cycle' | 'click';
 export class Desk {
   private last: Promise<unknown> = Promise.resolve();
   private readonly waiting = new Set<() => void>();
-  /** Pressed, and Logic has not moved the button's light since. The press may still take effect. */
+  /** Pressed, and Logic has not changed the button's light since. The press may still take effect. */
   private readonly unanswered = new Set<Button>();
   /** When a fader last moved without us, by strip. */
   private readonly moved = new Map<number, number>();
@@ -27,9 +29,6 @@ export class Desk {
   constructor(private readonly surface: MackieSurface, private readonly clock: Clock) {
     surface.onHeard((heard, ours) => {
       if (heard.kind === 'fader' && !ours) this.moved.set(heard.strip, clock.now());
-      if (heard.kind === 'light') {
-        for (const button of this.unanswered) if (BUTTON[button] === heard.id) this.unanswered.delete(button);
-      }
       for (const look of [...this.waiting]) look();
     });
   }
@@ -89,7 +88,7 @@ export class Desk {
       } finally {
         this.surface.touch(strip, false);
       }
-      const confirmed = await this.until(() => near(now()));
+      const confirmed = await this.shown(() => near(now()));
       return { before, after: now(), confirmed };
     });
   }
@@ -122,11 +121,20 @@ export class Desk {
       if (before === wanted) return { before, after: before, confirmed: true };
       if (this.unanswered.has(button)) throw refused(`Logic hasn't answered the last press of ${button} yet, and it may still act on it`);
 
-      this.unanswered.add(button);
+      const lit = this.surface.isLit(button);
       this.surface.press(button);
-      const confirmed = await this.until(() => read() === wanted);
+      const confirmed = await this.shown(() => read() === wanted);
+      if (!confirmed) void this.awaitAnswer(button, lit);
       return { before, after: read(), confirmed };
     });
+  }
+
+  /** Bars the button until its light is no longer as it was at the press. The same light sent again is no answer. */
+  private async awaitAnswer(button: Button, lit: boolean | undefined): Promise<void> {
+    this.unanswered.add(button);
+    let answered = false;
+    while (!answered) answered = await this.shown(() => this.surface.isLit(button) === !lit, Infinity);
+    this.unanswered.delete(button);
   }
 
   /** Tool calls can overlap; the desk has one pair of hands. */
@@ -136,7 +144,13 @@ export class Desk {
     return done;
   }
 
-  private until(holds: () => boolean): Promise<boolean> {
+  /** Whether Logic shows it within `ms`, and still does a moment later. With all lights out it shows nothing. */
+  private async shown(holds: () => boolean, ms = ANSWER_MS): Promise<boolean> {
+    const known = () => this.state !== undefined && holds();
+    return (await this.until(known, ms)) && !(await this.until(() => !known(), LASTS_MS));
+  }
+
+  private until(holds: () => boolean, ms: number): Promise<boolean> {
     if (holds()) return Promise.resolve(true);
     return new Promise((resolve) => {
       const end = (held: boolean) => {
@@ -147,7 +161,7 @@ export class Desk {
       const look = () => {
         if (holds()) end(true);
       };
-      const cancel = this.clock.after(ANSWER_MS, () => end(false));
+      const cancel = ms === Infinity ? () => {} : this.clock.after(ms, () => end(false));
       this.waiting.add(look);
     });
   }
