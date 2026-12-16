@@ -4,6 +4,7 @@
  * [measured] in Logic 13.0.1; the short names are from Logic's own program.
  * A new instrument begins with "Default Preset" [measured]. All times are a [guess].
  */
+import { EFFECTS } from '../effects.js';
 import { INSTRUMENTS, pathOf } from '../instruments.js';
 import type { Instrument, Setting } from '../instruments.js';
 import type { Clock, Front, Loaded, PlugInKnobs, PlugInSlot, Slot, Strip, StripUi } from '../wires.js';
@@ -13,10 +14,13 @@ const SHORT: Record<string, string> = { 'Drum Synth': 'DrumSynth', 'Retro Synth'
 /** All of Logic's own, and two Audio Units. A slot whose short name nobody knows says the whole name [guess]. */
 const MENU = [...INSTRUMENTS, ...['Patina', 'Patina Test'].map((name): Instrument => ({ name, menu: 'AU Instruments > Sauers' }))]
   .map((instrument) => ({ instrument, path: pathOf(instrument).join(' > '), says: SHORT[instrument.name] ?? instrument.label ?? instrument.name }));
+/** The effect slot's menu. "Tape Dly" is how others have seen Tape Delay in a slot; the rest say their whole name [guess]. */
+const EFFECT_MENU = EFFECTS.map((effect) => ({ effect, path: pathOf(effect).join(' > '), says: effect.name === 'Tape Delay' ? 'Tape Dly' : effect.name }));
 /** These are always there. */
 const SETTINGS: Record<string, string[]> = {
   Sculpture: ['08 Plucked Instruments > Nylon Fingered Guitar', '08 Plucked Instruments > Tiny Plucks', '09 Bowed Instruments > Solo Cello', '14 Surround Synth > Tiny Plucks'],
   'Retro Synth': ['04 Synth Strings > Simple Analog Strings'], 'Vintage Electric Piano': ['Deluxe Classic', 'Suitcase Mk II'],
+  ChromaVerb: ['Ambiences > Small Ambience', 'Ambiences > Large Ambience', 'Halls > Dark Hall'], 'Tape Delay': ['1/8 Note Dotted'],
   'Patina Test': ['Factory Presets > Warehouse', 'logic-mcpl > Clocks > pad'], // where an Audio Unit's stand is a [guess]
 };
 
@@ -57,7 +61,24 @@ export class SimSlots implements StripUi {
     return 'pressed';
   }
 
-  async load(seen: Front, slot: Slot, item: string[]): Promise<Loaded> {
+  /** One more, after those that are there [guess]. */
+  async add(seen: Front, { track: name, effects }: { track: string; effects: string[] }, item: string[]): Promise<'pressed'> {
+    this.check(seen);
+    const track = this.selected();
+    if (track.name !== name || track.effects.join() !== effects.join()) throw new Error(`The effects are ${track.effects.join(', ')}, not ${effects.join(', ')}. Nothing was chosen.`);
+    const path = only("The effect slot's menu", EFFECT_MENU.map((one) => one.path), item);
+    this.chosen.push(path);
+    if (this.stubborn !== 'insert') {
+      this.clock.after(800, () => {
+        track.effects.push(EFFECT_MENU.find((one) => one.path === path)!.says);
+        if (this.asks) this.ask(this.asks);
+      });
+    }
+    return 'pressed';
+  }
+
+  async load(seen: Front, slot: Slot & { effect?: number }, item: string[]): Promise<Loaded> {
+    if (slot.effect !== undefined) return this.loadEffect(seen, slot, slot.effect, item);
     const track = this.same(seen, slot), held = MENU.filter(({ says }) => track.instrument && says.startsWith(track.instrument));
     const offered = held.flatMap(({ instrument }) => [...SETTINGS[instrument.name] ?? [], ...this.own[instrument.name] ?? [], ...this.settings(instrument).map(({ place, name }) => [...place, name].join(' > '))]);
     const path = only('The settings menu', [...new Set(offered)], item);
@@ -69,6 +90,17 @@ export class SimSlots implements StripUi {
       if (this.asksAfterSetting) this.ask(this.asksAfterSetting);
     }
     return { took: 'pressed', shows: track.setting ?? 'Default Preset' };
+  }
+
+  private async loadEffect(seen: Front, { track, holds }: Slot, at: number, item: string[]): Promise<Loaded> {
+    this.check(seen);
+    const now = this.selected(), of = EFFECT_MENU.find(({ says }) => says === holds)?.effect;
+    if (now.name !== track || now.effects[at] !== holds || !of) throw new Error(`Effect ${at + 1} is ${now.effects[at]}, not ${holds}. Nothing was chosen.`);
+    const path = only('The settings menu', [...new Set([...SETTINGS[of.name] ?? [], ...this.settings(of).map(({ place, name }) => [...place, name].join(' > '))])], item);
+    this.chosen.push(path);
+    if (this.stubborn === 'load') return { took: 'pressed', shows: 'Default Preset' };
+    if (this.asksAfterSetting) this.ask(this.asksAfterSetting);
+    return { took: 'pressed', shows: path.split(' > ').at(-1)! };
   }
 
   /** From now on the instrument's menu has this one too. */

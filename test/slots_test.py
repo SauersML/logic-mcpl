@@ -115,6 +115,48 @@ class Slots(unittest.TestCase):
         self.assertIsNone(slots.look(self.windows, FRONT)["instrument"])
         self.assertEqual(self.insert("Alchemy", holds=None), "pressed")
 
+    def effect_menu(self):
+        """As printed from Logic 13.0.1, on 16 December 2026, shortened. The free slot is itself the button, and says that it is greyed out."""
+        children = self.strip["AXChildren"]
+        self.free = next(one for one in children if one.get("AXDescription") == "audio plug-in")
+        comes = lambda name: lambda: children.insert(children.index(self.free) + 1, plug_in(name))
+        return with_menu(self.free, item("No Plug-in"), LINE, item("Recent", AXEnabled=False), item("ChromaVerb", item("Stereo"), item("Dual Mono")), LINE,
+                         item("Distortion", item("Distortion", item("Stereo"))), item("Reverb", item("ChromaVerb", item("Stereo", does=comes("ChromaVerb")), item("Dual Mono")), item("EnVerb", item("Stereo"), item("Dual Mono"))))
+
+    def add(self, *path, track="Nylon", effects=("Comp", "Chroma")):
+        return slots.add(self.windows, FRONT, {"track": track, "effects": list(effects)}, list(path))
+
+    def test_an_effect_goes_into_the_free_slot_after_the_others(self):
+        self.effect_menu()
+        self.assertEqual(self.add("Reverb", "ChromaVerb"), "pressed")
+        self.assertEqual(self.mac.pressed, ["audio plug-in", "Stereo"])
+        self.assertEqual(slots.look(self.windows, FRONT), {"name": "Nylon", "instrument": "E-Piano", "effects": ["Comp", "Chroma", "ChromaVerb"]})
+
+    def test_an_audio_track_gets_one_too(self):
+        self.effect_menu()
+        self.strip["AXChildren"].remove(self.piano)
+        self.strip["AXChildren"] = [one for one in self.strip["AXChildren"] if one.get("AXDescription") != "MIDI plug-in"]
+        self.assertEqual(self.add("Reverb", "EnVerb"), "pressed")
+
+    def test_no_effect_is_added_if_the_strip_is_not_as_it_was_seen(self):
+        self.effect_menu()
+        for why, more in (("The effects are .*, not \\['Comp'\\]", {"effects": ["Comp"]}), ("The effects are", {"effects": ["Chroma", "Comp"]}), ("The inspector shows 'Nylon', not 'Cello'", {"track": "Cello"})):
+            with self.assertRaisesRegex(Refused, why):
+                self.add("Reverb", "ChromaVerb", **more)
+        self.assertEqual(self.mac.pressed, [])
+        self.strip["AXChildren"].remove(self.free)
+        with self.assertRaisesRegex(Refused, "shows no free effect slot"):
+            self.add("Reverb", "ChromaVerb")
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_an_effect_that_is_not_there_leaves_the_menu_closed(self):
+        self.effect_menu()
+        for path in (("Reverb", "Kazoo"), ("No Plug-in",), ("Reverb",)):
+            self.mac.pressed.clear()
+            with self.assertRaises(Refused):
+                self.add(*path)
+            self.assertEqual((self.mac.pressed, self.free["AXChildren"]), (["audio plug-in", "AXCancel"], []), path)
+
     def test_what_the_menu_does_not_have_leaves_it_closed(self):
         for why, *path in (("no 'Kazoo'", "Kazoo"), ("more than one 'Alchemy': Synthesizer > Alchemy; AU Instruments > Sauers > Alchemy", "Alchemy"),
                            ("Synthesizer, but that is no single thing. In it are: Alchemy", "Synthesizer"), ("ES2.*, but that is no single thing. In it are: Mono, 5.1", "ES2")):

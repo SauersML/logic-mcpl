@@ -143,10 +143,12 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
     photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
     // slots.py and logic_sound.
-    ...((untried.has('sound') || untried.has('knobs')) && { strip: {
+    ...((untried.has('sound') || untried.has('knobs') || untried.has('effects')) && { strip: {
       look: (seen) => ask<Strip>({ do: 'strip', seen }),
       insert: (seen, slot, item) => ask<'pressed' | 'unknown'>({ do: 'insert', seen, slot, item }, 'unknown'),
       load: (seen, slot, item) => ask<Loaded>({ do: 'load', seen, slot, item }, { took: 'unknown' }),
+      // logic_effect.
+      ...(untried.has('effects') && { add: (seen: Front, slot: { track: string; effects: string[] }, item: string[]) => ask<'pressed' | 'unknown'>({ do: 'add', seen, slot, item }, 'unknown') }),
       // plug_in.py and logic_plugin.
       ...(untried.has('knobs') && { knobs: (seen: Front, slot: PlugInSlot) => ask<PlugInKnobs>({ do: 'knobs', seen, slot }) }),
     } satisfies StripUi }),

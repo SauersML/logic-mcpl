@@ -21,6 +21,7 @@ One JSON object on each line.
           {"id": 11, "do": "pane", "name": "Mixer", "shown": true, "seen": {what front answered}}
           {"id": 14, "do": "strip", "seen": {what front answered}}
           {"id": 15, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
+          {"id": 15, "do": "add", "seen": {...}, "slot": {"track": "Bass", "effects": ["Comp"]}, "item": ["Reverb", "ChromaVerb"]}
           {"id": 16, "do": "knobs", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}}; "effect": 0 in it for the first effect
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
@@ -237,14 +238,14 @@ def answer(windows, order, greeters):
             return {"result": slots.look(windows, order["seen"])}
         if order["do"] == "knobs":
             return {"result": plug_in.knobs(windows, order["seen"], order["slot"])}
-        if order["do"] in ("insert", "load"):
+        if order["do"] in ("insert", "load", "add"):
             return {"result": getattr(slots, order["do"])(windows, order["seen"], order["slot"], order["item"])}
         if order["do"] == "menus":
             return {"result": menus(windows, order["seen"], order.get("only"))}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
         nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "open": "Nothing was opened",
-                   "insert": "Nothing was chosen", "load": "Nothing was chosen"}.get(order["do"], "Nothing was pressed")
+                   "insert": "Nothing was chosen", "load": "Nothing was chosen", "add": "Nothing was chosen"}.get(order["do"], "Nothing was pressed")
         return {"error": f"{why}. {nothing}." if order["do"] in PRESSES else str(why)}
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()

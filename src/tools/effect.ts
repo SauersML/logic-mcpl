@@ -1,0 +1,120 @@
+import { EFFECTS } from '../effects.js';
+import { letters, like, listed, pathOf, parts, saysSo, settingInMenu } from '../instruments.js';
+import type { Chosen, Instrument, Setting } from '../instruments.js';
+import type { Session } from '../logic.js';
+import { whyOf } from '../mixer.js';
+import type { Mixer } from '../mixer.js';
+import type { LookAt } from '../picture.js';
+import type { Tool } from '../server.js';
+import { quoted } from '../view.js';
+import type { Clock, Strip, StripUi, UiWire } from '../wires.js';
+import { notNow } from './add-track.js';
+import { lowered, stripWatch } from './sound.js';
+
+/** In an effect slot it plays its tone at once, and goes on, whether Logic runs or not [manual]. Nobody should have that in their headphones. */
+const LOUD = 'Test Oscillator';
+
+/**
+ * What is meant by "Reverb > ChromaVerb > Ambiences > Small Ambience", by the end of its place in the menu, "ChromaVerb", or by
+ * the name of a setting that only one effect has. An Audio Unit is "Audio Units > its maker > its name". Or a sentence about
+ * why not, with what there is.
+ */
+export function effectCalled(asked: string, settings: (effect: Instrument) => Setting[]): Omit<Chosen, 'nearest'> | string {
+  const said = parts(asked), name = said.at(-1);
+  if (name === undefined) return 'No effect was named.';
+  if (letters(said[0]) === 'audiounits') {
+    return said.length < 3 ? 'An Audio Unit needs its maker, too: "Audio Units > its maker > its name".' : settingInMenu({ name: said[2]!, menu: `Audio Units > ${said[1]}` }, said.slice(3), settings);
+  }
+  // Each effect goes by its name with as much of its place before it as was said. The one that takes up most of the words is meant: "Distortion > Grit" is a pedal.
+  const taken = (effect: Instrument) => pathOf(effect).reduce((most, _, from, path) => {
+    const end = path.slice(from);
+    return end.every((part, i) => letters(part) === letters(said[i])) ? Math.max(most, end.length) : most;
+  }, 0);
+  const [best] = EFFECTS.map((effect) => ({ effect, words: taken(effect) })).filter(({ words }) => words).sort((a, b) => b.words - a.words);
+  if (best) return settingInMenu(best.effect, said.slice(best.words), settings);
+
+  const folder = EFFECTS.filter(({ menu }) => parts(menu!).some((part) => letters(part) === letters(name)));
+  if (folder.length) return `${quoted(name, 60)} is a kind of effect. In it are: ${folder.map((effect) => effect.name).join(', ')}. Say which.`;
+  const all = EFFECTS.flatMap((effect) => settings(effect).map((setting) => ({ effect, setting })));
+  const found = all.filter(({ setting }) => letters(setting.name) === letters(name));
+  const shown = (some: typeof all) => some.filter(({ setting }) => !setting.own).slice(0, 8).map(({ effect, setting }) => [effect.name, ...setting.place, setting.name].join(' > ')).join('; ');
+  if (found.length === 1 && said.length === 1) return { instrument: found[0]!.effect, path: [...found[0]!.setting.place, found[0]!.setting.name] };
+  if (shown(found)) return `${quoted(name, 60)} is a setting of: ${shown(found)}. Say which.`;
+  const kinds = EFFECTS.filter((effect) => like(said.join(' '))({ name: pathOf(effect).join(' '), place: [] })).map((effect) => effect.name);
+  const near = kinds.length ? kinds.slice(0, 12).join(', ') : shown(all.filter(({ setting }) => like(name)(setting)));
+  return `No effect here is called ${quoted(said.join(' > '), 100)}. ${near ? `Nearest: ${near}.` : `The kinds are: ${[...new Set(EFFECTS.map(({ menu }) => parts(menu!)[0]))].join(', ')}.`}`;
+}
+
+/** Where the one that is new stands, if there is just one more than before and all others are as they were. */
+export function addedTo(before: string[], now: string[]): number | undefined {
+  const at = now.findIndex((one, i) => one !== before[i]);
+  return now.length === before.length + 1 && now.toSpliced(at, 1).every((one, i) => one === before[i]) ? at : undefined;
+}
+
+type Adding = UiWire & { strip: StripUi & Required<Pick<StripUi, 'add'>> };
+export const canAddEffects = (ui: UiWire | undefined): ui is Adding => !!ui?.strip?.add;
+
+type Asked = { track: number; name: string; effect: string; another?: true };
+
+/** `settings`: which ones an effect has. */
+export function effectTool(
+  { ui, clock }: { ui: Adding; clock: Clock }, settings: (effect: Instrument) => Setting[],
+  mixer: Pick<Mixer, 'select'>, session: () => Session, lookAt: LookAt,
+): Tool {
+  const whenIt = stripWatch({ ui, clock }, ({ name, effects }) => `the strip of ${quoted(name, 60)} shows ${listed(effects)}`);
+  return {
+    name: 'logic_effect',
+    description: "Put one more effect on a track, such as a reverb, after those it has. It is one of Logic's own, and can come with one of its own settings, which is the best way to a good sound. "
+      + 'Nothing that is there is replaced, and no tool here takes an effect out again: the person can, with No Plug-in in the menu of its slot. It selects the track. '
+      + 'To see what there is, ask for something that is no effect: "reverb" lists the reverbs, "ChromaVerb > ?" the folders of its settings, "ChromaVerb > Ambiences" what is in one. That adds nothing. '
+      + 'Only while Logic is stopped. Nobody has listened: whether it fits, and is too much or too little, the person hears.',
+    effect: 'edits',
+    args: {
+      track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
+      name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
+      effect: { type: 'string', minLength: 1, maxLength: 200, description: '"ChromaVerb > Ambiences > Small Ambience", or "ChromaVerb" as Logic starts it. An Audio Unit is "Audio Units > its maker > its name"' },
+      another: { enum: [true], description: 'Only if the track has this effect already and shall have a second one' },
+    },
+    required: ['track', 'name', 'effect'],
+    run: async (asked: Asked, cancelled) => {
+      const meant = effectCalled(asked.effect, settings);
+      if (typeof meant === 'string') throw new Error(`${meant} Nothing was added.`);
+      const { instrument: wanted, path } = meant;
+      if (wanted.name === LOUD) throw new Error(`In an effect slot, ${LOUD} plays a loud tone at once. If the person wants that, they can add it themselves. Nothing was added.`);
+      if (session().transport.state !== 'stopped') throw new Error('A new effect could interrupt what is playing. Stop first. Nothing was added.');
+      const none = (error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} Nothing was added.`); };
+      const { after: chosen, confirmed } = await mixer.select({ number: asked.track, name: asked.name, cancelled }).catch(none);
+      if (!confirmed) throw new Error(`The track couldn't be selected${chosen ? `: track ${chosen.number} is` : ''}. Nothing was added.`);
+
+      const seen = await ui.front(), why = notNow(seen);
+      if (why) throw new Error(`${why}. Nothing was added.`);
+      const before = await ui.strip.look(seen).catch(none);
+      if (before.name !== asked.name) throw new Error(`The inspector shows ${quoted(before.name, 60)}, not ${quoted(asked.name, 60)}. Nothing was added.`);
+      const track = `Track ${asked.track} ${quoted(asked.name, 60)}`, there = before.effects.find((one) => saysSo(one, wanted));
+      if (there !== undefined && !asked.another) throw new Error(`${track} has ${quoted(there, 40)} already. Nothing was added. If it shall have a second one, ask again with another: true.`);
+      if (cancelled.aborted) throw new Error('Cancelled. Nothing was added.');
+
+      await ui.strip.add(seen, { track: before.name, effects: before.effects }, pathOf(wanted)).catch(none);
+      const came = await whenIt(({ name, effects }) => name === before.name && addedTo(before.effects, effects) !== undefined, seen, cancelled);
+      if (typeof came === 'string') throw new Error(`Unknown: ${quoted(wanted.name, 60)} was chosen once for ${track}, but ${came}. It may still come. Look before you try again, or it is there twice.`);
+      const { now, strip } = came, at = addedTo(before.effects, strip.effects)!, label = strip.effects[at]!;
+      const short = letters(label) === letters(wanted.name) ? '' : ` (its slot says ${quoted(label, 40)})`;
+      const added = `${track} has ${quoted(wanted.name, 60)}${short} now, ${strip.effects.length === 1 ? 'its only effect' : `number ${at + 1} of its ${strip.effects.length} effects`}.`;
+      const unheard = 'Nobody has listened.', picture = async (shown: Strip = strip) => `\n\n${await lookAt({ number: asked.track, name: shown.name }, { effects: shown.effects })}`;
+      if (!path) return `${added} It is as Logic starts it. ${unheard}${await picture()}`;
+
+      const partly = `Only in part: ${added}`;
+      if (cancelled.aborted) throw new Error(`${partly} Then the call was cut off, before the setting was chosen.`);
+      const setting = path.at(-1)!;
+      const { took, shows } = await ui.strip.load(now, { track: strip.name, holds: label, effect: at }, path)
+        .catch((error: unknown) => { throw new Error(`${partly} It is as Logic starts it: the setting was not loaded. ${whyOf(error).replace(/ ?Nothing was chosen\.$/, '').replace(/\.?$/, '.')}`); });
+      const asks = await ui.front().then(notNow, () => undefined), person = asks && `${lowered(asks)}. Leave that to the person.`;
+      if (letters(shows) !== letters(setting)) {
+        throw new Error(`${partly} Unknown: the setting ${quoted(setting, 60)} was chosen once, but ${shows ? `the effect's window says ${quoted(shows, 60)}` : `nobody could read what came of it${took === 'unknown' ? ', and Logic didn\'t answer' : ''}`}. ${person ? `And ${person}` : 'Look before you try again.'}`);
+      }
+      const done = `${added} Its setting is ${quoted(setting, 60)}${path.length > 1 ? ` (${path.slice(0, -1).join(' > ')})` : ''}.`;
+      if (person) throw new Error(`${done} But now ${person}`);
+      return `${done} ${unheard}${await picture()}`;
+    },
+  };
+}
