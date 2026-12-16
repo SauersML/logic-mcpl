@@ -6,6 +6,8 @@ While automation is shown, each track's header has a menu button "Automation Par
 
 A press on that button was answered, but no menu came [measured]. That AXShowMenu brings it, and how the menu and the button
 write the knob of a plug-in, is a [guess]. So whatever is written in another way is refused, with Logic's own words.
+
+A plug-in is asked for by what its slot shows, and that is cut short: "Patina Tes" for "Patina Test" [measured].
 """
 import re
 from dialog import choose
@@ -91,23 +93,50 @@ def says(mac, button, plugin):
     """The parameter alone, if it is written as expected and belongs to this plug-in, or without one to the channel strip. Otherwise all that stands there."""
     text = mac.get(button, "AXValueDescription")
     found = WRITTEN.fullmatch(text or "")
-    return found[2] if found and found[1] == (plugin or STRIP) else text
+    return found[2] if found and is_called(found[1], plugin) else text
+
+
+def is_called(owner, plugin):
+    """Whether the lane means this plug-in, or without one the channel strip."""
+    return owner == (plugin or STRIP) or bool(owner and plugin and shortens(plugin, owner))
+
+
+def shortens(short, name):
+    """As in src/instruments.ts: each word has to leave something. "Patina Tes" is short for "Patina Test", but "Patina" is another one."""
+    left = letters(short)
+    if len(left) < 2 or left[0] != letters(name)[:1]:
+        return False
+    for word in filter(None, map(letters, name.split())):
+        before = left
+        for letter in word:
+            left = left[1:] if left[:1] == letter else left
+        if left == before:
+            return False
+    return not left
+
+
+def letters(name):
+    return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
 def entry(mac, menu, parameter, plugin):
     """The item to press, or None and why not."""
-    whose = plugin or STRIP
     entries = [(trail, item) for trail, item, inside in everything(mac, menu) if not inside]
 
     def fits(trail):
         *folders, title = trail
         written = WRITTEN.fullmatch(title)
         owner, name = written.groups() if written else (None, title)
-        return name == parameter and (whose in (owner, *folders) or not plugin and not owner and not folders)
+        return name == parameter and (any(called(one) for one in (owner, *folders)) or not plugin and not owner and not folders)
 
+    # The very name first: "Comp" may be a plug-in of its own beside a "Compressor".
+    called = lambda one: one == (plugin or STRIP)
     found = [one for one in entries if fits(one[0])]
+    if not found:
+        called = lambda one: is_called(one, plugin)
+        found = [one for one in entries if fits(one[0])]
     if len(found) == 1:
         trail, item = found[0]
         return (item, "") if mac.get(item, "AXEnabled") is not False else (None, f"has {' > '.join(trail)} greyed out")
     near = found or [one for one in entries if parameter in one[0][-1]] or entries
-    return None, f"offers {'more than one' if found else 'no'} {parameter!r} of {whose!r}. In it are: " + "; ".join(" > ".join(trail) for trail, _ in near[:12])
+    return None, f"offers {'more than one' if found else 'no'} {parameter!r} of {plugin or STRIP!r}. In it are: " + "; ".join(" > ".join(trail) for trail, _ in near[:12])
