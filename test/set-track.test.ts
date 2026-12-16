@@ -315,15 +315,16 @@ test('in a long song the desk goes where the selection goes, and only what is ne
 
 test('tracks that the list does not have are never taken for those of the same name that it has', async () => {
   const hidden = (names: string[]) => names.map((name) => ({ name, noHeader: true }));
-  const songs: [string, Parameters<typeof studio>[0], number[], number, number][] = [ // closed stacks, selected, wanted
-    ['the selected one is among them', [...PORCH, ...hidden(PORCH)], [], 10, 4],
-    ['they are in a closed stack at the end, and the person has moved the desk there', [...PORCH, ...hidden(PORCH)], [8], 8, 4],
-    ['they are in a closed stack further up', ['Kick', 'Bass', 'Choir', ...hidden(['Piano', 'Organ', 'Flute']), 'Vocals', 'Snare', 'Piano', 'Organ', 'Flute'], [3], 1, 10],
+  const songs: [string, Parameters<typeof studio>[0], { shut?: number[]; more?: boolean }, number, number][] = [ // what the list says of those, selected, wanted
+    ['the selected one is among them', [...PORCH, ...hidden(PORCH)], {}, 10, 4],
+    ['they are in a closed stack at the end, and the person has moved the desk there', [...PORCH, ...hidden(PORCH)], { shut: [8] }, 8, 4],
+    ['they are below the window, and the person has moved the desk there', [...PORCH, ...hidden(PORCH)], { more: true }, 8, 4],
+    ['they are in a closed stack further up', ['Kick', 'Bass', 'Choir', ...hidden(['Piano', 'Organ', 'Flute']), 'Vocals', 'Snare', 'Piano', 'Organ', 'Flute'], { shut: [3] }, 1, 10],
   ];
-  for (const [what, song, shut, selected, wanted] of songs) {
+  for (const [what, song, unseen, selected, wanted] of songs) {
     const { logic, clock, set, pushed } = await studio(song);
     const list = logic.wires.ui!.tracks.bind(logic.wires.ui);
-    logic.wires.ui!.tracks = async (seen) => ({ ...await list(seen), shut });
+    logic.wires.ui!.tracks = async (seen) => ({ ...await list(seen), ...unseen });
     logic.select(logic.tracks[selected - 1]!);
     await clock.pass(3000);
     if (selected === 8) {
