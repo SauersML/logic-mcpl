@@ -12,7 +12,10 @@ from windows import NOT_PRESSED, Refused, Unread
 # How Logic's help begins for each part. It comes from Apple's own list of these texts, so it is English only.
 STRIP = "Left inspector channel strip."
 EMPTY_AUDIO, EMPTY_MIDI, EMPTY_INSTRUMENT = "Audio Effect slot.", "MIDI Effect slot.", "Instrument slot."  # the last: a guess, nobody has seen an empty one
-SETTINGS = "Settings pop-up menu."  # in a plug-in's own window; a guess until somebody has looked
+SIDE_CHAIN = "Side Chain pop-up menu."  # in a plug-in's own window [measured]
+# These stand in the same menus, above what can be chosen there [measured]. No name of a sound may ever lead to one of them.
+COMMANDS = {"No Plug-in", "Setting", "Undo", "Redo", "Include Plug-in Undo Steps in Project Undo History", "Next", "Previous", "Copy", "Paste", "Load…", "Save",
+            "Save As…", "Save A Copy As…", "Save As Default", "Recall Default", "Initialize Setting", "Delete"}
 MOST = 5000  # elements in one search
 
 
@@ -26,10 +29,25 @@ def look(windows, seen):
 
 def insert(windows, seen, slot, item):
     """Chooses the one item of the instrument slot's menu whose path ends with `item`. "pressed", or "unknown" if something
-    may have happened. Raises Refused or Unread if nothing did."""
+    may have happened. Raises Refused or Unread if nothing did.
+
+    Logic then opens the instrument's window by itself [measured]. That one is closed again, and no other."""
     with windows.mac.asking():
         strip = as_seen(windows, seen, slot)
-        return choose(windows, strip.menu_button, "The instrument slot's menu", item, lambda menu: the_one(windows.mac, menu, item))
+        mac, before = windows.mac, named(windows, strip)
+        took = choose(windows, strip.menu_button, "The instrument slot's menu", item, lambda menu: the_one(mac, menu, item))
+        try:
+            for _ in range(6):
+                windows.sleep(1)
+                windows.wait_until_steady(strip.pid)
+                fresh = [window for window in named(windows, strip) if not any(mac.same(window, one) for one in before)]
+                for window in fresh:
+                    close(windows, strip.pid, window)
+                if fresh:
+                    break
+        except Unread:  # then it stays open, and that harms nothing
+            pass
+        return took
 
 
 def load(windows, seen, slot, item):
@@ -178,10 +196,10 @@ def close(windows, pid, window):
 
 
 def settings_button(mac, window):
-    """It is at the top of the window. What stands beside it there chooses the side chain."""
-    found = []
-    first(mac.get, [window], lambda one: mac.get(one, "AXRole") == "AXPopUpButton" and found.append(one), 300)
-    fits = [one for one in found if (mac.get(one, "AXHelp") or "").startswith(SETTINGS)] or [one for one in found if not called(mac.get, one)]
+    """It is directly in the window, without a name and without a help text. The one for the side chain has no name either, but
+    a help text [measured]. In the Controls view there may be many more, further inside."""
+    fits = [one for one in mac.get(window, "AXChildren") or [] if mac.get(one, "AXRole") == "AXPopUpButton"
+            and not called(mac.get, one) and not (mac.get(one, "AXHelp") or "").startswith(SIDE_CHAIN)]
     if len(fits) != 1:
         raise Refused(f"The instrument's window has {len(fits)} buttons that could be the one for its settings")
     return fits[0]
@@ -208,6 +226,8 @@ def the_one(mac, menu, wanted):
     if len(found) != 1:
         return None, f"offers {'more than one' if found else 'no'} {name!r}" + (": " + "; ".join(" > ".join(trail) for trail, *_ in found[:8]) if found else "")
     trail, item, inside = found[0]
+    if len(trail) == 1 and trail[0] in COMMANDS:
+        return None, f"has {name!r}, but that is a command and no sound"
     if inside:  # an instrument has its formats in there, "Stereo" and perhaps others
         formats = [(mac.get(one, "AXTitle"), one) for menu in inside for one in mac.get(menu, "AXChildren") or [] if mac.get(one, "AXTitle")]
         plain = [one for title, one in formats if title == "Stereo"] or [one for _, one in formats if len(formats) == 1]

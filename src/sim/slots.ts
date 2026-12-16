@@ -2,17 +2,17 @@
  * The instrument slot of the selected track, its menu, and the settings in the
  * instrument's window. The menu, and that it is all there at once, was
  * [measured] in Logic 13.0.1; the short names are from Logic's own program.
- * That a new instrument begins with "Default Preset", and all times, are a [guess].
+ * A new instrument begins with "Default Preset" [measured]. All times are a [guess].
  */
 import type { Clock, Front, Loaded, Slot, Strip, StripUi } from '../wires.js';
 import type { Strip as SimStrip } from './logic.js';
 
 const MENU: Record<string, string> = {
   'Drums > Drum Synth': 'DrumSynth', 'Studio Instruments > Studio Piano': 'Studio Piano', 'Synthesizer > Alchemy': 'Alchemy', 'Synthesizer > ES2': 'ES2',
-  'Synthesizer > Retro Synth': 'RetroSyn', 'Synthesizer > Sculpture': 'Sculpt', 'Vintage Keys > Vintage Electric Piano': 'E-Piano', 'AU Instruments > Sauers > Patina': 'Patina',
+  'Synthesizer > Retro Synth': 'RetroSyn', 'Synthesizer > Sculpture': 'Sculpture', 'Vintage Keys > Vintage Electric Piano': 'E-Piano', 'AU Instruments > Sauers > Patina': 'Patina',
 };
 const SETTINGS: Record<string, string[]> = {
-  Sculpt: ['08 Plucked Instruments > Nylon Fingered Guitar', '08 Plucked Instruments > Tiny Plucks', '09 Bowed Instruments > Solo Cello', '14 Surround Synth > Tiny Plucks'],
+  Sculpture: ['08 Plucked Instruments > Nylon Fingered Guitar', '08 Plucked Instruments > Tiny Plucks', '09 Bowed Instruments > Solo Cello', '14 Surround Synth > Tiny Plucks'],
   RetroSyn: ['04 Synth Strings > Simple Analog Strings'], 'E-Piano': ['Deluxe Classic', 'Suitcase Mk II'],
 };
 
