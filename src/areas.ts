@@ -75,7 +75,7 @@ export const BESIDE: Record<string, string[]> = {
   'click and metronome': ['logic_transport'],
   'make, copy and delete tracks': ['logic_add_track'],
   'regions: convert, parameters, drum replacement': ['logic_look'],
-  'notes, velocity and articulation': ['logic_write_part', 'logic_show'],
+  'notes, velocity and articulation': ['logic_write_part', 'logic_read_part', 'logic_show'],
   'volume, pan, mute and solo': ['logic_set_track', 'logic_play_through', 'a curve'],
   'fades': ['logic_automate', 'a curve'],
   'automation': ['logic_automate', 'logic_show', 'a curve'],

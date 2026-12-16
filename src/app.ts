@@ -43,6 +43,7 @@ import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { patinaTools } from './tools/patina.js';
 import { canReadKnobs, canTurnKnobs, knobsInWindows } from './plug-in.js';
 import { pluginTool } from './tools/plugin.js';
+import { canRead, readPartTool } from './tools/read-part.js';
 import { renamer } from './tools/rename.js';
 import { saveTool } from './tools/save.js';
 import { sessionTool } from './tools/session.js';
@@ -173,6 +174,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk, about: bounces.about }));
   }
+  if (canRead(wires.ui)) server.add(readPartTool(wires.ui, clock, session, saw));
   if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock }, session, lookNow, lookAt));
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
   const turning = canTurnKnobs(wires.ui) ? wires.ui : undefined;

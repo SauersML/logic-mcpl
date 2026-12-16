@@ -19,6 +19,9 @@ One JSON object on each line.
           {"id": 10, "do": "panes", "seen": {what front answered}}
           {"id": 13, "do": "views", "seen": {what front answered}}
           {"id": 12, "do": "roll", "seen": {what front answered}}
+          {"id": 16, "do": "events", "seen": {what front answered}}
+          {"id": 17, "do": "tab", "name": "Event", "seen": {what front answered}}
+          {"id": 18, "do": "choose", "region": {one that regions answered}, "seen": {what front answered}}
           {"id": 11, "do": "pane", "name": "Mixer", "shown": true, "seen": {what front answered}}
           {"id": 14, "do": "strip", "seen": {what front answered}}
           {"id": 15, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
@@ -211,7 +214,7 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-PRESSES = ("menu", "change", "push", "pick", "open", "pane", "insert", "load", "add", "turn")  # the orders after which something may have happened
+PRESSES = ("menu", "change", "push", "pick", "open", "pane", "tab", "choose", "insert", "load", "add", "turn")  # the orders after which something may have happened
 
 
 def answer(windows, order, greeters):
@@ -221,7 +224,7 @@ def answer(windows, order, greeters):
             return {"result": condition(windows.mac, greeters)}
         if order["do"] == "front":
             return {"result": windows.front()}
-        if order["do"] in ("tracks", "tempo", "peaks", "photo", "panes", "views", "roll"):
+        if order["do"] in ("tracks", "tempo", "peaks", "photo", "panes", "views", "roll", "events"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
         if order["do"] == "regions":
             return {"result": windows.regions(order["seen"], order.get("track"))}
@@ -235,6 +238,10 @@ def answer(windows, order, greeters):
             return {"result": dialog.pick(windows, order["seen"], order["path"])}
         if order["do"] == "pane":
             return {"result": windows.pane(order["seen"], order["name"], order["shown"])}
+        if order["do"] == "tab":
+            return {"result": windows.tab(order["seen"], order["name"])}
+        if order["do"] == "choose":
+            return {"result": windows.choose(order["seen"], order["region"])}
         if order["do"] == "open":
             return {"result": windows.open(order["path"], order["seen"])}
         if order["do"] == "strip":

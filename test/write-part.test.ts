@@ -33,6 +33,8 @@ test('eight bars go onto a new track, and the answer says what and where', async
 test('the answer says how to see the notes, if that is possible', async () => {
   const { logic, write } = await setUp();
   const { ui } = logic.wires;
+  assert.match(String(await write('1 | C3 |')), / Nobody has checked the notes in Logic: logic_read_part gives them back as text, and logic_show with what: "piano roll" opens them for the person\. Its instrument /);
+  delete ui!.events;
   assert.match(String(await write('1 | C3 |')), / Nobody has checked the notes in Logic: logic_show with what: "piano roll" opens them for the person\. Its instrument /);
   ui!.photo = async () => new Uint8Array();
   assert.match(String(await write('1 | C3 |')), / opens them for the person, and then logic_look with picture: true shows them to you\. Its instrument /);

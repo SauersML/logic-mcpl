@@ -22,7 +22,7 @@ const PARTS = {
 const BACK = 'as it was';
 type What = keyof typeof PARTS | typeof BACK;
 
-const CALLED: Record<Part, string> = { Mixer: 'the Mixer', Editors: 'the editor', 'Smart Controls': 'the Smart Controls', Automation: 'the automation', 'Piano Roll': 'the piano roll' };
+const CALLED: Record<Part, string> = { Mixer: 'the Mixer', Editors: 'the editor', 'List Editors': 'the lists', 'Smart Controls': 'the Smart Controls', Automation: 'the automation', 'Piano Roll': 'the piano roll' };
 const ALL = Object.keys(CALLED) as Part[];
 
 export function canShow(ui: UiWire | undefined): ui is Looking {

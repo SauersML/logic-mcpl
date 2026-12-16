@@ -91,7 +91,7 @@ test('a closed Mixer is opened for this, and what it pushed away comes back', as
   const { logic, play, hangUp } = await setUp();
   logic.pane('Editors', true);
   assert.match(await play(1), /^Played bar 1 and stopped\.[^]*"Stereo Out" .*\+1\.2\n\nThe Mixer was opened for this, and the window is as it was before\.$/);
-  assert.deepEqual(logic.panes, { Mixer: false, Editors: true, 'Smart Controls': false });
+  assert.deepEqual(logic.panes, { Mixer: false, Editors: true, 'List Editors': false, 'Smart Controls': false });
   await hangUp();
 });
 

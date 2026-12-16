@@ -147,10 +147,10 @@ test('for the Edit menu a yes names the selected regions', async () => {
   const { ask, logic } = setUp({ tracks: ['Drums', { name: 'Bass', notes: structuredClone(notes) }, { name: 'Keys', notes: structuredClone(notes) }] });
   const says = async () => JSON.parse(/yes: (".*")\. Nothing/.exec(await ask({ command: 'Edit > Delete' }))![1]!) as string;
   assert.equal(await says(), 'Edit > Delete, with no region selected that is in sight, with track 1 "Drums" selected, in "Untitled"');
-  logic.chosen.add('Bass');
+  logic.regions.choose(logic.regions.regions(2)[0]!);
   const yes = await says();
   assert.equal(yes, 'Edit > Delete, on region "Bass" at 1 bar (track 2), with track 1 "Drums" selected, in "Untitled"');
-  logic.chosen.add('Keys'); // the person has clicked one more meanwhile
+  logic.regions.choose(logic.regions.regions(3)[0]!); // the person has clicked one more meanwhile
   assert.match(await ask({ command: 'Edit > Delete', yes }), /^ERROR That yes was for something else\. Now it would be: "Edit > Delete, on regions \\"Bass\\" at 1 bar \(track 2\), \\"Keys\\" at 1 bar \(track 3\), with/);
   logic.pane('Editors', true);
   assert.match(await says(), /"Keys" at 1 bar \(track 3\), or on the selected notes in the editor, which can't be named from here, with track 1/);

@@ -21,7 +21,7 @@ SWITCHES = {"Mute": "mute", "Solo": "solo", "Record Enable": "armed"}
 # it. Only its help text says where it is: 'Region starts at 1 bar  and ends at 71 bars , Audio region. An editable ...'
 # [measured in 13.0.1, with audio regions].
 # Parts of the main window with a switch in the control bar. All are called so in 13.0.1, and pressing "Mixer" opened it [measured].
-PANES = ("Mixer", "Editors", "Smart Controls")
+PANES = ("Mixer", "Editors", "List Editors", "Smart Controls")
 # The piano roll has a switch of this name [measured]. That the tracks area has one too is a guess, so it only counts if exactly one is left outside the editors.
 AUTOMATION = "Show/Hide Automation"
 
@@ -31,6 +31,10 @@ METER, PEAK, CLIPS = "peak level meter", re.compile(r"peak level meter(?:, ([+-]
 # A note in the piano roll, as in "Note at 1 bar 2 beats 3 ticks , B1" [measured in 13.0.1]. Below C0 Logic slips: "C18,446,744,073,709,551,614" is C-2.
 NOTE, STEPS = re.compile(r"Note at (.+?)\s*, ([A-G])([♯♭]?)(-?\d[\d,]*)", re.DOTALL), {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11, "♯": 1, "♭": -1, "": 0}
 
+# The List Editors [all measured]. Its cells are known by the names of their columns; what the buttons hide isn't in the list.
+LISTS, COUNT = {"Event", "Marker", "Tempo", "Signature"}, re.compile(r"(\d[\d,. ]*) \w+")
+KINDS = ("Notes", "Progr. Change", "Pitch Bend", "Controller", "Aftertouch", "Poly Aftertouch", "Syst. Exclusive")
+COLUMNS = ("Position", "Status", "Ch", "Num", "Val", "Length")
 AREA, REGION = "Tracks contents", re.compile(r"Region starts at (.+?)\s+and ends at (.+?)\s*,[^,.]* region\.", re.DOTALL)
 # With these errors macOS never handed the press to Logic: a bad argument, Accessibility not allowed. No other error says
 # so for sure: a pop-up button answered -25205, "no such attribute", and opened [measured].
@@ -192,6 +196,10 @@ class Mac:
         keeping = ctypes.addressof(c_void_p.in_dll(self.cf, "kCFTypeArrayCallBacks"))
         these = self.own(self.cf.CFArrayCreate(None, (c_void_p * len(rows))(*rows), len(rows), keeping))
         return self.ax.AXUIElementSetAttributeValue(table, self.name("AXSelectedRows"), these)
+
+    def mark(self, element):
+        """Selects one thing. The error, 0 for none; whether it is so has to be read."""
+        return self.ax.AXUIElementSetAttributeValue(element, self.name("AXSelected"), c_void_p.in_dll(self.cf, "kCFBooleanTrue"))
 
     def allowed(self):
         """Whether the person allows Accessibility for the app that started us. This never makes macOS ask them."""
@@ -532,6 +540,133 @@ class Windows:
             if before != outline():
                 raise Unread("the regions changed while they were read")
             return found
+
+    def choose(self, seen, region):
+        """Selects this region, without the mouse. The same answers as menu(), on the same terms. That Logic takes it is a [guess],
+        and others may stay selected: regions() tells."""
+        get = self.mac.get
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            fits = []
+            for lane in get(self.group(self.mac.app(pid), AREA, "no tracks area"), "AXChildren") or []:
+                track = HEADER.fullmatch(get(lane, "AXDescription") or "")
+                if not track or int(track[1]) != region.get("track"):
+                    continue
+                for item in get(lane, "AXChildren") or []:
+                    place = get(item, "AXRole") == "AXLayoutItem" and get(item, "AXDescription") == region["name"] and REGION.match(get(item, "AXHelp") or "")
+                    if place and (place[1], place[2]) == (region["start"], region["end"]):
+                        fits.append(item)
+            if len(fits) != 1:
+                raise Refused(f"{'More than one region is' if fits else 'No region is'} where this one was seen")
+            self.must_be_in_front(pid, seen)  # finding it took a while
+            if self.leaving():
+                raise Refused("The client has left")
+            error = self.mac.mark(fits[0])
+            if error in NOT_PRESSED:
+                raise Refused(f"macOS would not select the region (error {error})")
+            return "unknown" if error else "pressed"
+
+    def tab(self, seen, name):
+        """Brings one of the four lists of the List Editors to the front. The same answers as menu(), on the same terms."""
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            tab = next((tabs[name] for tabs in (self.tabs(role, inside) for role, _, inside in self.parts(pid)) if tabs), None) if name in LISTS else None
+            if not tab:
+                raise Refused(f"The List Editors aren't open, or have no list {name!r}")
+            if self.mac.get(tab, "AXValue") == 1:
+                return "pressed"
+            self.must_be_in_front(pid, seen)
+            if self.leaving():
+                raise Refused("The client has left")
+            error = self.mac.press(tab)
+            if error in NOT_PRESSED:
+                raise Refused(f"macOS would not press {name!r} (error {error})")
+            return "unknown" if error else "pressed"
+
+    def tabs(self, role, inside):
+        """{name: tab} if this is what one chooses the list with."""
+        get = self.mac.get
+        found = {get(tab, "AXTitle") or get(tab, "AXDescription"): tab for tab in inside} if role == "AXRadioGroup" else {}
+        return found if set(found) == LISTS else None
+
+    def events(self, seen):
+        """The Event List of the front window, row by row; None if the List Editors aren't open. `count` is what Logic counts
+        itself. If there are fewer rows than that, some are missing."""
+        get = self.mac.get
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            tabs, table, told, hidden = None, None, {}, []
+            for role, part, inside in self.parts(pid):
+                name = (get(part, "AXTitle") or get(part, "AXDescription")) if role in ("AXStaticText", "AXCheckBox") else None
+                if role == "AXRadioGroup":
+                    tabs = tabs or self.tabs(role, inside)
+                elif role == "AXStaticText" and name in ("Region Path", "Number of Items"):
+                    told[name] = get(part, "AXValue")
+                elif role == "AXCheckBox" and name in KINDS and "Event Type buttons" in (get(part, "AXHelp") or "") and get(part, "AXValue") != 1:
+                    hidden.append(name)
+                elif role == "AXScrollArea" and tabs and not table:
+                    table = next((one for one in inside if get(one, "AXRole") == "AXTable"), None)
+            if not tabs:
+                return None
+            front = [name for name, tab in tabs.items() if get(tab, "AXValue") == 1]
+            if front != ["Event"]:
+                return {"list": front[0] if len(front) == 1 else "", "region": "", "count": 0, "rows": [], "hidden": []}
+            count = COUNT.fullmatch(told.get("Number of Items") or "")
+            if not table or not count or not isinstance(told.get("Region Path"), str):
+                raise Unread("the Event List doesn't say as expected which region it shows, and how many events that has")
+            children = get(table, "AXChildren") or []
+            roles = [get(one, "AXRole") for one in children]
+            columns = [get(one, "AXIdentifier") for one, role in zip(children, roles) if role == "AXColumn"]
+            if not set(COLUMNS) <= set(columns):
+                raise Unread("the Event List has other columns than expected")
+            where = {name: columns.index(name) for name in COLUMNS}
+            rows = []
+            for row in [one for one, role in zip(children, roles) if role == "AXRow"]:
+                if len(rows) % 10 == 0:
+                    self.must_be_calm(pid)
+                cells = get(row, "AXChildren") or []
+                if len(cells) != len(columns):
+                    raise Unread("a row of the Event List has other cells than expected")
+                rows.append(self.event({name: cells[i] for name, i in where.items()}))
+            if len(get(table, "AXChildren") or []) != len(children):
+                raise Unread("the Event List changed while it was read")
+            return {"list": "Event", "region": told["Region Path"], "count": int(re.sub(r"\D", "", count[1])), "rows": rows, "hidden": hidden}
+
+    def event(self, cells):
+        """One row. Of a kind that isn't known here only its name and its place are told."""
+        get = self.mac.get
+        def inside(name):
+            found = get(cells[name], "AXChildren") or []
+            if not found:
+                raise Unread(f"an event has nothing under {name!r}")
+            return found[0]
+        def called(name):
+            part = inside(name)
+            return get(part, "AXDescription") or get(part, "AXTitle") or ""
+        def four(name):
+            said = called(name).split()
+            if len(said) != 4 or not all(re.fullmatch(r"-?\d+", one) for one in said):
+                raise Unread(f"an event says {' '.join(said)!r} under {name!r}, not four numbers")
+            return [int(one) for one in said]
+        def number(name, attribute):
+            said = get(inside(name), attribute)
+            try:
+                return int(float(said))
+            except (TypeError, ValueError):
+                raise Unread(f"an event says {said!r} under {name!r}, not a number") from None
+        kind = called("Status")
+        if not kind:
+            raise Unread("an event doesn't say of what kind it is")
+        row = {"kind": kind, "at": four("Position")}
+        if kind in ("Note", "Control"):
+            # The value itself is a number up to 4294967295; how it is written is the one from 0 to 127. Of a pitch it is the other way round.
+            row.update(channel=number("Ch", "AXValue"), number=number("Num", "AXValue"), value=number("Val", "AXValueDescription"))
+        if kind == "Note":
+            row["length"] = four("Length")
+        return row
 
     def peaks(self, seen):
         """Every strip of the Mixer in the front window, in Logic's order; none if it is closed. The strips in the inspector aren't part of it."""

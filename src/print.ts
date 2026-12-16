@@ -24,6 +24,8 @@ export interface Heard extends Pick<Part, 'from' | 'bars' | 'time' | 'notes'> {
   before?: Note[];
   /** How many other notes the first bar has, if it is only there for one that comes early. */
   others?: number;
+  /** Where the bars begin that were asked for: later than 0 if there is such a bar. */
+  asked?: number;
 }
 
 /** `before`: it was sent earlier, and still holds. */
@@ -50,6 +52,7 @@ export function heardIn({ notes, messages }: Pick<MidiTrack, 'notes' | 'messages
     notes: mine.map((n) => ({ ...n, start: Math.max(0, n.start + room * bar) })),
     messages: [...before.values(), ...during],
     before: all.filter((n) => home(n.start) < 0 && n.start + n.length > 0).map((n) => ({ ...n, start: n.start + room * bar })),
+    asked: room * bar,
     others: room ? all.filter((n) => home(n.start) < 0 && home(n.start) >= -bar).length : 0,
   };
 }
@@ -88,13 +91,13 @@ export function textOf(heard: Heard, style: Style = {}, near = 0): Read {
 }
 
 /** What sounds here and isn't in the text, because it belongs to the bars before. */
-function ringing({ from, time, notes, before = [], others = 0 }: Heard, { flats }: Style, near: number): string[] {
+function ringing({ from, time, notes, before = [], others = 0, asked = 0 }: Heard, { flats }: Style, near: number): string[] {
   const { beats, bar } = meter(time);
   const flat = flatsOf([...before, ...notes], flats);
   const until = new Map<string, string[]>();
   for (const n of [...before].sort((a, b) => a.start + a.length - b.start - b.length || a.pitch - b.pitch)) {
     const end = n.start + n.length;
-    if (end <= near) continue; // only just over the bar line
+    if (end <= asked + near) continue; // only just over the bar line
     const at = Math.max(60, Math.round(end / 60) * 60);
     const there = `bar ${from + Math.floor(at / bar)}${at % bar ? `, beat ${Number(((at % bar) / (bar / beats) + 1).toFixed(2))}` : ''}`;
     until.set(there, [...until.get(there) ?? [], pitchName(n.pitch, flat(n.pitch))]);
@@ -166,7 +169,7 @@ function close(at: number, near: number): number | undefined {
 }
 
 /** Where a person would write a note that begins here: on a sixteenth, unless a triplet or a thirty-second is clearly nearer. */
-function home(at: number): number {
+export function home(at: number): number {
   return nearest(at, [[240, 0], [160, 30], [120, 40]], 120)!; // a sixteenth is never further away than that
 }
 
