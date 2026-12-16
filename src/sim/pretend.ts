@@ -6,7 +6,7 @@
  * Logic, it can't tell. A tempo that
  * changes is heard only there: what is played goes on at the first one.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { disk } from '../bounce.js';
 import type { Disk } from '../bounce.js';
@@ -36,7 +36,7 @@ const FIRST = '/Music/Logic/Pretended song.logicx';
 export const PRETENDED = 'This Logic is only pretended: nobody\'s song is here, so try whatever you like. Time goes about ten times as fast, and a bounce holds plain tones in place of the instruments. A song that you make is kept only until this program ends. '
   + 'Don\'t tell anybody that something is in their Logic now. ';
 
-/** `folder` gets a folder "Bounces". `settings`: which ones an instrument has; those of the Logic on this Mac, as for the tools. */
+/** `folder` gets a new folder for the bounces each time: the songs are new each time, too, and the names of old ones would be taken. `settings`: which ones an instrument has; those of the Logic on this Mac, as for the tools. */
 export function pretendLogic(folder: string, settings = readSettings): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk; about: string }; songs: { folder: string; shelf: Shelf } } {
   const logic = new SimLogic();
   logic.slots.settings = (instrument) => settings(instrument);
@@ -44,8 +44,8 @@ export function pretendLogic(folder: string, settings = readSettings): { logic: 
   logic.songs.put(FIRST, { song: first });
   logic.songs.show(first, FIRST);
   const { clock, wires, bounce } = logic;
-  const bounces = join(folder, 'Bounces');
-  mkdirSync(bounces, { recursive: true });
+  mkdirSync(folder, { recursive: true });
+  const bounces = mkdtempSync(join(folder, 'Bounces '));
 
   let open = true;
   const run = async () => {

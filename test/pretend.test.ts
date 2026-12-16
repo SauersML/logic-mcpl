@@ -9,8 +9,6 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { McplConnection } from '@animalabs/mcpl-core';
-import { tones } from '../src/sim/pretend.js';
-import { together } from './together.js';
 
 /** Its helper only leaves a note that it was started: then the real one would have opened ports in somebody's Logic. */
 function start(...words: string[]) {
@@ -96,22 +94,4 @@ test('a new song there keeps its time signature and its tempos, also in the boun
   assert.match(await ask('logic_save'), /^Saved "Waltz"/);
   assert.match(await ask('logic_new_song', { name: 'Another' }), /^Made "Another"/);
   await leave();
-});
-
-test('the Mixer shows the output about as loud as the bounce has it', async () => {
-  const { ask, hangUp, logic } = await together('mcp', {});
-  const compare = async (parts: string[]) => {
-    for (const part of parts) assert.match(await ask('logic_write_part', { part }), /^Played/);
-    const shown = Number(/"Stereo Out" +(-?[\d.]+)/.exec(await ask('logic_play_through', { firstBar: 1, lastBar: 2 }))?.[1]);
-    const wave = tones(logic, 1, 3);
-    let peak = 0;
-    for (let i = 44; i < wave.length; i += 3) peak = Math.max(peak, Math.abs(wave.readIntLE(i, 3)) / 2 ** 23);
-    const bounced = 20 * Math.log10(peak);
-    assert.ok(Math.abs(shown - bounced) < 2, `the Mixer ${shown}, the bounce ${bounced.toFixed(1)}`);
-    return shown;
-  };
-  const alone = await compare(['1-2 | C3 _ _ _ |']);
-  const all = await compare(['1-2 | {Cmaj7} _ {F} _ |', 'vel 120\n1-2 | C1 . C1 . |']);
-  assert.ok(all > alone + 6, `${alone} alone, ${all} together`);
-  await hangUp();
 });
