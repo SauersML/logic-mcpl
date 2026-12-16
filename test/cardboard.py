@@ -132,6 +132,7 @@ class CardboardMac:
         self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow, self.sees = [], 0, [1], [77], False, [], [77], True
         self.quiet, self.questions, self.up = 0.0, 0, []  # `up`: the menus that are open on the screen
         self.other, self.person = {"AXFrontmost": False}, False  # another program, with the number 5, and whether a person has just chosen another
+        self.inside, self.held, self.gone = False, {}, {}  # what was read since the last asking() ended, and what was given back
         self.keys, self.last_key, self.keyed, self.may_type = [100, 200], 60.0, lambda key, flags: None, True  # `keyed`: what Logic does with a key
         self.logic = {
             "AXFrontmost": True, "AXFocusedUIElement": {"AXRole": "AXLayoutArea"}, "AXWindows": [{**song(), "AXChildren": [
@@ -142,26 +143,51 @@ class CardboardMac:
 
     @contextmanager
     def asking(self):
-        yield
+        """At its end everything that was read goes back to macOS, also what a block around it still holds. Who uses it then can crash the
+        real helper, and here it is a mistake."""
+        assert not self.inside, "one asking() lies in another"
+        self.inside = True
+        try:
+            yield
+        finally:
+            self.inside = False
+            self.gone.update(self.held)
+            self.held.clear()
+
+    def got(self, value):
+        for one in value if isinstance(value, (list, tuple)) else (value,):
+            if isinstance(one, dict):
+                self.held[id(one)] = one
+                self.gone.pop(id(one), None)
+        return value
+
+    def use(self, *elements):
+        for one in elements:
+            assert id(one) not in self.gone, f"used after its asking() has ended: {one.get('AXRole')}"
 
     def get(self, element, attribute):
+        self.use(element)
         self.asked.append(attribute)
         value = element.get(attribute)
         if isinstance(value, Exception):
             raise value
-        return value() if callable(value) else value
+        return self.got(value() if callable(value) else value)
 
     def many(self, element, attributes):
+        self.use(element)
         self.questions += 1
-        return {name: value() if callable(value := element.get(name)) else value for name in attributes}
+        return {name: self.got(value() if callable(value := element.get(name)) else value) for name in attributes}
 
     def height(self, element):
+        self.use(element)
         return element.get("height")
 
     def same(self, one, other):
+        self.use(one, other)
         return one is other
 
     def press(self, element):
+        self.use(element)
         self.pressed.append(element.get("AXTitle") or element.get("AXDescription") or element.get("AXIdentifier"))
         if element.get("AXTitle") == "Hang":
             os._exit(3)
@@ -169,11 +195,13 @@ class CardboardMac:
         return self.error
 
     def perform(self, element, action):
+        self.use(element)
         self.pressed.append(action)
         element.get("shuts", lambda: None)()  # what a menu does with AXCancel
         return self.error
 
     def actions(self, element):
+        self.use(element)
         return element.get("actions", [])
 
     def key(self, pid, key, flags=0):
@@ -190,16 +218,19 @@ class CardboardMac:
         return self.last_key
 
     def put(self, element, attribute, text):
+        self.use(element)
         self.pressed.append(f"{attribute} = {text}")
         element[attribute] = text
         return self.error
 
     def put_number(self, element, attribute, number):
+        self.use(element)
         self.pressed.append(f"{attribute} = {number:g}")
         element.get("takes", lambda number: element.update({attribute: number}))(number)
         return self.error
 
     def select(self, table, rows, attribute="AXSelectedRows"):
+        self.use(table, *rows)
         self.pressed.append(f"{len(rows)} selected")
         for row in table["AXChildren"]:
             row["AXSelected"] = any(row is one for one in rows)
@@ -207,6 +238,7 @@ class CardboardMac:
         return self.error
 
     def mark(self, element):
+        self.use(element)
         self.pressed.append(f"{element.get('AXDescription')} selected")
         element["AXSelected"] = True
         return self.error
@@ -218,6 +250,7 @@ class CardboardMac:
         return self.sees
 
     def window_number(self, window):
+        self.use(window)
         return window.get("number", 1)
 
     def hand_over(self, pid, path):
@@ -239,6 +272,7 @@ class CardboardMac:
     def bring(self, app):
         """Only one program can be in front, and Logic must never be put there."""
         assert app is not self.logic, "something brings Logic to the front"
+        self.use(app)
         self.pressed.append("the other to the front")
         app.get("comes", lambda: (app.update(AXFrontmost=True), self.logic.update(AXFrontmost=False)))()
         return self.error
@@ -256,10 +290,10 @@ class CardboardMac:
         return pid in self.slow
 
     def app(self, pid):
-        return self.other if pid == 5 else self.logic
+        return self.got(self.other if pid == 5 else self.logic)
 
     def menus(self, app, pid):
-        return list(self.up)
+        return self.got(list(self.up))
 
     def window_numbers(self, pid):
         return list(self.numbers)

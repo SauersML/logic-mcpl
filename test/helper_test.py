@@ -166,6 +166,21 @@ class Orders(unittest.TestCase):
                 self.assertIn("KeyError: 'sound'" if do == "offer" else "ValueError: a mistake of ours", printed.getvalue())
 
 
+class GivenBack(unittest.TestCase):
+    def test_what_is_used_after_its_asking_is_noticed_and_so_is_one_inside_another(self):
+        mac = CardboardMac()
+        with mac.asking():
+            app = mac.app(77)
+            bar = mac.get(app, "AXMenuBar")
+        for late in (lambda: mac.get(bar, "AXChildren"), lambda: mac.many(app, ["AXWindows"]), lambda: mac.press(bar), lambda: mac.same(bar, {})):
+            with self.assertRaisesRegex(AssertionError, "^used after its asking"):
+                late()
+        with self.assertRaisesRegex(AssertionError, "^one asking.. lies in another"), mac.asking(), mac.asking():
+            pass
+        with mac.asking():  # read anew, it can be used again
+            self.assertTrue(mac.get(mac.get(mac.app(77), "AXMenuBar"), "AXChildren"))
+
+
 class InTheBackground(unittest.TestCase):
     """Whatever an order does, the program that a person works in stays in front."""
     def setUp(self):
@@ -1117,7 +1132,7 @@ class ByPath(unittest.TestCase):
         self.mac.logic["AXFocusedUIElement"] = self.list
         self.where["AXValue"], self.list["AXChildren"] = folder.rpartition("/")[2], self.there[folder]
         for row in self.list["AXChildren"]:
-            row["AXSelected"] = name in dialog.names_in(self.mac.get, row)
+            row["AXSelected"] = name in dialog.names_in(dict.get, row)
 
     def pick(self, path=PATH):
         return by_path.pick(self.windows, dialog.controls(self.windows), path)
