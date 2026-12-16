@@ -46,8 +46,19 @@ export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { t
   if (client === 'mcpl') await host.sendRequest('featureSets/update', { effectiveCapabilities: ['tools', 'pushEvents'] });
   await logic.clock.pass(1000);
   const raw = (name: string, args: object = {}) => logic.clock.finish(host.sendRequest('tools/call', { name, arguments: args }), 600_000) as Promise<{ content: { type: string; text?: string; data?: string }[] }>;
+  /** Asks, and takes it back once `when` has come, as a host does whose person presses Esc. Nobody hears the answer then. */
+  const giveUp = async (name: string, args: object, when: Promise<void>): Promise<void> => {
+    let id: unknown;
+    const see = (lines: Buffer) => { id ??= (JSON.parse(String(lines)) as { id: unknown }).id; };
+    up.on('data', see);
+    host.sendRequest('tools/call', { name, arguments: args }).catch(() => {}); // it may never be answered
+    await logic.clock.finish(when, 600_000);
+    up.off('data', see);
+    host.sendNotification('notifications/cancelled', { requestId: id });
+    await logic.clock.pass(20_000);
+  };
   return {
-    logic, files,
+    logic, files, giveUp,
     /** What the agent was told as it arrived. */
     told: hello.instructions,
     hangUp: async () => { up.end(); await served; },
