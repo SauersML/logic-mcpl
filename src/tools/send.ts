@@ -1,4 +1,4 @@
-import { letters, pathOf, saysSo } from '../instruments.js';
+import { isThere, letters, pathOf, saysSo } from '../instruments.js';
 import type { Chosen, Instrument, Setting } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
@@ -104,7 +104,9 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
     run: async ({ to, tracks, another }: Asked, cancelled) => {
       const number = /^bus\s*(\d+)$/i.exec(to.trim())?.[1], meant = number === undefined ? effectCalled(to, settings) : undefined;
       const no = (why: string): never => { throw new Error(`${why.replace(/\.?$/, '.')} Nothing was sent.`); };
-      if (typeof meant === 'string') return no(`${meant} Or name the bus of a room that is there, "Bus 1".`);
+      const orBus = 'Or name the bus of a room that is there, "Bus 1".';
+      if (typeof meant === 'string') return no(`${meant} ${orBus}`);
+      if (meant && isThere(meant)) return `${meant.there} ${orBus} Nothing was sent.`;
       if (meant && tooLoud(meant.instrument)) no(tooLoud(meant.instrument)!);
       if (another && !meant) no('For a new room, `to` has to be an effect');
       const twice = tracks.find(({ track }, i) => tracks.findIndex((one) => one.track === track) < i);

@@ -1,6 +1,6 @@
 import { EFFECTS } from '../effects.js';
-import { letters, like, pathOf, parts, saysSo, settingInMenu } from '../instruments.js';
-import type { Chosen, Instrument, Setting } from '../instruments.js';
+import { isThere, letters, like, pathOf, parts, saysSo, settingInMenu } from '../instruments.js';
+import type { Chosen, Instrument, Setting, There } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
@@ -14,14 +14,17 @@ import { lowered, stripWatch } from './sound.js';
 /** In an effect slot it plays its tone at once, and goes on, whether Logic runs or not [manual]. Nobody should have that in their headphones. */
 const LOUD = 'Test Oscillator';
 
+const KINDS = [...new Set(EFFECTS.map(({ menu }) => parts(menu!)[0]))].join(', ');
+
 /**
  * What is meant by "Reverb > ChromaVerb > Ambiences > Small Ambience", by the end of its place in the menu, "ChromaVerb", or by
- * the name of a setting that only one effect has. An Audio Unit is "Audio Units > its maker > its name". Or a sentence about
- * why not, with what there is.
+ * the name of a setting that only one effect has. An Audio Unit is "Audio Units > its maker > its name". Or what there is,
+ * if a kind of effect is named, a folder or "?". Or a sentence about why not.
  */
-export function effectCalled(asked: string, settings: (effect: Instrument) => Setting[]): Omit<Chosen, 'nearest'> | string {
-  const said = parts(asked), name = said.at(-1);
-  if (name === undefined) return 'No effect was named.';
+export function effectCalled(asked: string, settings: (effect: Instrument) => Setting[]): Omit<Chosen, 'nearest'> | There | string {
+  const said = parts(asked), name = said.at(said.at(-1) === '?' ? -2 : -1);
+  if (!said.length) return 'No effect was named.';
+  if (name === undefined) return { there: `The kinds of effects are: ${KINDS}. Name one of them to see what is in it.` };
   if (letters(said[0]) === 'audiounits') {
     return said.length < 3 ? 'An Audio Unit needs its maker, too: "Audio Units > its maker > its name".' : settingInMenu({ name: said[2]!, menu: `Audio Units > ${said[1]}` }, said.slice(3), settings);
   }
@@ -34,7 +37,7 @@ export function effectCalled(asked: string, settings: (effect: Instrument) => Se
   if (best) return settingInMenu(best.effect, said.slice(best.words), settings);
 
   const folder = EFFECTS.filter(({ menu }) => parts(menu!).some((part) => letters(part) === letters(name)));
-  if (folder.length) return `${quoted(name, 60)} is a kind of effect. In it are: ${folder.map((effect) => effect.name).join(', ')}. Say which.`;
+  if (folder.length) return { there: `${quoted(name, 60)} is a kind of effect. In it are: ${folder.map((effect) => effect.name).join(', ')}. Say which.` };
   const all = EFFECTS.flatMap((effect) => settings(effect).map((setting) => ({ effect, setting })));
   const found = all.filter(({ setting }) => letters(setting.name) === letters(name));
   const shown = (some: typeof all) => some.filter(({ setting }) => !setting.own).slice(0, 8).map(({ effect, setting }) => [effect.name, ...setting.place, setting.name].join(' > ')).join('; ');
@@ -42,7 +45,7 @@ export function effectCalled(asked: string, settings: (effect: Instrument) => Se
   if (shown(found)) return `${quoted(name, 60)} is a setting of: ${shown(found)}. Say which.`;
   const kinds = EFFECTS.filter((effect) => like(said.join(' '))({ name: pathOf(effect).join(' '), place: [] })).map((effect) => effect.name);
   const near = kinds.length ? kinds.slice(0, 12).join(', ') : shown(all.filter(({ setting }) => like(name)(setting)));
-  return `No effect here is called ${quoted(said.join(' > '), 100)}. ${near ? `Nearest: ${near}.` : `The kinds are: ${[...new Set(EFFECTS.map(({ menu }) => parts(menu!)[0]))].join(', ')}.`}`;
+  return `No effect here is called ${quoted(said.join(' > '), 100)}. ${near ? `Nearest: ${near}.` : `The kinds are: ${KINDS}.`}`;
 }
 
 /** Where the one that is new stands, if there is just one more than before and all others are as they were. */
@@ -100,7 +103,7 @@ export function effectTool(
     description: "Put one more effect on a track, such as a reverb, after those it has. It is one of Logic's own, and can come with one of its own settings, which is the best way to a good sound. "
       + (room ? 'For one room or echo that several tracks share, logic_send. ' : '')
       + 'Nothing that is there is replaced, and no tool here takes an effect out again: the person can, with No Plug-in in the menu of its slot. It selects the track. '
-      + 'To see what there is, ask for something that is no effect: "reverb" lists the reverbs, "ChromaVerb > ?" the folders of its settings, "ChromaVerb > Ambiences" what is in one. That adds nothing. '
+      + 'To see what there is, ask for something that is no effect: "reverb" lists the reverbs, "ChromaVerb > ?" its settings or the folders they are in, "ChromaVerb > Ambiences" what is in one. That adds nothing. '
       + 'Only while Logic is stopped. Nobody has listened: whether it fits, and is too much or too little, the person hears.',
     effect: 'edits',
     args: {
@@ -113,6 +116,7 @@ export function effectTool(
     run: async (asked: Asked, cancelled) => {
       const meant = effectCalled(asked.effect, settings);
       if (typeof meant === 'string') throw new Error(`${meant} Nothing was added.`);
+      if (isThere(meant)) return `${meant.there} Nothing was added.`;
       const { instrument: wanted, path } = meant;
       if (tooLoud(wanted)) throw new Error(`${tooLoud(wanted)} Nothing was added.`);
       if (session().transport.state !== 'stopped') throw new Error('A new effect could interrupt what is playing. Stop first. Nothing was added.');
