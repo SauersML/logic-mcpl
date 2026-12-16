@@ -283,6 +283,29 @@ test('a line that was cut off halfway is told to the next one who asks, before a
   await hangUp();
 });
 
+test('a song that takes long is only begun if the agent can wait, and can be stopped then', async () => {
+  const [pad, ...rest] = patina.tracks;
+  assert.ok(pad && isPlayed(pad));
+  const lanes = [{ ...pad.lanes[0]!, points: Array.from({ length: 150 }, (_, i): [number, number] => [i * 120, i % 2 ? 640 : 900]) }];
+  let second!: () => void;
+  const drawn = new Promise<void>((resolve) => { second = resolve; });
+  const { logic, open, giveUp, hangUp } = await visit(undefined, ({ wires, songs }) => {
+    Object.assign(songs, { patina: async () => ({ ...patina, tracks: [{ ...pad, lanes }, ...rest] }) });
+    const ui = wires.ui!, { menu } = ui;
+    let points = 0;
+    ui.menu = async (path, seen) => {
+      const pressed = await menu(path, seen);
+      if (path.at(-1) === POINT && ++points === 2) second();
+      return pressed;
+    };
+  });
+  assert.match(await open(), /^This song takes about 13 minutes, and nobody can use Logic all that time\. .* call again with canWait: true\. Nothing was done\.$/);
+  assert.equal(logic.songs.files.has(HOME), false);
+  await giveUp('logic_open_patina_song', { path, canWait: true }, drawn);
+  assert.match(await open(), /^Only in part: .* It stopped at "pad": From the try that was cut off, .*: Cancelled\. 2 of 15\d points were asked for, .* logic_automate \{.*"canWait":true\}\. Not begun: "sub"/s);
+  await hangUp();
+});
+
 test('a line for the fader that was not begun costs only the line, and the next call draws it', async () => {
   const { open, song, hangUp } = await visit(undefined, refuses(3 + 1));
   const said = await open();
