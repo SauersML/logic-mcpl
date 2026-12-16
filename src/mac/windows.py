@@ -394,6 +394,16 @@ class Mac:
         """The program's windows as the window server counts them. Logic itself is not asked."""
         return sorted(self.value(self.cf.CFDictionaryGetValue(w, self.name("kCGWindowNumber"))) for w in self.listed(pid, 0))
 
+    def shown(self, pid):
+        """How many windows of the program are on the screen, without menus and what lies above them. The program isn't asked. What is as low as the
+        menu bar isn't counted: Logic keeps four such strips, 33 points high, and hasn't shown one yet [measured while it was hidden]."""
+        count, place = 0, (c_double * 4)()
+        for window in self.listed(pid, 1):
+            entry = lambda key: self.cf.CFDictionaryGetValue(window, self.name(key))
+            self.ax.CGRectMakeWithDictionaryRepresentation(entry("kCGWindowBounds"), byref(place))
+            count += self.value(entry("kCGWindowLayer")) < MENU and place[3] > 50
+        return count
+
     def layers(self, pid):
         """The layer of each of the program's windows, by its number. on_top() leaves out what floats above the ordinary ones. Logic itself is not asked."""
         entry = lambda window, key: int(self.value(self.cf.CFDictionaryGetValue(window, self.name(key))))

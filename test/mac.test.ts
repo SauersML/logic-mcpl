@@ -230,7 +230,7 @@ test('front, menu, tracks, tempo and regions go through, and a refusal says that
 
 test('the condition of this Mac goes through, and asks nothing of Logic', async () => {
   const wires = await cardboard();
-  const now = { running: 1, greeted: false, locked: false, allowed: true, lowered: ['Logic Pro'] };
+  const now = { running: 1, greeted: false, locked: false, allowed: true, lowered: ['Logic Pro'], screen: { windows: 1, front: true } };
   const { crowd, ...rest } = await wires.check!();
   assert.deepEqual(rest, now);
   assert.ok(crowd! >= 0, `${crowd}`);

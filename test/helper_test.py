@@ -119,9 +119,22 @@ class Programs(unittest.TestCase):
 class Condition(unittest.TestCase):
     def test_it_asks_only_macos_and_names_who_is_slow(self):
         mac = CardboardMac()
-        self.assertEqual(helper.condition(mac, []), {"running": 1, "greeted": False, "locked": False, "allowed": True, "lowered": ["Logic Pro"]})
+        self.assertEqual(helper.condition(mac, []), {"running": 1, "greeted": False, "locked": False, "allowed": True, "lowered": ["Logic Pro"], "screen": {"windows": 1, "front": True}})
         mac.slow, mac.locked = [os.getpid()], True
         self.assertEqual(helper.condition(mac, [77]), {"running": 1, "greeted": True, "locked": True, "allowed": True, "lowered": ["logic-mcpl's helper"]})
+        self.assertEqual(mac.asked, [])
+
+    def test_which_windows_are_on_the_screen(self):
+        mac = CardboardMac()
+        mac.numbers = [1, 2, 3]
+        mac.logic["AXFrontmost"], mac.other["AXFrontmost"] = False, True
+        self.assertEqual(helper.condition(mac, [])["screen"], {"windows": 3, "front": False})
+        mac.logic["AXHidden"] = True
+        self.assertEqual(helper.condition(mac, [])["screen"], {"windows": 0, "front": False})
+        mac.numbers = None
+        self.assertNotIn("screen", helper.condition(mac, []))
+        mac.pids = []
+        self.assertNotIn("screen", helper.condition(mac, []))
         self.assertEqual(mac.asked, [])
 
     def test_a_greeting_counts_only_while_that_logic_runs(self):

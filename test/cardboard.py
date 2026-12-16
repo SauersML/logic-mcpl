@@ -288,6 +288,11 @@ class CardboardMac:
     def window_numbers(self, pid):
         return list(self.numbers)
 
+    def shown(self, pid):
+        if self.numbers is None:
+            raise Unread("macOS gives no list of windows")
+        return 0 if self.logic.get("AXHidden") else len(self.numbers)
+
     def layers(self, pid):
         return {**{number: 0 for number in self.numbers}, **{-1 - i: MENU for i in range(len(self.up))}}
 
