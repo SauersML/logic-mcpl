@@ -39,6 +39,19 @@ test('a range repeats what is written for it', () => {
   assert.deepEqual(short(parsePart('1-2 kick | x . x:120 . |')), [[0, 960, 36, 90], [1920, 960, 36, 120], [3840, 960, 36, 90], [5760, 960, 36, 120]]);
 });
 
+test('a note moved early or late does not run into the next one of its pitch', () => {
+  const times = (text: string) => parsePart(text).notes.map((n) => [n.start, n.length]);
+  assert.deepEqual(times('1 hat | x x+80 x x+80 . . . . |'), [[0, 480], [560, 400], [960, 480], [1520, 480]]);
+  assert.deepEqual(times('1 | A1 A1-20 A1 A1-20 |'), [[0, 940], [940, 960], [1920, 940], [2860, 960]]);
+  assert.deepEqual(times('1 | {A5}+20 {A5} . . |'), [[20, 940], [20, 940], [960, 960], [960, 960]]);
+  assert.deepEqual(times('1 | . . . C3 | C3-20 . . . |'), [[2880, 940], [3820, 960]]);
+  assert.deepEqual(times('1 | (C3 E3) C3-20 . . |'), [[0, 940], [0, 960], [940, 960]]); // only the note that comes again
+});
+
+test('the drum names are in the text an agent reads', () => {
+  for (const name of ['kick', 'open-hat', 'low-tom']) assert.match(NOTATION, new RegExp(`drum names:.*\\b${name}\\b`));
+});
+
 test('every mistake is named, with its line and bar', () => {
   const mistakes: Array<[string, RegExp]> = [
     ['1 | C3 C3 C3 |', /line 1, bar 1: has 3 cells, which don't fit 4 beats/],
@@ -55,6 +68,8 @@ test('every mistake is named, with its line and bar', () => {
     ['1-7 | C3 | D3 |', /line 1: 2 bars are written for bars 1-7, which is 7 bars/],
     ['1 | C3 |\nvel 80', /line 2: "vel 80" must come before the first bar/],
     ['1 | C3 |\n1 | . C3 |', /C3 at bar 1, beat 3 starts while the C3 from bar 1, beat 1 still sounds/],
+    ['1 | C3=1500 C3 . . |', /starts while the C3 from bar 1, beat 1 still sounds/],
+    ['1 | C3+1000 C3 . . |', /still sounds/],
     ['1 | C3-1 |', /1 ticks before the part begins/],
     ['', /There are no bars/],
   ];

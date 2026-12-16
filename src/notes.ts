@@ -1,5 +1,10 @@
 import type { Note, Part } from './logic.js';
 
+const DRUMS: Record<string, number> = {
+  kick: 36, rim: 37, snare: 38, clap: 39, 'low-tom': 45, hat: 42, 'pedal-hat': 44, 'open-hat': 46, 'mid-tom': 47,
+  crash: 49, 'high-tom': 50, ride: 51, tambourine: 54, cowbell: 56, shaker: 70,
+};
+
 /** What an agent reads before it writes a part. The tests check that its examples work. */
 export const NOTATION = `One line per bar, or per run of bars. Bars are the song's bar numbers.
 
@@ -16,16 +21,18 @@ The cells in a bar share it equally: 8 cells in 4/4 are eighths, 4 are quarters,
 After a note or chord, in this order:
   :110         velocity (1 to 127); an accent is a higher one
   '            short: half its length.  =470  exactly 470 ticks long (960 to a quarter)
-  +12  -12     12 ticks late or early
+  +80  -20     80 ticks late, 20 early: x x+80 x x+80 swings. If the same note comes just before, it ends there
 Repeat bars by giving a range. Two bars written for 9-16 play four times; a range they don't fill evenly is an error:
 
   9-16 | C2 _ G1 _ | C2 _ Bb1 G1 |
 
-Drums, or any single pitch, can have a line each. x is a hit:
+Drums, or any single pitch (F#1), can have a line each. x is a hit:
 
   1-4 kick | x . . . x . . . |
   1-4 snare | . . x . . . x . |
   1-4 hat | x:70 x:50 x:70 x:50 x:70 x:50 x:70 x:50 |
+
+The drum names: ${Object.keys(DRUMS).join(', ')}.
 
 Two lines for the same bar sound together. Before the bars you may put:
 
@@ -38,10 +45,6 @@ const QUARTER = 960;
 const VELOCITY = 90;
 const LAST_BAR = 9999;
 
-const DRUMS: Record<string, number> = {
-  kick: 36, rim: 37, snare: 38, clap: 39, 'low-tom': 45, hat: 42, 'pedal-hat': 44, 'open-hat': 46, 'mid-tom': 47,
-  crash: 49, 'high-tom': 50, ride: 51, tambourine: 54, cowbell: 56, shaker: 70,
-};
 const CHORDS: Record<string, number[]> = {
   '': [0, 4, 7], m: [0, 3, 7], 5: [0, 7], 6: [0, 4, 7, 9], m6: [0, 3, 7, 9], 7: [0, 4, 7, 10], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10],
   m7b5: [0, 3, 6, 10], dim: [0, 3, 6], dim7: [0, 3, 6, 9], aug: [0, 4, 8], sus2: [0, 2, 7], sus4: [0, 5, 7], '7sus4': [0, 5, 7, 10],
@@ -145,7 +148,8 @@ function cellsOf(text: string): Cell[] {
 /** A note or chord as written; `end` moves when it is held. */
 interface Event {
   text: string;
-  pitches: Array<{ pitch: number; velocity: number }>;
+  /** `until` is where the same pitch comes again. */
+  pitches: Array<{ pitch: number; velocity: number; until?: number }>;
   start: number;
   end: number;
   late: number;
@@ -265,10 +269,20 @@ export function parsePart(text: string): Part {
   if (!wrong.length && !last) wrong.push('There are no bars. Write at least one: 9 | A1 . A1 . |');
   if (wrong.length) throw new NotationError(wrong.join('\n'));
 
+  // Cells that don't overlap as written must not do so because one was moved early or late: the note before gives way.
+  const next = new Map<number, Event>();
+  for (const e of [...events].sort((a, b) => b.start - a.start)) {
+    for (const p of e.pitches) {
+      const after = next.get(p.pitch);
+      if (after && e.end <= after.start && e.start + e.late < after.start + after.late) p.until = after.start + after.late;
+      next.set(p.pitch, e);
+    }
+  }
+
   const origin = first * meter(time).bar;
-  const notes = events.flatMap((e) => e.pitches.map(({ pitch, velocity }) => ({
+  const notes = events.flatMap((e) => e.pitches.map(({ pitch, velocity, until = Infinity }) => ({
     start: e.start - origin + e.late,
-    length: e.exact ?? (e.short ? Math.max(1, Math.floor((e.end - e.start) / 2)) : e.end - e.start),
+    length: e.exact ?? Math.min(e.short ? Math.max(1, Math.floor((e.end - e.start) / 2)) : e.end - e.start, until - e.start - e.late),
     pitch,
     velocity,
   })));
