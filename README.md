@@ -45,7 +45,7 @@ swing 58 1/8
 1-8 hat   | x:80 x:50 x:80 x:50 x:80 x:50 x:80 x:50 |
 ```
 
-In the pretended Logic it answers like this. In the real one, you hear the part as it is played in:
+In the real Logic, you hear the part as it is played in. The pretended one answers:
 
 > 104 notes are on track 1 "Drums", bars 1-8: one region, which opens in the Piano Roll. They were not played.
 
