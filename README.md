@@ -52,7 +52,7 @@ Everything here works in the pretended Logic. That one is made from public docum
 | Bounce to a WAVE file | not yet |
 | Find a command or a sound by what it does | yes; it only reads Logic's own files |
 
-**Only with `--pretend` so far:** choosing a track's sound, and volume and pan that move during the song (automation).
+**Only with `--pretend` so far, until it has been tried in the real Logic:** choosing a track's sound, volume and pan that move during the song (automation), bringing in audio files, reading the knobs of a plug-in, and any other command of Logic's menu bar.
 
 **Not possible yet:** effects and sends, getting notes back as text, and changing the tempo of a song that is there. The first two are being built.
 

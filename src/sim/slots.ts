@@ -4,7 +4,7 @@
  * [measured] in Logic 13.0.1; the short names are from Logic's own program.
  * A new instrument begins with "Default Preset" [measured]. All times are a [guess].
  */
-import type { Clock, Front, Loaded, Slot, Strip, StripUi } from '../wires.js';
+import type { Clock, Front, Loaded, PlugInKnobs, PlugInSlot, Slot, Strip, StripUi } from '../wires.js';
 import type { Strip as SimStrip } from './logic.js';
 
 const MENU: Record<string, string> = {
@@ -59,6 +59,21 @@ export class SimSlots implements StripUi {
       if (this.asksAfterSetting) this.ask(this.asksAfterSetting);
     }
     return { took: 'pressed', shows: track.setting ?? 'Default Preset' };
+  }
+
+  /** By what the slot says. The rows are shaped as others have measured them in Logic 12.3; ours nobody has seen yet. */
+  readonly knobsOf: Record<string, PlugInKnobs> = {
+    RetroSyn: { missing: 0, knobs: [
+      { name: 'Oscillator 1 Shape', kind: 'Slider', value: 0, shows: '0 %', low: 0, high: 1, enabled: true }, { name: 'Oscillator 1 Shape', kind: 'Slider', value: 0.4, shows: '40 %', low: 0, high: 1, enabled: true },
+      { name: 'Cutoff', under: 'Filter', kind: 'Slider', value: 0.5, shows: '640 Hz', low: 0, high: 1, enabled: true }, { name: 'Filter Type', under: 'Filter', kind: 'PopUpButton', value: 'LP 24dB Lush', shows: 'LP 24dB Lush' },
+      { name: 'Mono', kind: 'CheckBox', value: true }, { name: 'Width', kind: 'Slider', value: 25, low: 0, high: 100 }, { name: 'Bend', kind: 'Slider', enabled: false }] },
+  };
+
+  async knobs(seen: Front, { track, holds, effect }: PlugInSlot): Promise<PlugInKnobs> {
+    this.check(seen);
+    const now = this.selected(), there = effect === undefined ? now.instrument : now.effects[effect];
+    if (now.name !== track || there !== holds) throw new Error(`The slot shows ${there}, not ${holds}`);
+    return this.knobsOf[holds] ?? { knobs: [], missing: 0 };
   }
 
   private same(seen: Front, { track, holds }: Slot): SimStrip {

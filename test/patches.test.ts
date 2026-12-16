@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { TestContext } from 'node:test';
+import { withPacks } from '../src/mac/packs.js';
 import { readSounds } from '../src/mac/patches.js';
 import { findSounds, readTags } from '../src/sounds.js';
 import type { Sound } from '../src/sounds.js';
@@ -35,9 +35,8 @@ test('a patch says in its own words how it sounds', () => {
 });
 
 /** A Logic with these patches, by path. */
-function logic(t: TestContext, patches: Record<string, string | undefined>, files: string[] = []): { app: string; library: string } {
+function logic(patches: Record<string, string | undefined>, files: string[] = []): { app: string; library: string } {
   const home = mkdtempSync(join(tmpdir(), 'sounds-'));
-  t.after(() => rmSync(home, { recursive: true }));
   const app = join(home, 'Logic Pro.app'), library = join(home, 'library');
   mkdirSync(join(app, 'Contents/Resources/Library.bundle/Patches/Instrument'), { recursive: true });
   mkdirSync(join(app, 'Contents/Resources/UniversalPatches/Instrument'), { recursive: true });
@@ -53,8 +52,8 @@ function logic(t: TestContext, patches: Record<string, string | undefined>, file
   return { app, library };
 }
 
-test('a sound is here only if all it needs is', (t) => {
-  const { app, library } = logic(t, {
+test('a sound is here only if all it needs is', () => {
+  const { app, library } = logic({
     'Synthesizer/Pad/Needs nothing': tags({}),
     'Strings/Has all': tags({}, ['LOGIC_CONTENT/Samples/Bows &amp; Co/a.caf', '/Library/Application Support/com.apple.musicapps.content/Samples/b.caf']),
     'Strings/Lacks one': tags({}, ['LOGIC_CONTENT/Samples/Bows &amp; Co/a.caf', 'LOGIC_CONTENT/Samples/c.caf']),
@@ -81,7 +80,7 @@ const SOUNDS = [
   sound('Warm Tides', 'Synthesizer > Pad', 'bright, evolving'),
   sound('Glass Pad', 'Synthesizer > Pad', 'cold, bright'),
   sound('Tough Kit', 'Drums > Electronic Drums', 'aggressive', { stack: true }),
-  sound('Steinway Grand Piano', 'Keyboard > Acoustic Piano', 'warm', { here: false }),
+  sound('Steinway Grand Piano', 'Keyboard > Acoustic Piano', 'warm', { here: false, packs: [{ name: 'Studio Pianos', bytes: 3_510_000_000 }] }),
 ];
 
 test('a sound is found by name, by folder and by character', () => {
@@ -100,8 +99,19 @@ test('a sound is found by name, by folder and by character', () => {
 test('the answer says what is missing, and what would need a download', () => {
   const tool = findTool(() => assert.fail('commands were not asked for'), { has: (name) => name !== 'logic_sound', isEditing: false }, () => SOUNDS);
   const answer = (said: string) => tool.run({ for: said, among: 'sounds' }, new AbortController().signal) as string;
-  assert.match(answer('grand piano'), /\n1\. .* > (?:Synth Piano|Wide Suitcase)\n   .*Not known as "grand"\.\n[^]*may start a download, so ask the person first: Keyboard > Acoustic Piano > Steinway Grand Piano\./);
+  assert.match(answer('grand piano'), /\n1\. .* > (?:Synth Piano|Wide Suitcase)\n   .*Not known as "grand"\.\n[^]*they need a download first, and that is for the person to decide: Keyboard > Acoustic Piano > Steinway Grand Piano \(in Apple's sound pack "Studio Pianos", 3\.5 GB\)\./);
   assert.match(answer('tough kit'), /^1\. Drums > Electronic Drums > Tough Kit\n   aggressive\. Brings several tracks/m);
-  assert.doesNotMatch(answer('glass pad'), /download, so/);
+  assert.doesNotMatch(answer('glass pad'), /download/);
   assert.match(answer('bagpipe'), /Nothing fits among those that are here/);
+});
+
+test('for a missing sound, Logic\'s own list names the packs that bring it, the smallest first', () => {
+  const list = join(mkdtempSync(join(tmpdir(), 'logic-mcpl-packs-')), 'index.db');
+  const [organ, piano] = [SOUNDS[0]!, sound('Steinway Grand Piano', 'Legacy > Piano', 'warm', { here: false })];
+  const row = (path: string, name: string, bytes: number) => ({ path: `ADDI_CNT/Patches/Instrument/${path}.patch`, name, bytes });
+  const answers = JSON.stringify([row('z_Legacy/Piano/Steinway Grand Piano', 'Big', 2e9), row('z_Legacy/Piano/Steinway Grand Piano', 'Small', 5e7), row('Keyboard/Organ/Grand Organ', 'Big', 2e9)]);
+  assert.deepEqual(withPacks([organ, piano], list, () => assert.fail('there is no list')), [organ, piano]);
+  writeFileSync(list, '');
+  assert.deepEqual(withPacks([organ, piano], list, () => answers), [organ, { ...piano, packs: [{ name: 'Small', bytes: 5e7 }, { name: 'Big', bytes: 2e9 }] }]);
+  for (const odd of [() => '', () => 'no such table: ZITEM', () => { throw new Error('sqlite3 is not there'); }]) assert.deepEqual(withPacks([piano], list, odd), [piano]);
 });

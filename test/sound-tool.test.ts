@@ -1,6 +1,6 @@
 /** Instruments and their settings: the names, and logic_sound against the simulated Logic. */
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -11,9 +11,8 @@ import { together } from './together.js';
 const PLUCKED = '08 Plucked Instruments';
 
 /** A Logic Pro with nothing in it but settings, and a person who has saved one. */
-function shelf(t: { after(run: () => void): void }) {
+function shelf() {
   const root = mkdtempSync(join(tmpdir(), 'logic-mcpl-settings-'));
-  t.after(() => rmSync(root, { recursive: true }));
   const app = join(root, 'Logic Pro.app'), own = join(root, 'own');
   for (const file of ['#default', `${PLUCKED}/Nylon Fingered Guitar`, `${PLUCKED}/Tiny Plucks`, '09 Bowed Instruments/Solo Cello', '14 Surround Synth/Tiny Plucks']) put(join(app, 'Contents/Resources/Plug-In Settings/Sculpture', `${file}.pst`));
   put(join(app, 'Contents/Resources/Plug-In Settings/Studio Bass/Upright.pst'));
@@ -34,8 +33,8 @@ test('an instrument is known by its name, by what the slot says, and by its plac
   assert.equal(saysSo(null, instrumentCalled('Sculpture')), false);
 });
 
-test('settings come from the disk, and what the person saved is found but never named', (t) => {
-  const { app, own } = shelf(t), all = readSettings(instrumentCalled('Sculpture'), app, own);
+test('settings come from the disk, and what the person saved is found but never named', () => {
+  const { app, own } = shelf(), all = readSettings(instrumentCalled('Sculpture'), app, own);
   assert.equal(all.length, 5);
   const ask = (said: string) => settingCalled(said, all, 'Sculpture');
   for (const said of ['Nylon Fingered Guitar', 'nylon fingered guitar', 'Plucked Instruments > Nylon Fingered Guitar']) assert.deepEqual(ask(said), { name: 'Nylon Fingered Guitar', place: [PLUCKED] }, said);
@@ -51,8 +50,8 @@ test('settings come from the disk, and what the person saved is found but never 
   assert.deepEqual(sounds.find(({ name }) => name === 'Solo Cello')!.place, ['Sculpture', '09 Bowed Instruments']);
 });
 
-test('a sound is known by the line of logic_find, or by its name if there is only one', (t) => {
-  const { app, own } = shelf(t);
+test('a sound is known by the line of logic_find, or by its name if there is only one', () => {
+  const { app, own } = shelf();
   put(join(app, 'Contents/Resources/Plug-In Settings/Retro Synth/02 Synth Pads/Solo Cello.pst'));
   const ask = (said: string) => soundCalled(said, (instrument) => readSettings(instrument, app, own));
   const nylon = { instrument: instrumentCalled('Sculpture'), path: [PLUCKED, 'Nylon Fingered Guitar'] };
@@ -79,8 +78,8 @@ test('a sound is known by the line of logic_find, or by its name if there is onl
   assert.doesNotMatch(lines.join(), /Secret/);
 });
 
-test("an Audio Unit's presets are read where macOS keeps them, and only what we made is found without being the person's", (t) => {
-  const { app, own } = shelf(t), units = join(own, 'Presets');
+test("an Audio Unit's presets are read where macOS keeps them, and only what we made is found without being the person's", () => {
+  const { app, own } = shelf(), units = join(own, 'Presets');
   for (const file of ['Sauers/Patina Test/logic-mcpl/Clocks/pad', 'Sauers/Patina Test/Secret Pad', 'Sauers/Patina/pad', 'Apple/AUSampler/pad']) put(join(units, `${file}.aupreset`));
   const read = (instrument: { name: string; menu?: string }) => readSettings(instrument, app, own, [units, join(own, 'nowhere')]);
   const test = { name: 'Patina Test', menu: 'AU Instruments > Sauers' };
@@ -190,18 +189,18 @@ test('it says so if nobody can tell what came of it', async () => {
   await hangUp();
 });
 
-test('logic_find names settings that need no download, and how to put one on a track', async (t) => {
-  const { app, own } = shelf(t);
+test('logic_find names settings that need no download, and how to put one on a track', async () => {
+  const { app, own } = shelf();
   const { ask, hangUp } = await together('mcp', { tracks: ['Nylon'] }, undefined, undefined, { settings, sounds: () => settingsAsSounds(app, own), texts: () => ({ commands: [] }) });
   const answer = await ask('logic_find', { among: 'sounds', for: 'nylon guitar' });
   const [line] = /^1\. .*$/m.exec(answer)!;
   assert.equal(line, '1. Sculpture > 08 Plucked Instruments > Nylon Fingered Guitar');
   assert.match(answer, /\nTo put one on a track, give its line to logic_sound as "sound"\.\n/);
   assert.match(await ask('logic_sound', { track: 1, name: 'Nylon', sound: line, replaces: 'E-Piano' }), /Its setting is "Nylon Fingered Guitar"/, 'the line works as it stands');
-  assert.match(await ask('logic_find', { among: 'sounds', for: 'upright bass' }), /may start a download/);
+  assert.match(await ask('logic_find', { among: 'sounds', for: 'upright bass' }), /they need a download first/);
   const patch = { name: 'Nylon Dream', place: ['Synthesizer', 'Pad'], words: [], plugIns: [], stack: false, here: true };
   const other = await together('mcp', { tracks: ['Nylon'] }, undefined, undefined, { settings, sounds: () => [patch], texts: () => ({ commands: [] }) });
-  assert.match(await other.ask('logic_find', { among: 'sounds', for: 'nylon dream' }), /Nothing fits[^]*these are patches in the Library, and no tool here can choose one yet\. Only the person can: Synthesizer > Pad > Nylon Dream\./);
+  assert.match(await other.ask('logic_find', { among: 'sounds', for: 'nylon dream' }), /Nothing fits[^]*these are patches from Logic's Library, and no tool here can choose one yet: Synthesizer > Pad > Nylon Dream\./);
   await other.hangUp();
   await hangUp();
 });

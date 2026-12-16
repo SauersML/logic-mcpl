@@ -7,9 +7,10 @@ PRIVATE = ("Apple", "Open Recent", "Services")
 KEYS, WITHOUT_COMMAND = ((4, "⌃"), (2, "⌥"), (1, "⇧")), 8
 
 
-def menus(windows, seen):
-    """Every item that can be chosen by its path, and whether it can be now. `empty` are the submenus that show nothing while
-    they are closed. It stops when someone types, when a window or a menu opens or when the client leaves: then `all` is false."""
+def menus(windows, seen, only=None):
+    """Every item that can be chosen by its path, and whether it can be now; with `only`, just those in the menus of the bar
+    that are called so. `empty` are the submenus that show nothing while they are closed. It stops when someone types, when a
+    window or a menu opens or when the client leaves: then `all` is false."""
     get = windows.mac.get
 
     def inside(item):
@@ -24,6 +25,7 @@ def menus(windows, seen):
             raise Unread("the menu bar has no File menu, or Logic isn't in English")
         # The Window menu lists the open windows, with the names of their songs. In other menus the same words are commands.
         open_windows = {get(window, "AXTitle") for window in get(app, "AXWindows") or []}
+        bar = [item for item in bar if only is None or get(item, "AXTitle") in only]
         found, empty, waiting = [], [], [([], True, bar)]
         while waiting:
             if windows.keyboard(app).get("typing") is not False or windows.mac.window_numbers(pid) != windows.steady or windows.leaving():
