@@ -128,6 +128,14 @@ test('a song that needs plug-ins which aren\'t there opens all the same, and the
   songs.missing = `${LACKS('Rusty Gate')} “Keys” sends to a MIDI port named “Old Box” that isn’t there.`;
   assert.match(await open('Night Bus'), /\nAs it opened, Logic said: ".*Rusty Gate.*Old Box.*"\n/);
 
+  // The list may come only after a long time of loading.
+  Object.assign(songs, { busy: 'Tin Roof', opensMs: 80_000 });
+  songs.pressed.length = 0;
+  assert.match(await open('Waltz'), /^"Waltz" is open[^]*Old Box/);
+  assert.deepEqual([inFront(), songs.pressed], ['/Music/Logic/Waltz.logicx/', ['Continue']]);
+  Object.assign(songs, { busy: undefined, opensMs: 3000 });
+  assert.match(await open('Night Bus'), /^"Night Bus" is open/);
+
   // Saving from behind closes and opens it, and the list comes again.
   songs.edited = true;
   logic.behind = true;

@@ -39,6 +39,8 @@ const LOGIC = {
 const SAVES_MS = 30_000;
 const CLOSES_MS = 15_000;
 const OPENS_MS = 30_000;
+/** So long at most while Logic shows that it is loading. For one song with large instruments that was about 90 s [measured once]. */
+const LOADS_MS = 180_000;
 /** How long after a song is open its tracks may still be missing. */
 const LISTS_MS = 5000;
 
@@ -311,6 +313,9 @@ export async function makeWay(stage: Stage, seen: Front, ours: OurSongs, cancell
 /** Where "Continue" is, if Logic only lists what the song needs and this Mac doesn't have. Then nobody has a choice, and the song comes once it is pressed. */
 const goesOn = (front: Front, asks: Control[]) => (LOGIC.lacks.test(front.dialog!) && asks.filter(isButton).length === 1 ? theButton(asks, LOGIC.goOn) : undefined);
 
+/** Whether a window of Logic's is there that is no song. If it asks nothing either, it shows what Logic is loading: a bar and a plug-in's name, without a button [measured]. */
+const isBetween = (front: Front) => songIn(front) === undefined && !!(front.dialog || front.title);
+
 /** What such lists said, for an answer. */
 const missingIn = (lists: string[]) => lists.map((text) => {
   const names = new Set([...text.matchAll(LOGIC.plugIn)].map(([, name]) => quoted(name!, 60)));
@@ -336,11 +341,15 @@ export async function openFile({ ui, clock, disk }: Stage, path: string, seen: F
   let asks: Control[] | undefined;
   const lists: string[] = [];
   let now: Front | undefined;
-  for (let before = -1; before < lists.length;) { // after each list the song has its whole time again
+  let loads = false;
+  const end = clock.now() + LOADS_MS;
+  for (let before = -1; before < lists.length || (loads && !now && clock.now() < end);) { // after each list the song has its whole time again, and as long as Logic is loading
     before = lists.length;
+    loads = false;
     now = await until(clock, OPENS_MS, cancelled, async () => {
       last = await ui.front();
       asks = await question(ui, last);
+      loads ||= !asks && isBetween(last);
       const which = asks && goesOn(last, asks);
       if (which === undefined) return asks || (songIn(last) && last.project && await isIt(plain(last.project))) ? last : undefined;
       if (lists.includes(last.dialog!)) return undefined; // it had its press, and may take a moment to go
@@ -350,6 +359,9 @@ export async function openFile({ ui, clock, disk }: Stage, path: string, seen: F
     });
   }
   if (now && !asks) return { now, missing: missingIn(lists) };
+  if (last.dialog && !asks) {
+    throw new Error(`Unknown: ${quoted(path, 300)} should open, and Logic still shows a window that asks nothing: ${quoted(last.dialog, 300)}. Probably it is loading. We pressed nothing in it, and the song may still come. Look with logic_session before you try again.`);
+  }
   if (last.dialog) {
     throw new Error(`Unknown: ${quoted(path, 300)} should open, and now Logic shows a window: ${quoted(last.dialog, 300)} ${lists.includes(last.dialog) ? `"${LOGIC.goOn}", its only button, was to be pressed once, and it is still there. Nothing` : 'We pressed nothing in it, and nothing'} else works until it is gone. The person has to look.`);
   }

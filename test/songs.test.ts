@@ -21,7 +21,7 @@ async function studio(open = true, lights: readonly (boolean | undefined)[] = []
   await clock.pass(1000);
   const stage = { ui: logic.wires.ui!, clock, disk: songs, unsaved: () => (left.length > 1 ? left.shift() : left[0]) };
   const caller = new AbortController(), { signal } = caller;
-  const step = <T>(work: (seen: Front) => Promise<T>) => clock.finish(stage.ui.front().then(work), 120_000);
+  const step = <T>(work: (seen: Front) => Promise<T>) => clock.finish(stage.ui.front().then(work), 300_000);
   return {
     logic, songs,
     leave: () => caller.abort(),
@@ -178,6 +178,21 @@ test('a song or a MIDI file opens, and its file proves which one it is', async (
   songs.busy = 'Opening…'; // a window that shows how far Logic is; its Cancel would break it off
   assert.equal((await open('/tmp/New.mid')).now.title, 'Untitled.logicx - Tracks');
   assert.deepEqual(songs.pressed, []);
+});
+
+test('a song with large instruments may load for minutes, as long as Logic shows that it does', async () => {
+  const { songs, open } = await studio(false);
+  Object.assign(songs, { busy: 'Rusty Gate', opensMs: 95_000 });
+  assert.equal((await open(NIGHT_BUS)).now.project, `${NIGHT_BUS}/`);
+  assert.deepEqual(songs.pressed, []);
+
+  const { logic, songs: never, open: wait } = await studio(false);
+  Object.assign(never, { busy: 'Rusty Gate', opensMs: Infinity });
+  const began = logic.clock.now();
+  await assert.rejects(wait(NIGHT_BUS), /^Error: Unknown: ".*Night Bus\.logicx" should open, and Logic still shows a window that asks nothing: "Rusty Gate"\. Probably it is loading\. We pressed nothing in it, and the song may still come\./);
+  const took = logic.clock.now() - began;
+  assert.ok(took >= 180_000 && took <= 215_000, `${took} ms`);
+  assert.deepEqual(never.pressed, []);
 });
 
 test('whatever else comes up is not taken for the song, and nothing is pressed in it', async () => {

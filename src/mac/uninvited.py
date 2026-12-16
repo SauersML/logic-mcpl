@@ -13,7 +13,8 @@ from windows import CHOSE, MENU, TEXT_FIELDS, Unread, Windows, has_keyboard
 
 # For so many seconds after these orders such a window can still come, and for so long it has to stand before Logic is asked.
 # For an instrument it is measured. An effect, a new track and a song that was saved with such a window open are a [guess].
-OPENS = {"insert": (30, 0.3), "add": (30, 0.3), "Track > New Software Instrument Track": (30, 0.3), "open": (60, 1)}
+# A song can load for 90 s before its windows come [measured once].
+OPENS = {"insert": (30, 0.3), "add": (30, 0.3), "Track > New Software Instrument Track": (30, 0.3), "open": (180, 1)}
 ITSELF = ("knobs", "load")  # these open the window themselves, and close it again
 LATE = 5  # what hasn't shown by then that it is a plug-in's window is something else
 GOES = 2  # a window that was told to close is gone by then
