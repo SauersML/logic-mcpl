@@ -66,6 +66,12 @@ const HELP = `<plist><dict>
     <key>_LOCALIZABLE_</key><dict><key>Text</key><string>One of two.</string><key>Title</key><string>Tune</string></dict></dict>
   <key>MIX_004_Tune</key><dict>
     <key>_LOCALIZABLE_</key><dict><key>Text</key><string>The other.</string><key>Title</key><string>Tune</string></dict></dict>
+  <key>TCB_101_ContextSwapHum</key><dict>
+    <key>_LOCALIZABLE_</key><dict><key>Text</key><string>Give the track this hum.</string><key>Title</key><string>Swap Hum</string></dict></dict>
+  <key>TCB_115_ContextLike</key><dict>
+    <key>_LOCALIZABLE_</key><dict><key>Text</key><string>Like it or not.</string><key>Title</key><string>Like / Unlike</string></dict></dict>
+  <key>TCB_117_DeleteButton</key><dict>
+    <key>_LOCALIZABLE_</key><dict><key>Text</key><string>Gone for good.</string><key>Title</key><string>Delete</string></dict></dict>
 </dict></plist>`;
 
 test("reads commands from Logic's notes, and only the explanation that is surely theirs", () => {
@@ -77,6 +83,9 @@ test("reads commands from Logic's notes, and only the explanation that is surely
     { name: 'Polish', keys: [], menus: ['Kazoo Window: …'], help: undefined },
     { name: 'Preset 9 (Kazoo)', keys: ['Stem Splitter Preset'], menus: [], help: undefined },
     { name: 'Shorten', keys: [], menus: ['Kazoo: Edit > Trim'], help: undefined },
+    { name: 'Swap Hum', keys: [], menus: ['Browser: …'], help: 'Give the track this hum.' },
+    { name: 'Like', keys: [], menus: ['Browser: …'], help: 'Like it or not.' },
+    { name: 'Unlike', keys: [], menus: ['Browser: …'], help: 'Like it or not.' },
   ]);
 });
 
