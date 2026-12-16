@@ -8,7 +8,7 @@ import type { Mixer } from '../mixer.js';
 import type { Did, OurTracks } from '../ours.js';
 import { meter } from '../notes.js';
 import type { LookAt } from '../picture.js';
-import { editorInTheWay, newcomers, sameRegions, theOnlyOne } from '../regions.js';
+import { dragInTheWay, editorInTheWay, newcomers, sameRegions, theOnlyOne } from '../regions.js';
 import type { Written } from '../rubs.js';
 import { MAY_GO_ON } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
@@ -204,6 +204,9 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   if (there.length && !onTop) {
     throw new Error(`Track ${number} ${quoted(name, 60)} has something in ${bars} already: ${told(there)}. Nothing was done. To add the notes on top of it, call again with onTop: true.`);
   }
+  const { drag } = ui; // while the Mac doesn't have it, we only see afterwards what Logic has done
+  const itself = drag && (onTop || first.regions.some(({ track }) => track === number)) ? await dragInTheWay({ drag }, home, !onTop) : undefined;
+  if (itself) throw new Error(`${itself}. Nothing was done.`);
   if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
   const file = await keep(`${load.name} ${bars}`, load.bytes).catch((error) => { throw new Error(`The MIDI file for Logic can't be written: ${reasonOf(error)}. Nothing was done.`); });
 
