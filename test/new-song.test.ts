@@ -34,6 +34,7 @@ test('from no song at all to a saved one: tempo, time signature and markers are 
     `Made "Goes Hard": an empty song at 140 bpm in 4/4, with 3 markers. It is open in Logic and saved as "${PATH}", and that file says the same.`,
     'Logic has put "GM Device 1" into it, with one note that nobody can hear. Track 1 is selected, so new tracks go below it. The person can delete that track once there are others.',
   ].join('\n'));
+  assert.match(await ask('logic_look', { track: 1 }), /^Track 1 "GM Device 1"[^]*regions: "Notes" bar 1\n/, 'that note lies in a region, as in the real Logic');
   const { tempo, beats, unit, markers } = song(PATH)!;
   assert.deepEqual([tempo, beats, unit], [140, 4, 4]);
   assert.deepEqual(markers, [{ at: 0, name: 'Intro' }, { at: 16 * 3840, name: 'Drop' }, { at: 70 * 3840, name: 'End' }]);
