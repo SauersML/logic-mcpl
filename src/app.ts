@@ -192,7 +192,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const left = new AbortController();
   if (wires.ui?.dialog) {
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
-    server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk, about: bounces.about }));
+    server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, usual: bounces.folder === undefined, left: left.signal, disk: bounces.disk, about: bounces.about }));
   }
   if (canRead(wires.ui)) server.add(readPartTool(wires.ui, clock, session, saw));
   const changed = new Changed();

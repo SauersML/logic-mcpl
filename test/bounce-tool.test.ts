@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { SimLogic } from '../src/sim/logic.js';
 import type { Sound } from '../src/sound.js';
@@ -62,42 +64,165 @@ test('nothing is opened while Logic runs, with cycle, click or a solo on, over a
   await hangUp();
 });
 
-test('a window that is not as it should be is left to a person, and then we hear of the file', async () => {
+test('whatever is not as it should be, nothing is bounced, our window goes away by itself, and the next call goes through', async () => {
   const cases: [string, (all: Awaited<ReturnType<typeof studio>>) => void, RegExp][] = [
-    ['the end is too early', ({ bounce }) => { bounce.settings['End:'] = '34 1 1 1'; }, /"End" is at bar 34, so bar 34 would be missing or cut off\. Perhaps something is selected/],
-    ['the end is too early, in the middle of a bar', ({ bounce }) => { bounce.settings['End:'] = '34 3 1 1'; }, /"End" is within bar 34, so bar 34 would/],
-    ['a selected region begins at bar 5', ({ bounce }) => { bounce.settings['Start:'] = '5 1 1 1'; }, /"Start" is at bar 5, so the beginning would be missing\. Perhaps something is selected/],
-    ['a selected region begins within bar 1', ({ bounce }) => { bounce.settings['Start:'] = '1 3 1 1'; }, /"Start" is within bar 1, so the beginning/],
-    ['the start is written in another way', ({ bounce }) => { bounce.settings['Start:'] = '01:00:00:00.00'; }, /where the bounce begins can't be read/],
-    ['the end is gone', ({ bounce }) => { delete bounce.settings['End:']; }, /where the bounce ends can't be read/],
-    ['a setting does not change', ({ bounce }) => { bounce.stubborn = 'Normalize:'; }, /"Normalize:" should be "Off", but it shows "On"/],
-    ['another folder, and ours is not offered', ({ bounce }) => { bounce.where = 'Desktop'; bounce.folders = ['Desktop']; }, /the folder can't be set to "Bounces": "where popup" has no "Bounces"/],
-    ['another folder, and it stays', ({ bounce }) => { bounce.where = 'Desktop'; bounce.stubborn = 'where popup'; }, /the file would go to "Desktop", and not to "\/Music\/Logic\/Bounces"/],
-    ['the name is not taken', ({ bounce }) => { bounce.stubborn = 'saveAsNameTextField'; }, /the name should be "Porch Light", but it shows "Porch"/],
-    ['a setting that is for another file is gone', ({ bounce }) => { delete bounce.settings['MP3']; }, /there is no single "MP3" in the Bounce window/],
-    ['a setting is gone', ({ bounce }) => { delete bounce.settings['Normalize:']; }, /there is no single "Normalize:" in the Bounce window/],
-    ['it is another window', ({ bounce }) => { delete bounce.settings['Add to Project']; }, /the Bounce window can't be seen: another one is in front/],
+    ['the end is too early', ({ bounce }) => { bounce.settings['End:'] = '34 1 1 1'; }, /^"End" is at bar 34, so bar 34 would be missing or cut off\. Perhaps something is selected/],
+    ['the end is too early, in the middle of a bar', ({ bounce }) => { bounce.settings['End:'] = '34 3 1 1'; }, /^"End" is within bar 34, so bar 34 would/],
+    ['a selected region begins at bar 5', ({ bounce }) => { bounce.settings['Start:'] = '5 1 1 1'; }, /^"Start" is at bar 5, so the beginning would be missing\. Perhaps something is selected/],
+    ['a selected region begins within bar 1', ({ bounce }) => { bounce.settings['Start:'] = '1 3 1 1'; }, /^"Start" is within bar 1, so the beginning/],
+    ['the start is written in another way', ({ bounce }) => { bounce.settings['Start:'] = '01:00:00:00.00'; }, /^Where the bounce begins can't be read/],
+    ['the end is gone', ({ bounce }) => { delete bounce.settings['End:']; }, /^Where the bounce ends can't be read/],
+    ['a setting does not change', ({ bounce }) => { bounce.stubborn = 'Normalize:'; }, /^"Normalize:" should be "Off", but it shows "On"/],
+    ['another folder, and ours is not offered', ({ bounce }) => { bounce.where = 'Desktop'; bounce.folders = ['Desktop']; }, /^The folder can't be set to "Bounces": "where popup" has no "Bounces"\..* Someone can choose the folder "\/Music\/Logic\/Bounces" there, /],
+    ['another folder, and it stays', ({ bounce }) => { bounce.where = 'Desktop'; bounce.stubborn = 'where popup'; }, /^The file would go to "Desktop", and not to "\/Music\/Logic\/Bounces"/],
+    ['the name is not taken', ({ bounce }) => { bounce.stubborn = 'saveAsNameTextField'; }, /^The name should be "Porch Light", but it shows "Porch"/],
+    ['a setting that is for another file is gone', ({ bounce }) => { delete bounce.settings['MP3']; }, /^There is no single "MP3" in the Bounce window/],
+    ['a setting is gone', ({ bounce }) => { delete bounce.settings['Normalize:']; }, /^There is no single "Normalize:" in the Bounce window/],
+    ['the window can not be recognized for sure', ({ bounce }) => { delete bounce.settings['Add to Project']; }, /^The Bounce window can't be seen: another one is in front/],
   ];
   for (const [what, spoil, why] of cases) {
     const all = await studio();
     const { ask, heard, hangUp, logic, bounce } = all;
+    const { settings, where, folders } = bounce;
+    bounce.settings = { ...settings };
     spoil(all);
     const answer = await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 });
-    assert.match(answer, /^Not bounced yet: .*We leave the window as it is.*Or press Cancel\. We watch that folder, and you will hear when the file is there\.$/s, what);
     assert.match(answer, why, what);
-    assert.deepEqual([bounce.made.length, bounce.open !== undefined], [0, true], what);
+    assert.match(answer, /\. Nothing was bounced, and the window is closed again\. [A-Z][^]*\.$/, what);
+    assert.doesNotMatch(answer, /finish it|press Cancel/, what);
+    assert.deepEqual([bounce.made.length, bounce.open, logic.front.dialog], [0, undefined, null], what);
 
-    // Another edit is refused meanwhile, and a second bounce too.
-    assert.match(await ask('logic_bounce', { name: 'Other' }), /Nothing was done\.$/, what);
-    await logic.clock.pass(5 * 60_000);
-    assert.deepEqual(heard(), [], what);
-    bounce.made.push({ name: 'Porch Light', where: 'Bounces', settings: { 'File Type:': 'WAVE' }, at: logic.clock.now() }); // the person has done it
-    await logic.clock.pass(20_000);
-    const [[tags, text], ...more] = heard() as [[string[], string]];
-    assert.deepEqual([tags, more], [['logic:bounce'], []], what);
-    assert.match(text, /^Bounced to "\/Music\/Logic\/Bounces\/Porch Light\.wav": 1 min 10 s/, what);
+    // Nothing is in the way of the next call, and nobody watches for a file any more.
+    Object.assign(bounce, { settings, where, folders, stubborn: undefined });
+    assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^Bounced to "\/Music\/Logic\/Bounces\/Porch Light\.wav"/, what);
+    await logic.clock.pass(60_000);
+    assert.deepEqual([heard(), bounce.made.length], [[], 1], what);
     await hangUp();
   }
+});
+
+test('if the song ends sooner, the answer says which lastBar goes through, and it does', async () => {
+  for (const end of ['18 1 1 1', '18 3 1 1']) {
+    const { ask, hangUp, bounce } = await studio();
+    bounce.settings['End:'] = end;
+    const answer = await ask('logic_bounce', { name: 'Two Knocks', lastBar: 20 });
+    assert.match(answer, / With lastBar: 17 the call would go through, if no note comes after that bar\. Otherwise select a track that has notes from bar 1 to bar 20 with logic_set_track, and send the call again\.$/);
+    assert.match(await ask('logic_bounce', { name: 'Two Knocks', lastBar: 17 }), /^Bounced to /, end);
+    await hangUp();
+  }
+  const { ask, hangUp, bounce } = await studio();
+  for (const [start, firstBar] of [['5 1 1 1', 5], ['5 2 1 1', 6]] as const) {
+    bounce.settings['Start:'] = start;
+    assert.match(await ask('logic_bounce', { name: 'Part', lastBar: 34 }), new RegExp(` With firstBar: ${firstBar} the call would go through, if nothing before it is needed\\.`));
+    assert.match(await ask('logic_bounce', { name: `Part ${firstBar}`, firstBar, lastBar: 34 }), /^Bounced to /, start);
+  }
+  await hangUp();
+});
+
+test('Cancel in the window for the name may lead back to the first one, and that goes away, too', async () => {
+  const { ask, hangUp, logic, bounce } = await studio();
+  bounce.stubborn = 'saveAsNameTextField';
+  const press = bounce.press.bind(bounce);
+  const pressed: (string | undefined)[] = [];
+  bounce.press = async (seen, which) => {
+    pressed.push(seen[which]!.name);
+    if (seen[which]!.name === 'Cancel' && bounce.open === 'save') logic.clock.after(310, () => bounce.start());
+    return press(seen, which);
+  };
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^The name should be .* Nothing was bounced, and the window is closed again\./);
+  assert.deepEqual([pressed, bounce.open, bounce.made.length], [['OK', 'Cancel', 'Cancel'], undefined, 0]);
+  await hangUp();
+});
+
+test('a Bounce window that comes too late is put away by the next call', async () => {
+  const { ask, hangUp, logic, bounce } = await studio();
+  const start = bounce.start.bind(bounce);
+  bounce.start = () => { logic.clock.after(8000, start); };
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^The Bounce window can't be seen: it didn't come\. Nothing was bounced, and no window is open in Logic\. Send the call again/);
+  await logic.clock.pass(8000);
+  assert.equal(bounce.open, 'settings');
+  bounce.start = start;
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^Bounced to /);
+  await hangUp();
+});
+
+test('a window that is not ours is never put away', async () => {
+  const { ask, hangUp, logic, bounce } = await studio();
+  bounce.start = () => { logic.front.dialog = 'Save the changes?'; };
+  bounce.controls = async () => [{ kind: 'StaticText', value: 'Save the changes?' }, { kind: 'Button', name: 'Cancel', enabled: true }, { kind: 'Button', name: 'Save', enabled: true }];
+  const pressed: (string | undefined)[] = [];
+  bounce.press = async (seen, which) => { pressed.push(seen[which]!.name); return 'pressed'; };
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^The Bounce window can't be seen: another one is in front\. We bounced nothing, but a window may still be open in Logic, /);
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^A dialog is open in Logic, .*Nothing was done\.$/);
+
+  // By then the person may be saving the song under another name.
+  bounce.controls = async () => [{ kind: 'TextField', id: 'saveAsNameTextField', value: 'Porch', enabled: true }, { kind: 'Button', name: 'Cancel', id: 'CancelButton', enabled: true }, { kind: 'Button', name: 'Save', id: 'OKButton', enabled: true }];
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^A dialog is open in Logic, .*Nothing was done\.$/);
+  assert.deepEqual(pressed, []);
+  await hangUp();
+});
+
+test('one track alone, if it is soloed and that is asked for', async () => {
+  const { ask, hangUp, bounce } = await studio();
+  assert.match(await ask('logic_bounce', { name: 'Bass', lastBar: 34, soloed: true }), /^No track is soloed, so the whole song would be in the file; .*Nothing was done\.$/);
+  assert.equal(bounce.open, undefined);
+  await ask('logic_set_track', { track: 2, name: 'Bass', solo: true });
+  assert.match(await ask('logic_bounce', { name: 'Bass', lastBar: 34 }), /^A track is soloed, .* or send soloed: true if you want just that\. Nothing was done\.$/);
+  assert.match(await ask('logic_bounce', { name: 'Bass', lastBar: 34, soloed: true }), /^Bounced to "\/Music\/Logic\/Bounces\/Bass\.wav"[^]*\nOnly what is soloed is in the file: 2 "Bass"\. The solo is still on\. Once the file is there, end it with logic_set_track\./);
+  await ask('logic_set_track', { track: 2, name: 'Bass', solo: false });
+  const whole = await ask('logic_bounce', { name: 'All', lastBar: 34 });
+  assert.match(whole, /^Bounced to /);
+  assert.doesNotMatch(whole, /solo/);
+  await hangUp();
+});
+
+test("Logic's own folder for bounces is made if it isn't there, and that is said", async () => {
+  const home = join(homedir(), 'Music/Logic/Bounces');
+  /** A Mac on which nobody has bounced yet. */
+  const fresh = async (chosen?: string) => {
+    let logic: SimLogic | undefined;
+    const disk = diskOf(() => logic, SOUND), { list } = disk;
+    const made: string[] = [];
+    disk.list = async (folder) => (made.includes(folder) ? list(folder) : Promise.reject(Object.assign(new Error('no such folder'), { code: 'ENOENT' })));
+    disk.make = async (folder) => { made.push(folder); };
+    const all = await together('mcpl', { tracks: ['Keys', 'Bass'], tempo: 120 }, { folder: chosen, disk });
+    logic = all.logic;
+    logic.front.title = 'Porch - Tracks';
+    return { ...all, bounce: logic.bounce, disk, made };
+  };
+  const { ask, hangUp, logic, bounce, made } = await fresh();
+  logic.click = true; logic.show(); await logic.clock.pass(1000);
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 }), /^The click is on, .*Nothing was done\.$/);
+  assert.deepEqual(made, []); // so that was true
+  logic.click = false; logic.show(); await logic.clock.pass(1000);
+  const first = await ask('logic_bounce', { name: 'Porch Light', lastBar: 34 });
+  assert.ok(first.startsWith(`Bounced to "${home}/Porch Light.wav"`) && first.split('\n').includes(`The folder "${home}" wasn't there, so we made it.`), first);
+  assert.doesNotMatch(await ask('logic_bounce', { name: 'Porch Light 2', lastBar: 34 }), /made it/);
+  assert.deepEqual([made, bounce.made.length], [[home], 2]);
+  await hangUp();
+
+  // It is said, too, if something fails after that.
+  const fails = await fresh();
+  fails.bounce.stubborn = 'Normalize:';
+  assert.ok((await fails.ask('logic_bounce', { name: 'Porch Light' })).endsWith(`The folder "${home}" wasn't there, so we made it.`));
+  await fails.hangUp();
+
+  const grey = await fresh();
+  grey.logic.wires.ui!.menu = async () => { throw new Error('That is greyed out. Nothing was done.'); };
+  assert.equal(await grey.ask('logic_bounce', { name: 'Porch Light' }), `That is greyed out. Nothing was bounced. The folder "${home}" wasn't there, so we made it.`);
+  await grey.hangUp();
+
+  const locked = await fresh();
+  locked.disk.make = async () => { throw new Error('EACCES: permission denied'); };
+  assert.match(await locked.ask('logic_bounce', { name: 'Porch Light' }), /^The folder ".*" isn't there, and it can't be made: EACCES: permission denied\. Nothing was done\.$/);
+  assert.deepEqual([locked.bounce.open, locked.bounce.made.length], [undefined, 0]);
+  await locked.hangUp();
+
+  // A folder that somebody chose may be misspelt, or on a disk that isn't connected.
+  const chosen = await fresh('/Volumes/Tapes/Bounces');
+  assert.match(await chosen.ask('logic_bounce', { name: 'Porch Light' }), /^"\/Volumes\/Tapes\/Bounces" isn't there, .*Nothing was done\.$/);
+  assert.deepEqual([chosen.made, chosen.bounce.open], [[], undefined]);
+  await chosen.hangUp();
 });
 
 test('a window for the name that stands in another folder is set to ours first', async () => {
@@ -192,16 +317,21 @@ test('our own Offline from the last time is not in the way of aloud: true', asyn
   await hangUp();
 });
 
-test('if Cancel does not close the window, that is said, and it is pressed only once', async () => {
+test('if Cancel does not close the window, that is said, it is pressed only once, and the next call begins with it', async () => {
   const { ask, hangUp, bounce } = await studio();
   bounce.stubborn = 'Mode:';
   const pressed: (string | undefined)[] = [];
+  const press = bounce.press.bind(bounce);
   bounce.press = async (seen, which) => {
     pressed.push(seen[which]!.name);
     return 'unknown';
   };
-  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Logic might play the song aloud: [^]* Nothing was bounced, and the window may still be open: then nothing else works in Logic until someone presses Cancel there\./);
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Logic might play the song aloud: [^]* We bounced nothing, but a window may still be open in Logic, and then nothing else works there\. Send the call again: if it is still our window, that closes it first\./);
   assert.deepEqual([pressed, bounce.open, bounce.made.length], [['Cancel'], 'settings', 0]);
+  bounce.press = async (seen, which) => { pressed.push(seen[which]!.name); return press(seen, which); };
+  bounce.stubborn = undefined;
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Bounced to /);
+  assert.deepEqual(pressed, ['Cancel', 'Cancel', 'OK', 'Bounce']);
   await hangUp();
 });
 
@@ -213,8 +343,8 @@ test('a mode that a person changes while we work in the window is not confirmed'
     bounce.settings['Mode:'] = 'Realtime';
     return answer;
   };
-  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Not bounced yet: "Mode:" was "Offline", and now it shows "Realtime"\. We leave the window as it is[^]* Mode on Offline, /);
-  assert.deepEqual([bounce.open, bounce.made.length], ['settings', 0]);
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^"Mode:" was "Offline", and now it shows "Realtime"\. Nothing was bounced, and the window is closed again\./);
+  assert.deepEqual([bounce.open, bounce.made.length], [undefined, 0]);
   await hangUp();
 });
 
@@ -262,8 +392,8 @@ test('a window that changes under our hands is not confirmed', async () => {
     bounce.settings['Normalize:'] = 'On'; // a person, in the last moment
     return press(seen, which);
   };
-  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Not bounced yet: "OK" in the Bounce window can't be pressed: The window is not what was seen before\./);
-  assert.deepEqual([bounce.open, bounce.made.length], ['settings', 0]);
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^"OK" in the Bounce window can't be pressed: The window is not what was seen before\. Nothing was bounced, and the window is closed again\./);
+  assert.deepEqual([bounce.open, bounce.made.length], [undefined, 0]);
   await hangUp();
 });
 
@@ -316,7 +446,7 @@ test('a save window that is not the one for the bounce is not confirmed', async 
   const { ask, hangUp, bounce } = await studio();
   const controls = bounce.controls.bind(bounce);
   bounce.controls = async () => (await controls())?.map((one) => (one.id === 'OKButton' ? { ...one, name: 'Save' } : one));
-  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^Not bounced yet: the last button, "Bounce", can't be found\./);
-  assert.equal(bounce.made.length, 0);
+  assert.match(await ask('logic_bounce', { name: 'Porch Light' }), /^The last button, "Bounce", can't be found\. Nothing was bounced, and the window is closed again\./);
+  assert.deepEqual([bounce.open, bounce.made.length], [undefined, 0]);
   await hangUp();
 });
