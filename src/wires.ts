@@ -7,8 +7,14 @@ import type { Track } from './logic.js';
 
 /** A pair of virtual MIDI ports: whole messages, one Uint8Array each. */
 export interface MidiWire {
-  send(message: Uint8Array): void;
-  onMessage(listener: (message: Uint8Array) => void): void;
+  /**
+   * Leaves at once and in order. `at` is the moment it was meant for, on the
+   * wires' clock: if we are late because this computer is busy, Logic can still
+   * record the note where it belongs [guess].
+   */
+  send(message: Uint8Array, at?: number): void;
+  /** `at`: when it was sent, on the wires' clock. It can be some time ago when it gets here. */
+  onMessage(listener: (message: Uint8Array, at?: number) => void): void;
 }
 
 /** What is in front in Logic at this moment. `undefined` means it could not be read. */
@@ -68,5 +74,7 @@ export interface Wires {
   /** Missing when the user has not allowed Accessibility. */
   ui?: UiWire;
   clock: Clock;
+  /** Called if Logic can't be reached any more, with sentences for the agent. From then on send() throws them. */
+  onGone?(listener: (why: string) => void): void;
   close(): Promise<void>;
 }

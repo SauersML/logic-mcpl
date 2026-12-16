@@ -3,13 +3,17 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { McplConnection } from '@animalabs/mcpl-core';
 import { whyNoEdits } from '../src/logic.js';
 import { onSignal } from '../src/signals.js';
 
-const start = () => spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/index.ts', import.meta.url))], {
+/** Always with ports of cardboard: the real ones would show up in the Logic of whoever runs the tests. */
+const start = (cardboard = 'silent') => spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/index.ts', import.meta.url))], {
   stdio: ['pipe', 'pipe', 'inherit'],
+  detached: true, // a group of its own, as in a terminal
+  env: { ...process.env, LOGIC_MCPL_HELPER: fileURLToPath(new URL('./cardboard.py', import.meta.url)), CARDBOARD: cardboard },
 });
 
 test('the program starts, shows a session it knows nothing about, and leaves when the client does', async () => {
@@ -22,7 +26,18 @@ test('the program starts, shows a session it knows nothing about, and leaves whe
   const answer = await client.sendRequest('tools/call', { name: 'logic_session', arguments: { count: 8 } }) as any;
   assert.match(answer.content[0].text, /^Project \?/);
   assert.match(answer.content[0].text, /No tracks seen yet\./);
+  assert.match(answer.content[0].text, /Logic has not said anything yet\. It may not be running/);
 
+  program.stdin.end();
+  assert.deepEqual(await exit, [0, null]);
+});
+
+test('without ports there is still the look, and it says what is wrong', async () => {
+  const program = start('taken');
+  const exit = once(program, 'exit');
+  const client = McplConnection.fromStreams(program.stdout, program.stdin);
+  const answer = await client.sendRequest('tools/call', { name: 'logic_session', arguments: {} }) as any;
+  assert.match(answer.content[0].text, /Logic can't be reached\. Another program has our MIDI ports/);
   program.stdin.end();
   assert.deepEqual(await exit, [0, null]);
 });
@@ -49,6 +64,17 @@ test('a signal that comes twice in a moment is one signal; a second later it end
   assert.equal(listeners(), before + 1); // without a listener, it ends the program
   mock.timers.tick(1);
   assert.equal(listeners(), before);
+});
+
+test('a Ctrl-C goes to everyone in the terminal, and may come twice: everything is still let go first', async () => {
+  const program = start();
+  const exit = once(program, 'exit');
+  const client = McplConnection.fromStreams(program.stdout, program.stdin);
+  await client.sendRequest('ping', {});
+  process.kill(-program.pid!, 'SIGINT');
+  await wait(5);
+  process.kill(-program.pid!, 'SIGINT');
+  assert.deepEqual(await exit, [0, null]);
 });
 
 test('edits are allowed only when Logic is known not to record', () => {
