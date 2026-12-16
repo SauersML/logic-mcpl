@@ -740,7 +740,7 @@ test('a first value on the desk, and Logic has another scale, writes only the ol
 test('a track gets a name, and what was ours on it stays ours', async () => {
   const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums'] });
   assert.match(await ask('logic_add_track'), /^Track 2 "Inst 2" is new/);
-  assert.equal(await ask('logic_set_track', { track: 2, name: 'Inst 2', newName: ' Melody ' }), 'Track 2 "Inst 2": selected already, called "Melody" now.');
+  assert.equal(await ask('logic_set_track', { track: 2, name: 'Inst 2', newName: ' Melody ' }), 'Track 2 "Inst 2": called "Melody" now.');
   assert.deepEqual(logic.tracks.map(({ name }) => name), ['Drums', 'Melody']);
   assert.match(await ask('logic_session'), /"Melody"/);
   assert.match(await ask('logic_sound', { track: 2, name: 'Melody', sound: 'ES2' }), /^Track 2 "Melody" has "ES2" now, in place of "E-Piano"\./, 'nobody has to say what it replaces');
@@ -752,11 +752,12 @@ test('a track gets a name, and what was ours on it stays ours', async () => {
 
 test('a name comes last, and it is said if two are the same, or if nobody can tell', async () => {
   const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', 'Inst 2'] });
-  assert.match(await ask('logic_set_track', { track: 2, name: 'Inst 2', newName: 'Drums', mute: true }), /^Track 2 "Inst 2": selected, muted, called "Drums" now, as another track is, too\.$/);
-  assert.equal(await ask('logic_set_track', { track: 2, name: 'Drums', newName: 'Drums' }), 'Track 2 "Drums": selected already, called that already.');
+  assert.match(await ask('logic_set_track', { track: 2, name: 'Inst 2', newName: 'Drums', mute: true }), /^Track 2 "Inst 2": muted, called "Drums" now, as another track is, too\.$/);
+  assert.equal(logic.selected, logic.tracks[0], 'only the name needed the selection');
+  assert.equal(await ask('logic_set_track', { track: 2, name: 'Drums', newName: 'Drums' }), 'Track 2 "Drums": called that already.');
   for (const newName of ['  ', 'two\nlines']) assert.match(await ask('logic_set_track', { track: 2, name: 'Drums', newName }), /newName has to be one line with something in it\. Nothing was done\.$/);
   logic.deaf.add('rename');
-  assert.match(await ask('logic_set_track', { track: 2, name: 'Drums', newName: 'Bass' }), /^Track 2 "Drums": selected already\. Unknown: the name "Bass" was given once, and the track list says "Drums"\. It may still come\./);
+  assert.match(await ask('logic_set_track', { track: 2, name: 'Drums', newName: 'Bass' }), /^Unknown: the name "Bass" was given once, and the track list says "Drums"\. It may still come\./);
   await hangUp();
 });
 
@@ -767,7 +768,7 @@ test('for a name Logic is never brought to the front', async () => {
   assert.match(await ask('logic_set_track', { track: 2, name: 'Inst 2', newName: 'Melody' }), /A track's name can't be written while Logic is in the background, and it isn't brought to the front for that/);
   assert.deepEqual([logic.tracks[1]!.name, logic.behind], ['Inst 2', true]);
   logic.behind = false;
-  assert.equal(await ask('logic_set_track', { track: 2, name: 'Inst 2', newName: 'Melody' }), 'Track 2 "Inst 2": selected already, called "Melody" now.');
+  assert.equal(await ask('logic_set_track', { track: 2, name: 'Inst 2', newName: 'Melody' }), 'Track 2 "Inst 2": called "Melody" now.');
   assert.equal(logic.tracks[1]!.name, 'Melody');
   await hangUp();
 });

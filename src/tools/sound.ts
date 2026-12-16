@@ -142,7 +142,7 @@ export function soundTool(
       : `Choose the instrument of a software instrument track, in place of the one it has. It begins with its own first sound. ${needsWindow('Choosing one of its settings')}. The person can choose one there. logic_find with among: "sounds" tells which instruments there are: each line begins with one. `)
       + '"Sculpture > ?" lists the settings of one instrument, or the folders they are in, and changes nothing. '
       + (ui.strip.knobs ? 'To turn single knobs of it, logic_plugin. ' : '') + (ui.strip.add ? 'To put an effect behind it, logic_effect. ' : '')
-      + 'It selects the track. The notes and the effects stay as they are. '
+      + 'The person\'s selected track is selected again afterwards. The notes and the effects stay as they are. '
       + (opens ? 'A setting gives its name to a track that still has its name from Logic. An instrument alone renames nothing' + (rename ? ', and a name that you gave stays. ' : '. ') : 'It renames nothing. ')
       + `An Audio Unit works too: its name in Logic's menu, or "AU Instruments > maker > name${opens ? ' > preset' : ''}". Only while Logic is stopped. `
       + 'Nobody has listened: whether it fits, the person hears.',

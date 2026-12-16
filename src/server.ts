@@ -91,6 +91,8 @@ export class Server {
      * its answer. Not asked after a tool that ran beside an edit.
      */
     afterwards?(): Promise<string | undefined>;
+    /** The same after each edit, before the next one begins: gives the person back what the tool has borrowed. */
+    givesBack?(): Promise<string | undefined>;
     log?(line: string): void;
     /** With it, whoever waits for a long call can hear what it is at. */
     clock?: Clock;
@@ -331,7 +333,7 @@ export class Server {
       done = free.then(() => {
         refuseIf(cancelled.aborted ? 'Cancelled' : conn?.isClosed ? 'The client hung up' : tool.checksItself ? undefined : this.about.whyNoEdits());
         this.running = call;
-        return this.toItsEnd(run());
+        return this.toItsEnd(run(), true);
       }).finally(() => {
         if (tool.busy) this.busy = undefined;
         if (this.running === call) this.running = undefined;
@@ -342,9 +344,16 @@ export class Server {
     return done;
   }
 
-  private async toItsEnd(run: Promise<Answer>): Promise<Answer> {
-    if (!this.about.afterwards) return run;
-    const also = () => this.about.afterwards!().catch((error: unknown) => { this.log('afterwards', error); return undefined; });
+  private async toItsEnd(run: Promise<Answer>, edited = false): Promise<Answer> {
+    const { givesBack, afterwards } = this.about;
+    if (!afterwards && !(edited && givesBack)) return run;
+    const also = async () => {
+      const said: (string | undefined)[] = [];
+      for (const ask of [edited ? givesBack : undefined, afterwards]) {
+        said.push(await ask?.().catch((error: unknown) => { this.log('afterwards', error); return undefined; }));
+      }
+      return said.filter(Boolean).join(' ') || undefined;
+    };
     let answer: Answer;
     try {
       answer = await run;
