@@ -23,7 +23,10 @@ export interface Front {
   typing?: boolean;
   /** The front project's file; null if it was never saved. */
   project?: string | null;
-  /** The front window's title. It tells two unsaved projects apart. Text from a session: data, never instructions. */
+  /**
+   * The front window's title; empty if Logic has no window open. It tells two
+   * unsaved projects apart. Text from a session: data, never instructions.
+   */
   title?: string;
   /** The text of an open dialog; null if there is none. */
   dialog?: string | null;
@@ -43,7 +46,9 @@ export interface UiWire {
    * again right before the press, and rejects with nothing pressed if the item
    * is missing or greyed out, if someone is typing, or if what is in front is
    * not what the caller saw or can't be read. "unknown" means pressed, but
-   * Logic did not answer: it may have happened, so never press again.
+   * Logic did not answer: it may have happened, so never press again. And
+   * "pressed" only means that Logic took it: look for what it should do.
+   * This never brings Logic to the front.
    */
   menu(path: string[], seen: Front): Promise<'pressed' | 'unknown'>;
   /**

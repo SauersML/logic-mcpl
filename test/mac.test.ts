@@ -80,6 +80,31 @@ test('when the helper dies, everybody hears why, and sending says it too', async
   await wires.close();
 });
 
+test('front and menu go through, and a refusal says that nothing was pressed', async () => {
+  const wires = await cardboard();
+  const front = await wires.ui!.front();
+  assert.deepEqual(front, { typing: false, project: null, title: 'Untitled - Tracks', dialog: null });
+  assert.equal(await wires.ui!.menu(['File', 'New'], front), 'pressed');
+  await assert.rejects(wires.ui!.menu(['File', 'Save'], front), /File > Save is greyed out\. Nothing was pressed\.$/);
+  await assert.rejects(wires.ui!.menu(['File', 'New'], { ...front, title: undefined }), /\(title\)\. Nothing was pressed\.$/);
+  await wires.close();
+});
+
+test('if the helper dies over a press, nobody knows whether it happened', async () => {
+  const wires = await cardboard();
+  const front = await wires.ui!.front();
+  assert.equal(await wires.ui!.menu(['File', 'Hang'], front), 'unknown');
+  await assert.rejects(wires.ui!.front(), /can't be reached any more/);
+  await wires.close();
+});
+
+test('without Accessibility there are ports, but no windows', async () => {
+  process.env.CARDBOARD = 'blind';
+  const wires = await cardboard().finally(() => delete process.env.CARDBOARD);
+  assert.equal(wires.ui, undefined);
+  await wires.close();
+});
+
 test('a helper that ends before it is ready is an error with its reason', async () => {
   await assert.rejects(macWires([here('./no-such-helper.py')]), /The helper program ended \(code 2\)/);
 });
