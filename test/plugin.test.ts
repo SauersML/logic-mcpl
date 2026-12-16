@@ -70,6 +70,15 @@ test('knobs are turned until Logic shows what was asked for, and the window is c
   assert.equal(logic.slots.window, undefined);
 });
 
+test('if the plug-in\'s own face does not come back, the answer says how to get it', async () => {
+  const { ask, logic } = await together('mcp', { tracks: TRACKS }), strip = logic.wires.ui!.strip!, [shut, knobs] = [strip.shut!.bind(strip), strip.knobs!.bind(strip)];
+  strip.shut = async (...what) => ({ ...await shut(...what), listed: true });
+  strip.knobs = async (seen, slot, how) => ({ ...await knobs(seen, slot, how), ...!how?.keep && { listed: true } });
+  const list = /Its window will show the knobs as a list the next time, too\. View > Editor in its header brings its own face back\.$/;
+  assert.match(await ask('logic_plugin', { ...SYNTH, ...set(['Cutoff', '0.1']) }), list);
+  assert.match(await ask('logic_plugin', SYNTH), list);
+});
+
 test('what is not clear turns nothing, not even the knobs before it', async () => {
   const { ask, logic } = await together('mcp', { tracks: TRACKS });
   const wrong = (...wishes: [string, string][]) => ask('logic_plugin', { ...SYNTH, ...set(['Cutoff', '0.1'], ...wishes) });

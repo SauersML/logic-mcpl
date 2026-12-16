@@ -177,7 +177,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       knobs: (seen, slot, how) => ask<PlugInKnobs>({ do: 'knobs', seen, slot, ...how }),
       turn: (seen, track, knob, to) => ask<{ knob?: PlugInKnob }>({ do: 'turn', seen, track, knob, to }, {}),
       still: (seen, track, knob) => ask<{ knob: PlugInKnob }>({ do: 'still', seen, track, knob }),
-      shut: (seen, track, drawn) => ask<void>({ do: 'shut', seen, track, drawn }),
+      shut: (seen, track, drawn) => ask<Pick<PlugInKnobs, 'listed'>>({ do: 'shut', seen, track, drawn }),
     } satisfies StripUi,
     // sends.py and logic_send, which needs `effects` too. runs/slots/try_send.py asks the real Logic what a send looks like.
     ...(untried.has('sends') && { sends: {

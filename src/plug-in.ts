@@ -29,13 +29,13 @@ export interface OpenPlugIn extends PlugInKnobs {
 /** Why no knob may be turned now, as when somebody has begun to play. Asked before each turn, for one wish can take many. */
 export type Halt = () => string | undefined;
 
-/** Keeps the plug-in's window open for as long as `work` takes. `only`: just this knob is read, which is quicker. */
-export async function withPlugIn<T>(ui: Turnable, seen: Front, slot: PlugInSlot, halt: Halt, work: (open: OpenPlugIn) => Promise<T>, only?: Pick<PlugInKnob, 'name' | 'row'>): Promise<T> {
+/** Keeps the plug-in's window open for as long as `work` takes. `only`: just this knob is read, which is quicker. `listed` is called if the window will show its list the next time, too. */
+export async function withPlugIn<T>(ui: Turnable, seen: Front, slot: PlugInSlot, halt: Halt, work: (open: OpenPlugIn) => Promise<T>, only?: Pick<PlugInKnob, 'name' | 'row'>, listed?: () => void): Promise<T> {
   const { drawn = false, ...found } = await ui.strip.knobs(seen, slot, { keep: true, only });
   try {
     return await work({ ...found, turn: (knob, wish, cancelled) => turned(ui, seen, slot.track, halt, knob, wish, cancelled) });
   } finally {
-    await ui.strip.shut(seen, slot.track, drawn).catch(() => undefined); // then it stays open, and that harms nothing
+    if ((await ui.strip.shut(seen, slot.track, drawn).catch(() => undefined))?.listed) listed?.(); // or it stays open, and that harms nothing
   }
 }
 

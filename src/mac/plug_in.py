@@ -32,7 +32,7 @@ def knobs(windows, seen, slot, only=None, keep=False):
     """As PlugInKnobs in src/wires.ts. It opens the window and closes it again; no knob is touched. `only`: see read().
     With `keep` the window stays open with its list, for turn(). Whoever wants that has to call shut() too, with `drawn` from here."""
     with windows.mac.asking():
-        strip, stays = as_seen(windows, seen, slot), False
+        strip, stays, what = as_seen(windows, seen, slot), False, {}
         with its_window(windows, strip, slot, keep) as window:
             view = as_list(windows, strip.pid, seen, window)
             try:
@@ -45,19 +45,21 @@ def knobs(windows, seen, slot, only=None, keep=False):
                     windows.kept = windows.mac.window_number(window) or 0
                 return {**what, "drawn": bool(view)} if keep else what
             finally:
-                if view and not stays:
-                    put_back(windows, strip.pid, seen, view)
+                if view and not stays and not put_back(windows, strip.pid, seen, window, view):
+                    what["listed"] = True
 
 
 def shut(windows, seen, track, drawn):
-    """Closes what knobs() has kept open, and before that shows the view that the person had: `drawn`."""
+    """Closes what knobs() has kept open, and before that shows the view that the person had: `drawn`. {"listed": True} if that didn't come."""
     with windows.mac.asking():
-        pid, app = in_front(windows, seen)
+        (pid, app), listed = in_front(windows, seen), False
         for window in the_kept(windows, app, track):
-            if drawn and (button := view_button(windows.mac, window)):
-                put_back(windows, pid, seen, button)
+            if drawn:
+                button = view_button(windows.mac, window)
+                listed = not button or not put_back(windows, pid, seen, window, button)
             close(windows, pid, window)
         windows.kept = None
+        return {"listed": True} if listed else {}
 
 
 def the_kept(windows, app, track):
@@ -177,7 +179,7 @@ def as_list(windows, pid, seen, window):
         windows.wait_until_steady(pid)
         if the_list(windows.mac, window):
             return button
-    put_back(windows, pid, seen, button)
+    put_back(windows, pid, seen, window, button)
     raise Unread("The plug-in's window doesn't show its list of knobs")
 
 
@@ -187,14 +189,19 @@ def view_button(mac, window):
     return found[0] if len(found) == 1 else None
 
 
-def put_back(windows, pid, seen, button):
-    """The view that the person had. If that fails, or someone has begun to type, the list stays, and that harms nothing."""
+def put_back(windows, pid, seen, window, button):
+    """Whether the view that the person had is there again. If that fails, or someone has begun to type, the list stays. That harms nothing,
+    but it comes the next time, too. A big plug-in needs a while to draw itself, and closed before that it may keep the list [guess]."""
     try:
         windows.must_be_in_front(pid, seen)
         choose(windows, button, "The View menu", DRAWN)
-        windows.sleep(0.5)
+        for _ in range(6):
+            windows.sleep(0.5)
+            if not the_list(windows.mac, window):
+                return True
     except (Unread, Refused):
         pass
+    return False
 
 
 def the_list(mac, window):

@@ -232,9 +232,10 @@ export class SimSlots implements StripUi {
     });
   }
 
-  async shut(seen: Front, track: string): Promise<void> {
+  async shut(seen: Front, track: string): Promise<Pick<PlugInKnobs, 'listed'>> {
     this.check(seen);
     if (this.window?.track === track) this.window = undefined;
+    return {};
   }
 
   private same(seen: Front, { track, holds }: Slot): SimStrip {
