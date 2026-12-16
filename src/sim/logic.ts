@@ -14,6 +14,7 @@
 import type { Track } from '../logic.js';
 import type { Front, Wires } from '../wires.js';
 import { SimBounce } from './bounce.js';
+import { SimImport } from './import.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
 import { plain, squeeze } from './squeeze.js';
@@ -93,6 +94,10 @@ export class SimLogic {
 
   /** Its bounce windows. */
   readonly bounce: SimBounce;
+  /** Its import window for audio files. */
+  readonly imports: SimImport;
+  /** The audio that was brought in. Regions with notes aren't kept here. */
+  readonly audio: { name: string; bar: number; bars: number; on: Strip }[] = [];
 
   /** A person starts typing once this many tracks have been read from the list. */
   typingAfter = Infinity;
@@ -140,6 +145,11 @@ export class SimLogic {
       this.front.dialog = open ? { settings: 'Destination Start: End:', save: 'Save As:', working: 'Bouncing…' }[open] : null;
       this.front.typing = open === 'save'; // the cursor stands in the name [guess]
     });
+    this.imports = new SimImport(this.clock, () => {
+      const { open } = this.imports;
+      this.front.dialog = open ? { files: 'Open File', question: 'Change Project Sample Rate?', working: 'Importing…' }[open] : null;
+    }, (name) => this.addAudio(name));
+    const dialog = () => (this.imports.open ? this.imports : this.bounce);
     this.wires = {
       surface: {
         send: (message) => this.carry(message, 'logic', () => this.fromSurface(message)),
@@ -149,7 +159,22 @@ export class SimLogic {
         },
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
-      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen), dialog: this.bounce },
+      ui: {
+        front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen),
+        tempo: async (seen) => {
+          this.mustBeInFront(seen);
+          return this.tempo;
+        },
+        regions: async (seen) => {
+          this.mustBeInFront(seen);
+          const place = (bar: number) => `${bar} ${bar === 1 ? 'bar' : 'bars'} `; // with that space [measured]
+          return this.audio.map(({ name, bar, bars }) => ({ name, start: place(bar), end: place(bar + bars) }));
+        },
+        dialog: {
+          controls: () => dialog().controls(), set: (...change) => dialog().set(...change), press: (...press) => dialog().press(...press),
+          file: (path) => this.imports.file(path),
+        },
+      },
       clock: this.clock,
       close: async () => {
         this.closed = true;
@@ -560,7 +585,9 @@ export class SimLogic {
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic, so its menus are greyed out. Nothing was pressed.'); // [guess]
     const items: Record<string, () => void> = {
       'Track > New Software Instrument Track': () => this.addTrack(),
+      'Track > New Audio Track': () => this.addTrack('audio'),
       'File > Bounce > Project or Section…': () => this.bounce.start(),
+      'File > Import > Audio File…': () => this.imports.start(),
     };
     const does = items[path.join(' > ')];
     if (!does) throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
@@ -578,12 +605,17 @@ export class SimLogic {
     return { tracks: headers.filter((_, i) => !read[i]!.noHeader), all };
   }
 
-  /** Below the selected track [manual], and then selected; its name is a [guess]. */
-  addTrack(): void {
-    const track = strip({ name: `Inst ${this.tracks.filter((one) => one.kind === 'instrument').length + 1}` });
+  /** Below the selected track [manual], and then selected. "Audio 3" is the third audio track [measured], "Inst 3" a [guess]. */
+  addTrack(kind: 'instrument' | 'audio' = 'instrument'): void {
+    const track = strip({ name: `${kind === 'audio' ? 'Audio' : 'Inst'} ${this.tracks.filter((one) => one.kind === kind).length + 1}`, kind });
     const above = this.tracks.indexOf(this.selected);
     this.tracks.splice(above < 0 ? this.tracks.length : above + 1, 0, track);
     this.select(track);
+  }
+
+  /** At the playhead, on the selected audio track, called like its file [measured]. */
+  private addAudio(file: string): void {
+    if (this.selected.kind === 'audio') this.audio.push({ name: file.replace(/\.[^.]*$/, ''), bar: this.place / this.bar + 1, bars: this.imports.bars, on: this.selected });
   }
 
   private isTrack(one: Strip): boolean {

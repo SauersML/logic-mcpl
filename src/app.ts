@@ -16,6 +16,8 @@ import { NewsStand } from './news.js';
 import { Server } from './server.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
+import { addAudioTool, canAddAudio } from './tools/add-audio.js';
+import type { Listen } from './tools/add-audio.js';
 import { addTrackTool } from './tools/add-track.js';
 import type { Saw } from './tools/add-track.js';
 import { bounceTool } from './tools/bounce.js';
@@ -39,12 +41,14 @@ const SILENT = 'Logic has not said anything on the MIDI ports "logic-mcpl" yet. 
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, texts = readTexts, sounds = readSounds }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, listen, texts = readTexts, sounds = readSounds }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
   /** Where bounces go; Logic's own folder for them if nothing is said. */
   bounces?: { folder?: string; disk?: Disk };
+  /** How audio files are measured. */
+  listen?: Listen;
   /** Where the names of Logic's commands come from. */
   texts?(): Texts;
   /** Which sounds there are. */
@@ -96,6 +100,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk }));
   }
+  if (canAddAudio(wires.ui)) server.add(addAudioTool(wires.ui, desk, clock, saw, listen));
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(new Mixer(surface, desk, wires.ui, clock)));
