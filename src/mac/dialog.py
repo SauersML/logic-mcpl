@@ -105,7 +105,7 @@ def read(windows):
     if len(dialogs) > 1:
         raise Unread("More than one dialog is open in Logic")
     found, waiting, left = [], [dialogs[0]], MOST
-    private = PRIVATE + ("AXTable",) if known_as(get, dialogs[0]) in FILES else PRIVATE
+    private = PRIVATE + ("AXTable",) if known_as(get, dialogs[0]) in (None, *FILES) else PRIVATE  # not known counts as files
     while waiting:
         element, left = waiting.pop(0), left - 1
         if left < 0:
