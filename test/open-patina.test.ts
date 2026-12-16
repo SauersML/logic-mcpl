@@ -179,6 +179,18 @@ test('an older sound of ours that had to make room is named, also if it stops af
   }
 });
 
+test('where the window is too low for all tracks it stops at the first that is cut off, and goes on once it is higher', async () => {
+  for (const [rows, stops] of [[1, 'pad'], [2, 'sub'], [3, 'rain (audio)']] as const) {
+    const { logic, open, song, hangUp } = await visit(undefined, ({ sight }) => { sight.height = rows * sight.row + 1; });
+    const first = await open();
+    assert.ok(first.includes(`It stopped at "${stops}": Logic doesn't show all of its tracks, so nobody can tell what is there already. The person can open closed stacks and make the window higher.`), `${rows}: ${first}`);
+    logic.sight.height = Infinity;
+    assert.match(await open(), /^"Pad and Sub" was open already, with [0-3] of these tracks in it\.\nAll 3 tracks/, `${rows}`);
+    assert.deepEqual(await song(), WHOLE, `${rows}`);
+    await hangUp();
+  }
+});
+
 test('it says which tracks are ready, where it stopped and what is left', async () => {
   const { open, hangUp } = await visit(undefined, ({ wires }) => {
     const ui = wires.ui!, { menu } = ui;

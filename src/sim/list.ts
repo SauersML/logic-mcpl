@@ -39,7 +39,9 @@ export class SimList {
   stiff = false;
   private shown: Lying[] = [];
 
-  constructor(private readonly clock: HandClock, private readonly tracks: () => Strip[], private readonly count: Count, private readonly audio: () => Placed[] = () => [], private readonly scores: () => Placed[] = () => []) {}
+  constructor(private readonly clock: HandClock, private readonly tracks: () => Strip[], private readonly count: Count, private readonly audio: () => Placed[] = () => [], private readonly scores: () => Placed[] = () => [],
+    /** That Logic is silent about regions beside a track that is out of sight is a [guess]. */
+    private readonly inSight: (on: Strip) => boolean = () => true) {}
 
   /** What was recorded live on a track is one region with the track's name, in whole bars, unless a test has put others there. A note may be a little early or late. [guess] */
   private lying(on: Strip): Lying[] {
@@ -77,8 +79,9 @@ export class SimList {
 
   regions(track?: number): Region[] {
     const tracks = this.tracks();
-    if (track !== undefined && !tracks[track - 1]) throw new Error(`the tracks area shows no row for track ${track}`);
-    return tracks.flatMap((on, i) => (track === undefined || track === i + 1 ? this.lying(on) : []).map((one) => told(one, i + 1, this.picked.some((other) => same(other, one)))));
+    const row = track === undefined ? undefined : tracks[track - 1];
+    if (track !== undefined && !(row && this.inSight(row))) throw new Error(`the tracks area shows no row for track ${track}`);
+    return tracks.flatMap((on, i) => ((row ?? on) === on && this.inSight(on) ? this.lying(on) : []).map((one) => told(one, i + 1, this.picked.some((other) => same(other, one)))));
   }
 
   /** Its regions are selected along with a track [measured]. */
