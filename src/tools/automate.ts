@@ -250,7 +250,8 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
     }
 
     // And is it so? At each corner, and in the middle of each slope.
-    left = `All ${count} points were asked for, but the line isn't as it should be. Edit > Undo in Logic takes them back one by one`;
+    const asked = (but: string) => `All ${count} points were asked for, but ${but}. Edit > Undo in Logic takes them back one by one`;
+    left = asked("we haven't looked at all of the line");
     const wrong: string[] = [];
     let looks = 0;
     for (const { at, low, high } of checks(marks)) {
@@ -258,7 +259,10 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
       looks++;
       if (value < low - within || value > high + within) wrong.push(`${say(value)} at ${placeText(at, line)}, not ${low === high ? say(low) : `between ${say(low)} and ${say(high)}`}`);
     }
-    if (wrong.length) throw new Error(`Logic shows ${wrong.slice(0, 6).join('; ')}${wrong.length > 6 ? `; and ${wrong.length - 6} more` : ''}`);
+    if (wrong.length) {
+      left = asked("the line isn't as it should be");
+      throw new Error(`Logic shows ${wrong.slice(0, 6).join('; ')}${wrong.length > 6 ? `; and ${wrong.length - 6} more` : ''}`);
+    }
 
     const nearest = [...stands].filter(([asked, now]) => say(now) !== say(asked)).map(([asked, now]) => `${say(now)} for ${say(asked)}`);
     const there = line.stretches.map((stretch) => ({ ...stretch, points: stretch.points.map((point) => ({ ...point, value: stands.get(point.value) ?? point.value })) }));

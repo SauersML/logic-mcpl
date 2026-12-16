@@ -45,6 +45,12 @@ test('the answer ends with the picture of the track', async () => {
   await hangUp();
 });
 
+test('in that picture the fader stands where the line is at the playhead, not where it was before', async () => {
+  const { whole, hangUp } = await studio(); // at bar 3, and at -4 dB
+  assert.match(await whole({ curve: '1 -20, 5 0' }), /\n\nTrack 2 "Bass": volume -20\.0 dB, /);
+  await hangUp();
+});
+
 test('a fade at the end of the song stays down, and the name alone is enough', async () => {
   const { line, drawn, hangUp } = await studio();
   assert.equal(await line({ track: undefined, name: 'Strings', curve: '13 | 0 dB ~ ~ -inf |\n14- | -inf |' }),
@@ -261,6 +267,17 @@ test('a line that Logic does not follow is no success', async () => {
   const { line, hangUp, logic } = await studio();
   logic.automation.point = () => {}; // the menu item does nothing
   assert.match(await line(), /^Logic shows .*-4\.0 dB at 5\.1, not -12\.0 dB.*All 6 points were asked for, but the line isn't as it should be\./);
+  await hangUp();
+});
+
+test('a line that could not be looked at to its end is not called wrong', async () => {
+  const { line, drawn, hangUp, logic } = await studio();
+  const { playhead } = logic.wires.ui!;
+  logic.wires.ui!.playhead = async (...to) => {
+    if (drawn(2).length === 6) throw new Error('Someone is typing in Logic');
+    return playhead!(...to);
+  };
+  assert.equal(await line(), "Someone is typing in Logic. All 6 points were asked for, but we haven't looked at all of the line. Edit > Undo in Logic takes them back one by one.");
   await hangUp();
 });
 
