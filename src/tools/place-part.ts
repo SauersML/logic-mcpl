@@ -1,10 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Desk } from '../desk.js';
-import type { Part, Track } from '../logic.js';
+import type { Note, Part, Track } from '../logic.js';
 import { writeMidi } from '../midifile.js';
 import type { Mixer } from '../mixer.js';
+import { meter } from '../notes.js';
 import type { LookAt } from '../picture.js';
+import type { Written } from '../rubs.js';
 import { MAY_GO_ON } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
@@ -66,6 +68,8 @@ export interface Placing {
   /** Says what is on a track, for the end of the answer. */
   lookAt: LookAt;
   saw?: Saw;
+  /** Hears of each part, and says where it rubs against another. */
+  written?: Written;
 }
 
 interface Song { front: Front; list: Awaited<ReturnType<UiWire['tracks']>>; tracks: Track[]; regions: Region[] }
@@ -92,6 +96,8 @@ export interface Placed {
   track: Track;
   /** What lay in those bars before. */
   under: Region[];
+  /** The song as it is now. */
+  song: { tracks: Track[]; regions: Region[] };
 }
 
 /** Why Logic must be left alone, for us: with a plug-in's window in front, its Edit menu has nothing for regions. */
@@ -276,29 +282,30 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     if (!start.exact || start.bar !== from) throw new Error(`They should begin at bar ${from}`);
     if (!end.exact || end.bar !== until) throw new Error(`They should end where bar ${until} begins. Perhaps the song is in another time signature than the notes`);
 
-    return { region, track: target, under: there };
+    return { region, track: target, under: there, song: last };
   } catch (error) {
     throw new Error(`${reasonOf(error)}. ${left}.`);
   }
 }
 
 /** A part before it is known what Logic will call it, with what there is to say about it. */
-export interface Score extends Omit<Load, 'bytes' | 'name'> { file(name: string): Uint8Array; notes: number; moves: string[]; remarks?: string[] }
+export interface Score extends Omit<Load, 'bytes' | 'name'> { file(name: string): Uint8Array; notes: number; moves: string[]; remarks?: string[]; /** The notes in ticks from its first bar, and how long a bar is. */ sounds: Note[]; bar: number }
 
 export function scoreOf(part: Part): Score {
   if (part.notes.length === 0 && !part.curves?.length) throw new Error('The part has no notes');
-  return { file: (name) => writeMidi(part, { name, pad: true }), from: part.from, bars: part.bars, notes: part.notes.length, moves: part.curves?.map(({ shape, called = shape }) => called) ?? [] };
+  return { file: (name) => writeMidi(part, { name, pad: true }), from: part.from, bars: part.bars, notes: part.notes.length, moves: part.curves?.map(({ shape, called = shape }) => called) ?? [], sounds: part.notes, bar: meter(part.time).bar };
 }
 
 /** Notes onto a track that is there, as a region with this name, and the answer for the agent. */
 export async function placeScore(score: Score, name: string, goal: Goal, placing: Placing, cancelled: AbortSignal): Promise<string> {
-  const { from, bars, notes, moves, remarks = [] } = score;
-  const { track, under } = await placeRegion({ bytes: score.file(name), name, from, bars }, goal, placing, cancelled);
+  const { from, bars, notes, moves, remarks = [], sounds, bar } = score;
+  const { region, track, under, song } = await placeRegion({ bytes: score.file(name), name, from, bars }, goal, placing, cancelled);
   const count = notes === 1 ? '1 note' : `${notes} notes`;
   return [
     `${count}${moves.length ? `, with ${listed(moves)},` : ''} ${notes === 1 ? 'is' : 'are'} on track ${track.number} ${quoted(track.name ?? goal.name, 60)}, ${barsOf(score)}: one region, ${name === goal.name ? '' : `${quoted(name, 60)}, `}which opens in the Piano Roll. They were not played.`,
     under.length ? `They lie on top of ${told(under)}, and both sound.` : '',
     ...remarks,
+    placing.written?.add(region, sounds.map((note) => ({ ...note, start: note.start + (from - 1) * bar })), song, bar),
   ].filter(Boolean).join(' ') + `\n\n${await placing.lookAt({ number: track.number, name: track.name })}`;
 }
 

@@ -7,6 +7,7 @@ import type { Beginning, Frame, TempoChange } from '../midifile.js';
 import { meter } from '../notes.js';
 import { readMidi } from '../midiread.js';
 import type { PatinaSong } from '../patina-folder.js';
+import { rubs, toldRubs } from '../rubs.js';
 import type { Tool } from '../server.js';
 import { Unsaved, closeSong, neverSaved, openFile, songIn, until } from '../songs.js';
 import type { OurSongs, SongDisk } from '../songs.js';
@@ -140,9 +141,12 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
         try {
           const song = readMidi(await shelf.midi(from));
           frame = frameIn(song);
+          const { bar } = meter(frame.time);
+          const pitched = song.tracks.map(({ name, ...track }, i) => ({ ...track, name: name ?? `track ${i + 1}` })).filter(({ channels }) => !channels.includes(10)); // drums, by the standard
+          const rub = toldRubs(rubs(pitched), bar, song.flats);
           const notes = song.tracks.reduce((sum, track) => sum + track.notes.length, 0);
           // Notes can ring on after everything else in the file. Who plays or bounces the song has to know.
-          left = notes ? ` Its ${notes === 1 ? 'one note stays' : `${notes} notes stay`} out. With ${notes === 1 ? 'it' : 'them'} the song goes to the end of bar ${Math.ceil(frame.rings! / meter(frame.time).bar)}.` : '';
+          left = notes ? ` Its ${notes === 1 ? 'one note stays' : `${notes} notes stay`} out. With ${notes === 1 ? 'it' : 'them'} the song goes to the end of bar ${Math.ceil(frame.rings! / bar)}.${rub && ` ${rub}`}` : '';
         } catch (error) {
           throw new Error(`${quoted(from, 300)} can't be used: ${reasonOf(error)}`);
         }
