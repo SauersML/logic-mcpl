@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Mixer } from '../src/mixer.js';
 import { OurTracks } from '../src/ours.js';
 import { SimLogic } from '../src/sim/logic.js';
-import { canRemove, regionsOn, removePartTool } from '../src/tools/remove-part.js';
+import { canRemove, regionsByTrack, removePartTool } from '../src/tools/remove-part.js';
 import { atTheDesk } from './at-the-desk.js';
 import { together } from './together.js';
 
@@ -179,6 +179,47 @@ test('only the one question that we know is answered with yes', async () => {
   await empty.hangUp();
 });
 
+test('a track of theirs that looks just like ours is never taken for it', async () => {
+  const { logic, ask, remove, names, presses, hangUp } = await setUp({ parts: [], alike: true });
+  const theirs = logic.tracks[2]!;
+  theirs.name = 'Deluxe Classic';
+  assert.match(await ask('logic_write_part', { part: PART }), /new track 2 "Deluxe Classic"/);
+  await logic.clock.pass(5000);
+  const mine = logic.tracks[1]!;
+  const swap = () => { [logic.tracks[1], logic.tracks[3]] = [logic.tracks[3]!, logic.tracks[1]!]; };
+
+  theirs.regions.push(...mine.regions.map((one) => ({ ...one })));
+  swap(); // the list of names reads as before
+  assert.match(await remove(2, 'Deluxe Classic'), /You may have made it, but track 4, which you haven't made, looks just the same, and somebody may have swapped the two\. Nothing was done\./);
+  assert.deepEqual([presses(), names()], [0, ['Drums 0', 'Deluxe Classic 0', 'Voice 0', 'Deluxe Classic 8']]);
+
+  swap();
+  theirs.regions[0]!.to = 9; // now they can be told apart
+  assert.match(await remove(2, 'Deluxe Classic'), /^Took back track 2 "Deluxe Classic", with 8 notes/);
+  assert.deepEqual(names(), ['Drums 0', 'Voice 0', 'Deluxe Classic 0']);
+  await hangUp();
+});
+
+test('a window that asks nothing is left alone', async () => {
+  for (const ends of [true, false]) {
+    const { logic, remove, names, hangUp } = await setUp();
+    const pressed: string[] = [];
+    logic.deleteTrack = () => {
+      logic.openDialog("Saving 'Night Bus'", ['Cancel'], 'Message', (button) => pressed.push(button));
+      if (ends) {
+        logic.clock.after(600, () => {
+          logic.closeDialog();
+          SimLogic.prototype.deleteTrack.call(logic);
+        });
+      }
+    };
+    assert.match(await remove(2, 'Inst 3'), ends ? /^Took back track 2 "Inst 3", with 8 notes/
+      : /Unknown: Delete Track was chosen once, but Logic shows "Saving 'Night Bus'", which asks nothing, so we left it alone\. The track may still go\./);
+    assert.deepEqual([pressed, names().length, logic.front.dialog], [[], ends ? 3 : 4, ends ? null : "Saving 'Night Bus'"]);
+    await hangUp();
+  }
+});
+
 test('if Logic asks about another track than ours, it is no', async () => {
   const theirs = await setUp();
   theirs.logic.deleteTrack = () => {
@@ -233,7 +274,7 @@ test('who cancels before Logic has asked gets no yes', async () => {
   if (!canRemove(ui)) return assert.fail('the simulator has all it takes');
   const front = await ui.front();
   ours.saw(await ui.tracks(front), true, { added: 2 });
-  ours.wrote(2, '8 notes in bars 1-2', await regionsOn(ui, front, 2));
+  ours.wrote(2, '8 notes in bars 1-2', (await regionsByTrack(ui, front))!(2));
   const cancel = new AbortController();
   const { deleteTrack } = logic;
   logic.deleteTrack = () => {

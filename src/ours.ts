@@ -89,6 +89,11 @@ export class OurTracks {
     return one;
   }
 
+  /** Whether the track with this number is one of those, as far as the list tells. */
+  made(number: number): boolean {
+    return this.at(number) !== undefined;
+  }
+
   private at(number: number): Mine | undefined {
     return this.mine.find((one) => one.number === number);
   }
