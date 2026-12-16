@@ -231,3 +231,17 @@ test('logic_find names settings that need no download, and how to put one on a t
   await other.hangUp();
   await hangUp();
 });
+
+test('a sound that we have chosen stays ours, whatever is written onto the track afterwards', async () => {
+  const { ask, hangUp } = await studio(['Nylon']);
+  const steel = { track: 1, name: 'Nylon' }, more = async () => assert.match(await ask('logic_write_part', { part: '1-2 | C3 E3 G3 E3 |', ...steel, onTop: true }), /^8 notes/);
+  await more(); // which makes a sound of theirs no sound of ours
+  assert.match(await ask('logic_sound', { ...steel, sound: 'Sculpture' }), /it didn't get that from you\. Nothing was changed\./);
+  assert.match(await ask('logic_sound', { ...steel, sound: 'Sculpture', replaces: 'E-Piano' }), /has "Sculpture" now/);
+  await more();
+  assert.match(await ask('logic_sound', { ...steel, sound: 'Retro Synth' }), /^Track 1 "Nylon" has "Retro Synth" .*now, in place of "Sculpture"/);
+  // A track of ours has the sound that Logic gave it.
+  assert.match(await ask('logic_add_track'), /^Track 2 "Inst 2"/);
+  assert.match(await ask('logic_sound', { track: 2, name: 'Inst 2', sound: 'Sculpture' }), /has "Sculpture" now, in place of "E-Piano"/);
+  await hangUp();
+});

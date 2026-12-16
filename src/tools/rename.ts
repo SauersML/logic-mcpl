@@ -4,6 +4,7 @@ import type { Which } from '../mixer.js';
 import { quoted } from '../view.js';
 import type { Clock, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
+import type { Saw } from './add-track.js';
 import type { Placed } from './sound.js';
 
 /** When to look, in ms, one after the other [guess]. */
@@ -21,7 +22,7 @@ export interface Renamed {
 export type Rename = (which: Which & { name: string }, to: string) => Promise<Renamed>;
 
 /** Throws if nothing was changed. */
-export function renamer({ ui, clock }: { ui: Pick<UiWire, 'front' | 'tracks'> & Required<Pick<UiWire, 'rename'>>; clock: Clock }, placed: Pick<Placed, 'renamed'>): Rename {
+export function renamer({ ui, clock }: { ui: Pick<UiWire, 'front' | 'tracks'> & Required<Pick<UiWire, 'rename'>>; clock: Clock }, placed: Pick<Placed, 'renamed'>, saw: Saw = () => {}): Rename {
   return async ({ number, name, cancelled }, to) => {
     const seen = await ui.front(), not = notNow(seen);
     if (not) throw new Error(not);
@@ -34,10 +35,11 @@ export function renamer({ ui, clock }: { ui: Pick<UiWire, 'front' | 'tracks'> & 
         const now = await ui.front(), busy = notNow(now);
         if (busy) { why = busy; continue; }
         if (!sameProject(now, seen)) return { why: 'another project is in front now' };
-        const { tracks } = await ui.tracks(now);
+        const list = await ui.tracks(now), { tracks } = list;
         after = tracks.find((track) => track.number === number)?.name;
         if (after === to) {
           placed.renamed(now, { number, name }, to);
+          saw(now, list, true); // it stays ours, if it was
           return { after, twin: tracks.some((track) => track.number !== number && track.name === to) };
         }
         why = after === undefined ? "the track list doesn't show it" : `the track list says ${quoted(after, 60)}`;

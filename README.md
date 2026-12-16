@@ -54,7 +54,7 @@ Everything here works in the pretended Logic. That one is made from public docum
 | Save a song where it already is, with a picture of its window if you like | not yet |
 | Find a command or a sound by what it does | yes; it only reads Logic's own files |
 
-**Only with `--pretend` so far, until it has been tried in the real Logic:** choosing a track's sound, putting an effect such as a reverb on it, one room or echo that several tracks share, volume and pan that move during the song (automation), notes put onto a track without playing them, getting them back as text, another name for a track, bringing in audio files, reading and turning the knobs of a plug-in, and any other command of Logic's menu bar.
+**Only with `--pretend` so far, until it has been tried in the real Logic:** choosing a track's sound, putting an effect such as a reverb on it, one room or echo that several tracks share, volume and pan that move during the song (automation), notes put onto a track without playing them, getting them back as text, taking back a track that your agent has made, another name for a track, bringing in audio files, reading and turning the knobs of a plug-in, and any other command of Logic's menu bar.
 
 **Not possible yet:** taking an effect or a send out again, and changing the tempo of a song that is there.
 

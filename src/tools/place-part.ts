@@ -4,6 +4,7 @@ import type { Desk } from '../desk.js';
 import type { Part, Track } from '../logic.js';
 import { writeMidi } from '../midifile.js';
 import type { Mixer } from '../mixer.js';
+import type { Did, OurTracks } from '../ours.js';
 import type { LookAt } from '../picture.js';
 import { MAY_GO_ON } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
@@ -66,6 +67,8 @@ export interface Placing {
   /** Says what is on a track, for the end of the answer. */
   lookAt: LookAt;
   saw?: Saw;
+  /** Hears of each region that we lay onto a track, so that it can be taken back. */
+  ours?: OurTracks;
 }
 
 interface Song { front: Front; list: Awaited<ReturnType<UiWire['tracks']>>; tracks: Track[]; regions: Region[] }
@@ -119,7 +122,7 @@ export async function notYet(ui: PlaceUi): Promise<string | undefined> {
  * playing it. Throws if it isn't plainly done, and says what is left of it in
  * the song.
  */
-export async function placeRegion(load: Load, { number, name, onTop = false }: Goal, { ui, desk, mixer, clock, keep, saw = () => {} }: Placing, cancelled: AbortSignal): Promise<Placed> {
+export async function placeRegion(load: Load, { number, name, onTop = false }: Goal, { ui, desk, mixer, clock, keep, saw = () => {}, ours: tracks }: Placing, cancelled: AbortSignal): Promise<Placed> {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
   const { from } = load;
   const until = from + load.bars;
@@ -140,8 +143,8 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     return { front, list, tracks: list.tracks, regions };
   };
 
-  /** Looks until `is` finds what it waits for. Throws with the last reason if it never comes. `held`: what to do each time the song can't be read. */
-  const wait = async <T>(home: Front, is: (now: Song) => T | string, held = async () => {}): Promise<T> => {
+  /** Looks until `is` finds what it waits for. Throws with the last reason if it never comes. `held`: what to do each time the song can't be read. `did`: what we have done to the tracks then. */
+  const wait = async <T>(home: Front, is: (now: Song) => T | string, held = async () => {}, did: (found: T) => Did | undefined = () => undefined): Promise<T> => {
     let why = 'Logic shows no change';
     for (const end = clock.now() + PATIENCE_MS; clock.now() < end;) {
       await pause(LOOK_EVERY_MS);
@@ -149,7 +152,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
         const now = await look(home);
         const found = is(now);
         if (typeof found !== 'string') {
-          saw(now.front, now.list, true); // `is` has made sure that only we have changed anything
+          saw(now.front, now.list, true, did(found as T)); // `is` has made sure that only we have changed anything
           return found;
         }
         why = found;
@@ -213,11 +216,12 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
       if (closed) left = 'Nothing has changed in the song';
       throw new Error(`The file can't be chosen in Logic's import window: ${reasonOf(error)}. ${closed ? 'The window is closed again' : 'The window may still be open, and then nothing else works in Logic until someone presses Cancel there'}`);
     });
-    const came = await wait(home, (now) => arrival(first, now), keepTempo);
+    const came = await wait(home, (now) => arrival(first, now), keepTempo, ({ track }) => track && { added: track.number });
     let last = came.now;
     if (came.track) {
       const own = came.track;
       left = `The notes are in the song, but on a new track, ${own.number} ${quoted(own.name ?? '?', 60)}, where they are silent`;
+      tracks?.laid(own.number, newcomers(shifted(first, own.number), last.regions)[0]!, `a part for ${bars}`);
 
       // Out again. Only if nothing but our region would go.
       const ours = (now: Song) => {
@@ -241,13 +245,14 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
       await ui.menu(LOGIC.cut, last.front);
       left = `It isn't clear where the notes are. They are also in the file ${quoted(file, 300)}`;
       last = await wait(home, (now) => (sameRegions(shifted(first, own.number), now.regions) ? now : 'the notes are still where they came in, or something else has changed'));
+      tracks?.wrote(own.number, undefined, []);
       const cut = `Cut, not pasted: the notes are only on Logic's clipboard and in the file ${quoted(file, 300)}. Edit > Undo in Logic brings them back, step by step, onto the track where they came in`;
       left = `${cut}. That track is still there, ${own.number} ${quoted(own.name ?? '?', 60)}`;
 
       // The track that Logic made for them. It is empty, it is the selected one, and it is ours.
       if (theSelected(last)?.number !== own.number || last.regions.some(({ track }) => track === own.number)) throw new Error("The empty track isn't the one selected track, so it was left alone");
       await ui.menu(LOGIC.remove, last.front);
-      last = await wait(home, (now) => (sameNames(first.tracks, now.tracks) && sameRegions(first.regions, now.regions) ? now : 'the empty track is still in the list, or something else has changed'));
+      last = await wait(home, (now) => (sameNames(first.tracks, now.tracks) && sameRegions(first.regions, now.regions) ? now : 'the empty track is still in the list, or something else has changed'), undefined, () => ({ removed: own.number }));
       left = cut;
 
       // And where they belong.
@@ -276,6 +281,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     if (!start.exact || start.bar !== from) throw new Error(`They should begin at bar ${from}`);
     if (!end.exact || end.bar !== until) throw new Error(`They should end where bar ${until} begins. Perhaps the song is in another time signature than the notes`);
 
+    tracks?.laid(number, region, `a part in ${bars}`);
     return { region, track: target, under: there };
   } catch (error) {
     throw new Error(`${reasonOf(error)}. ${left}.`);

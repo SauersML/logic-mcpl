@@ -257,7 +257,11 @@ export class SimLogic {
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
       ui: {
-        front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen),
+        front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => {
+          if (this.front.dialog) throw new Error('A dialog is open in Logic');
+          return this.list(seen);
+        },
+        tracksBehind: async (seen) => this.list(seen),
         tempo: async (seen) => {
           this.mustBeInFront(seen);
           return this.tempo;
@@ -443,7 +447,7 @@ export class SimLogic {
   }
 
   private async controls(): Promise<Control[] | undefined> {
-    return this.dialog && [{ kind: 'StaticText', value: this.front.dialog! }, ...this.dialog.buttons.map((name) => ({ kind: 'Button', name, enabled: true }))];
+    return this.dialog && [...this.front.dialog!.split('\n').map((value) => ({ kind: 'StaticText', value })), ...this.dialog.buttons.map((name) => ({ kind: 'Button', name, enabled: true }))];
   }
 
   private async answer(seen: Control[], which: number): Promise<'pressed'> {
@@ -883,15 +887,15 @@ export class SimLogic {
     this.show();
   }
 
-  /** A track with notes on it makes Logic ask first [guess]. The one below is selected then, or the last [guess]. */
-  private deleteTrack(): void {
+  /** With anything on it, Logic asks first: the words are from its own files, the buttons a [guess]. The one below is selected then, or the last [guess]. */
+  deleteTrack(): void {
     const track = this.selected, at = this.tracks.indexOf(track);
     const go = () => {
       this.tracks.splice(at, 1);
       this.selected = this.tracks[at] ?? this.tracks.at(-1) ?? this.stereoOut;
       this.did('Delete Track', () => { this.tracks.splice(at, 0, track); this.selected = track; });
     };
-    if (track.notes.length || [...this.scores, ...this.audio].some(({ on }) => on === track)) this.openDialog('There are regions on the track. Do you want to delete it?', ['Cancel', 'Delete'], 'Alert', (button) => button === 'Delete' && go());
+    if (this.regions.regions(at + 1).length) this.openDialog('Delete Track and Regions?\nDeleting this track also deletes the regions on the track.', ['Cancel', 'Delete'], 'Alert', (button) => button === 'Delete' && go());
     else go();
   }
 

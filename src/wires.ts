@@ -65,6 +65,8 @@ export interface UiWire {
    * `more`: there may be tracks after the last one, scrolled out of sight.
    */
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[]; more?: boolean }>;
+  /** The same behind a dialog, if `seen` has it: Logic's question whether a track should go doesn't say which one it means. */
+  tracksBehind?: UiWire['tracks'];
   /**
    * Gives a track another name, on the terms of menu(). It has to be the one
    * selected track, and still to have this number and name. The track list
