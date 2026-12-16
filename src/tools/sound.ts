@@ -1,4 +1,4 @@
-import { GIVEN, instrumentCalled, pathOf, saysSo, soundCalled } from '../instruments.js';
+import { GIVEN, instrumentCalled, isLogics, pathOf, saysSo, soundCalled } from '../instruments.js';
 import type { Instrument, Setting } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
@@ -15,14 +15,16 @@ const LOOKS = [1000, 2000, 4000, 8000];
 
 /** What we have put into instrument slots ourselves, or had put there with a new track. That we may replace without a question. Forgotten when the server ends. */
 export class Placed {
-  private readonly known = new Map<string, string>();
+  private readonly known = new Map<string, { holds: string; what?: string }>();
 
-  note(front: Front, { number, name }: { number: number; name?: string }, holds: string = GIVEN): void {
-    this.known.set(key(front, number, name), holds);
+  /** `what`: the whole name of the instrument, for the slot may cut it short. */
+  note(front: Front, { number, name }: { number: number; name?: string }, holds: string = GIVEN, what?: string): void {
+    this.known.set(key(front, number, name), { holds, ...what !== undefined && { what } });
   }
 
-  isOurs(front: Front, { number, name }: { number: number; name?: string }, holds: string): boolean {
-    return this.known.get(key(front, number, name)) === holds;
+  isOurs(front: Front, { number, name }: { number: number; name?: string }, holds: string, what?: string): boolean {
+    const known = this.known.get(key(front, number, name));
+    return known?.holds === holds && (what === undefined || known.what === what);
   }
 }
 
@@ -62,14 +64,14 @@ export function soundTool(
    * After a setting: what the track is called now, for Logic gives a track that still has its name from Logic the name of the
    * setting [measured]. And what stands in the way, such as a question whether to download recordings.
    */
-  async function afterwards(number: number, holds: string): Promise<{ now?: Strip; asks?: string }> {
+  async function afterwards(number: number, holds: string, what: string): Promise<{ now?: Strip; asks?: string }> {
     try {
       const front = await ui.front(), asks = notNow(front);
       if (asks) return { asks };
       const now = await ui.strip.look(front);
       const list = await ui.tracks(front).catch(() => undefined);
       if (list) saw(front, list, true);
-      placed.note(front, { number, name: now.name }, holds);
+      placed.note(front, { number, name: now.name }, holds, what);
       return { now };
     } catch {
       return {};
@@ -81,7 +83,7 @@ export function soundTool(
     description: 'Choose the sound of a software instrument track. logic_find with among: "sounds" tells which there are: copy its line as it stands. '
       + 'A sound is an instrument of Logic with one of its own settings. It selects the track. The notes and the effects stay as they are. '
       + 'A track that still has its name from Logic gets the name of the sound. '
-      + 'An Audio Unit works too, by its name in Logic\'s menu, but without its presets. Only while Logic is stopped. '
+      + 'An Audio Unit works too: its name in Logic\'s menu, or "AU Instruments > maker > name > preset". Only while Logic is stopped. '
       + 'The answer says what the slot says afterwards. Nobody has listened: whether it fits, the person hears.',
     effect: 'edits',
     args: {
@@ -111,18 +113,19 @@ export function soundTool(
       if (cancelled.aborted) throw new Error('Cancelled. No instrument was chosen.');
 
       let now = seen, strip = before;
-      const there = saysSo(held, wanted);
+      // Logic's own have known short names. An Audio Unit has to be there by its whole name: "Patina" in a slot is not "Patina Test", unless that is what we put there.
+      const there = isLogics(wanted) ? saysSo(held, wanted) : held !== null && (letters(held) === letters(wanted.name) || placed.isOurs(seen, which, held, wanted.name));
       if (held !== null && (!there || path) && !placed.isOurs(seen, which, held) && !saysSo(held, instrumentCalled(asked.replaces ?? ''))) {
         throw new Error(`${track} has ${quoted(held, 40)} in its instrument slot, and it didn't get that from you. ${there ? 'Whatever is set in it would be lost. ' : ''}`
           + `Nothing was changed. If it may go, ask again with replaces: ${quoted(held, 40)}.`);
       }
       if (!there) {
         await ui.strip.insert(seen, { track: before.name, holds: held }, pathOf(wanted)).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} ${track} is as it was.${nearest ? ` ${nearest}` : ''}`); });
-        // Whatever the press said: what counts is what the slot says. A name we can't match is all right if it is a new one.
-        const came = await whenIt(({ instrument }) => saysSo(instrument, wanted) || !wanted.menu && !!instrument && instrument !== held, seen, cancelled);
+        // Whatever the press said: what counts is what the slot says. Nobody knows how it writes an Audio Unit, so there it has to be something new.
+        const came = await whenIt(({ instrument }) => (isLogics(wanted) ? saysSo(instrument, wanted) : !!instrument && instrument !== held), seen, cancelled);
         if (typeof came === 'string') throw new Error(`Unknown: ${quoted(wanted.name, 60)} was chosen once for ${track}, but ${came}. It may still come. Look before you try again.`);
         ({ now, strip } = came);
-        placed.note(now, { number: asked.track, name: strip.name }, strip.instrument!);
+        placed.note(now, { number: asked.track, name: strip.name }, strip.instrument!, wanted.name);
       }
       const renamed = (name: string | undefined) => (name === undefined || name === asked.name ? '' : ` The track is called ${quoted(name, 60)} now.`);
       const short = letters(strip.instrument) === letters(wanted.name) ? '' : ` (its slot says ${quoted(strip.instrument!, 40)})`;
@@ -138,7 +141,7 @@ export function soundTool(
       const name = path.at(-1)!;
       const { took, shows } = await ui.strip.load(now, { track: strip.name, holds: strip.instrument! }, path)
         .catch((error: unknown) => { throw new Error(`${instrument}${renamed(strip.name)} The setting was not loaded: ${whyOf(error).replace(/ ?Nothing was chosen\.$/, '').replace(/\.?$/, '.')}`); });
-      const { now: after, asks } = await afterwards(asked.track, strip.instrument!), called = renamed(after?.name);
+      const { now: after, asks } = await afterwards(asked.track, strip.instrument!, wanted.name), called = renamed(after?.name);
       if (letters(shows) !== letters(name)) {
         throw new Error(`${instrument}${called} Unknown: the setting ${quoted(name, 60)} was chosen once, but ${shows ? `the instrument's window says ${quoted(shows, 60)}` : `nobody could read what came of it${took === 'unknown' ? ', and Logic didn\'t answer' : ''}`}. ${asks ? `And ${lowered(asks)}. Leave that to the person.` : 'Look before you try again.'}`);
       }

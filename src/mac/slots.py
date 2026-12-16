@@ -12,7 +12,6 @@ from windows import NOT_PRESSED, Refused, Unread
 # How Logic's help begins for each part. It comes from Apple's own list of these texts, so it is English only.
 STRIP = "Left inspector channel strip."
 EMPTY_AUDIO, EMPTY_MIDI, EMPTY_INSTRUMENT = "Audio Effect slot.", "MIDI Effect slot.", "Instrument slot."  # the last: a guess, nobody has seen an empty one
-SIDE_CHAIN = "Side Chain pop-up menu."  # in a plug-in's own window [measured]
 # These stand in the same menus, above what can be chosen there [measured]. No name of a sound may ever lead to one of them.
 # "Drum Machine Designer" stands with the instruments, but brings tracks of its own.
 COMMANDS = {"No Plug-in", "Recent", "Drum Machine Designer", "Setting", "Undo", "Redo", "Include Plug-in Undo Steps in Project Undo History", "Next", "Previous", "Copy", "Paste", "Load…", "Save",
@@ -197,10 +196,11 @@ def close(windows, pid, window):
 
 
 def settings_button(mac, window):
-    """It is directly in the window, without a name and without a help text. The one for the side chain has no name either, but
-    a help text [measured]. In the Controls view there may be many more, further inside."""
+    """It is directly in the window, without a name and without a help text. Others beside it have no name either, but a help
+    text: the one for the side chain, and in Retro Synth, where there are six in all, the other five [measured]. In the
+    Controls view there may be many more, further inside."""
     fits = [one for one in mac.get(window, "AXChildren") or [] if mac.get(one, "AXRole") == "AXPopUpButton"
-            and not called(mac.get, one) and not (mac.get(one, "AXHelp") or "").startswith(SIDE_CHAIN)]
+            and not called(mac.get, one) and not mac.get(one, "AXHelp")]
     if len(fits) != 1:
         raise Refused(f"The instrument's window has {len(fits)} buttons that could be the one for its settings")
     return fits[0]

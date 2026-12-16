@@ -175,6 +175,12 @@ class Slots(unittest.TestCase):
         self.assertEqual(self.insert("Sculpture"), "pressed")
         self.assertEqual([window is theirs for window in windows], [False, True])
 
+    def test_retro_synth_has_menus_of_its_own_beside_the_settings(self):
+        window, popup = self.window("Nylon", item("Lead", does=lambda: popup.update(AXValue="Lead")))
+        window["AXChildren"] += [{"AXRole": "AXPopUpButton", "AXValue": value, "AXHelp": f"{value} pop-up menu."} for value in ("Sync", "Lowpass", "Chorus", "Voice", "Glide")]
+        self.piano["AXChildren"][1]["does"] = lambda: self.mac.logic["AXWindows"].append(window)
+        self.assertEqual(self.load("Lead"), {"took": "pressed", "shows": "Lead"})
+
     def test_the_whole_path_counts_first(self):
         window, popup = self.window("Nylon", item("Soft Clav", does=lambda: popup.update(AXValue="top")), item("Clavs", item("Soft Clav", does=lambda: popup.update(AXValue="inside"))))
         self.piano["AXChildren"][1]["does"] = lambda: self.mac.logic["AXWindows"].append(window)
