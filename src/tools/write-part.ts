@@ -8,7 +8,7 @@ import { takeTrack } from '../midi-in.js';
 import type { Mixer } from '../mixer.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
 import type { OurTracks } from '../ours.js';
-import { automationAside } from '../panes.js';
+import { automationAside, IN_SIGHT, makeRoom } from '../panes.js';
 import { playPart, type Played } from '../play.js';
 import { Written } from '../rubs.js';
 import type { Tool } from '../server.js';
@@ -18,7 +18,7 @@ import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
 import { canDraw } from './automate.js';
-import { fromTheTop, notYet, placeScore, scoreOf } from './place-part.js';
+import { fromTheTop, inTheWay, notNowFor, notYet, placeScore, scoreOf } from './place-part.js';
 import type { Placing, Score } from './place-part.js';
 import { canRemove } from './remove-part.js';
 import { asName } from './rename.js';
@@ -194,6 +194,16 @@ export function placePartTool(means: Placing): Tool {
   };
   const running = () => notAtRest(placing.desk.transport);
   const aside = automationAside(placing, running);
+  /** Room in sight for so many more tracks, and whether something was pressed for it. If anything is in the way, nothing is, and the checks after this say what. */
+  const room = async (added: number, cancelled: AbortSignal): Promise<boolean> => {
+    try {
+      const front = await ui.front();
+      if (notNowFor(front) ?? running() ?? await inTheWay(ui, front)) return false;
+      return await makeRoom(placing, front, await ui.tracks(front), added, cancelled);
+    } catch {
+      return false;
+    }
+  };
   /** Logic calls a new track after its sound, like every other with that sound. While it is still empty, it gets the part's name. Without that the notes go in all the same, and `says` tells of it. */
   const named = async ({ number, name }: { number: number; name: string }, wanted: string | undefined, cancelled: AbortSignal): Promise<{ called: string; says?: string }> => {
     if (wanted === undefined || wanted === name) return { called: name };
@@ -247,8 +257,7 @@ export function placePartTool(means: Placing): Tool {
       const wanted = track === undefined ? asName(name ?? title ?? '') : undefined;
       if (track === undefined && name !== undefined && wanted === undefined) throw new Error('name has to be one line with something in it, 100 characters at most. Nothing was done.');
       const score = await read(wish).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
-      return aside.during(async () => {
-        await aside.hide().catch((error) => { throw new Error(`${reasonOf(error)}. No notes were written.`); });
+      const write = async (): Promise<string> => {
         if (track !== undefined) {
           return placeScore(score, title ?? name!, { number: track, name: name!, onTop }, placing, cancelled).catch((error: Error) => {
             if (swapping && wish.from === undefined && error.message.endsWith('onTop: true.')) throw new Error(`${error.message} To put them in place of what is there, say which bars with replace.`);
@@ -265,6 +274,13 @@ export function placePartTool(means: Placing): Tool {
         return placeScore({ ...score, ...says && { remarks: [...score.remarks ?? [], says] } }, wanted ?? title ?? called, { number, name: called }, placing, cancelled).catch((error: Error) => {
           throw new Error(`${error.message.replace(/ Nothing was done\.$/, '')} Track ${number} ${quoted(called, 60)} is new.${says ? ` ${says}` : ''}`);
         });
+      };
+      return aside.during(async () => {
+        await aside.hide().catch((error) => { throw new Error(`${reasonOf(error)}. No notes were written.`); });
+        // The track that Logic makes for the notes comes at the very end, and out of sight it isn't even listed.
+        if (!await room(track === undefined ? 2 : 1, cancelled)) return write();
+        const said = await write().catch((error: Error) => { throw new Error(`${error.message.replace('Nothing was done.', 'Nothing was written.')} ${IN_SIGHT}`); });
+        return `${said}\n\n${IN_SIGHT}`;
       });
     },
   };

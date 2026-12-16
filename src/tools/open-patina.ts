@@ -6,15 +6,13 @@ import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { Near } from '../nearby.js';
 import { meter } from '../notes.js';
-import { automationAside, keepInSight, MOVES_MS } from '../panes.js';
+import { automationAside, hides, IN_SIGHT, makeRoom } from '../panes.js';
 import { isPlayed, soundTitles } from '../patina-folder.js';
 import type { Lane, PatinaSong, PatinaTrack } from '../patina-folder.js';
 import type { Known, LookAt } from '../picture.js';
 import type { Answer, Tool } from '../server.js';
-import { isSong, until } from '../songs.js';
+import { isSong } from '../songs.js';
 import type { OurSongs, SongDisk } from '../songs.js';
-import { outOfSight } from '../tracklist.js';
-import type { List } from '../tracklist.js';
 import { decibels, duration, panned, quoted } from '../view.js';
 import type { Clock, Front, UiWire } from '../wires.js';
 import { addTrack, notNow } from './add-track.js';
@@ -29,9 +27,8 @@ const [LOWEST, HIGHEST] = [-60, 6];
 const SHORT = 48;
 /** Minutes. A song that takes longer is only begun if whoever asks can wait. */
 const LONG = 10;
-/** With more tracks than this, those that come next may be out of sight: eight of them had room in a real window [measured], and a step can add two. */
-const ROOMY = 6;
-const IN_SIGHT = 'Vertical Auto Zoom is on now, so that Logic keeps all tracks in sight. The button of that name above the tracks turns it off.';
+/** So many tracks a step can add: a new one, and the one that Logic makes for the notes. */
+const STEP = 2;
 /** So far apart, two volumes are not the same. */
 const NEAR_DB = 0.15;
 
@@ -113,9 +110,8 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     await calm(home, cancelled);
     await aside.hide();
     let front = await calm(home, cancelled), list = await ui.tracks(front);
-    if (list.all && !list.shut?.length && (hides(list) || list.tracks.length > ROOMY) && await keepInSight({ ui, clock }, front)) {
+    if (await makeRoom({ ui, clock }, front, list, STEP, cancelled)) {
       zoomed = true;
-      await until(clock, MOVES_MS, cancelled, async () => (hides(await ui.tracks(await ui.front())) ? undefined : true));
       front = await calm(home, cancelled);
       list = await ui.tracks(front);
     }
@@ -379,9 +375,6 @@ function seatsOf(track: PatinaTrack, { tracks, holding }: Survey): Seat[] {
 const severalOf = (seats: Seat[]): string => `Logic has it ${seats.length} times, on tracks ${seats.map(({ number }) => number).join(' and ')}, and nobody can tell which one is meant. The person can delete those that aren't`;
 
 const onFader = (db: number) => Math.min(HIGHEST, Math.max(LOWEST, db));
-
-/** Whether some tracks are out of sight, or may be. */
-const hides = (list: List): boolean => !!list.more || outOfSight(list) !== undefined;
 
 const isVolume = ({ on, knob }: Lane) => on !== undefined && knob === 'volume';
 /** The fader and the pan are the track's own. A knob is called as its plug-in calls it. */

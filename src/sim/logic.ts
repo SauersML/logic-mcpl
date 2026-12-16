@@ -314,7 +314,7 @@ export class SimLogic {
           this.mustBeInFront(seen);
           if (which === 'Automation') this.clock.after(200, () => { this.automation.shown = shown; });
           else if (which === 'Piano Roll') this.clock.after(200, () => { this.tab = which; });
-          else if (which === 'Vertical Auto Zoom') this.clock.after(200, () => { this.sight.fills = shown; });
+          else if (which === 'Vertical Auto Zoom') this.clock.after(200, () => { Object.assign(this.sight, { fills: shown, ...(shown && { from: 0 }) }); }); // with all in sight there is nothing to scroll [guess]
           else if (this.panes[which] !== shown) this.clock.after(200, () => this.pane(which, shown));
           return 'pressed';
         },
