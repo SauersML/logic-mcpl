@@ -20,7 +20,7 @@ test('the whole song is a map', async () => {
     '2 "nylon"  ....[=======[================================',
     '3 "cello"  ................[============================',
     '',
-    'One sign is a bar. A region begins at "[".',
+    'One sign is a bar. A region begins at "[". What is scrolled out of Logic\'s window may be missing.',
   ].join('\n'));
   await hangUp();
 });
@@ -42,7 +42,7 @@ test('regions that cannot be seen are never called none', async () => {
   assert.match(await ask('logic_look', { track: 1 }), /not looked at: sound, effects, regions \(someone began to type\), notes, lines$/);
   logic.wires.ui!.regions = async () => [];
   assert.match(await ask('logic_look', { track: 1 }), /regions: none\n/);
-  assert.match(await ask('logic_look'), /\n\nThere are no regions\.$/);
+  assert.match(await ask('logic_look'), /\n\nNo regions in sight\. What is scrolled out of Logic's window may be missing\.$/);
   await hangUp();
 });
 
@@ -83,7 +83,7 @@ test('a long song gets fewer signs, and a place that we cannot read is said', ()
     `1 "A"   [${'='.repeat(32)}`,
     `12 "B"  ..[${'.'.repeat(30)}`,
     '',
-    'One sign is 4 bars. A region begins at "[".',
+    'One sign is 4 bars. A region begins at "[". What is scrolled out of Logic\'s window may be missing.',
     "One region is not in the map, because Logic says their place in a way we don't know.",
   ]);
   const many = Array.from({ length: 9 }, (_, i) => region(1, `r${i}`, i + 1, i + 2));
