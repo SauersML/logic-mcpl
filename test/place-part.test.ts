@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { takeTrack } from '../src/midi-in.js';
+import { readMidi } from '../src/midiread.js';
 import type { SimLogic } from '../src/sim/logic.js';
 import { together } from './together.js';
 
@@ -233,6 +235,39 @@ test('notes from a file come as they are, and its tempo and markers stay behind'
   files.set('/loud.mid', midiFile(960, [[[0, 0xff, 0x03, 4, ...chars('Loud')], [0, 0xb0, 7, 100], [0, 0xb0, 10, 20], [0, 0x90, 60, 70], [960, 0x80, 60, 0]]]));
   assert.match(await write({ from: '/loud.mid', part: 'Loud', bar: 30 }), /with volume and pan, .* It brings its own volume and pan: while Logic plays it, that moves the track's fader and pan knob\./);
   await hangUp();
+});
+
+/** As Patina writes a song: 7/4, one track for the tempo and one for each part, all on channel 1. */
+const IN_SEVEN = 960 * 7;
+const inSeven = () => midiFile(960, [
+  [[0, 0xff, 0x58, 4, 7, 2, 24, 8], [0, 0xff, 0x51, 3, 5, 222, 212], [IN_SEVEN * 2, 0xff, 0x06, 2, ...chars('In')]],
+  [[0, 0xff, 0x03, 3, ...chars('sub')], [0, 0x90, 33, 90], [IN_SEVEN * 2 - 1, 0x80, 33, 0]],
+  // The wheel's range, then no setting at all, long before the first note. That comes 9 ticks early, and the next one 11 late.
+  [[0, 0xff, 0x03, 4, ...chars('lead')], [0, 0xb0, 101, 0], [0, 0xb0, 100, 0], [0, 0xb0, 6, 12], [0, 0xb0, 38, 0], [0, 0xb0, 101, 127], [0, 0xb0, 100, 127], [0, 0xe0, 0, 64],
+    [IN_SEVEN * 2 - 9, 0x90, 69, 101], [480, 0x80, 69, 0], [500, 0x90, 71, 80], [100, 0xe0, 0, 80], [380, 0x80, 71, 0], [10, 0xe0, 0, 64]],
+]);
+const WHEEL = [[101, 0], [100, 0], [6, 12], [38, 0], [101, 127], [100, 127]].map(([number, value]) => ({ at: 0, bytes: [0xb0, number, value] }));
+
+test('of a song in 7/4 only the named track comes in, to the tick, and its pitch wheel keeps its range', async () => {
+  const { ask, hangUp, logic, files } = await together('mcpl', { tracks: ['pad', 'lead'], tempo: 156, beatsPerBar: 7 });
+  logic.show(); await logic.clock.pass(5000);
+  files.set('/clocks/song.mid', inSeven());
+  assert.match(await ask('logic_write_part', { from: '/clocks/song.mid', part: 'lead', track: 2, name: 'lead' }), new RegExp('^2 notes, with bend, are on track 2 "lead", bars 2-3: one region, which opens in the Piano Roll\\. They were not played\\. '
+    + 'It asks for a pitch wheel that goes 12 semitones each way\\. Not every instrument follows that, so listen to a bend\\.\n'));
+  const { held, on } = logic.scores.at(-1)!;
+  assert.deepEqual([logic.scores.length, on.name, logic.tracks.length], [1, 'lead', 2]);
+  assert.deepEqual(held!.notes, [{ at: IN_SEVEN - 9, length: 480, pitch: 69, velocity: 101 }, { at: IN_SEVEN + 971, length: 480, pitch: 71, velocity: 80 }]);
+  assert.deepEqual(held!.controls, [...WHEEL, { at: 0, bytes: [0xe0, 0, 64] }, { at: IN_SEVEN + 1071, bytes: [0xe0, 0, 80] }, { at: IN_SEVEN + 1461, bytes: [0xe0, 0, 64] }, { at: IN_SEVEN * 2 - 1, bytes: [0xb0, 110, 0] }]);
+  await hangUp();
+});
+
+test('or it covers the song from bar 1 on, with the silence before its first note', () => {
+  const { file, ...lead } = takeTrack(inSeven(), 'lead', { fromBar1: true });
+  assert.deepEqual([lead.from, lead.bars, lead.notes, lead.moves], [1, 3, 2, ['bend']]);
+  const [track] = readMidi(file('lead')).tracks;
+  assert.deepEqual(track!.notes.map(({ start }) => start), [IN_SEVEN * 2 - 9, IN_SEVEN * 2 + 971]);
+  assert.deepEqual(track!.messages.slice(0, 7), [...WHEEL, { at: 0, bytes: [0xe0, 0, 64] }]);
+  assert.equal(takeTrack(inSeven(), 'sub', { fromBar1: true }).bars, 2);
 });
 
 test('a file that is wrong changes nothing, and the answer says what it has', async () => {
