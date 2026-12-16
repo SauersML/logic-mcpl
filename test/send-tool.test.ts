@@ -36,6 +36,34 @@ test('three tracks in the same room, and then the cello a bit further back', asy
   await hangUp();
 });
 
+test('it comes back to its track from the strip of the bus, whichever of them Logic calls selected then', async () => {
+  for (const takesOver of [false, true]) {
+    const { logic, ask, hangUp } = await start(undefined, (one) => { one.auxTakesOver = takesOver; });
+    assert.match(await ask('logic_send', { to: ROOM, tracks: [{ ...PIANO, db: -15 }] }), /so only the room comes out\. Track 2 "Piano" sends -15\.0 dB to Bus 1\. Nobody has listened\.$/);
+    assert.deepEqual([sends(logic), logic.selected.name, logic.inspected], [['', 'Bus 1 -15', '', ''], 'Piano', undefined]);
+    await hangUp();
+  }
+});
+
+test('nor does it matter what somebody has clicked in the Mixer before', async () => {
+  const { logic, ask, hangUp } = await start();
+  logic.inspected = logic.stereoOut;
+  assert.equal(logic.selected.name, 'Guitar');
+  assert.match(await ask('logic_send', { to: ROOM, tracks: [{ ...GUITAR, db: -12 }] }), /Track 1 "Guitar" sends -12\.0 dB to Bus 1\. Nobody has listened\.$/);
+  assert.deepEqual([sends(logic), logic.stereoOut.sends, logic.stereoOut.effects], [['Bus 1 -12', '', '', ''], undefined, []]);
+  await hangUp();
+});
+
+test('without another track there is no way back, and that is said', async () => {
+  const { logic, ask, hangUp } = await start(['Guitar']);
+  const call = { to: ROOM, tracks: [{ ...GUITAR, db: -12 }] };
+  assert.match(await ask('logic_send', call), /^Track 1 "Guitar" has a send to Bus 1 now, but nothing goes there yet\. .*The inspector shows "Aux 1", although track 1 "Guitar" is selected, and there is no other track to select in between\. A click on the track in Logic may bring it back\. Not as asked: 1 "Guitar"\. The same call again/);
+  assert.deepEqual([sends(logic), logic.sends.auxes[0]!.effects], [['Bus 1 null'], ['ChromaVerb']]);
+  logic.inspected = undefined; // the person has clicked it
+  assert.match(await ask('logic_send', call), /Track 1 "Guitar" sends -12\.0 dB to Bus 1\. Bus 1 was there already\. Nobody has listened\.$/);
+  await hangUp();
+});
+
 test('a second room takes the next bus, and one that somebody else uses is left alone', async () => {
   const { logic, ask, hangUp } = await start();
   const seen = { ...logic.front };
@@ -118,9 +146,9 @@ test('on a Mac it is there once its locks are open, and does the same', async ()
   const locked = await start(['Guitar'], await onTheMac('effects,turn'));
   assert.ok(!(await locked.offered()).includes('logic_send'));
   await locked.hangUp();
-  const { logic, ask, offered, hangUp } = await start(['Guitar'], await onTheMac('sends,effects,turn'));
+  const { logic, ask, offered, hangUp } = await start(['Guitar', 'Piano'], await onTheMac('sends,effects,turn'));
   assert.ok((await offered()).includes('logic_send'));
   assert.match(await ask('logic_send', { to: ROOM, tracks: [{ ...GUITAR, db: -15 }] }), /Its Dry is at 0 %, so only the room comes out\. Track 1 "Guitar" sends -15\.0 dB to Bus 1\. Nobody has listened\.$/);
-  assert.deepEqual(sends(logic), ['Bus 1 -15']);
+  assert.deepEqual(sends(logic), ['Bus 1 -15', '']);
   await hangUp();
 });

@@ -187,7 +187,7 @@ export interface SendsUi {
   add(seen: Front, slot: { track: string; sends: string[] }, bus: string): Promise<'pressed' | 'unknown'>;
   /** Sets how much goes there, and says how much it is then. Rejects if nothing was moved. */
   turn(seen: Front, slot: SendSlot, db: number): Promise<{ db?: number | null }>;
-  /** Brings the channel strip that the bus leads to into the inspector: StripUi is about that one then, until a track is selected again. */
+  /** Brings the channel strip that the bus leads to into the inspector: StripUi is about that one then, until another track is selected. The one from before may still be the selected one, and to select that again may change nothing. */
   follow(seen: Front, slot: SendSlot): Promise<Strip>;
 }
 

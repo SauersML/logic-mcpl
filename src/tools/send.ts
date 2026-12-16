@@ -41,12 +41,33 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
     }
   }
 
-  async function open({ track, name }: Which, cancelled: AbortSignal): Promise<{ now: Front; sends: Send[] }> {
+  async function pick({ track, name }: Omit<Which, 'db'>, cancelled: AbortSignal): Promise<Front> {
     const { after, confirmed } = await mixer.select({ number: track, name, cancelled });
     if (!confirmed) throw new Error(`Track ${track} ${quoted(name, 60)} couldn't be selected${after ? `: track ${after.number} is` : ''}`);
     const now = await ui.front(), why = notNow(now);
     if (why) throw new Error(why);
-    return { now, sends: await ui.sends.look(now, name) };
+    return now;
+  }
+
+  /**
+   * Selects the track, and reads its sends in the inspector. That may show another strip, although the track is the selected
+   * one: the bus we have just furnished, or what the person has clicked in the Mixer. To select the same track again changes
+   * nothing then, so this goes by way of the nearest other one.
+   */
+  async function open(one: Which, cancelled: AbortSignal): Promise<{ now: Front; sends: Send[] }> {
+    const { track, name } = one, now = await pick(one, cancelled);
+    try {
+      return { now, sends: await ui.sends.look(now, name) };
+    } catch (error) {
+      const { name: shown } = await ui.strip.look(now);
+      if (shown === name) throw error;
+      const [near] = (await ui.tracks(now)).tracks.flatMap(({ number, name: called }) => (number === track || called === undefined ? [] : [{ track: number, name: called }]))
+        .sort((a, b) => Math.abs(a.track - track) - Math.abs(b.track - track));
+      if (!near) throw new Error(`The inspector shows ${quoted(shown, 60)}, although track ${track} ${quoted(name, 60)} is selected, and there is no other track to select in between. A click on the track in Logic may bring it back`);
+      await pick(near, cancelled);
+    }
+    const back = await pick(one, cancelled);
+    return { now: back, sends: await ui.sends.look(back, name) };
   }
 
   /** The bus for this effect: that of the room we have made of it, or else the first that leads nowhere yet. */

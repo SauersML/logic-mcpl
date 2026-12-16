@@ -113,7 +113,14 @@ export class SimLogic {
   readonly tracks: Strip[];
   readonly stereoOut = strip({ name: 'Stereo Out', kind: 'stereo-out' });
   readonly master = strip({ name: 'Master', kind: 'master' });
-  selected: Strip;
+  private picked!: Strip;
+  /**
+   * What the inspector shows, if that isn't the selected track: a strip without a track, selected in the Mixer. With the
+   * Stereo Out the track stays selected then [measured elsewhere]. That it does with an aux, too, is a [guess].
+   */
+  inspected?: Strip;
+  /** The other guess: an aux that is selected in the Mixer takes the selection away from the track. */
+  auxTakesOver = false;
   /** All tempos of the song. */
   private tempos: Tempo[] = [];
   private readonly division: number;
@@ -251,8 +258,8 @@ export class SimLogic {
     });
     this.songs.light = () => this.show();
     this.regions = new SimList(this.clock, () => this.tracks, () => ({ bar: this.bar, division: (QUARTER * 4) / this.division }), () => this.audio, () => this.scores, (on) => this.inSight(on));
-    this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (text) => this.openDialog(text), () => this.show(), (track, knob, slot) => this.automation.number(track, knob, slot), (track, knob) => this.automation.drop(track, knob));
-    this.sends = new SimSends(this.clock, (seen) => this.mustBeInFront(seen), () => this.selected, (one) => this.select(one), (name) => strip({ name, kind: 'aux' }));
+    this.slots = new SimSlots(this.clock, (seen) => this.mustBeInFront(seen), () => this.inspected ?? this.selected, (text) => this.openDialog(text), () => this.show(), (track, knob, slot) => this.automation.number(track, knob, slot), (track, knob) => this.automation.drop(track, knob));
+    this.sends = new SimSends(this.clock, (seen) => this.mustBeInFront(seen), () => this.inspected ?? this.selected, (one) => { if (this.auxTakesOver) this.select(one); else this.inspected = one; }, (name) => strip({ name, kind: 'aux' }));
     this.imports = new SimImport(this.clock, () => {
       const { open } = this.imports;
       this.front.dialog = open ? { files: this.imports.title, question: 'Change Project Sample Rate?', tempo: TEMPO.join(' '), working: 'Importing…' }[open] : null;
@@ -437,7 +444,17 @@ export class SimLogic {
     this.show();
   }
 
-  /** The surface follows to the bank that has the track [measured]. */
+  get selected(): Strip {
+    return this.picked;
+  }
+
+  /** The inspector goes with it. */
+  set selected(target: Strip) {
+    this.picked = target;
+    this.inspected = undefined;
+  }
+
+  /** The surface follows to the bank that has the track [measured]. The inspector stays as it is if the track was selected already [guess]. */
   select(target: Strip): void {
     this.regions.withTrack(target);
     if (target === this.selected) return; // no message for the same track again [measured]

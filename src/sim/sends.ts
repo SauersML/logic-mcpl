@@ -18,7 +18,7 @@ export class SimSends implements SendsUi {
   /** This doesn't happen, although it was done. */
   stubborn?: 'add' | 'turn';
 
-  /** `check` rejects unless what was seen is still in front. */
+  /** `check` rejects unless what was seen is still in front. `selected`: the strip in the inspector. `select` brings another one there. */
   constructor(private readonly clock: Clock, private readonly check: (seen: Front) => void, private readonly selected: () => SimStrip, private readonly select: (strip: SimStrip) => void, private readonly make: (name: string) => SimStrip) {}
 
   async look(seen: Front, track: string): Promise<Send[]> {
