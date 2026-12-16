@@ -11,6 +11,7 @@ import { elsewhere, TOOLS } from '../src/elsewhere.js';
 import { chosen, readTexts } from '../src/mac/texts.js';
 import { findTool } from '../src/tools/find.js';
 import { NOT_YET, PHRASES } from './phrases.js';
+import { together } from './together.js';
 
 /** A server with these tools, and no edit under way. For one with an edit, see server.test.ts. */
 const offers = (has: (name: string) => boolean = () => true) => ({ has, isEditing: false });
@@ -100,7 +101,7 @@ test('says where a command is, puts the same ones together, and sends nobody to 
   assert.match(lines[1]!, /^Not sure\. Rather read the area "bounce, export and share"/); // "stems" was only a guess
   assert.equal(lines[2], '1. All Tracks as Audio Files… - menu File > Export');
   assert.equal(lines[3], '   or: Export All Tracks as Audio Files… - key command (Global)');
-  assert.match(lines[4]!, /^Nothing was pressed, and no tool here can press a command of Logic yet: .* ask the person to do it\.$/);
+  assert.match(lines[4]!, /^Nothing was pressed, and no tool here can press a command of Logic yet: .* tell the person where it is\.$/);
   assert.match(ask('export stems', 'logic_do'), /\nNothing was pressed\.\n/);
   for (const said of ['toggle track freeze', 'all tracks as audio files', 'flatten take']) assert.doesNotMatch(ask(said), /Not sure/, said);
   assert.match(ask('freeze this track'), /1\. Toggle Track Freeze - key command \(Tracks\)[^]*we know no menu that has it\./);
@@ -116,6 +117,19 @@ test('our own tools come first when they are meant, and only then', () => {
   for (const said of ['play', 'pause the song', 'stop', 'record', 'start recording']) assert.match(answer(said), /\n1\. logic_transport\n/, said);
   for (const said of ['is Logic connected', 'why does nothing work']) assert.match(answer(said), /\n1\. logic_check\n/, said);
   for (const said of ['copy this to another track', 'add a marker here']) assert.doesNotMatch(answer(said), /logic_/, said);
+});
+
+test('every tool that the server offers is known here, and stands in an area', async () => {
+  const { offered, hangUp } = await together('mcp');
+  const names = (await offered()).filter((name) => name !== 'logic_find');
+  await hangUp();
+  assert.ok(names.length > 6);
+  assert.deepEqual(names.filter((name) => !TOOLS[name]), [], 'say in elsewhere.ts what people call this');
+  const nowhere = names.filter((name) => !Object.values(BESIDE).flat().includes(name));
+  assert.deepEqual(nowhere, ['logic_session', 'logic_listen'], 'say in areas.ts where this belongs');
+  const tool = findTool(() => ({ commands: some }), offers());
+  for (const said of ['bounce the song', 'mix down', 'how loud is my mix']) assert.match(tool.run({ for: said }, new AbortController().signal) as string, /\n1\. logic_bounce\n/, said);
+  for (const said of ['export stems', 'bounce this region in place']) assert.doesNotMatch(tool.run({ for: said }, new AbortController().signal) as string, /\n1\. logic_bounce\n/, said);
 });
 
 test('two that say the opposite with the same words stay apart', () => {
@@ -137,20 +151,24 @@ test('a command is where people look for it, and not only in its window', () => 
   assert.ok(areas('Create MIDI Track from Flex Pitch Data', [], ['Audio Track Editor: Edit']).includes('pitch and transpose'));
   assert.deepEqual(areas('Hide Rests', ['Score Window']), ['sheet music (Score)']);
   assert.deepEqual(areas('Whatever', ['Global']), ['the rest']);
+  assert.ok(!areas('Insert Silence at Locators', ['Tracks']).includes('plug-ins, effects and channel strips'));
+  assert.ok(!areas('Note End to Following Notes (8 Ticks Gap)', [], ['Edit > Trim']).includes('Drummer and Session Players'));
 });
 
 test('an area shows all its commands by menu, and what else belongs there', () => {
   const numbered = Array.from({ length: 90 }, (_, i) => ({ name: `Fade Preset ${i + 1}`, keys: ['Global'], menus: [] }));
   const tool = findTool(() => ({ commands: [
     { name: 'Create Volume Fade-Out on Main Output', keys: ['Tracks'], menus: ['Mix'], help: 'Down it goes.' }, { name: 'Remove Fades', keys: ['Tracks'], menus: [] },
-    { name: 'Fade-In', keys: [], menus: ['Audio File Editor: Functions'] }, { name: 'Split', keys: [], menus: ['Edit'] }, ...numbered,
+    { name: 'Fade-In', keys: [], menus: ['Audio File Editor: Functions'] }, { name: 'Split', keys: [], menus: ['Edit'] }, { name: 'Trim Silence', keys: [], menus: ['Project Audio: Audio File', 'Tracks: Edit > Trim'] }, ...numbered,
   ] }), offers((name) => name === 'logic_write_part'));
   const ask = (args: object) => tool.run(args, new AbortController().signal) as string;
   const fades = ask({ area: 'fades' });
-  assert.match(fades, /^fades: 92 of the 94 commands of Logic Pro\.\nNo commands, but they belong here:\na curve\n.*\nIn menus:\nMix: Create Volume Fade-Out on Main Output\n/);
+  assert.match(fades, /^fades: 92 of the 95 commands of Logic Pro\.\nNo commands, but they belong here:\na curve\n.*\nIn menus:\nMix: Create Volume Fade-Out on Main Output\n/);
   assert.match(fades, /\nKey commands, in no menu we know: Remove Fades \| Fade Preset 1 \(and 89 more like it, to Fade Preset 90\)\n/);
   assert.doesNotMatch(fades, /Split|Fade-In|Down it goes/, 'the Audio File Editor has an area of its own');
   assert.match(ask({ area: 'fades', for: 'volume fade out' }), /\nNearest to what you said:\nCreate Volume Fade-Out on Main Output - menu Mix; key command \(Tracks\)\n {3}Down it goes\.\n/);
+  assert.match(fades, /no tool here can press a command of Logic yet/);
+  assert.match(ask({ area: 'split, join and trim' }), /\nEdit > Trim \(inside the Tracks area\): Trim Silence\n/, 'not the menu of a window that has to be opened first');
   assert.match(ask({ area: 'Audio File Editor' }), /\nFunctions \(inside the Audio File Editor\): Fade-In\n/);
   assert.doesNotMatch(ask({ area: 'recording and punching in' }), /logic_transport/, 'this server has none');
   assert.throws(() => ask({}), /Choose an area/);
