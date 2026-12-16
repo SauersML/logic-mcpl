@@ -5,7 +5,7 @@ import { notAtRest, unsaid } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { NewsStand } from '../news.js';
 import type { Tool } from '../server.js';
-import { quoted } from '../view.js';
+import { nameOf, quoted } from '../view.js';
 import type { Clock, Control, DialogUi, UiWire } from '../wires.js';
 import { notNow } from './add-track.js';
 
@@ -81,8 +81,8 @@ class YourTurn extends Error {
   }
 }
 
-/** The bars that have to be in the file, and whether Logic may play the song aloud for it. */
-type How = { firstBar?: number; lastBar?: number; aloud?: boolean };
+/** The bars that have to be in the file, whether Logic may play the song aloud for it, and whether only the soloed tracks are wanted. */
+type How = { firstBar?: number; lastBar?: number; aloud?: boolean; soloed?: boolean };
 
 type Pressing = { dialog: DialogUi; clock: Clock; cancelled: AbortSignal };
 
@@ -279,12 +279,14 @@ function pause(clock: Clock, ms: number): Promise<void> {
   return new Promise((resolve) => clock.after(ms, resolve));
 }
 
-function notReady({ transport }: Session, soloed: boolean | undefined): string | undefined {
+function notReady({ transport }: Session, soloed: boolean | undefined, wanted: boolean): string | undefined {
   const { cycle, click } = transport, running = notAtRest(transport);
   if (running) return running;
   if (cycle !== false) return cycle ? 'Cycle is on, and then only that part is bounced; turn it off with logic_transport first' : unsaid('cycle is on');
   if (click !== false) return click ? 'The click is on, and it could be in the file; turn it off with logic_transport first' : unsaid('the click is on');
-  if (soloed !== false) return soloed ? 'A track is soloed, and then only that is in the file; end the solo with logic_set_track first' : unsaid('a track is soloed');
+  if (soloed === undefined) return unsaid('a track is soloed');
+  if (soloed && !wanted) return 'A track is soloed, and then only that is in the file; end the solo with logic_set_track first, or send soloed: true if you want just that';
+  if (wanted && !soloed) return 'No track is soloed, so the whole song would be in the file; solo the track with logic_set_track first, or leave out soloed';
   return undefined;
 }
 
@@ -307,7 +309,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
   const run = async ({ name, ...how }: { name: string } & How, cancelled: AbortSignal): Promise<string> => {
     const began = clock.now();
     if (mayBeOpen) mayBeOpen = await putAway(ui, { dialog, clock }, isOurName) === 'open';
-    const why = notReady(session(), soloed());
+    const why = notReady(session(), soloed(), how.soloed === true);
     if (why) throw new Error(`${why}. Nothing was done.`);
     const { make } = disk;
     const missing = usual && make !== undefined && await disk.list(folder).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT');
@@ -330,7 +332,8 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     const watch = (patience?: number) => finished(goal, clock, AbortSignal.any([cancelled, left, signal]), disk, patience).catch((error) => {
       throw new Error(`${reasonOf(error)}.${/ no file called /.test(reasonOf(error)) ? elsewhere(folder, seen.project) : ''}`);
     });
-    const notes = [about, made].filter(Boolean) as string[];
+    const alone = how.soloed ? session().tracks.filter(({ solo }) => solo).map((track) => `${track.number} ${nameOf(track)}`) : [];
+    const notes = [about, made, how.soloed && `Only what is soloed is in the file${alone.length ? `: ${alone.join(', ')}` : ''}. The solo is still on. Once the file is there, end it with logic_set_track.`].filter(Boolean) as string[];
     try {
       notes.push(...await press(goal, how, { dialog, clock, cancelled }, disk));
     } catch (error) { // whatever it was, "Bounce" wasn't pressed
@@ -375,6 +378,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
       name: { type: 'string', description: 'The name of the file, without folder or ending' },
       firstBar: { type: 'integer', minimum: 1, description: 'The first bar that has to be in the file. 1 if left out' },
       lastBar: { type: 'integer', minimum: 1, description: 'The last bar with notes in it, without the tail. It only checks where Logic wants to end, and changes nothing there' },
+      soloed: { type: 'boolean', description: 'true for a file with only the soloed tracks. Solo them with logic_set_track first, and end that afterwards' },
       aloud: { type: 'boolean', description: 'true lets Logic play the song aloud meanwhile, which it has to for instruments outside the Mac. Only if the person wants that' },
     },
     required: ['name'],
