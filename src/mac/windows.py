@@ -1,0 +1,268 @@
+"""Logic's windows and menus, through macOS Accessibility. helper.py uses this.
+
+Looking can do harm: asked about its windows while a person renames a track, Logic can take the keyboard away from
+them, and once it crashed when it was asked while a window was opening. So the keyboard focus is read first, nothing
+more if someone is typing, and never while windows come and go. Nothing here runs on a timer.
+"""
+import ctypes, time
+from contextlib import contextmanager
+from ctypes import POINTER, byref, c_bool, c_char_p, c_double, c_float, c_int32, c_long, c_uint32, c_void_p
+from urllib.parse import unquote, urlparse
+
+TEXT_FIELDS = ("AXTextField", "AXTextArea", "AXComboBox")
+DIALOGS = ("AXDialog", "AXSystemDialog")
+NO_ANSWER = -25204
+# With these errors macOS never handed the press to Logic: bad argument, no such element, no such action, not allowed.
+NOT_PRESSED = (-25201, -25202, -25206, -25208, -25211)
+
+
+class Unread(Exception):
+    """Why something could not be read, without a full stop."""
+
+
+class Refused(Exception):
+    """Why nothing was pressed, without a full stop."""
+
+
+class Mac:
+    """What we ask macOS for. Objects live until the end of `asking()`, so that a helper that runs all day doesn't grow."""
+    def __init__(self):
+        frameworks = "/System/Library/Frameworks/"
+        self.cf = cf = ctypes.CDLL(frameworks + "CoreFoundation.framework/CoreFoundation")
+        self.ax = ax = ctypes.CDLL(frameworks + "ApplicationServices.framework/ApplicationServices")
+        self.system = ctypes.CDLL(None)
+        for lib, name, result, *arguments in (
+            (cf, "CFStringCreateWithCString", c_void_p, c_void_p, c_char_p, c_uint32),
+            (cf, "CFStringGetCString", c_bool, c_void_p, c_void_p, c_long, c_uint32),
+            (cf, "CFStringGetLength", c_long, c_void_p), (cf, "CFGetTypeID", c_long, c_void_p),
+            (cf, "CFBooleanGetValue", c_bool, c_void_p), (cf, "CFArrayGetCount", c_long, c_void_p),
+            (cf, "CFArrayGetValueAtIndex", c_void_p, c_void_p, c_long),
+            (cf, "CFNumberGetValue", c_bool, c_void_p, c_long, c_void_p),
+            (cf, "CFDictionaryGetValue", c_void_p, c_void_p, c_void_p), (cf, "CFRelease", None, c_void_p),
+            (ax, "AXIsProcessTrusted", c_bool), (ax, "AXUIElementCreateApplication", c_void_p, c_int32),
+            (ax, "AXUIElementCopyAttributeValue", c_int32, c_void_p, c_void_p, POINTER(c_void_p)),
+            (ax, "AXUIElementPerformAction", c_int32, c_void_p, c_void_p),
+            (ax, "AXUIElementSetMessagingTimeout", c_int32, c_void_p, c_float),
+            (ax, "CGSessionCopyCurrentDictionary", c_void_p),
+            (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32),
+        ):
+            function = getattr(lib, name)
+            function.restype, function.argtypes = result, arguments
+        self.types = {}
+        for kind in ("String", "Boolean", "Array", "Number"):
+            get_id = getattr(cf, f"CF{kind}GetTypeID")
+            get_id.restype = c_long
+            self.types[get_id()] = kind
+        self.names, self.ours = {}, []
+
+    @contextmanager
+    def asking(self):
+        try:
+            yield
+        finally:
+            while self.ours:
+                self.cf.CFRelease(self.ours.pop())
+
+    def own(self, ref):
+        if ref:
+            self.ours.append(ref)
+        return ref
+
+    def name(self, text):
+        """One of our own few words as a CFString. These are kept."""
+        if text not in self.names:
+            self.names[text] = self.cf.CFStringCreateWithCString(None, text.encode(), 0x08000100)
+        return self.names[text]
+
+    def value(self, ref):
+        """A CF object as a Python value; windows, buttons and the like stay references."""
+        kind = self.types.get(self.cf.CFGetTypeID(ref)) if ref else None
+        if kind == "String":
+            room = self.cf.CFStringGetLength(ref) * 4 + 1
+            buffer = ctypes.create_string_buffer(room)
+            self.cf.CFStringGetCString(ref, buffer, room, 0x08000100)
+            return buffer.value.decode("utf-8", "replace")
+        if kind == "Boolean":
+            return bool(self.cf.CFBooleanGetValue(ref))
+        if kind == "Number":
+            number = c_double()
+            self.cf.CFNumberGetValue(ref, 13, byref(number))
+            return number.value
+        if kind == "Array":
+            return [self.value(self.cf.CFArrayGetValueAtIndex(ref, i)) for i in range(self.cf.CFArrayGetCount(ref))]
+        return ref
+
+    def get(self, element, attribute):
+        """One attribute, or None if it has no value or doesn't exist. Anything else that goes wrong raises Unread."""
+        out = c_void_p()
+        error = self.ax.AXUIElementCopyAttributeValue(element, self.name(attribute), byref(out))
+        if error in (-25205, -25212):
+            return None
+        if error:
+            raise Unread(f"Logic did not say what {attribute} is (error {error})")
+        return self.value(self.own(out.value))
+
+    def press(self, element):
+        """The error, 0 for none. Never call it twice for one wish."""
+        return self.ax.AXUIElementPerformAction(element, self.name("AXPress"))
+
+    def allowed(self):
+        """Whether the person allows Accessibility for the app that started us. This never makes macOS ask them."""
+        return self.ax.AXIsProcessTrusted()
+
+    def screen_locked(self):
+        session = self.own(self.ax.CGSessionCopyCurrentDictionary())
+        locked = session and self.cf.CFDictionaryGetValue(session, self.name("CGSSessionScreenIsLocked"))
+        return bool(locked and self.value(locked))
+
+    def logics(self):
+        """The process numbers of every running Logic Pro."""
+        numbers = (c_int32 * 16384)()
+        count = self.system.proc_listallpids(numbers, ctypes.sizeof(numbers))
+        found, path = [], ctypes.create_string_buffer(4096)
+        for pid in numbers[:max(count, 0)]:
+            length = self.system.proc_pidpath(pid, path, 4096)
+            if length > 0 and path.raw[:length].endswith((b"/Contents/MacOS/Logic Pro", b"/Contents/MacOS/Logic Pro X")):
+                found.append(pid)
+        return found
+
+    def app(self, pid):
+        element = self.own(self.ax.AXUIElementCreateApplication(pid))
+        self.ax.AXUIElementSetMessagingTimeout(element, 3.0)
+        return element
+
+    def window_numbers(self, pid):
+        """The program's windows as the window server counts them. Logic itself is not asked."""
+        found = self.own(self.ax.CGWindowListCopyWindowInfo(0, 0))
+        if not found:
+            raise Unread("macOS gives no list of windows")
+        entry = self.cf.CFDictionaryGetValue
+        owner, number = self.name("kCGWindowOwnerPID"), self.name("kCGWindowNumber")
+        return sorted(self.value(entry(w, number)) for w in self.value(found) if self.value(entry(w, owner)) == pid)
+
+
+class Windows:
+    """front() and menu() of src/wires.ts. `leaving` tells whether the client is gone: then nothing is pressed any more."""
+    def __init__(self, mac, leaving=lambda: False, sleep=time.sleep, now=time.monotonic):
+        self.mac, self.leaving, self.sleep, self.now = mac, leaving, sleep, now
+        self.steady = None  # the windows that were there when none came or went
+
+    def front(self):
+        with self.mac.asking():
+            return self.look(self.logic())
+
+    def menu(self, path, seen):
+        """Returns "pressed", or "unknown" if Logic didn't answer. Raises Refused or Unread if nothing was pressed."""
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            item, name = self.menu_item(self.mac.app(pid), path), " > ".join(path)
+            if not self.mac.get(item, "AXEnabled"):
+                raise Refused(f"The menu item {name} is greyed out")
+            self.must_be_in_front(pid, seen)  # finding the item took a while
+            if self.leaving():
+                raise Refused("The client has left")
+            error = self.mac.press(item)
+            if error in NOT_PRESSED:
+                raise Refused(f"macOS would not press the menu item {name} (error {error})")
+            return "unknown" if error else "pressed"
+
+    def logic(self):
+        if self.mac.screen_locked():
+            raise Unread("The screen is locked")
+        found = self.mac.logics()
+        if len(found) != 1:
+            raise Unread("More than one Logic Pro is running" if found else "Logic Pro isn't running")
+        return found[0]
+
+    def look(self, pid):
+        """What is in front. What is left out could not be read."""
+        get, app = self.mac.get, self.mac.app(pid)
+        front = self.keyboard(app)
+        if front.get("typing") is not False:
+            return front
+        try:
+            if self.wait_until_steady(pid):  # that took a while
+                front = self.keyboard(app)
+                if front.get("typing") is not False:
+                    return front
+            windows = get(app, "AXWindows")
+            if windows is None:
+                return front
+            dialogs = [dialog for window in windows for dialog in self.dialogs_in(window)]
+            front["dialog"] = " / ".join(self.words(dialog) for dialog in dialogs) if dialogs else None
+            main = next((window for window in windows if get(window, "AXMain")), None)
+            if main is not None and main not in dialogs:
+                title, document = get(main, "AXTitle"), get(main, "AXDocument")
+                if title:
+                    front["title"] = title
+                front["project"] = unquote(urlparse(document).path) if document else None
+        except Unread:
+            pass
+        return front
+
+    def keyboard(self, app):
+        """Whether someone may be typing. Always read this before anything else."""
+        try:
+            focused = self.mac.get(app, "AXFocusedUIElement")
+            role = self.mac.get(focused, "AXRole") if focused else None
+        except Unread:
+            role = None
+        return {} if role is None else {"typing": role in TEXT_FIELDS}
+
+    def must_be_in_front(self, pid, seen):
+        now = self.look(pid)
+        if now.get("typing") is not False:
+            raise Refused("Someone is typing in Logic" if now.get("typing") else "It can't be seen whether someone is typing in Logic")
+        for key in ("project", "title", "dialog"):
+            if key not in now or key not in seen or now[key] != seen[key]:
+                raise Refused(f"What is in front in Logic is not what was seen before ({key})")
+        if now["dialog"] is not None:
+            raise Refused("A dialog is open in Logic")
+
+    def wait_until_steady(self, pid):
+        """Returns whether it had to wait. If the windows are the ones from last time, it doesn't."""
+        before, start = self.mac.window_numbers(pid), self.now()
+        if before == self.steady:
+            return False
+        since = start
+        while self.now() - since <= 1:
+            if self.now() - start > 10:
+                raise Unread("Logic's windows keep coming and going")
+            self.sleep(0.2)
+            windows = self.mac.window_numbers(pid)
+            if windows != before:
+                before, since = windows, self.now()
+        self.steady = before
+        return True
+
+    def dialogs_in(self, window):
+        get = self.mac.get
+        if get(window, "AXModal") or get(window, "AXSubrole") in DIALOGS:
+            yield window
+        for child in get(window, "AXChildren") or []:
+            if get(child, "AXRole") == "AXSheet":
+                yield child
+
+    def words(self, dialog):
+        """What a dialog says: its texts from the top, else its title."""
+        get, texts, waiting, left = self.mac.get, [], [dialog], 300
+        while waiting and left:
+            element, left = waiting.pop(0), left - 1
+            text = get(element, "AXValue") if get(element, "AXRole") == "AXStaticText" else None
+            if isinstance(text, str) and text.strip():
+                texts.append(text.strip())
+            waiting[:0] = get(element, "AXChildren") or []
+        return " ".join(texts) or get(dialog, "AXTitle") or "a dialog without a text"
+
+    def menu_item(self, app, path):
+        """Found without opening the menu."""
+        get = self.mac.get
+        level = get(get(app, "AXMenuBar"), "AXChildren") or []
+        for i, name in enumerate(path):
+            found = [item for item in level if get(item, "AXTitle") == name]
+            if len(found) != 1:
+                raise Refused(f"Logic has {'more than one' if found else 'no'} menu item {' > '.join(path[:i + 1])}")
+            if i < len(path) - 1:
+                level = [item for menu in get(found[0], "AXChildren") or [] for item in get(menu, "AXChildren") or []]
+        return found[0]
