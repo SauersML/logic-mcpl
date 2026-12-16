@@ -216,7 +216,7 @@ export function gather(state: State, clock: Clock, tell: (news: News) => void): 
     const lines = sentences(ready.filter((e) => e.field !== 'selected'));
     if (shuffled && (all || was !== 'recording')) {
       shuffled = false;
-      lines.unshift('Tracks were added, moved, deleted or renamed. A number may mean another track now, so look at the session before you use one.');
+      lines.unshift('Tracks were added, moved, deleted or renamed. A number may mean another track now: logic_session shows which.');
     }
     if (lines.length) tell({ text: lines.join('\n'), tags: ['logic:edit'], level: 'companion' });
     const [selected, ...more] = session.tracks.filter((t) => t.selected);
