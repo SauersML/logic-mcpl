@@ -8,10 +8,13 @@ import { MackieSurface } from './mackie.js';
 import { NewsStand } from './news.js';
 import { Server } from './server.js';
 import { State } from './state.js';
+import { addTrackTool } from './tools/add-track.js';
+import type { Saw } from './tools/add-track.js';
 import { checkTool } from './tools/check.js';
 import { listenTool } from './tools/listen.js';
 import { sessionTool } from './tools/session.js';
 import { transportTool } from './tools/transport.js';
+import { writePartTool } from './tools/write-part.js';
 import { TrackList } from './tracklist.js';
 import type { Wires } from './wires.js';
 
@@ -60,7 +63,11 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const problem = await look();
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
-  server.add(sessionTool(session, refresh), transportTool(desk, list, session), listenTool(news, () => server.mayPush));
+  const saw: Saw = (front, tracks, ours) => list.saw(front, tracks, ours);
+  server.add(
+    sessionTool(session, refresh), listenTool(news, () => server.mayPush),
+    transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw),
+  );
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   try {

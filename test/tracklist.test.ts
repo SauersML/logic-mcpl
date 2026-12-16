@@ -114,6 +114,17 @@ test('a closed stack at the end hides tracks too, though no number is missing', 
   assert.equal(state.session.allTracksSeen, true);
 });
 
+test('a list that a tool has read counts the same, closed stacks too', async () => {
+  const { logic, state, list } = window('Keys', 'Strings');
+  const ui = logic.wires.ui!;
+  const front = await ui.front();
+  const seen = await ui.tracks(front);
+  list.saw(front, seen, true);
+  assert.equal(state.session.allTracksSeen, true);
+  list.saw(front, { ...seen, shut: [2] }, true);
+  assert.equal(state.session.allTracksSeen, false);
+});
+
 test('while someone types, or a dialog is open, or a take runs, the old list stays and says how old it is', async () => {
   const { logic, desk, list, known } = window('Drums', 'Bass');
   logic.front.typing = true;
