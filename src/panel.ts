@@ -30,6 +30,8 @@ const STILL_MS = 400;
 /** By the numbers that Logic gives them. */
 export const MODES = ['off', 'read', 'touch', 'latch', 'write'] as const;
 export type AutomationMode = typeof MODES[number];
+/** Never Write: it goes over whatever is there, for as long as the song plays. */
+export type OurMode = Exclude<AutomationMode, 'write'>;
 
 /** One line from the script. */
 export type Told =
@@ -58,7 +60,7 @@ const unescaped = (text: string) => Buffer.from(text.replace(/\\x([0-9A-F]{2})/g
 export const say = {
   look: (what: keyof typeof LOOK) => Uint8Array.of(CHOOSE, LOOK[what], 1),
   slot: (slot: number) => Uint8Array.of(CHOOSE, SLOT, slot),
-  automation: (mode: AutomationMode) => Uint8Array.of(CHOOSE, AUTOMATION, MODES.indexOf(mode)),
+  automation: (mode: OurMode) => Uint8Array.of(CHOOSE, AUTOMATION, MODES.indexOf(mode)),
   /** Both halves of a place from 0 to TOP, the coarse one first. */
   turn: (knob: number, place: number) => {
     const [channel, at] = [0xb0 + (knob >> 5), knob & 31];
@@ -211,7 +213,7 @@ export class Panels {
   }
 
   /** Sets what Logic does with automation on the selected track. It has to be the one that `strip()` showed. */
-  async automation(track: Whose, mode: AutomationMode): Promise<Change<AutomationMode>> {
+  async automation(track: Whose, mode: OurMode): Promise<Change<AutomationMode>> {
     const now = await this.strip();
     if (now.track.number !== track.number || now.track.name !== track.name) throw refused('Another track is selected');
     const before = now.automation;
