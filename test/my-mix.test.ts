@@ -82,7 +82,7 @@ test('a look right after the first selection has the levels, too', async () => {
 test('a look right after somebody has clicked on a track has them, too', async () => {
   const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', { name: 'nylon', volumeDb: -20 }, 'Keys'] });
   logic.select(logic.tracks[1]!);
-  assert.deepEqual(rows(await ask('logic_session')), ['1  "Drums"  0.0  C', '2  "nylon"  ≈-20.0  C  selected', '3  "Keys"  0.0  C']);
+  assert.deepEqual(rows(await ask('logic_session')), ['1  "Drums"  0.0  C', '2  "nylon"  <-9.0  C  selected', '3  "Keys"  0.0  C']);
   await hangUp();
 });
 
