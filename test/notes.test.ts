@@ -8,6 +8,7 @@ const short = (part: Part): number[][] => part.notes.map((n) => [n.start, n.leng
 test('the examples in the notation text all work', () => {
   const examples = NOTATION.split('\n\n').filter((block) => /^ {2}\d/m.test(block) && block.includes('|'));
   assert.equal(examples.length, 4);
+  for (const chord of NOTATION.match(/^ {2}[({].*?(?= {2})|\((?:[A-G]\S* ?)+\)~/gm)!) assert.ok(parsePart(`1 | ${chord} |`).notes.length > 1, chord);
   for (const example of examples) assert.ok(parsePart(example).notes.length || parsePart(example).curves);
 });
 
@@ -59,6 +60,20 @@ test('late moves a whole part, a line or a note, and it adds up', () => {
   assert.deepEqual(short(parsePart('1 snare late 30 | x _ . . |\n1 snare | . . x . |')), [[30, 1890, 38, 90], [1920, 960, 38, 90]]);
 });
 
+test('a rolled chord begins note by note, in the order it is written, and ends together', () => {
+  const times = (text: string) => parsePart(text).notes.map((n) => [n.pitch, n.start, n.start + n.length]);
+  assert.deepEqual(times('1 | (D2 A2 D3 F#3)~ _ . . |'), [[50, 0, 1920], [57, 60, 1920], [62, 120, 1920], [66, 180, 1920]]);
+  assert.deepEqual(times('1 | (F#3 D3 A2 D2)~40 . . . |'), [[66, 0, 960], [62, 40, 960], [57, 80, 960], [50, 120, 960]]);
+  assert.deepEqual(times("1 | . {C}'~30+20 . . |"), [[48, 980, 1460], [52, 1010, 1460], [55, 1040, 1460]]);
+  assert.deepEqual(times('1 | . {C5}=500~-20 . . |'), [[48, 940, 1440], [55, 1000, 1440]]);
+  // What a newcomer wrote before there was a sign for it.
+  assert.deepEqual(short(parsePart('1 | (D2:48 A2:36+60 D3:36+120 F#3:40+180) |')), [[0, 3840, 50, 48], [60, 3780, 57, 36], [120, 3720, 62, 36], [180, 3660, 66, 40]]);
+  assert.deepEqual(times('1 | . (C3 E3-20)~50+5 . . |'), [[60, 965, 1925], [64, 995, 1925]]);
+  // It begins with the swing, and a pitch that comes again ends the one before.
+  assert.deepEqual(times('swing 67 1/8\n1 | [C3 (D3 A3)~] . . . |').slice(1), [[62, 643, 960], [69, 703, 960]]);
+  assert.deepEqual(times('1 | (C3 E3)~ (C3 E3)~-20 . . |'), [[60, 0, 940], [64, 60, 960], [60, 940, 1900], [64, 1000, 1900]]);
+});
+
 test('swing moves every second note of its kind, and the note before lasts until then', () => {
   const times = (text: string) => parsePart(text).notes.map((n) => [n.start, n.start + n.length]);
   assert.deepEqual(times('swing 58 1/16\n1 | [C3 D3 E3 F3] . . . |'), [[0, 278], [278, 480], [480, 758], [758, 960]]);
@@ -102,7 +117,15 @@ test('every mistake is named, with its line and bar', () => {
     ['1 | C3 C3 C3 |', /line 1, bar 1: has 3 cells, which don't fit 4 beats/],
     ['1 | C3 | H3 . |', /line 1, bar 2: "H3" is not a note/],
     ['1 | _ C3 |', /bar 1: the _ on beat 1 has no note before it/],
-    ['1 | C3\':90 |', /after C3. The order is velocity, length, timing/],
+    ['1 | C3\':90 |', /after C3. The order is velocity, length, timing: C3:110=470\+12/],
+    ['1 | (C3 E3)~:90 |', /after \(C3 E3\). The order is velocity, length, roll, timing: \(C3 E3\):110=470~40\+12/],
+    ['1 | C3~ |', /~ rolls the notes of a chord, and C3 is only one/],
+    ['1 kick | x~ . |', /~ rolls the notes of a chord, and x is only one/],
+    ['1 | (C3 E3) ~ |', /a ~ among notes stands right behind the chord that it rolls, without a space: \(C3 E3 G3\)~/],
+    ['1 | (C3 E3)~0 |', /~0 has no time between the notes\. Leave it out, or write how many ticks: ~60/],
+    ['1 | (C3 E3\') |', /I can't read "E3'" in \(C3 E3'\)\. Inside \( \) a note can have a velocity and a timing: A2:36\+60\. Its length is the chord's/],
+    ['1 | (C3 H3:90) |', /"H3" is not a note/],
+    ['1 | [(C3 E3 G3 C4 E4)~ . . .] . . . |', /^\(C3 E3 G3 C4 E4\)~ at bar 1, beat 1 is over after 240 ticks, and its E4 would only begin 240 ticks after the first\. Roll it faster, or hold it longer$/],
     ['1 | C9 |', /outside MIDI's range/],
     ['1 | C3:0 |', /velocity 0 is outside 1 to 127/],
     ['1 | {Cwow} |', /I don't know the chord {Cwow}/],

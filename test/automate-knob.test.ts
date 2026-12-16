@@ -1,14 +1,14 @@
 /** A plug-in's knob as a line, in the simulated Logic. Whatever will turn the real knobs is only a stand-in here. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { knobScale, parseLine } from '../src/automation.js';
+import { ANY_KNOB, knobScale, lineText, marksOf, parseLine } from '../src/automation.js';
 import { Mixer } from '../src/mixer.js';
 import type { Knobs } from '../src/movers.js';
 import { eyesOn } from '../src/picture.js';
 import { fits, likeThese, read } from '../src/readings.js';
 import type { SimKnob } from '../src/sim/automation.js';
 import { SimLogic } from '../src/sim/logic.js';
-import { automateTool } from '../src/tools/automate.js';
+import { automateTool, drawLine, HalfALine } from '../src/tools/automate.js';
 import { MackieSurface } from '../src/mackie.js';
 import { Desk } from '../src/desk.js';
 
@@ -57,11 +57,14 @@ async function studio(change: (logic: SimLogic, knobs: Knobs) => void = () => {}
   change(logic, knobs);
   const session = () => ({ transport: {}, tracks: [] });
   const told: string[] = [];
-  const tool = automateTool({ ui: wires.ui as never, desk, mixer, knobs, clock, time: () => undefined, drew: ({ what }) => told.push(what), lookAt: eyesOn(wires.ui, session) });
+  const drawing = { ui: wires.ui as never, desk, mixer, knobs, clock, time: () => undefined, drew: ({ what }: { what: string }) => { told.push(what); } };
+  const tool = automateTool({ ...drawing, lookAt: eyesOn(wires.ui, session) });
   const cancel = new AbortController();
   const line = (args: object = {}) => clock.finish(Promise.resolve(tool.run({ name: 'Bass', what: 'Cutoff', curve: '9 640 Hz ~ 13 4 kHz, 17 as before', ...args }, cancel.signal)).catch((error: Error) => error.message), 600_000) as Promise<string>;
   const drawn = (name = 'Cutoff', plugin = 'Retro Synth') => logic.automation.line(logic.tracks[1]!, `${plugin} > ${name}`).map(({ at, value }) => [at / BAR + 1, logic.tracks[1]!.knobs!.find((one) => one.name === name && one.plugin === plugin)!.shows(value)]);
-  return { logic, tool, cancel, line, drawn, turned, told, bass: logic.tracks[1]!, now: (name = 'Cutoff') => { const one = logic.tracks[1]!.knobs!.find((each) => each.name === name)!; return one.shows(one.place); } };
+  /** As whoever puts a whole song together calls it: what went wrong, or undefined. */
+  const failed = (curve: string, what = 'Cutoff', given: object = {}) => clock.finish(drawLine({ name: 'Bass', what, curve }, { ...drawing, ...given }, cancel.signal).then(() => undefined, (error: Error) => error), 600_000) as Promise<Error | undefined>;
+  return { logic, tool, cancel, line, failed, drawn, turned, told, bass: logic.tracks[1]!, now: (name = 'Cutoff') => { const one = logic.tracks[1]!.knobs!.find((each) => each.name === name)!; return one.shows(one.place); } };
 }
 const TICK = 1 / BAR;
 
@@ -94,7 +97,7 @@ test('a knob with few places stands at the nearest, and that is said', async () 
   assert.deepEqual(drawn()[3], [10, '1.2 kHz']);
   assert.match(await line({ curve: '13 700 Hz, 14 as before' }), /It stands at the nearest places it has: 70[12] Hz for 700 Hz\./);
   const coarse = await studio(undefined, 20);
-  assert.match(await coarse.line({ curve: '9 700 Hz' }), /doesn't go to 700 Hz, and stays at "632 Hz"\. Nothing was drawn/);
+  assert.match(await coarse.line({ curve: '9 700 Hz' }), /was turned to 700 Hz and didn't move: it still shows "632 Hz"\. Nothing was drawn/);
 });
 
 test('what is wrong is said in the words of the knob, and nothing moves', async () => {
@@ -164,6 +167,62 @@ test('no answer from the knob: where it stands is unknown', async () => {
   const { line, drawn } = await studio((_, knobs) => { knobs.set = async () => ({ done: false }); });
   assert.match(await line(), /^Logic didn't answer when the knob "Cutoff" \("Retro Synth"\) was turned to 640 Hz, so where it stands is unknown\. Nothing was drawn/);
   assert.deepEqual(drawn(), []);
+});
+
+test('a song can go on without a line that was not drawn, and hears of one that was half drawn', async () => {
+  const curve = lineText({ knob: 'Cutoff', unit: 'Hz', points: [[0, 632], [4 * BAR, 900]] }, '4/4');
+  const whole = await studio();
+  assert.equal(await whole.failed(curve), undefined);
+  assert.deepEqual(whole.drawn(), [[1, '632 Hz'], [5, '900 Hz']]);
+
+  const stuck = await studio((_, knobs) => { knobs.set = async ({ shows }) => ({ done: false, shows }); });
+  const error = await stuck.failed(curve);
+  assert.match(error!.message, /^The knob "Cutoff" \("Retro Synth"\) was turned to 900 Hz and didn't move: it still shows "632 Hz"\. Nothing was drawn\. This track may be selected now\.$/);
+  assert.deepEqual([error instanceof HalfALine, stuck.drawn(), stuck.now(), stuck.logic.position], [false, [], '632 Hz', 2 * BAR]);
+
+  const refused = await studio((_, knobs) => { knobs.set = async () => { throw new Error('Knobs can be read here, but not turned yet'); }; });
+  assert.equal((await refused.failed(curve))!.message, 'Knobs can be read here, but not turned yet. Nothing was drawn. This track may be selected now.');
+
+  let turns = 0;
+  const half = await studio((_, knobs) => { const { set } = knobs; knobs.set = async (...what) => (++turns > 3 ? { done: false } : set(...what)); });
+  const some = await half.failed(curve);
+  assert.match(some!.message, /1 of 2 points were asked for/);
+  assert.deepEqual([some instanceof HalfALine, half.drawn().length], [true, 1]);
+
+  const most = await studio();
+  assert.equal(await most.failed(lineText({ knob: 'Cutoff', unit: 'Hz', points: Array.from({ length: 48 }, (_, i) => [BAR + i * 960, 500 + 300 * (i % 2)] as const) }, '4/4')), undefined, '48 places, and the one before them');
+  assert.equal(most.drawn().length, 49);
+});
+
+test('points from elsewhere, in the words of this tool', () => {
+  const text = lineText({ knob: 'Filter Cutoff', unit: 'Hz', points: [[0, 640], [6720, 640], [6721, 900.25], [13440, 900.25], [16001, 0.12345], [16002, -3]] }, '7/4');
+  assert.equal(text, 'time 7/4\n1.1 640 Hz, 2.1.1.2 900.25 Hz ~ 3.1 900.25 Hz ~ 3.3.3.162 0.1235 Hz ~ 3.3.3.163 -3 Hz');
+  const lines: [number, number][][] = [[[0, 5]], [[0, 1], [959, 1], [960, 7], [961, 7], [962, 2]], [[0, 3], [100, 9], [101, 9], [3839, 9], [3840, 1], [9000, 4]], [[0, 0], [1, 1], [2, 0]]];
+  for (const points of lines) {
+    const [stretch] = parseLine(ANY_KNOB, lineText({ knob: 'Mix', points }, '3/4')).stretches;
+    const heightAt = (all: readonly (readonly [number, number])[], at: number) => {
+      const next = all.findIndex(([place]) => place > at);
+      if (next < 0) return all.at(-1)![1];
+      const [[a, from], [b, to]] = [all[next - 1]!, all[next]!];
+      return from + (to - from) * (at - a) / (b - a);
+    };
+    const drawn = marksOf(stretch!, () => NaN).map(({ at, value }) => [at, value] as const);
+    for (const at of points.flatMap(([place]) => [place, place + 1, place + 50])) assert.equal(heightAt(drawn, at).toFixed(6), heightAt(points, at).toFixed(6), `${JSON.stringify(points)} at ${at}`);
+  }
+});
+
+test('a lane on the track\'s own fader and pan, where no knob can be turned yet', async () => {
+  const { failed, logic, bass, drawn } = await studio();
+  const fader = lineText({ on: 'strip', knob: 'volume', unit: 'dB', points: [[0, -4.2], [8 * BAR, -10.2], [12 * BAR, -75.5]] }, '4/4');
+  const pan = lineText({ on: 'strip', knob: 'pan', points: [[0, -12.4], [4 * BAR, 20.6]] }, '4/4');
+  assert.deepEqual([fader, pan], ['time 4/4\n1.1 -4.2 dB ~ 9.1 -10.2 dB ~ 13.1 -∞ dB', 'time 4/4\n1.1 L12 ~ 5.1 R21']);
+  const real = { knobs: undefined };
+  assert.deepEqual([await failed(fader, 'volume', real), await failed(pan, 'pan', real)], [undefined, undefined]);
+  const line = (lane: string) => logic.automation.line(bass, lane).map(({ at, value }) => [at / BAR + 1, value]);
+  assert.deepEqual([line('Volume'), line('Pan')], [[[1, -4.2], [9, -10.2], [13, -Infinity]], [[1, -12], [5, 21]]]);
+  assert.match((await failed(lineText({ knob: 'Cutoff', unit: 'Hz', points: [[0, 420]] }, '4/4'), 'Cutoff', real))!.message, /^Only volume and pan can move with this tool yet, not "Cutoff"\. Nothing was done/);
+  assert.deepEqual(drawn(), []);
+  assert.throws(() => lineText({ on: 'strip', knob: 'send', points: [[0, 1]] }, '4/4'), /On a track's strip volume and pan can move, not "send"/);
 });
 
 test('a plug-in\'s words and our numbers', () => {

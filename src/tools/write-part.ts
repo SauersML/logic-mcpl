@@ -10,6 +10,7 @@ import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
+import { canShow } from './show.js';
 
 /** A part that ends after this bar is only recorded if the agent has said that it can wait. */
 const SOON = 24;
@@ -101,7 +102,8 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const moves = part.curves ? ` with ${part.curves.map(({ shape, called = shape }) => called).join(' and ')},` : '';
   const deaf = part.curves?.some(({ shape }) => shape === 'expression' || shape === 'mod') ? ' Not every instrument answers to expression or mod.' : '';
   const answer = `Played ${count}, ${range},${moves} into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${playhead} `
-    + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us" + (ui?.strip ? ': logic_sound does that.' : '.') + deaf;
+    + (canShow(ui) ? `Nobody has checked the notes in Logic: logic_show with what: "piano roll" opens them for the person${ui.photo ? ', and then logic_look with picture: true shows them to you' : ''}.` : "Logic doesn't show us the notes, so listen to them.")
+    + " Its instrument was not chosen by us" + (ui?.strip ? ': logic_sound does that.' : '.') + deaf;
   if (still) throw new Error(`${still.trim()} ${answer}`); // the notes are there, but it isn't plainly done
   return answer;
 }
@@ -155,7 +157,8 @@ export function writePartTool(wires: Wires, desk: Desk, session: () => Session, 
   return {
     name: 'logic_write_part',
     description: 'Write notes into the song. Each part gets a new software instrument track of its own, below the selected one; you need no logic_add_track first. '
-      + "Its sound is the one Logic gives new tracks. Choosing another isn't possible yet, and drums come out as notes of that sound too, so tell the person. "
+      + (wires.ui?.strip ? 'Its sound is the one Logic gives new tracks, for drums too, until logic_sound gives it another. '
+        : "Its sound is the one Logic gives new tracks. Choosing another isn't possible yet, and drums come out as notes of that sound too, so tell the person. ")
       + 'Nothing that is there already changes. To correct a part, write all of it again: that makes another track, and the old one goes on playing beside it, so mute it or ask the person to. '
       + 'The notes are played live while Logic records, always from bar 1, so a part that ends in bar 40 takes as long as 40 bars.\n\n'
       + NOTATION,

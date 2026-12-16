@@ -143,9 +143,24 @@ test('a list that goes on below the window is not taken for all of it', async ()
   assert.match(said, /No longer in sight in the track list: "Drums"\. New in sight in the track list: "Keys"\. The list goes on below the window, so that may only have moved it\.$/);
 });
 
-test('for the Edit menu a yes speaks of the regions, not of the track', async () => {
-  const { ask, logic } = setUp();
+test('for the Edit menu a yes names the selected regions', async () => {
+  const { ask, logic } = setUp({ tracks: ['Drums', { name: 'Bass', notes: structuredClone(notes) }, { name: 'Keys', notes: structuredClone(notes) }] });
+  const says = async () => JSON.parse(/yes: (".*")\. Nothing/.exec(await ask({ command: 'Edit > Delete' }))![1]!) as string;
+  assert.equal(await says(), 'Edit > Delete, with no region selected that is in sight, with track 1 "Drums" selected, in "Untitled"');
+  logic.chosen.add('Bass');
+  const yes = await says();
+  assert.equal(yes, 'Edit > Delete, on region "Bass" at 1 bar (track 2), with track 1 "Drums" selected, in "Untitled"');
+  logic.chosen.add('Keys'); // the person has clicked one more meanwhile
+  assert.match(await ask({ command: 'Edit > Delete', yes }), /^ERROR That yes was for something else\. Now it would be: "Edit > Delete, on regions \\"Bass\\" at 1 bar \(track 2\), \\"Keys\\" at 1 bar \(track 3\), with/);
+  logic.pane('Editors', true);
+  assert.match(await says(), /"Keys" at 1 bar \(track 3\), or on the selected notes in the editor, which can't be named from here, with track 1/);
+});
+
+test('if the regions cannot be read, the yes says that nobody can name them', async () => {
+  const { ask, logic } = setUp(undefined, undefined, () => ({ regions: async () => { throw new Error('someone began to type'); } }));
   assert.ok((await ask({ command: 'Edit > Delete' })).includes(String.raw`yes: "Edit > Delete, on the selected regions or notes, which can't be named from here, with track 1 \"Drums\" selected, in \"Untitled\""`));
+  const silent = setUp(undefined, undefined, () => ({ regions: async () => [{ name: 'Riff', start: '1 bar', end: '5 bars', track: 2 }] }));
+  assert.match(await silent.ask({ command: 'Edit > Delete' }), /which can't be named from here, with track 1/, 'Logic does not say whether it is selected');
   await ask({ command: '+1 Semitone' });
   assert.ok((await ask({ command: 'Undo Transpose' })).includes(String.raw`yes: "Edit > Undo Transpose, in \"Untitled\""`), 'an Undo is about its step');
   assert.equal(logic.tracks[0]!.name, 'Drums');
@@ -159,7 +174,11 @@ test('nothing is said to have happened when nothing is seen', async () => {
   assert.match(await ask({ command: '+1 Semitone' }), /^ERROR Unknown: .*still begins with "Undo Transpose"/); // twice the same step has the same name
   logic.vague = true;
   assert.match(await ask({ command: '+1 Semitone' }), /^ERROR Unknown: .*still begins with "Undo", and/);
-  assert.match(await ask({ command: 'Undo' }), /^ERROR Logic's Edit menu doesn't say at the moment what Undo would act on, so nobody could agree to it\. Nothing was pressed\.$/);
+  for (const command of ['Undo', 'Edit > Undo', 'Undo …']) {
+    assert.equal(await ask({ command }), `ERROR Logic's Edit menu doesn't say at the moment what "${command.replace('Edit > ', '')}" would act on, so nobody could agree to it. Nothing was pressed.`);
+  }
+  logic.vague = false;
+  assert.match(await ask({ command: 'Undo' }), /so nobody could agree to it\. For the last step it has "Edit > Undo Transpose"\. Nothing was pressed\.$/);
   song.transport.state = 'playing';
   assert.equal(await ask({ command: 'Show Tempo Track' }), 'ERROR Logic is playing; stop it first. Nothing was pressed.');
   assert.match(await ask({}), /^ERROR Give either a command/);
@@ -184,21 +203,33 @@ test('what is grey, unknown, or somewhere else is said', async () => {
   assert.match(await ask({ command: 'Transpose by one semitone' }), /Nearest: Edit > Transpose > \+1 Semitone/);
 });
 
+test("while a plug-in's window is in front, nothing in the Edit menu is taken for the song's", async () => {
+  const { ask, logic } = setUp();
+  logic.selected = logic.tracks[1]!;
+  logic.plugInFront = true;
+  assert.match(await ask({ command: '+1 Semitone' }), /^ERROR Logic's menu bar has no "\+1 Semitone" now\..* Logic's Edit menu is the short one, .*"Window > Hide All Plug-in Windows" should bring the whole one back\. Nothing was pressed\.$/);
+  assert.match(await ask({ command: 'Edit > Delete' }), /^ERROR Edit > Delete may act in a plug-in's window now, and not on the song\. .*Nothing was pressed\.$/);
+  assert.match(await ask({ command: 'Hide All Plug-in Windows' }), /^Window > Hide All Plug-in Windows: pressed\. The Edit menu is the whole one again\./);
+  assert.match(await ask({ command: '+1 Semitone' }), /pressed\. Logic's last step is now "Transpose"/);
+  logic.plugInFront = true;
+  assert.match(await ask({ command: 'Undo Transpose' }), /yes: "Edit > Undo Transpose, in /, 'an Undo with a name says what it takes back');
+});
+
 test('how careful to be with a command', () => {
   const kind = (path: string) => { const care = careFor(path.split(' > ')); return care.kind === 'ours' ? care.tool : care.kind; };
   // Paths as the real menus have them, seen in Logic 13.0.1.
   assert.equal(careFor(['Window', 'Lid Closed.logicx - Mixer'], 'Lid Closed.logicx - Tracks').kind, 'free', 'another window of the same song');
   for (const title of ['Night Bus.logicx - Tracks', '']) assert.equal(careFor(['Window', 'Lid Closed.logicx - Tracks'], title).kind, 'yes', 'perhaps another song');
-  const free = ['Edit > Select > All Following of Same Track', 'Edit > Select > Muted Regions', 'Edit > Select > Deselect All', 'Edit > Move > To Playhead', 'Track > New Tracks…', 'Track > Other > New Track With Same Channel',
+  const free = ['Window > Hide All Plug-in Windows', 'Edit > Select > All Following of Same Track', 'Edit > Select > Muted Regions', 'Edit > Select > Deselect All', 'Edit > Move > To Playhead', 'Track > New Tracks…', 'Track > Other > New Track With Same Channel',
     'Track > Global Tracks > Show Tempo Track', 'Track > Create Track Stack…', 'Track > Hide Selected Track', 'Track > Sort Tracks by > Track Name', 'Track > Assign Track Color…', 
-    'Mix > Create Automation > Create 1 Automation Point at Region Borders', 'View > Show Inspector', 'Window > Open Event List', 'Window > Open Audio File Editor', 'Edit > Transpose > -12 Semitones', 'Navigate > Go To > Next Marker', 'Navigate > Set Locators by Selection and Enable Cycle'];
-  const yes = ['Edit > Undo Move', 'Edit > Redo', 'Edit > Delete', 'Edit > Cut', 'Edit > Paste Replace', 'Edit > Join Regions/Notes', 'Edit > Delete Undo History', 'Track > Delete Unused Tracks', 'Track > Flatten Stack',
+    'Mix > Create Automation > Create 1 Automation Point at Region Borders', 'View > Show Inspector', 'Window > Open Event List', 'Window > Open Audio File Editor', 'Edit > Transpose > -12 Semitones', 'Navigate > Go To > Next Marker', 'Navigate > Set Locators by Selection and Enable Cycle', 'Navigate > Go To > Selection Start', 'Navigate > Create Marker'];
+  const yes = ['Record > Record Button Options > Record', 'Navigate > Stop Button Options > Stop', 'Navigate > Play Button Options > Play from Cycle Start', 'Navigate > Auto Set Locators > Enable Auto Set Locators', 'Edit > Undo …', 'Edit > Undo Move', 'Edit > Redo', 'Edit > Delete', 'Edit > Cut', 'Edit > Paste Replace', 'Edit > Join Regions/Notes', 'Edit > Delete Undo History', 'Track > Delete Unused Tracks', 'Track > Flatten Stack',
     'Track > Convert Folder Stack to Summing Stack', 'Track > Replace or Double Drum Track…', 'Mix > Delete Automation > Delete All Track Automation', 'Mix > Mastering Assistant…', 'Navigate > Delete Marker at Playhead Position',
     'File > Close Project', 'File > Save As…', 'File > Revert to > Saved\t\t12/15/26, 10:19:53 PM', 'File > Project Management > Clean Up…', 'File > Project Settings > Import Project Settings…', 'File > Import > MIDI File…',
     'File > Export > Selection as MIDI File…', 'File > Bounce > Track in Place…', 'File > Movie > Remove Movie', 'File > Project Management > Rename…', 'File > Something New', 'Logic Pro > Sound Library > Download All Available Sounds', 'Jam > Summon the Horns', 'File > Project Settings > Metronome…', 'Mix > Autoselect Automation Parameter in Read Mode',
     'Window > Summon the Horns', 'Mix > Create Track Automation > Summon the Horns', 'Edit > Select > Summon the Horns', 'View > Enter Full Screen', 'Window > Minimize All', 'Window > Cycle Through Windows', 'Window > Full Screen Tile > Left of Screen',
     'Mix > Move Track Automation with Regions > Always', 'Record > Overlapping Audio Recordings > Create Tracks', 'File > Open Recent > Night Bus.logicx', 'File > Export > Project as Final Cut Pro XML…'];
-  const never = ['File > Share > AirDrop…', 'File > Share > Song to Music…', 'File > Share > Anything Else', 'Logic Pro > Quit Logic Pro', 'Logic Pro > Settings > My Info…', 'Logic Pro > Control Surfaces > Bypass All Control Surfaces',
+  const never = ['Logic Pro > Learn About Apple Creator Studio…', 'File > Share > AirDrop…', 'File > Share > Song to Music…', 'File > Share > Anything Else', 'Logic Pro > Quit Logic Pro', 'Logic Pro > Settings > My Info…', 'Logic Pro > Control Surfaces > Bypass All Control Surfaces',
     'Logic Pro > Key Commands > Edit Assignments…', 'Help > Provide Feedback', 'Track > Rename Track', 'Navigate > Rename Marker',
     'Window > Show Musical Typing', 'View > Hide Control Bar', 'Mix > Enable Automation Quick Access', 'Mix > Search and Add Plug-in…', 'Track > Search and Select Track…', 'Logic Pro > Hide Others', 'File > Open Recent > Clear Menu',
     'Logic Pro > Sound Library > Relocate Sound Library…', 'Logic Pro > Settings > Reset All Settings Except Key Commands…', 'Edit > AutoFill > Passwords…', 'Edit > Start Dictation…'];

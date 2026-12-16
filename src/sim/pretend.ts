@@ -7,15 +7,18 @@
  * changes is heard only there: what is played goes on at the first one.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { disk } from '../bounce.js';
 import type { Disk } from '../bounce.js';
+import { readSettings } from '../mac/settings.js';
 import { meter } from '../notes.js';
+import { readPatina } from '../patina-folder.js';
 import { midiAt } from '../songs.js';
 import type { Shelf } from '../tools/new-song.js';
 import type { Wires } from '../wires.js';
 import { SimLogic } from './logic.js';
 import type { SimNote } from './logic.js';
+import { understudyIn } from './understudy.js';
 
 /** So many ms pass there at once, and then so many here. Not by the real clock: on a busy Mac time there would run ahead of the disk. */
 const [THERE_MS, HERE_MS] = [200, 20];
@@ -32,9 +35,10 @@ const FIRST = '/Music/Logic/Pretended song.logicx';
 export const PRETENDED = 'This Logic is only pretended: nobody\'s song is here, so try whatever you like. Time goes about ten times as fast, and a bounce holds plain tones in place of the instruments. A song that you make is kept only until this program ends. '
   + 'Don\'t tell anybody that something is in their Logic now. ';
 
-/** `folder` gets a folder "Bounces". */
-export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk }; songs: { folder: string; shelf: Shelf } } {
+/** `folder` gets a folder "Bounces". `settings`: which ones an instrument has; those of the Logic on this Mac, as for the tools. */
+export function pretendLogic(folder: string, settings = readSettings): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk; about: string }; songs: { folder: string; shelf: Shelf } } {
   const logic = new SimLogic();
+  logic.slots.settings = (instrument) => settings(instrument);
   const first = { tempo: 120, beats: 4, unit: 4, markers: [], tracks: 0 };
   logic.songs.put(FIRST, { song: first });
   logic.songs.show(first, FIRST);
@@ -51,15 +55,23 @@ export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; b
   };
   void run();
 
+  /** Logic's import window stands in the folder with the song's sound files then, as if somebody had been there before. */
+  const laid = async (path: string) => {
+    const song = await readPatina(path), folder = join(path, 'audio');
+    Object.assign(logic.imports, { folder, bars: song.bars, disk: { [folder]: song.tracks.flatMap((track) => ('audio' in track ? [basename(track.audio)] : [])) } });
+    return song;
+  };
+
   let written = 0;
   const ui = wires.ui!;
   return {
     logic,
-    songs: { folder: '/Music/Logic', shelf: Object.assign(logic.songs, { midi: midiAt }) },
+    songs: { folder: '/Music/Logic', shelf: Object.assign(logic.songs, { midi: midiAt, patina: laid }) },
     wires: {
       ...wires,
       ui: {
         ...ui,
+        understudy: understudyIn(logic, midiAt),
         menu: (path, seen) => {
           if (path[0] === 'File' && path[1] === 'Bounce') bounce.settings['End:'] = `${lastBar(logic) + 1} 1 1 1`; // as far as the regions go [guess]
           return ui.menu(path, seen);
@@ -72,6 +84,7 @@ export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; b
     },
     bounces: {
       folder: bounces,
+      about: 'These are plain, quiet tones and not the instruments. Compare this loudness with that of another bounce here, and never with real music.',
       disk: {
         ...disk,
         list: (path) => {
