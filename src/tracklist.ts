@@ -3,7 +3,7 @@
  * the state. Only when someone asks: done on a timer, it broke a person's
  * renaming in another project.
  */
-import type { Transport } from './logic.js';
+import type { Track, Transport } from './logic.js';
 import type { State } from './state.js';
 import { duration, quoted } from './view.js';
 import type { Clock, Front, UiWire } from './wires.js';
@@ -32,13 +32,14 @@ export class TrackList {
     if (this.desk.transport.state === 'recording') return this.old('A take is running');
     try {
       const front = await this.ui.front();
-      if (front.typing !== false) return this.old('Someone is typing in Logic');
+      if (front.typing) return this.old('Someone is typing in Logic');
+      if (front.typing === undefined) return this.old("It can't be seen whether someone is typing in Logic");
       if (front.dialog) return this.old(`Logic shows a dialog, ${quoted(front.dialog, 200)}`);
       const { tracks, all } = await this.ui.tracks(front);
       this.takeProject(front);
       this.takeTracks(tracks, all);
       this.readAt = this.clock.now();
-      return all ? undefined : 'The list of tracks could not be read to its end.';
+      return all ? this.hidden(tracks) : 'The list of tracks could not be read to its end.';
     } catch (error) {
       return this.old(`Logic's window can't be read (${error instanceof Error ? error.message : String(error)})`);
     }
@@ -63,25 +64,45 @@ export class TrackList {
     this.state.heard('window', { song: { project: name } });
   }
 
+  /** Tracks without a header leave gaps in the numbers. At the end of the list nobody would notice. */
+  private hidden(tracks: Track[]): string | undefined {
+    const gaps: string[] = [];
+    let next = 1;
+    for (const { number } of tracks) {
+      if (number > next) gaps.push(number - next === 1 ? `${next}` : `${next}-${number - 1}`);
+      next = number + 1;
+    }
+    if (gaps.length === 0) return undefined;
+    return `Logic's window doesn't show these tracks: ${gaps.join(', ')}. They may be hidden or in a closed stack, and what is listed for them may be old.`;
+  }
+
   /**
-   * A number whose name has changed may be another track. If the list has
-   * moved at all, so may a number whose name is the same but not the only one.
+   * One new name in a list that is otherwise the same is a rename. If the list
+   * has moved, a number is still the same track only if its name is the same,
+   * and the only one.
    */
-  private takeTracks(tracks: Awaited<ReturnType<UiWire['tracks']>>['tracks'], all: boolean): void {
+  private takeTracks(tracks: Track[], all: boolean): void {
     const { state } = this;
     const before = new Map(state.session.tracks.map(({ number }) => [number, state.last(number, 'name')]));
-    const names = [...before.values(), ...tracks.map((t) => t.name)];
-    const gone = [...before.keys()].filter((number) => !tracks.some((t) => t.number === number));
-    const moved = (all && gone.length > 0) || tracks.some((t) => before.get(t.number) !== t.name);
-    // Its name stands once in the old list and once in the new.
-    const same = (number: number, name: string | undefined) =>
-      before.get(number) === name && (!moved || (name !== undefined && names.filter((other) => other === name).length === 2));
+    const [end, now] = [lastOf(before.keys()), lastOf(tracks.map((t) => t.number))];
+    const differ = tracks.filter((t) => before.has(t.number) && before.get(t.number) !== t.name);
+    // Next to a track of either name it can also be one that went and one that came: "A B B" and "A B C".
+    const renamed = ({ number, name }: Track) => all
+      && [number - 1, number + 1].every((next) => !before.has(next) || ![name, before.get(number)].includes(before.get(next)));
+    const moved = (all ? now !== end : now > end) || differ.length > 1 || differ.some((t) => !renamed(t));
 
+    const names = [...before.values(), ...tracks.map((t) => t.name)];
+    const same = ({ number, name }: Track) => !moved
+      // Its name stands once in the old list and once in the new.
+      || (before.get(number) === name && name !== undefined && names.filter((other) => other === name).length === 2);
     for (const track of tracks) {
-      if (same(track.number, track.name)) state.heard('window', { track });
+      if (same(track)) state.heard('window', { track });
       else state.replaced('window', track);
     }
-    if (all || moved) for (const number of gone) state.forget(number);
-    state.heard('window', { song: { allTracksSeen: all } });
+    // One that is only out of sight keeps what we knew.
+    if (moved) for (const number of before.keys()) if (!tracks.some((t) => t.number === number)) state.forget(number);
+    state.heard('window', { song: { allTracksSeen: all && tracks.length === now } });
   }
 }
+
+const lastOf = (numbers: Iterable<number>) => Math.max(0, ...numbers);
