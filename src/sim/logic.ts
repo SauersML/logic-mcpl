@@ -110,6 +110,9 @@ export class SimLogic {
 
   /** Which parts of the window are open. Only one of them at a time [guess]. */
   readonly panes: Record<Pane, boolean> = { Mixer: false, Editors: false, 'Smart Controls': false };
+  /** What the editor shows if a track with notes is selected, and whether the tracks show their automation. */
+  tab: 'Piano Roll' | 'Score' = 'Piano Roll';
+  automation = false;
 
   private bar: number;
   private readonly countIn: number;
@@ -183,9 +186,15 @@ export class SimLogic {
           this.mustBeInFront(seen);
           return { ...this.panes };
         },
+        views: async (seen) => {
+          this.mustBeInFront(seen);
+          return { Automation: this.automation, ...(this.panes.Editors && this.selected.kind === 'instrument' && { 'Piano Roll': this.tab === 'Piano Roll' }) };
+        },
         pane: async (seen, which, shown) => {
           this.mustBeInFront(seen);
-          if (this.panes[which] !== shown) this.clock.after(200, () => this.pane(which, shown));
+          if (which === 'Automation') this.clock.after(200, () => { this.automation = shown; });
+          else if (which === 'Piano Roll') this.clock.after(200, () => { this.tab = which; });
+          else if (this.panes[which] !== shown) this.clock.after(200, () => this.pane(which, shown));
           return 'pressed';
         },
         playhead: async (seen, bar) => {

@@ -22,6 +22,8 @@ SWITCHES = {"Mute": "mute", "Solo": "solo", "Record Enable": "armed"}
 # [measured in 13.0.1, with audio regions].
 # Parts of the main window with a switch in the control bar. All are called so in 13.0.1, and pressing "Mixer" opened it [measured].
 PANES = ("Mixer", "Editors", "List Editors", "Smart Controls")
+# The piano roll has a switch of this name [measured]. That the tracks area has one too is a guess, so it only counts if exactly one is left outside the editors.
+AUTOMATION = "Show/Hide Automation"
 
 # What a channel strip says about its meter [measured in 13.0.1]. That the clip light says "on" is a guess.
 METER, PEAK, CLIPS = "peak level meter", re.compile(r"peak level meter(?:, ([+-]?\d+(?:\.\d+)?) dB)?"), {"signal clipping on": True, "signal clipping off": False}
@@ -412,9 +414,9 @@ class Windows:
         with self.mac.asking():
             pid = self.logic()
             self.must_be_in_front(pid, seen)
-            switch, now = self.pane_switches(self.mac.app(pid)).get(name, (None, None))
+            switch, now = (self.pane_switches(self.mac.app(pid)) if name in PANES else self.view_switches(pid)).get(name, (None, None))
             if not switch:
-                raise Refused(f"Logic's control bar has no switch for {name}")
+                raise Refused(f"Logic's window has no switch for {name}")
             if now == shown:
                 return "pressed"
             self.must_be_in_front(pid, seen)  # finding the switch took a while
@@ -424,6 +426,37 @@ class Windows:
             if error in NOT_PRESSED:
                 raise Refused(f"macOS would not press the switch for {name} (error {error})")
             return "unknown" if error else "pressed"
+
+    def views(self, seen):
+        """Whether automation shows in the tracks area, and whether the open editor is the piano roll. What nobody can tell is left out."""
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            return {name: shown for name, (_, shown) in self.view_switches(pid).items()}
+
+    def view_switches(self, pid):
+        get, tabs = self.mac.get, {}
+
+        def is_editor(inside):
+            for row in inside:
+                names = {self.called(tab): tab for tab in get(row, "AXChildren") or []} if get(row, "AXRole") == "AXRadioGroup" else {}
+                if "Piano Roll" in names or "Smart Tempo" in names:  # its tabs [measured with a MIDI region]
+                    tabs.update(names)
+                    return True
+            return False
+
+        lines = [part for role, part, _ in self.parts(pid, is_editor) if role == "AXCheckBox" and self.called(part) == AUTOMATION]
+        found = {}
+        for name, switch in (("Piano Roll", tabs.get("Piano Roll")), ("Automation", lines[0] if len(lines) == 1 else None)):
+            if switch:
+                shown = get(switch, "AXValue")
+                if shown not in (0, 1):
+                    raise Unread(f"Logic's window doesn't say whether {name} is showing")
+                found[name] = switch, bool(shown)
+        return found
+
+    def called(self, part):
+        return self.mac.get(part, "AXDescription") or self.mac.get(part, "AXTitle") or ""
 
     def pane_switches(self, app):
         get, found = self.mac.get, {}
@@ -619,16 +652,15 @@ class Windows:
     def roll(self, seen):
         """The notes in the piano roll of the front window, and whose they are; None if it isn't open."""
         get = self.mac.get
-        called = lambda part: get(part, "AXDescription") or get(part, "AXTitle") or ""
         with self.mac.asking():
             pid = self.logic()
             self.must_be_in_front(pid, seen)
             area = legend = None
             for role, part, inside in self.parts(pid):
-                if role == "AXLayoutArea" and called(part) == "Piano Roll":
+                if role == "AXLayoutArea" and self.called(part) == "Piano Roll":
                     area, items = part, inside
-                elif role == "AXGroup" and called(part) == "Piano Roll legend":
-                    legend = [called(text) for text in inside if get(text, "AXRole") == "AXStaticText"]
+                elif role == "AXGroup" and self.called(part) == "Piano Roll legend":
+                    legend = [self.called(text) for text in inside if get(text, "AXRole") == "AXStaticText"]
                 if area and legend:
                     break
             if not area:
@@ -641,7 +673,7 @@ class Windows:
                     self.must_be_calm(pid)
                 if get(item, "AXRole") != "AXLayoutItem":
                     continue
-                said = NOTE.fullmatch(called(item))
+                said = NOTE.fullmatch(self.called(item))
                 octave = int(said[4].replace(",", "")) if said else 0
                 pitch = said and (octave - (1 << 64 if octave >> 63 == 1 else 0) + 2) * 12 + STEPS[said[2]] + STEPS[said[3]]
                 if not said or not 0 <= pitch < 128:
@@ -655,8 +687,8 @@ class Windows:
         if self.keyboard(self.mac.app(pid)).get("typing") is not False or self.mac.window_numbers(pid) != self.steady or self.leaving():
             raise Unread("someone began to type, or a window came or went, while the window was read")
 
-    def parts(self, pid):
-        """What is in the front window, with its role and its children: down to regions, strips and notes, but not into the inspector, the tracks or long lists."""
+    def parts(self, pid, shut=lambda inside: False):
+        """What is in the front window, with its role and its children: down to regions, strips and notes, but not into the inspector, the tracks, long lists, or what is `shut`."""
         get = self.mac.get
         waiting = [part for part in get(self.main(self.mac.app(pid)), "AXChildren") or [] if get(part, "AXDescription") != "Inspector" and get(part, "AXTitle") != "Inspector"]
         left = 6000
@@ -671,7 +703,7 @@ class Windows:
                 continue
             inside = get(part, "AXChildren") or []
             yield role, part, inside
-            if role != "AXLayoutItem":
+            if role != "AXLayoutItem" and not shut(inside):
                 waiting += inside
 
     def peak(self, parts, meter):

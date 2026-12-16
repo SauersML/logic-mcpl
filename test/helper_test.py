@@ -1068,6 +1068,34 @@ class Song(unittest.TestCase):
         self.window(*control_bar())
         self.assertEqual(self.windows.panes(HOME), {})
 
+    def lines(self, value, *more):
+        """The bar above the tracks, with the switch for their automation."""
+        switch = {"AXRole": "AXCheckBox", "AXDescription": "Show/Hide Automation", "AXValue": value}
+        self.window(*control_bar(), {"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXGroup", "AXChildren": [{"AXRole": "AXMenuButton", "AXDescription": "Edit"}, switch]}, area(("Keys", []))]}, *more)
+
+    def test_the_tracks_automation_is_told_from_the_piano_rolls(self):
+        self.lines(0.0)
+        self.assertEqual(self.windows.views(HOME), {"Automation": False})
+        self.lines(1.0, roll("Note at 1 bar , E1"))
+        self.assertEqual(self.windows.views(HOME), {"Automation": True, "Piano Roll": True})
+        self.lines(0.0, roll(shows="Score"))
+        self.assertEqual(self.windows.views(HOME), {"Automation": False, "Piano Roll": False})
+        self.window(roll())  # its own switch says nothing about the tracks
+        self.assertEqual(self.windows.views(HOME), {"Piano Roll": True})
+        self.lines(0.0, {"AXRole": "AXCheckBox", "AXDescription": "Show/Hide Automation", "AXValue": 1.0})
+        self.assertEqual(self.windows.views(HOME), {})
+        self.lines(None)
+        self.fails(self.windows.views, "doesn't say whether Automation is showing")
+
+    def test_a_view_is_pressed_like_a_part(self):
+        self.lines(0.0, roll(shows="Score"))
+        self.assertEqual([self.windows.pane(HOME, name, True) for name in ("Automation", "Piano Roll")], ["pressed"] * 2)
+        self.assertEqual(self.windows.pane(HOME, "Automation", False), "pressed")  # it is so already
+        self.assertEqual(self.mac.pressed, ["Show/Hide Automation", "Piano Roll"])
+        self.window(roll())
+        with self.assertRaisesRegex(Refused, "no switch for Automation"):
+            self.windows.pane(HOME, "Automation", True)
+
     def test_a_part_is_opened_or_closed_once_and_only_if_it_has_to_be(self):
         self.switches(Mixer=0.0, Editors=1.0)
         self.assertEqual(self.windows.pane(HOME, "Mixer", True), "pressed")
@@ -1084,7 +1112,7 @@ class Song(unittest.TestCase):
         self.fails(lambda seen: self.windows.pane(seen, "Mixer", True), "client has left")
 
     def test_nothing_is_read_from_another_song_or_behind_a_dialog(self):
-        for look in (self.windows.tempo, self.windows.regions, self.windows.peaks, self.windows.panes, self.windows.roll, self.windows.events):
+        for look in (self.windows.tempo, self.windows.regions, self.windows.peaks, self.windows.panes, self.windows.views, self.windows.roll, self.windows.events):
             with self.assertRaisesRegex(Refused, "seen before"):
                 look({**HOME, "title": "Mine - Tracks"})
         self.assertNotIn("AXHelp", self.mac.asked)

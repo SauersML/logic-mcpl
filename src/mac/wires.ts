@@ -140,6 +140,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     tab: (seen, name) => ask<'pressed' | 'unknown'>({ do: 'tab', seen, name }, 'unknown'),
     choose: (seen, region) => ask<'pressed' | 'unknown'>({ do: 'choose', seen, region }, 'unknown'),
     panes: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['panes']>>>>({ do: 'panes', seen }),
+    views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
     photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
     dialog: {

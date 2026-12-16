@@ -102,7 +102,9 @@ export interface UiWire {
    */
   panes?(seen: Front): Promise<Partial<Record<Pane, boolean>>>;
   /** Opens or closes one of them, on the terms of menu(). If it is so already, nothing is pressed. */
-  pane?(seen: Front, which: Pane, shown: boolean): Promise<'pressed' | 'unknown'>;
+  pane?(seen: Front, which: Pane | View, shown: boolean): Promise<'pressed' | 'unknown'>;
+  /** The same for what shows in the tracks area and in the open editor. Left out: what isn't there or can't be told. */
+  views?(seen: Front): Promise<Partial<Record<View, boolean>>>;
   /** Missing where dialogs can't be worked yet. */
   dialog?: DialogUi;
   /**
@@ -193,6 +195,9 @@ export interface EventRow {
   /** Of a note: bars, beats, divisions and ticks, each counted from 0. */
   length?: number[];
 }
+
+/** The lines on the tracks, and the piano roll among the open editor's tabs. */
+export type View = 'Automation' | 'Piano Roll';
 
 /** A channel strip in the Mixer. */
 export interface Peak {
