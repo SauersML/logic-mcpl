@@ -3,9 +3,9 @@ import type { Part, Point, Shape } from './logic.js';
 
 const QUARTER = 960; // Logic's ticks
 /** Ticks between two steps of a glide. At 120 bpm that is 8 ms, and a bend of a whole tone over a beat goes in steps of 3 cents. */
-const STEP = 15;
+export const STEP = 15;
 /** How long the pedal is up when it is pressed anew, in ticks: the old chord goes, the new one stays. */
-const LIFT = 90;
+export const LIFT = 90;
 /** As far as most sounds are set to bend, in semitones. */
 export const BEND = 2;
 
@@ -37,7 +37,7 @@ export const PEDAL_UP = CONTROLS.pedal.bytes(0);
 
 /** What a line can be called. A vibrato is sent as a bend that sways, and is written in cents. */
 export type Line = Shape | 'vibrato';
-const RANGES: Record<Line, Pick<Control, 'low' | 'high' | 'rest'>> = { ...CONTROLS, vibrato: { low: 0, high: 100, rest: 0 } };
+export const RANGES: Record<Line, Pick<Control, 'low' | 'high' | 'rest'>> = { ...CONTROLS, vibrato: { low: 0, high: 100, rest: 0 } };
 export const LINES = Object.keys(RANGES) as Line[];
 
 /** One cell of a shape's line, with where it is in the song. */

@@ -13,8 +13,10 @@ One JSON object on each line.
           {"id": 5, "do": "tempo", "seen": {what front answered}}
           {"id": 6, "do": "regions", "seen": {what front answered}, "track": 3}; without a track, those of all tracks
           {"id": 7, "do": "open", "path": "/Music/A.logicx", "seen": {what front answered}}
-          {"id": 8, "do": "strip", "seen": {what front answered}}
-          {"id": 9, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
+          {"id": 8, "do": "photo", "seen": {what front answered}}
+          {"id": 9, "do": "peaks", "seen": {what front answered}}
+          {"id": 10, "do": "strip", "seen": {what front answered}}
+          {"id": 11, "do": "insert", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}, "item": ["Sculpture"]}, or "load"
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
           {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed
@@ -209,7 +211,7 @@ def answer(windows, order, greeters):
             return {"result": condition(windows.mac, greeters)}
         if order["do"] == "front":
             return {"result": windows.front()}
-        if order["do"] in ("tracks", "tempo"):
+        if order["do"] in ("tracks", "tempo", "peaks", "photo"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
         if order["do"] == "regions":
             return {"result": windows.regions(order["seen"], order.get("track"))}

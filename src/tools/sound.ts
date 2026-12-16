@@ -3,6 +3,7 @@ import type { Instrument, Setting } from '../instruments.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
+import type { LookAt } from '../picture.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, Strip, StripUi, UiWire } from '../wires.js';
@@ -32,7 +33,7 @@ type Asked = { track: number; name: string; sound: string; replaces?: string };
 /** `settings`: which ones an instrument has. */
 export function soundTool(
   { ui, clock }: { ui: UiWire & { strip: StripUi }; clock: Clock }, settings: (instrument: Instrument) => Setting[],
-  mixer: Pick<Mixer, 'select'>, session: () => Session, placed: Placed, saw: Saw = () => {},
+  mixer: Pick<Mixer, 'select'>, session: () => Session, placed: Placed, lookAt: LookAt, saw: Saw = () => {},
 ): Tool {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
 
@@ -61,15 +62,15 @@ export function soundTool(
    * After a setting: what the track is called now, for Logic gives a track that still has its name from Logic the name of the
    * setting [measured]. And what stands in the way, such as a question whether to download recordings.
    */
-  async function afterwards(number: number, holds: string): Promise<{ name?: string; asks?: string }> {
+  async function afterwards(number: number, holds: string): Promise<{ now?: Strip; asks?: string }> {
     try {
       const front = await ui.front(), asks = notNow(front);
       if (asks) return { asks };
-      const { name } = await ui.strip.look(front);
+      const now = await ui.strip.look(front);
       const list = await ui.tracks(front).catch(() => undefined);
       if (list) saw(front, list, true);
-      placed.note(front, { number, name }, holds);
-      return { name };
+      placed.note(front, { number, name: now.name }, holds);
+      return { now };
     } catch {
       return {};
     }
@@ -127,19 +128,23 @@ export function soundTool(
       const short = letters(strip.instrument) === letters(wanted.name) ? '' : ` (its slot says ${quoted(strip.instrument!, 40)})`;
       const instrument = `${track} has ${quoted(wanted.name, 60)}${short} ${there ? 'already' : 'now'}${there || held === null ? '' : `, in place of ${quoted(held, 40)}`}.`;
       const silent = wanted.samples ? ' It plays recordings from a download of its own. If this Mac doesn\'t have them, it is silent.' : '';
-      if (!path) return `${instrument}${renamed(strip.name)}${silent} Nobody has listened.`;
+      const picture = async (shown: Strip | undefined, setting?: string) => `\n\n${await lookAt(
+        { number: asked.track, ...shown && { name: shown.name } },
+        { sound: { instrument: wanted.name, ...setting !== undefined && { setting } }, ...shown && { effects: shown.effects } },
+      )}`;
+      if (!path) return `${instrument}${renamed(strip.name)}${silent} Nobody has listened.${await picture(strip)}`;
 
       if (cancelled.aborted) throw new Error(`${instrument} Then the call was cut off, before the setting was chosen.`);
       const name = path.at(-1)!;
       const { took, shows } = await ui.strip.load(now, { track: strip.name, holds: strip.instrument! }, path)
         .catch((error: unknown) => { throw new Error(`${instrument}${renamed(strip.name)} The setting was not loaded: ${whyOf(error).replace(/ ?Nothing was chosen\.$/, '').replace(/\.?$/, '.')}`); });
-      const { name: nameNow, asks } = await afterwards(asked.track, strip.instrument!), called = renamed(nameNow);
+      const { now: after, asks } = await afterwards(asked.track, strip.instrument!), called = renamed(after?.name);
       if (letters(shows) !== letters(name)) {
-        throw new Error(`${instrument}${called} Unknown: the setting ${quoted(name, 60)} was chosen once, but ${shows ? `the instrument's window says ${quoted(shows, 60)}` : `nobody could read what came of it${took === 'unknown' ? ', and Logic didn\'t answer' : ''}`}. Look before you try again.`);
+        throw new Error(`${instrument}${called} Unknown: the setting ${quoted(name, 60)} was chosen once, but ${shows ? `the instrument's window says ${quoted(shows, 60)}` : `nobody could read what came of it${took === 'unknown' ? ', and Logic didn\'t answer' : ''}`}. ${asks ? `And ${lowered(asks)}. Leave that to the person.` : 'Look before you try again.'}`);
       }
       const done = `${instrument} Its setting is ${quoted(name, 60)}${path.length > 1 ? ` (${path.slice(0, -1).join(' > ')})` : ''}.`;
       if (asks) throw new Error(`Only in part: ${done} But now ${lowered(asks)}. Leave that to the person.`);
-      return `${done}${called}${silent} Nobody has listened.`;
+      return `${done}${called}${silent} Nobody has listened.${await picture(after, name)}`;
     },
   };
 }

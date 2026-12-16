@@ -15,6 +15,7 @@ import type { Texts } from './mac/texts.js';
 import { MackieSurface } from './mackie.js';
 import { Mixer } from './mixer.js';
 import { NewsStand } from './news.js';
+import { eyesOn } from './picture.js';
 import { Server } from './server.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
@@ -24,8 +25,10 @@ import { bounceTool } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { findTool } from './tools/find.js';
 import { listenTool } from './tools/listen.js';
+import { lookTool } from './tools/look.js';
 import { newSongTool } from './tools/new-song.js';
 import type { Shelf } from './tools/new-song.js';
+import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { Placed, soundTool } from './tools/sound.js';
@@ -118,6 +121,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const fresh = ours && tracks.tracks.find((track) => track.selected);
     if (fresh) placed.note(front, fresh);
   };
+  /** For every tool that changes a track: the last lines of its answer. */
+  const lookAt = eyesOn(wires.ui, session);
   // Logic never tells us the tempo, but its clock shows it while we play.
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
@@ -125,11 +130,13 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     transportTool(desk, list, session), addTrackTool(wires, saw), writePartTool(wires, desk, session, saw, timed),
     findTool(texts, server, sounds),
   );
+  if (wires.ui?.regions) server.add(lookTool(wires.ui, session, lookAt, look));
   const left = new AbortController();
   if (wires.ui?.dialog) {
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
     server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, left: left.signal, disk: bounces.disk }));
   }
+  if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
     server.add(newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
       folder: songs.folder ?? join(homedir(), 'Music/Logic'), shelf: songs.shelf, saw,
@@ -139,7 +146,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true })));
-  if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, saw));
+  if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
   try {
     surface.hello();
     await server.serve(conn);

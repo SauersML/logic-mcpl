@@ -1,0 +1,567 @@
+/**
+ * The way back: notes and curves as the text that parsePart takes.
+ * What it can't say is named, never left out in silence.
+ */
+import { BEND, LIFT, messagesOf, RANGES, STEP } from './curves.js';
+import type { Curve, Note, Part, Point, Shape } from './logic.js';
+import type { Message, MidiTrack } from './midiread.js';
+import { byTime, DRUMS, meter, parsePart, pitchName, VELOCITY } from './notes.js';
+
+/** The finest cells we write: so many to a beat. */
+const FINE = 24;
+
+export interface Style {
+  /** A line for each pitch, for drums. */
+  lanes?: boolean;
+  /** Bb instead of A#. */
+  flats?: boolean;
+}
+
+/** Notes and messages as a MIDI file has them, for some bars, in ticks from the first of them. */
+export interface Heard extends Pick<Part, 'from' | 'bars' | 'time' | 'notes'> { messages: Message[] }
+
+/**
+ * Some bars of a track, in ticks from the first of them, which begins at tick
+ * `start`. A note belongs to the bar where a person would write it: played a
+ * little before the bar line, it is the next bar's. Then the part begins with
+ * a silent bar, because nothing can come before its beginning.
+ */
+export function heardIn({ notes, messages }: Pick<MidiTrack, 'notes' | 'messages'>, start: number, { from, bars, time }: Pick<Part, 'from' | 'bars' | 'time'>): Heard {
+  const { bar } = meter(time);
+  const over = bars * bar;
+  const mine = notes.map((n) => ({ ...n, start: n.start - start })).filter((n) => home(n.start) >= 0 && home(n.start) < over && n.start > -bar);
+  const room = from > 1 && mine.some((n) => n.start < 0) ? 1 : 0;
+  /** What a controller was at before is where it begins. */
+  const before = new Map<string, Message>();
+  for (const m of messages) if (m.at < start - room * bar) before.set(String(m.bytes[0] === 0xb0 ? m.bytes.slice(0, 2) : m.bytes[0]), { ...m, at: 0 });
+  const during = messages.filter(({ at }) => at >= start - room * bar && at < start + over).map((m) => ({ ...m, at: m.at - start + room * bar }));
+  return {
+    from: from - room, bars: bars + room, time,
+    notes: mine.map((n) => ({ ...n, start: Math.max(0, n.start + room * bar) })),
+    messages: [...before.values(), ...during],
+  };
+}
+
+export interface Read {
+  text: string;
+  /** Curves that are only nearly so. */
+  about: string[];
+  /** What the text can't say, in words. */
+  left: string[];
+  /** Notes that were put on the beat, and notes that sounded into the next one of their pitch and end there now. */
+  moved: number;
+  cut: number;
+}
+
+/**
+ * What was played, as text. With `near`, notes that are so many ticks or less
+ * beside a cell go onto it: what is played in live never comes to the tick.
+ * What is further off was meant that way, and stays.
+ */
+export function textOf(heard: Heard, style: Style = {}, near = 0): Read {
+  const { from, bars, time } = heard;
+  const frame = { from, bars, time };
+  const late = lateness(heard, near);
+  const early = late ? heard.notes.map((n) => ({ ...n, start: Math.max(0, n.start - late) })) : heard.notes;
+  const messages = late ? heard.messages.map((m) => ({ ...m, at: Math.max(0, m.at - late) })) : heard.messages;
+  const { curves, about, left } = curvesOf(messages, frame);
+  const { notes, moved, cut } = tidy(early, near);
+  const look = { lanes: style.lanes ?? drums(notes), flats: style.flats };
+  const part = { ...frame, notes, ...(curves.length && { curves }) };
+  const text = swung(part, early, look, late, near) ?? printPart(part, look, late);
+  return { text, about, left, moved, cut };
+}
+
+/** The same with a line for swing, if there is one and it says exactly this. */
+function swung(part: Part, played: Note[], style: Style, behind: number, near: number): string | undefined {
+  for (const step of [240, 480]) {
+    const pair = 2 * step;
+    const second = played.map(({ start }) => start % pair).filter((at) => at > step - 20 && at <= 1.5 * step + near).sort((a, b) => a - b);
+    const late = second[Math.floor(second.length / 2)];
+    if (second.length < 2 || late === undefined || late <= step + near || second.some((one) => Math.abs(one - late) > near)) continue;
+    const percent = [0, 1, 2].map((digits) => Number(((late / pair) * 100).toFixed(digits))).find((p) => Math.abs(Math.round((p / 100) * pair) - late) <= near);
+    if (percent === undefined || percent > 75) continue;
+    const share = percent / 100;
+    /** Where it would be without the swing. */
+    const straight = (tick: number) => {
+      const inPair = tick % pair;
+      return tick - inPair + (inPair <= pair * share ? inPair / (2 * share) : step + (inPair - pair * share) / (2 * (1 - share)));
+    };
+    const settle = (tick: number) => (Math.abs(home(straight(tick)) - straight(tick)) <= Math.max(near, 1) ? home(straight(tick)) : straight(tick));
+    const notes = played.map((n) => {
+      const start = settle(n.start);
+      return { ...n, start, length: settle(n.start + n.length) - start };
+    });
+    if (!notes.every(({ start, length }) => Number.isInteger(start) && Number.isInteger(length) && length > 0)) continue;
+    const text = printPart({ ...part, notes: notes.sort(byTime) }, style, behind, `swing ${percent} 1/${3840 / step}`);
+    const back = readBack(text);
+    const goal = [...played].sort(byTime).map((n) => ({ ...n, start: n.start + behind }));
+    const at = (one: number, other: number) => Math.abs(one - other) <= near;
+    const same = back?.notes.length === goal.length && goal.every((n) => back.notes.some((b) => b.pitch === n.pitch && b.velocity === n.velocity && at(b.start, n.start) && at(b.start + b.length, n.start + n.length)));
+    // Curves swing with the notes. That is undone only for notes, so with a curve that it touches there is no such line.
+    const sent = (one: Part) => messagesOf(one).map(({ at, bytes }) => `${at} ${bytes}`).join();
+    if (same && (part.curves ? behind === 0 && sent(back) === sent(part) : true)) return text;
+  }
+  return undefined;
+}
+
+function readBack(text: string): Part | undefined {
+  try {
+    return parsePart(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Kick and snare or hat, and nothing that isn't a drum. */
+function drums(notes: Note[]): boolean {
+  const pitches = new Set(notes.map(({ pitch }) => pitch));
+  const known = new Set(Object.values(DRUMS));
+  return pitches.has(DRUMS.kick!) && (pitches.has(DRUMS.snare!) || pitches.has(DRUMS.hat!)) && [...pitches].every((pitch) => known.has(pitch));
+}
+
+/** Where a person would let a note end that ends here: rather with a beat than with a sixteenth. Undefined if nothing is `near`. */
+function close(at: number, near: number): number | undefined {
+  return nearest(at, [[960, 0], [480, 30], [240, 60], [320, 60], [160, 130], [120, 130]], near);
+}
+
+/** Where a person would write a note that begins here: on a sixteenth, unless a triplet or a thirty-second is clearly nearer. */
+function home(at: number): number {
+  return nearest(at, [[240, 0], [160, 30], [120, 40]], 120)!; // a sixteenth is never further away than that
+}
+
+/** The nearest cell, where a kind of cell may have to be so much nearer than the others. */
+function nearest(at: number, cells: Array<[length: number, handicap: number]>, near: number): number | undefined {
+  const ways = cells.map(([length, handicap]) => {
+    const there = Math.round(at / length) * length;
+    return { there, off: Math.abs(there - at), handicap };
+  });
+  return ways.filter(({ off }) => off <= near).sort((a, b) => a.off + a.handicap - b.off - b.handicap)[0]?.there;
+}
+
+/** A part as text. parsePart makes the same notes of it, to the tick, and the same curves if their points are on its cells. With `late`, all of it is that much earlier than it should sound. */
+export function printPart(part: Part, style: Style = {}, late = 0, ...settings: string[]): string {
+  const usual = mostCommon(part.notes.map((n) => n.velocity)) ?? VELOCITY;
+  const lines = [...noteLines(part, style, usual), ...(part.curves ?? []).flatMap((curve) => curveLines(curve, part))];
+  return [
+    ...(part.time === '4/4' ? [] : [`time ${part.time}`]),
+    ...(usual === VELOCITY ? [] : [`vel ${usual}`]),
+    ...(late === 0 ? [] : [`late ${late}`]),
+    ...settings,
+    ...lines,
+  ].join('\n');
+}
+
+/** By how much every note is behind the sixteenths, if that is the same for all, or nearly. */
+function lateness({ notes, bars, time }: Heard, near: number): number {
+  const off = ({ start }: Note) => start - Math.round(start / 240) * 240;
+  const late = [...notes].map(off).sort((a, b) => a - b)[Math.floor(notes.length / 2)] ?? 0;
+  const same = notes.length > 1 && Math.abs(late) > near && Math.abs(late) < 80 && notes.every((n) => Math.abs(off(n) - late) <= near && n.start - late < bars * meter(time).bar);
+  return same ? late : 0;
+}
+
+/** How many cells a bar can have, from the fewest. */
+function gridsOf(beats: number): number[] {
+  return [1, 2, 3, 4, 5, 6, 7].filter((n) => n < beats && beats % n === 0).concat([1, 2, 3, 4, 6, 8, 12, FINE].map((k) => k * beats));
+}
+
+/** A chord or note on its way to text. */
+interface Shown {
+  notes: Note[];
+  start: number;
+  length: number;
+  /** In the finest cells. */
+  cell: number;
+  /** The cell where it ends, if that is a place `_` can reach. */
+  until?: number;
+}
+
+function noteLines(part: Part, style: Style, usual: number): string[] {
+  const { beats, bar } = meter(part.time);
+  const fine = bar / beats / FINE;
+  const wide = FINE * beats;
+  const grids = gridsOf(beats);
+
+  const groups = new Map<string, Shown>();
+  for (const n of [...part.notes].sort(byTime)) {
+    const key = `${n.start} ${n.length} ${style.lanes ? n.pitch : ''}`;
+    const group = groups.get(key);
+    if (group) {
+      group.notes.push(n);
+      continue;
+    }
+    const cell = Math.min(Math.round(home(n.start) / fine), part.bars * wide - 1);
+    const end = cell + n.length / fine;
+    const reachable = (end % 3 === 0 || end % 4 === 0) && end <= part.bars * wide;
+    groups.set(key, { notes: [n], start: n.start, length: n.length, cell, until: reachable ? end : undefined });
+  }
+
+  // Notes that sound at different times over each other go on separate lines.
+  const voices = new Map<string, Array<{ end: number; bars: Map<number, Shown[]> }>>();
+  for (const g of groups.values()) {
+    const name = style.lanes ? laneName(g.notes[0]!.pitch, style.flats) : '';
+    const lines = voices.get(name) ?? [];
+    voices.set(name, lines);
+    let line = lines.find((l) => l.end <= g.cell);
+    if (!line) lines.push(line = { end: 0, bars: new Map() });
+    line.end = g.until ?? g.cell + 1;
+    for (let b = Math.floor(g.cell / wide); b * wide < line.end; b++) line.bars.set(b, [...(line.bars.get(b) ?? []), g]);
+  }
+
+  const word = (g: Shown): string => {
+    const same = g.notes.every((n) => n.velocity === g.notes[0]!.velocity);
+    const vel = (v: number): string => (v === usual ? '' : `:${v}`);
+    if (style.lanes) return `x${vel(g.notes[0]!.velocity)}`;
+    const names = g.notes.map((n) => pitchName(n.pitch, style.flats) + (same ? '' : vel(n.velocity)));
+    return (names.length > 1 ? `(${names.join(' ')})` : names[0]!) + (same ? vel(g.notes[0]!.velocity) : '');
+  };
+
+  /** One bar of one line on a grid of n cells, or nothing if it can't be written on that grid. */
+  const draw = (b: number, shown: Shown[], n: number): { text: string; cost: number } | undefined => {
+    const size = bar / n;
+    const cells: Array<string | undefined> = Array(n).fill(undefined);
+    let cost = 0;
+    for (const g of shown) {
+      const here = Math.floor(g.cell / wide) === b;
+      const over = g.until !== undefined && g.until > (b + 1) * wide;
+      const k = here ? (g.cell - b * wide) * fine / size : 0;
+      if (!Number.isInteger(k)) return undefined;
+      let to = k + 1;
+      if (here) {
+        const late = g.start - g.cell * fine;
+        const end = k + g.length / size;
+        let mark = '';
+        if (over) to = n;
+        else if (g.until !== undefined && Number.isInteger(end)) to = end;
+        else if (g.length === Math.floor(size / 2)) mark = "'";
+        else mark = `=${g.length}`;
+        if (cells[k] !== undefined) return undefined;
+        cells[k] = `${word(g)}${mark}${late > 0 ? '+' : ''}${late || ''}`;
+        cost += (late ? 8 : 0) + (mark ? 5 : 0);
+      } else {
+        to = over ? n : (g.until! - b * wide) * fine / size;
+        if (!Number.isInteger(to)) return undefined;
+      }
+      for (let c = here ? k + 1 : 0; c < to; c++) {
+        if (cells[c] !== undefined) return undefined;
+        cells[c] = '_';
+      }
+    }
+    const text = cells.map((c) => c ?? '.').join(' ');
+    return { text, cost: cost + text.length };
+  };
+
+  if (!voices.size) voices.set('', []);
+  return [...voices].flatMap(([name, lines]) => ranges(part, name, Array.from({ length: part.bars }, (_, b) => {
+    // Its lines from the first to the last that has something in it.
+    const used = lines.map((l) => l.bars.has(b)).lastIndexOf(true);
+    if (used < 0) return ['.'];
+    return lines.slice(0, used + 1).map((l) => {
+      const ways = grids.flatMap((n) => draw(b, l.bars.get(b) ?? [], n) ?? []);
+      return ways.reduce((x, y) => (y.cost < x.cost ? y : x)).text;
+    });
+  })));
+}
+
+/** The bars with their numbers. A pattern of 1, 2 or 4 bars that repeats is written once, and a bar without any text is left out. `alone`: the last bar must not depend on others in its line. */
+function ranges(part: Part, name: string, drawn: string[][], alone = false): string[] {
+  const out: string[] = [];
+  const same = drawn.map((texts) => texts.join('|'));
+  for (let b = 0; b < drawn.length;) {
+    if (!drawn[b]!.length) {
+      b++;
+      continue;
+    }
+    let [span, times] = [1, 1];
+    for (const p of [1, 2, 4]) {
+      if (drawn.slice(b, b + p).some((texts) => !texts.length)) break;
+      const end = drawn.length - (alone && p > 1 ? 1 : 0);
+      let t = 1;
+      while (b + (t + 1) * p <= end && same.slice(b, b + p).every((x, i) => x === same[b + t * p + i])) t++;
+      if (t > 1 && t * p > span * times) [span, times] = [p, t];
+    }
+    const pattern = drawn.slice(b, b + span);
+    const range = `${part.from + b}${span * times > 1 ? `-${part.from + b + span * times - 1}` : ''}${name && ` ${name}`}`;
+    for (let i = 0; i < Math.max(...pattern.map((texts) => texts.length)); i++) {
+      out.push(`${range} | ${pattern.map((texts) => texts[i] ?? '.').join(' | ')} |`);
+    }
+    b += span * times;
+  }
+  return out;
+}
+
+/** A curve's own lines. Points between the finest cells go to the nearest one. */
+function curveLines({ shape, points }: Curve, part: Part): string[] {
+  const { beats, bar } = meter(part.time);
+  const fine = bar / beats / FINE;
+  const wide = FINE * beats;
+  const total = part.bars * wide;
+  const { rest } = RANGES[shape];
+
+  /** What each of the finest cells is: a number begins there, stays, or moves. */
+  const row: Array<{ says?: string; value: number; moves: boolean }> = [];
+  /** A pedal that is lifted and pressed again at once: one word, where it is lifted. */
+  const anew = (p: Point | undefined, i: number) => shape === 'pedal' && p?.value === 0 && points[i - 1]?.value === 127 && points[i + 1]?.value === 127 && points[i + 1]!.at - p.at <= LIFT;
+  const pressed = points.flatMap((p, i) => (anew(p, i) ? [] : anew(points[i - 1], i - 1) ? [{ ...p, at: points[i - 1]!.at }] : [p]));
+  for (const [i, { at, value, glides }] of pressed.entries()) {
+    const c = i === 0 ? 0 : Math.round(at / fine);
+    if (c >= total) break;
+    const next = pressed[i + 1] ? Math.min(total, Math.round(pressed[i + 1]!.at / fine)) : total;
+    const before = row[c - 1];
+    row.length = c;
+    const goesOn = before && !before.moves && before.value === value && shape !== 'pedal';
+    for (let k = c; k < next; k++) row.push({ value, moves: glides });
+    if (!goesOn && row[c]) row[c].says = wordOf(shape, value);
+  }
+  const lands = pressed.at(-1);
+
+  const drawn: string[][] = Array.from({ length: part.bars }, (_, b) => {
+    const here = row.slice(b * wide, (b + 1) * wide);
+    const next = row[(b + 1) * wide];
+    const needed = row[b * wide - 1]?.moves || (next?.moves && next.says === undefined); // a glide ends or begins at its bar lines
+    if (!needed && here.every(({ value, moves }) => !moves && value === rest)) return [];
+    for (const n of gridsOf(beats)) {
+      const size = wide / n;
+      const cells = Array.from({ length: n }, (_, k) => {
+        const first = here[k * size]!;
+        const inside = here.slice(k * size + 1, (k + 1) * size);
+        if (inside.some(({ says, moves }) => says !== undefined || moves !== first.moves)) return undefined;
+        if (first.says === undefined) {
+          // A bar says again what its first number is, except for a pedal: that would press it anew.
+          return first.moves ? '~' : k > 0 || (shape === 'pedal' && first.value !== rest) ? '_' : wordOf(shape, first.value);
+        }
+        // A number needs a cell for itself. If a glide goes on from it at once, that begins a cell later.
+        const crowded = first.moves && row[b * wide + (k + 1) * size]?.says !== undefined;
+        return crowded && n < wide ? undefined : first.says;
+      });
+      if (cells.every((cell) => cell !== undefined)) return [cells.join(' ')];
+    }
+    throw new Error(`${shape} can't be written down`); // never: the finest cells hold everything
+  });
+
+  if (!drawn.some((texts) => texts.length)) return [`${part.from} ${shape} | ${wordOf(shape, rest)} |`];
+  // At its very end a glide goes back to the first number of its line. To any other number it needs a cell.
+  const cells = drawn.at(-1)![0]?.split(' ') ?? [];
+  const glides = cells.at(-1) === '~';
+  if (glides && lands && cells.find((cell) => cell !== '~' && cell !== '_') !== wordOf(shape, lands.value)) {
+    cells[cells.length - 1] = wordOf(shape, lands.value);
+    drawn[drawn.length - 1] = [cells.join(' ')];
+  }
+  return ranges(part, shape, drawn, glides);
+}
+
+function wordOf(shape: Shape, value: number, digits = 4): string {
+  if (shape === 'pedal') return value >= 64 ? 'down' : 'up';
+  return String(shape === 'bend' ? Number(value.toFixed(digits)) : Math.round(value));
+}
+
+/** Notes on their cells, where those are near. `cut`: notes that sounded into the next one of their pitch, which text can't say. They end there now. */
+export function tidy(notes: Note[], near: number): { notes: Note[]; moved: number; cut: number } {
+  let [moved, cut] = [0, 0];
+  const last = new Map<number, Note>();
+  const all = [...notes].sort(byTime).map((n) => {
+    const start = Math.abs(home(n.start) - n.start) <= near ? home(n.start) : n.start;
+    const end = close(n.start + n.length, near) ?? n.start + n.length;
+    const now = { ...n, start, length: Math.max(1, (end > start ? end : n.start + n.length) - start) };
+    if (now.start !== n.start || now.length !== n.length) moved++;
+    const before = last.get(n.pitch);
+    if (before && before.start + before.length > now.start && before.start < now.start) {
+      before.length = now.start - before.start;
+      cut++;
+    }
+    last.set(n.pitch, now);
+    return now;
+  });
+  return { notes: all.sort(byTime), moved, cut };
+}
+
+/** What a shape is made of: how its messages begin, and its numbers as the messages have them. */
+const SENT: Array<{ shape: Shape; is: (bytes: number[]) => boolean; cent: number }> = [
+  { shape: 'expression', is: ([kind, number]) => kind === 0xb0 && number === 11, cent: 1 },
+  { shape: 'mod', is: ([kind, number]) => kind === 0xb0 && number === 1, cent: 1 },
+  { shape: 'pedal', is: ([kind, number]) => kind === 0xb0 && number === 64, cent: 1 },
+  { shape: 'bend', is: ([kind]) => kind === 0xe0, cent: 41 }, // of a semitone
+];
+/** For a curve that somebody played: how far off its glides may be, in steps of the wheel or cents, until there are few enough points to read. */
+const LOOSE = [1, 2, 4, 8];
+const ENOUGH = 4;
+/** And how far off it may be on average before it would be another curve. */
+const OFF = 4;
+
+/**
+ * The curves behind a part's messages, for `messages` in ticks from its first
+ * bar. `about`: which of them are only nearly so. `left`: what isn't a curve
+ * of ours, in words, for the person who reads the text.
+ */
+export function curvesOf(messages: Message[], part: Pick<Part, 'from' | 'bars' | 'time'>): { curves: Curve[]; about: string[]; left: string[] } {
+  const [curves, about, left]: [Curve[], string[], string[]] = [[], [], []];
+  const { bar } = meter(part.time);
+  const where = (list: Message[]) => {
+    const [a, b] = [list[0]!, list.at(-1)!].map(({ at }) => part.from + Math.min(part.bars - 1, Math.floor(at / bar)));
+    return a === b ? `bar ${a}` : `bars ${a} to ${b}`;
+  };
+  /** A pedal that is neither up nor down. */
+  const half = (list: Message[]) => list.some(({ bytes: [kind, number, value] }) => kind === 0xb0 && number === 64 && value !== 0 && value !== 127);
+  for (const { shape, is, cent } of SENT) {
+    const mine = messages.filter(({ bytes }) => is(bytes));
+    if (!mine.length) continue;
+    const steps = stepsOf(shape, mine);
+    const ours = trace(shape, steps, 0, FINE, part);
+    if (ours.exact) {
+      curves.push({ shape, points: ours.points });
+      if (half(mine)) about.push(shape);
+      continue;
+    }
+    // Somebody played or drew it. Then its rough shape on coarse cells says more than each of its points.
+    const ways = LOOSE.map((loose) => trace(shape, steps, loose * cent, shape === 'pedal' ? 8 : 4, part).points);
+    const points = ways.find((way) => way.length <= ENOUGH * part.bars) ?? ways.at(-1)!;
+    const off = apart(shape, steps, points, part) / cent;
+    if (shape === 'pedal' || off <= OFF) {
+      curves.push({ shape, points });
+      // A live take is a few ticks off, and that is not worth a word.
+      if (off > 1 || half(mine)) about.push(shape);
+      continue;
+    }
+    const values = steps.map(({ raw }) => valueOf(shape, raw));
+    left.push(`${shape}, which moves too finely for text: ${steps.length} steps between ${wordOf(shape, Math.min(...values), 2)} and ${wordOf(shape, Math.max(...values), 2)} in ${where(mine)}`);
+  }
+  const others = new Map<string, Message[]>();
+  for (const message of messages) {
+    if (SENT.some(({ is }) => is(message.bytes))) continue;
+    const name = nameOf(message.bytes);
+    if (name) others.set(name, [...others.get(name) ?? [], message]);
+  }
+  for (const [name, list] of others) left.push(`${name}: ${list.length === 1 ? 'once' : `${list.length} times`} in ${where(list)}`);
+  return { curves, about, left };
+}
+
+function nameOf([kind = 0, number = 0, value]: number[]): string | undefined {
+  if (kind === 0xb0) {
+    if (number === 110 && value === 0) return undefined; // our own, and it means nothing
+    const known: Record<number, string> = { 2: 'breath', 7: 'volume', 10: 'pan', 66: 'sostenuto', 67: 'soft pedal', 74: 'brightness' };
+    return `controller ${number}${known[number] ? ` (${known[number]})` : ''}`;
+  }
+  return { 0xa0: 'aftertouch for single notes', 0xc0: 'program change', 0xd0: 'aftertouch' }[kind] ?? 'system exclusive data';
+}
+
+interface Step { at: number; raw: number }
+
+/** The messages' own numbers, one for each change. */
+function stepsOf(shape: Shape, messages: Message[]): Step[] {
+  const steps: Step[] = [];
+  for (const { at, bytes: [, low = 0, high = 0] } of messages) {
+    const raw = shape === 'bend' ? low + high * 128 : shape === 'pedal' ? (high >= 64 ? 127 : 0) : high;
+    if (steps.at(-1)?.at === at) steps.pop();
+    if (steps.at(-1)?.raw !== raw) steps.push({ at, raw });
+  }
+  return steps;
+}
+
+/** How far these points are from the steps they stand for, on average. */
+function apart(shape: Shape, steps: Step[], points: Point[], { bars, time }: Pick<Part, 'bars' | 'time'>): number {
+  const drawn = stepsOf(shape, messagesOf({ from: 1, bars, time, notes: [], curves: [{ shape, points }] }));
+  const over = bars * meter(time).bar;
+  let [i, k, sum, count] = [0, 0, 0, 0];
+  for (let at = steps[0]!.at; at < over; at += STEP) {
+    while (steps[i + 1] && steps[i + 1]!.at <= at) i++;
+    while (drawn[k + 1] && drawn[k + 1]!.at <= at) k++;
+    sum += Math.abs(steps[i]!.raw - drawn[k]!.raw);
+    count++;
+  }
+  return sum / count;
+}
+
+/** A bend's number is 8192 when nobody bends, and goes up to 16383. */
+const rawOf = (shape: Shape, value: number) => (shape === 'bend' ? 8192 + (value / BEND) * 8192 : value);
+/** In semitones with no more digits than it takes. */
+function valueOf(shape: Shape, raw: number): number {
+  if (shape !== 'bend') return raw;
+  const value = ((raw - 8192) / 8192) * BEND;
+  const short = [0, 1, 2, 3].map((digits) => Number(value.toFixed(digits))).find((v) => Math.min(16383, Math.round(rawOf(shape, v))) === raw);
+  return short ?? value;
+}
+
+/**
+ * Holds and straight glides that send these steps, each off by `tolerance` at
+ * most. A glide's first and last tick can't be seen in its messages, only that
+ * it moves in between: they go to the coarsest cells that explain them all,
+ * and to none that is finer than `cells` to a beat.
+ */
+function trace(shape: Shape, steps: Step[], tolerance: number, cells: number, { bars, time }: Pick<Part, 'bars' | 'time'>): { points: Point[]; exact: boolean } {
+  const { beats, bar } = meter(time);
+  const fine = bar / beats / cells;
+  const over = bars * bar;
+  const nice = (at: number) => Math.min(over, Math.round(at / fine) * fine);
+  /** 0 on a beat, more on finer cells. */
+  const level = (at: number) => [1, 2, 3, 4, 6, 8, 12, 24].findIndex((parts) => Number.isInteger(at * parts * beats / bar));
+  const begins = steps[0]!.at <= (tolerance > 0 ? fine / 2 : 0);
+  const points: Point[] = [{ at: 0, value: begins ? valueOf(shape, steps[0]!.raw) : RANGES[shape].rest, glides: false }];
+  let exact = tolerance === 0;
+
+  /** The best place where a glide from here can end, with how many steps it explains. */
+  const reach = (from: number, value: number, next: number) => {
+    let best: { at: number; value: number; steps: number; level: number } | undefined;
+    let [low, high] = [-Infinity, Infinity];
+    let [i, raw] = [next, Math.min(16383, Math.round(rawOf(shape, value)))];
+    const start = rawOf(shape, value);
+    let end = nice(from) + fine;
+    for (let tick = from + STEP; low <= high && end <= over; tick += STEP) {
+      for (; end <= tick && end <= over; end += fine) {
+        let [k, there] = [i, raw];
+        while (steps[k] && steps[k]!.at <= end) there = steps[k++]!.raw;
+        const goal = valueOf(shape, there);
+        const slope = (rawOf(shape, goal) - start) / (end - from);
+        const found = { at: end, value: goal, steps: k - next, level: level(end) };
+        if (slope >= low && slope < high && slope !== 0 && (!best || found.steps > best.steps || (found.steps === best.steps && found.level < best.level))) best = found;
+      }
+      while (steps[i] && steps[i]!.at <= tick) raw = steps[i++]!.raw;
+      low = Math.max(low, (raw - 0.5 - tolerance - start) / (tick - from));
+      high = Math.min(high, (raw + 0.5 + tolerance - start) / (tick - from));
+    }
+    return best;
+  };
+
+  for (let i = begins ? 1 : 0; steps[i];) {
+    const { at, raw } = steps[i]!;
+    const last = points.at(-1)!;
+    const gap = Math.max(steps[i + 1] ? steps[i + 1]!.at - at : 0, STEP);
+    /** The glide that explains the most steps, on the coarsest cells. One or two steps are a jump, unless only a glide explains when they come. */
+    const best = (froms: number[]) => froms.flatMap((from) => {
+      const to = reach(from, last.value, i);
+      return to && (to.steps > 2 || nice(at) !== at) ? [{ from, to, rank: to.steps * 100 - level(from) - to.level }] : [];
+    }).sort((a, b) => b.rank - a.rank)[0];
+    const froms: number[] = [];
+    for (let from = Math.max(last.at + fine, nice(at - gap - STEP)); from < at; from += fine) froms.push(from);
+    const glide = shape === 'pedal' ? undefined : best(froms) ?? best([last.at]);
+    if (glide) {
+      const { from, to } = glide;
+      if (from === last.at) {
+        last.glides = true;
+        if (points.at(-2)?.glides) exact = false; // from one glide right into the next: text needs a cell between them
+      } else points.push({ at: from, value: last.value, glides: true });
+      points.push({ at: to.at, value: to.value, glides: false });
+      i += to.steps;
+      continue;
+    }
+    const lifts = shape === 'pedal' && raw === 127 && last.value === 0 && at - last.at <= LIFT + (tolerance > 0 ? fine / 2 : 0);
+    const to = lifts ? last.at + LIFT : nice(at);
+    if (to !== at) exact = false;
+    if (to <= last.at && points.length > 1) points.pop();
+    points.push({ at: Math.max(to, points.at(-1)!.at), value: valueOf(shape, raw), glides: false });
+    i++;
+  }
+  // What came at the very end is only there so that nothing keeps ringing.
+  while (points.length > 1 && points.at(-1)!.at >= over && !points.at(-2)!.glides) points.pop();
+  return { points, exact };
+}
+
+/** The drum's name for a pitch, or the note's. */
+function laneName(pitch: number, flats?: boolean): string {
+  return Object.keys(DRUMS).find((name) => DRUMS[name] === pitch) ?? pitchName(pitch, flats);
+}
+
+function mostCommon(values: number[]): number | undefined {
+  const count = new Map<number, number>();
+  for (const v of values) count.set(v, (count.get(v) ?? 0) + 1);
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+}

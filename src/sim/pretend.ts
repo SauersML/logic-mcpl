@@ -2,12 +2,15 @@
  * The simulated Logic for somebody who wants to try the tools: an empty song,
  * time that goes about ten times as fast, and bounces that are real little files. A
  * file holds each note as a plain tone, so its length and levels follow from
- * the song. How the song would sound in Logic, it can't tell.
+ * the song. How the song would sound in Logic, it can't tell. A tempo that
+ * changes is heard only there: what is played goes on at the first one.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { disk } from '../bounce.js';
 import type { Disk } from '../bounce.js';
+import { meter } from '../notes.js';
+import type { Shelf } from '../tools/new-song.js';
 import type { Wires } from '../wires.js';
 import { SimLogic } from './logic.js';
 import type { SimNote, Strip } from './logic.js';
@@ -15,15 +18,16 @@ import type { SimNote, Strip } from './logic.js';
 /** So many ms pass there at once, and then so many here. Not by the real clock: on a busy Mac time there would run ahead of the disk. */
 const [THERE_MS, HERE_MS] = [200, 20];
 const RATE = 44_100;
-const BAR = 4 * 960;
+/** An eighth. */
+const HANGS = 480;
 /** How loud one note at full velocity is. Eight of them fit. */
 const TONE = 0.12;
 
-export const PRETENDED = 'This Logic is only pretended: nobody\'s song is here, so try whatever you like. Time goes about ten times as fast, and a bounce holds plain tones in place of the instruments. '
+export const PRETENDED = 'This Logic is only pretended: nobody\'s song is here, so try whatever you like. Time goes about ten times as fast, and a bounce holds plain tones in place of the instruments. A song that you make is kept only until this program ends. '
   + 'Don\'t tell anybody that something is in their Logic now. ';
 
 /** `folder` gets a folder "Bounces". */
-export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk } } {
+export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; bounces: { folder: string; disk: Disk }; songs: { folder: string; shelf: Shelf } } {
   const logic = new SimLogic();
   logic.front.title = 'Pretended song - Tracks';
   const { clock, wires, bounce } = logic;
@@ -43,6 +47,7 @@ export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; b
   const ui = wires.ui!;
   return {
     logic,
+    songs: { folder: '/Music/Logic', shelf: logic.songs },
     wires: {
       ...wires,
       ui: {
@@ -75,21 +80,39 @@ export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; b
   };
 }
 
-/** The last bar with a note in it, of any track. 1 in an empty song. */
-function lastBar({ tracks }: SimLogic): number {
-  return Math.max(1, ...tracks.flatMap(({ notes }) => notes.map(({ at, length }) => Math.ceil((at + length) / BAR))));
+/** The last bar with a note in it, of any track. 1 in an empty song. One that only hangs over the bar line, as with swing, brings no bar of its own. */
+function lastBar(logic: SimLogic): number {
+  const { bar } = timesOf(logic);
+  return Math.max(1, ...logic.tracks.flatMap(({ notes }) => notes.map(({ at, length }) => Math.ceil(Math.max(at + 1, at + length - HANGS) / bar))));
+}
+
+/** Ticks in a bar, and where in the file a tick comes, in samples from bar 1. */
+function timesOf({ songs, front, tempo }: SimLogic): { bar: number; placeOf(tick: number): number } {
+  const song = songs.files.get(front.project?.replace(/\/$/, '') ?? '')?.song; // the first song has no file
+  const tempos = song?.tempos?.length ? song.tempos : [{ at: 0, bpm: tempo }];
+  return {
+    bar: song ? meter(`${song.beats}/${song.unit}`).bar : 4 * 960,
+    placeOf: (tick) => tempos.reduce((sum, { at, bpm }, i) => {
+      const until = Math.min(tick, tempos[i + 1]?.at ?? Infinity);
+      return sum + Math.max(0, until - at) * (60 / bpm / 960) * RATE;
+    }, 0),
+  };
 }
 
 /** A WAVE file, 24 bit stereo, from the beginning of one bar to the beginning of another. */
-export function tones({ tracks, stereoOut, tempo }: SimLogic, from: number, to: number): Buffer {
-  const perTick = (60 / tempo / 960) * RATE;
-  const start = (from - 1) * BAR * perTick;
-  const mix = [0, 1].map(() => new Float32Array(Math.max(1, Math.round((to - from) * BAR * perTick))));
+export function tones(logic: SimLogic, from: number, to: number): Buffer {
+  const { tracks, stereoOut } = logic;
+  const { bar, placeOf } = timesOf(logic);
+  const start = placeOf((from - 1) * bar);
+  const mix = [0, 1].map(() => new Float32Array(Math.max(1, Math.round(placeOf((to - 1) * bar) - start))));
   const soloed = tracks.some(({ solo }) => solo);
   for (const track of tracks) {
     if (track.mute || (soloed && !track.solo)) continue;
     const sides = levels(track).map((side) => side * 10 ** (stereoOut.volumeDb / 20));
-    for (const note of track.notes) tone(mix, sides, note, note.at * perTick - start, note.length * perTick);
+    for (const note of track.notes) {
+      const begins = placeOf(note.at);
+      tone(mix, sides, note, begins - start, placeOf(note.at + note.length) - begins);
+    }
   }
   const data = Buffer.alloc(mix[0]!.length * 6);
   mix.forEach((side, channel) => side.forEach((x, i) => data.writeIntLE(Math.round(Math.max(-1, Math.min(1, x)) * (2 ** 23 - 1)), i * 6 + channel * 3, 3)));
