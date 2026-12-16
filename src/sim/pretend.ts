@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { disk } from '../bounce.js';
 import type { Disk } from '../bounce.js';
 import { meter } from '../notes.js';
+import { midiAt } from '../songs.js';
 import type { Shelf } from '../tools/new-song.js';
 import type { Wires } from '../wires.js';
 import { SimLogic } from './logic.js';
@@ -47,7 +48,7 @@ export function pretendLogic(folder: string): { logic: SimLogic; wires: Wires; b
   const ui = wires.ui!;
   return {
     logic,
-    songs: { folder: '/Music/Logic', shelf: logic.songs },
+    songs: { folder: '/Music/Logic', shelf: Object.assign(logic.songs, { midi: midiAt }) },
     wires: {
       ...wires,
       ui: {

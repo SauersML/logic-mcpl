@@ -75,6 +75,12 @@ export class SimSongs implements DialogUi, Shelf {
     this.files.delete(path);
   }
 
+  async midi(path: string): Promise<Uint8Array> {
+    const midi = this.files.get(path)?.midi;
+    if (!midi) throw new Error('there is no such file');
+    return midi;
+  }
+
   async read(path: string, markers: string[]): Promise<Saved | undefined> {
     const song = this.files.get(path)?.song;
     return song && { tempo: song.tempo, tempos: song.tempos, time: `${song.beats}/${song.unit}`, missing: markers.filter((name) => !song.markers.some((one) => one.name === name)) };

@@ -7,8 +7,8 @@
  * A script of ours did all three in Logic 13.0.1. What Logic asks when a song
  * isn't saved, we know only from its own files.
  */
-import { readdir, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readFile, readdir, stat } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 import { notNow, sameProject } from './tools/add-track.js';
 import { songName } from './tracklist.js';
 import { quoted } from './view.js';
@@ -33,6 +33,18 @@ export interface Times { born: number; written: number }
 export interface SongDisk {
   /** Undefined if nothing is there. */
   times(path: string): Promise<Times | undefined>;
+}
+
+/** Guess. In bytes: more than any song's notes need. */
+const LARGEST = 20_000_000;
+
+/** A MIDI file from the disk. Rejects, saying why. */
+export async function midiAt(path: string): Promise<Uint8Array> {
+  if (!isAbsolute(path)) throw new Error('its path has to begin with "/"');
+  const file = await stat(path).catch(() => undefined);
+  if (!file?.isFile()) throw new Error('there is no such file, or macOS doesn\'t show it to us');
+  if (file.size > LARGEST) throw new Error('it is too big for a MIDI file');
+  return readFile(path);
 }
 
 /** A song is a folder. What is in it when it is saved, is in one file for each of its alternatives [measured]. */
