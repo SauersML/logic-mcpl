@@ -18,13 +18,14 @@ export interface Mover {
   /** Its name in the track's automation lane, and the plug-in it belongs to. */
   lane: string;
   plugin?: string;
+  slot?: number;
   scale: LineScale;
   /** Nobody knows how far it goes, so its highest and lowest value are tried before anything is drawn. */
   tries?: true;
   /** Where Logic shows it with the playhead where it is. Undefined if that can't be told. */
   read(which: Which, front: () => Promise<Front>): Promise<Seen | undefined>;
-  /** Puts it there, and says where Logic shows it then. Throws if that isn't what was asked for. */
-  put(which: Which, value: number): Promise<Seen>;
+  /** Puts it there, and says where Logic shows it then. Throws if that isn't what was asked for. `span`: how far the whole line goes, from its lowest to its highest value. */
+  put(which: Which, value: number, span?: number): Promise<Seen>;
 }
 
 /**
@@ -32,8 +33,8 @@ export interface Mover {
  * the plug-in's window or our script inside Logic, has these two.
  */
 export interface Knobs {
-  /** The knob with this name, and what it shows now, read again each time. `track` is the selected track's name, as a check. Rejects if there is no such knob, or more than one. */
-  find(track: string, name: string, plugin?: string): Promise<FoundKnob>;
+  /** The knob with this name, and what it shows now, read again each time. `track` is the selected track's name, as a check. `slot` is the plug-in's place from the top, from 1, if the track has two of that name. Rejects if there is no such knob, or more than one. */
+  find(track: string, name: string, plugin?: string, slot?: number): Promise<FoundKnob>;
   /** Turns it until it shows this. If it never does (`done` is false), it stays at the nearest value or goes back. `shows` is missing if Logic didn't answer, and then where the knob is now is unknown. */
   set(knob: FoundKnob, wish: string, cancelled?: AbortSignal): Promise<{ done: boolean; shows?: string }>;
 }
@@ -50,8 +51,10 @@ export interface FoundKnob {
 
 /** How far what the desk shows may be from what we wrote: its scale is only an estimate between known heights. */
 const NEAR: Record<Moving, number> = { volume: 0.5, pan: 1 };
-/** A knob has only so many places. This part of the value may lie between what was asked for and the nearest one. */
+/** A knob has only so many places. This part of the value, or of the way that the line goes, may lie between what was asked for and the nearest one. */
 const CLOSE = 0.01;
+/** Here only the part of the value counts: in a line from 20 Hz to 20 kHz, 220 Hz is not nearly 20. */
+const BY_RATIO = ['hz', 's'];
 
 export const near = (one: number, other: number, within: number) => one === other || Math.abs(one - other) <= within;
 
@@ -82,25 +85,27 @@ export function onTheStrip(what: Moving, mixer: Pick<Mixer, 'levels' | 'setVolum
 }
 
 /** Rejects if there is no such knob, or if it shows words and not a number. The track must be selected. */
-export async function theKnob(knobs: Knobs, track: string, called: string, plugin?: string): Promise<Mover> {
-  const knob = await knobs.find(track, called, plugin);
+export async function theKnob(knobs: Knobs, track: string, called: string, plugin?: string, slot?: number): Promise<Mover> {
+  const knob = await knobs.find(track, called, plugin, slot);
   let last = knob.shows; // each look may take seconds
   const scale = knobScale(knob.name, knob.shows);
-  const what = `knob ${quoted(knob.name, 60)} (${quoted(knob.plugin, 60)})`;
+  const straight = !BY_RATIO.includes(read(knob.shows)!.unit); // that it is a number, knobScale has made sure
+  const place = knob.slot === undefined ? '' : `slot ${knob.slot}`;
+  const what = `knob ${quoted(knob.name, 60)} (${[quoted(knob.plugin, 60), place].filter(Boolean).join(', ')})`;
   return {
-    what, short: quoted(knob.name, 60), lane: knob.name, plugin: knob.plugin, scale, tries: true,
+    what, short: `${quoted(knob.name, 60)}${place && ` (${place})`}`, lane: knob.name, plugin: knob.plugin, slot: knob.slot, scale, tries: true,
     async read() {
-      last = (await knobs.find(track, knob.name, knob.plugin)).shows;
+      last = (await knobs.find(track, knob.name, knob.plugin, knob.slot)).shows;
       return read(last);
     },
-    async put({ cancelled }, value) {
+    async put({ cancelled }, value, span = 0) {
       const before = last;
       const { done, shows } = await knobs.set(knob, scale.say(value), cancelled);
       if (shows === undefined) throw new Error(`Logic didn't answer when the ${what} was turned to ${scale.say(value)}, so where it stands is unknown`);
       const now = read(shows);
       last = shows;
       if (now && done) return { value, within: now.within }; // as exactly as its words can tell
-      if (now && near(now.value, value, Number.isFinite(value) ? Math.abs(value) * CLOSE : 0)) return now;
+      if (now && near(now.value, value, Number.isFinite(value) ? Math.max(Math.abs(value), straight ? span : 0) * CLOSE : 0)) return now;
       if (shows !== before) last = (await knobs.set(knob, before).catch(() => undefined))?.shows ?? before;
       if (cancelled?.aborted) throw new Error('Cancelled');
       throw new Error(`The ${what} doesn't go to ${scale.say(value)}${shows === before ? `, and stays at ${quoted(shows, 60)}` : `. The nearest it shows is ${quoted(shows, 60)}`}`);
