@@ -15,15 +15,16 @@ function studio(lights: Partial<Record<Lamp, boolean>> = STOPPED) {
   const sent: string[] = [];
   const timers = new Set<{ at: number; run: () => void }>();
   let ms = 0;
-  let toDesk = (_: Uint8Array) => {};
+  let toDesk = (_: Uint8Array, _at?: number) => {};
   const logic = {
     press: (_: string) => {},
     say: (...bytes: number[]) => toDesk(Uint8Array.from(bytes)),
     show: (lamps: Partial<Record<Lamp, boolean>>) => {
       for (const [lamp, on] of Object.entries(lamps)) toDesk(Uint8Array.of(0x90, BUTTON[lamp as Lamp], on ? 0x7f : 0));
     },
-    clock: (text: string) =>
-      toDesk(Uint8Array.of(0xf0, 0, 0, 0x66, 0x14, 0x10, ...[...text.padEnd(10)].reverse().map((c) => c.charCodeAt(0) & 0x3f), 0xf7)),
+    /** `at`: when Logic sent it, if that isn't now. */
+    clock: (text: string, at?: number) =>
+      toDesk(Uint8Array.of(0xf0, 0, 0, 0x66, 0x14, 0x10, ...[...text.padEnd(10)].reverse().map((c) => c.charCodeAt(0) & 0x3f), 0xf7), at),
   };
   const surface = new MackieSurface({
     send: (message) => {
@@ -366,6 +367,17 @@ test('the position is told when it stands still, and unknown while it runs', asy
   assert.deepEqual(told.map(([seen]) => seen), [{ position: '9 1 1 1' }, { position: undefined }]);
   await pass(100);
   assert.deepEqual(told.at(-1), [{ position: '9 4 1 1' }, 'not ours']);
+});
+
+test('a place that reaches us late still has the moment when Logic showed it', async () => {
+  const { desk, logic, pass } = studio();
+  const heard: number[] = [];
+  desk.onTime((_, at) => heard.push(at));
+  logic.say(0x90, LIGHT.beats, 0x7f);
+  await pass(1000);
+  logic.clock('  9 1 1  1', 700);
+  await pass(100);
+  assert.deepEqual(heard, [700]);
 });
 
 test('digits that come one by one make one place, with the moment of the last', async () => {
