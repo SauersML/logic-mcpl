@@ -96,6 +96,8 @@ export interface UiWire {
   playhead?(seen: Front, bar: number, beat?: number, sixteenth?: number, tick?: number): Promise<'pressed' | 'unknown'>;
   /** Sends the playhead to the beginning or the end of the cycle area, on the terms of menu(). Look at the desk's position afterwards. */
   locator?(seen: Front, end: 'left' | 'right'): Promise<'pressed' | 'unknown'>;
+  /** Takes out what is between the locators, makes as much room before it, or puts it there once more, on the terms of menu(). If regions are selected, only in those. Look at regions() afterwards. */
+  section?(seen: Front, what: 'cut' | 'insert' | 'repeat'): Promise<'pressed' | 'unknown'>;
   /**
    * Shows automation in the tracks area, and this parameter in the lane of the
    * one selected track, on the terms of menu(). Says which one the lane shows

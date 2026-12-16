@@ -20,6 +20,13 @@ const STILL_MS = 150;
 
 const LOOK = 'logic_locators without bars says where they are';
 
+/** Where a section begins and ends, each at the beginning of a bar or of a beat in it. */
+export interface Edges { left: number; right: number; leftBeat?: number; rightBeat?: number }
+export const BEATS = {
+  leftBeat: { type: 'integer', minimum: 1, maximum: 64, description: 'If it begins inside its bar: the beat, from 1' },
+  rightBeat: { type: 'integer', minimum: 1, maximum: 64, description: 'If it ends inside its bar: the beat at whose beginning it ends, from 1' },
+} as const;
+
 type End = 'left' | 'right';
 type Ends = Record<End, string>;
 type Ready = UiWire & Required<Pick<UiWire, 'playhead' | 'locator'>>;
@@ -36,11 +43,13 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
     effect: 'edits',
     args: {
       left: { type: 'integer', minimum: 1, maximum: 998, description: 'The bar at whose beginning the section begins' },
-      right: { type: 'integer', minimum: 2, maximum: 999, description: 'The bar at whose beginning it ends: 9 and 17 are the eight bars 9-16' },
+      right: { type: 'integer', minimum: 1, maximum: 999, description: 'The bar at whose beginning it ends: 9 and 17 are the eight bars 9-16' },
+      ...BEATS,
     },
-    run: async ({ left, right }: { left?: number; right?: number }, cancelled) => {
-      if ((left === undefined) !== (right === undefined)) throw new Error('Say both, left and right, or neither to hear where they are. Nothing was done.');
-      if (left !== undefined && left >= right!) throw new Error(`The left locator has to come before the right one, and bar ${left} doesn't come before bar ${right}. Nothing was done.`);
+    run: async ({ left, right, leftBeat, rightBeat }: Partial<Edges>, cancelled) => {
+      if ((left === undefined) !== (right === undefined) || (left === undefined && (leftBeat ?? rightBeat) !== undefined)) throw new Error('Say both, left and right, or neither to hear where they are. Nothing was done.');
+      const wanted: Ends | undefined = left === undefined || right === undefined ? undefined : { left: startOf(left, leftBeat), right: startOf(right, rightBeat) };
+      if (wanted && !isBefore(wanted.left, wanted.right)) throw new Error(`The left locator has to come before the right one, and ${placeText(wanted.left)} doesn't come before ${placeText(wanted.right)}. Nothing was done.`);
       const home = await ui.front();
       const { cycle } = desk.transport;
       const why = notNow(home) ?? notAtRest(desk.transport) ?? (cycle === undefined ? unsaid('cycle is on') : undefined);
@@ -94,15 +103,15 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
       };
       try {
         const were = await look('right');
-        if (left === undefined || right === undefined) return `${told(were)} ${playhead()}`;
-        const wanted: Ends = { left: barText(left), right: barText(right) };
+        if (!wanted) return `${told(were)} ${playhead()}`;
         if (were.left === wanted.left && were.right === wanted.right) return `${told(were)} They were there already, and nothing was changed. ${playhead()}`;
 
         // Never past each other on the way: a left locator behind the right one makes a cycle that skips [manual].
-        const first: End = left < barOf(were.right) ? 'left' : 'right';
+        const first: End = isBefore(wanted.left, were.right) ? 'left' : 'right';
         for (const end of [first, other(first)]) {
           if (were[end] === wanted[end]) continue;
-          await ui.playhead(await front(), barOf(wanted[end]));
+          const [bar, beat] = numbers(wanted[end]);
+          await ui.playhead(await front(), bar!, beat);
           if (!(await desk.shown(() => desk.transport.position === wanted[end], MOVES_MS))) {
             throw new Error(`The playhead was sent to ${placeText(wanted[end])}, and Logic shows it at ${placeText(desk.transport.position)}`);
           }
@@ -128,14 +137,15 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
 }
 
 const other = (end: End): End => (end === 'left' ? 'right' : 'left');
-/** As the desk's clock shows the beginning of a bar. */
-const barText = (bar: number) => `${bar} 1 1 1`;
-const barOf = (place: string) => Number(place.split(' ')[0]);
-const placeText = (place: string | undefined) => (place === undefined ? "a place we can't read" : / 1 1 1$/.test(place) ? `bar ${barOf(place)}` : `"${place}"`);
+/** As the desk's clock shows the beginning of a bar, or of a beat in it. */
+export const startOf = (bar: number, beat = 1) => `${bar} ${beat} 1 1`;
+const numbers = (place: string) => place.split(' ').map(Number);
+export const isBefore = (one: string, other: string) => {
+  const [from, to] = [numbers(one), numbers(other)], at = from.findIndex((number, i) => number !== to[i]);
+  return at >= 0 && from[at]! < to[at]!;
+};
+export const placeText = (place: string | undefined) => (place === undefined ? "a place we can't read" : / 1 1 1$/.test(place) ? `bar ${numbers(place)[0]}` : `"${place}"`);
 
 function told({ left, right }: Ends): string {
-  const [from, to] = [left, right].map((place) => place.split(' ').map(Number)) as [number[], number[]];
-  const at = from.findIndex((number, i) => number !== to[i]);
-  const skips = at >= 0 && from[at]! > to[at]!;
-  return `The left locator is at ${placeText(left)}, the right one at ${placeText(right)}.${skips ? ' The left one comes after the right one: with cycle on, Logic skips what is between them.' : ''}`;
+  return `The left locator is at ${placeText(left)}, the right one at ${placeText(right)}.${isBefore(right, left) ? ' The left one comes after the right one: with cycle on, Logic skips what is between them.' : ''}`;
 }

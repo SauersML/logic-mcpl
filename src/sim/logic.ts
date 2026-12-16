@@ -380,6 +380,12 @@ export class SimLogic {
           });
           return 'pressed';
         },
+        section: async (seen, what) => {
+          this.mustBeInFront(seen);
+          if (this.panes.Editors) throw new Error('The menu item is greyed out. Nothing was pressed.'); // [guess]
+          this.clock.after(300, () => { if (!this.deaf.has('section')) this.section(what); });
+          return 'pressed';
+        },
         strip: this.slots,
         sends: this.sends,
         offer: async (sound, { name }, song) => {
@@ -1167,6 +1173,41 @@ export class SimLogic {
     this.scores = this.scores.filter((one) => !this.cutOut.includes(one));
     this.regions.pick([]);
     if (this.cutOut.length) this.did('Cut', undo);
+  }
+
+  /**
+   * What lies between the locators goes, gets as much room before it, or comes once more [manual]. If regions are selected, only
+   * those change [manual]. That both pieces of a region keep its name, and that a repeat moves what comes next, are each a [guess].
+   */
+  private section(what: 'cut' | 'insert' | 'repeat'): void {
+    const { from, to } = this.cycle, long = to - from, undo = this.content(), chosen = this.regions.picked.length > 0;
+    const parts: [from: number, to: number, by: number][] = what === 'cut' ? [[-Infinity, from, 0], [to, Infinity, -long]]
+      : what === 'insert' ? [[-Infinity, from, 0], [from, Infinity, long]] : [[-Infinity, to, 0], [from, to, long], [to, Infinity, long]];
+    const events = <T extends { at: number }>(list: T[], [start, end, by]: typeof parts[number]) => list.filter(({ at }) => at >= start && at < end).map((one) => ({ ...one, at: one.at + by }));
+    /** What becomes of a region, and of what is in it. */
+    const pieces = <T extends SimRegion>(one: T) => parts.flatMap((part) => {
+      const [start, end, by] = part.map((ticks) => ticks / this.bar) as typeof part;
+      const [first, last] = [Math.max(one.bar - 1, start), Math.min(one.bar - 1 + one.bars, end)];
+      return first < last ? [{ part, piece: { ...one, bar: first + by + 1, bars: last - first } }] : [];
+    });
+    const goes = (one: object) => !chosen || this.regions.isPicked(one);
+    const going = this.scores.filter(goes), laid = new Set(going.flatMap((one) => one.laid ?? []));
+    const inside = new Map(this.tracks.map((on) => [on, { notes: on.notes.filter((one) => laid.has(one)), controls: on.controls.filter((one) => laid.has(one)) }]));
+    for (const on of this.tracks) {
+      const [notes, controls] = [on.notes.filter((one) => !laid.has(one)), on.controls.filter((one) => !laid.has(one))]; // played live
+      Object.assign(on, chosen ? { notes, controls } : { notes: parts.flatMap((part) => events(notes, part)), controls: parts.flatMap((part) => events(controls, part)) });
+      if (on.regions && !chosen) on.regions = on.regions.flatMap((one) => pieces(one).map(({ piece }) => piece));
+    }
+    this.scores = this.scores.flatMap((one) => (!going.includes(one) ? [one] : pieces(one).map(({ part, piece }) => {
+      const { notes, controls } = inside.get(one.on)!, mine = <T extends object>(list: T[]) => list.filter((it) => one.laid?.includes(it));
+      const [fresh, turns] = [events(mine(notes), part), events(mine(controls), part)];
+      one.on.notes.push(...fresh);
+      one.on.controls.push(...turns);
+      return { ...piece, laid: [...fresh, ...turns] };
+    })));
+    this.audio.splice(0, Infinity, ...this.audio.flatMap((one) => (goes(one) ? pieces(one).map(({ piece }) => piece) : [one])));
+    this.regions.pick([]);
+    this.did({ cut: 'Cut Section', insert: 'Insert Silence', repeat: 'Repeat Section' }[what], undo); // its names are a [guess]
   }
 
   /** Every selected region goes, seen or not. */

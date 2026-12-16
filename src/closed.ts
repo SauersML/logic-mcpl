@@ -10,6 +10,7 @@ import { canSetLocators } from './tools/locators.js';
 import { canLay } from './tools/open-patina.js';
 import { canRemove } from './tools/remove-part.js';
 import { canReplace } from './tools/replace.js';
+import { canCutSections } from './tools/section.js';
 import { canSend } from './tools/send.js';
 import type { UiWire } from './wires.js';
 
@@ -18,6 +19,7 @@ const ALL: [there: (ui: UiWire) => boolean, says: string][] = [
   [canDraw, 'logic_automate, for volume, pan and knobs that move during the song: the person can draw such a line on the track.'],
   [(ui) => !!ui.playhead, 'A later bar than the first, for logic_play_through and for where a new region begins: the person can play from anywhere.'],
   [canSetLocators, "logic_locators, for where a section begins and ends: the person can type both places into the display of Logic's control bar, if it is set to Custom."],
+  [canCutSections, 'logic_section, for whole bars that go, come twice or make room on all tracks: the person can set the locators, click on an empty place so that no region is selected, and choose it in Edit > Cut/Insert Time.'],
   [canAddEffects, "logic_effect: the person can choose an effect in an empty Audio FX slot of the track's channel strip."],
   [(ui) => !ui.strip?.add || !!ui.strip.remove, 'Taking out an effect that logic_effect has put there: the person can do it in the same Audio FX slot.'],
   [canSend, "logic_send, one room or echo for several tracks: the person can choose a bus in an empty Sends slot of each track's channel strip."],

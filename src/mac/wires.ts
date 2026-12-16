@@ -17,6 +17,8 @@ const END_MS = 5000;
 const BARE = ['-E', '-s', '-S', '-B'];
 /** setTimeout takes no more. */
 const LONGEST_MS = 2 ** 31 - 1;
+/** What they are called in Edit > Cut/Insert Time of Logic 13.0.1. The Region menu above the tracks has "Between" for the second one, too. */
+const SECTION = { cut: 'Cut Section Between Locators', insert: 'Insert Silence at Locators', repeat: 'Repeat Section Between Locators' };
 
 type FromHelper = { ready: true; windows: boolean } | { failed: string } | { from: 'surface' | 'keys'; bytes: string; at: number }
   | { id: number; result: unknown } | { id: number; error: string };
@@ -163,6 +165,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     ...(untried.has('playhead') && { playhead: (seen: Front, bar: number, beat = 1, sixteenth = 1, tick = 1) => ask<'pressed' | 'unknown'>({ do: 'playhead', seen, place: [bar, beat, sixteenth, tick] }, 'unknown') }),
     // logic_locators, which needs `playhead` too. "Left Locator" has worked by hand. Nobody has seen yet whether the desk sets them.
     ...(untried.has('locators') && { locator: (seen: Front, end: 'left' | 'right') => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Navigate', 'Go To', end === 'left' ? 'Left Locator' : 'Right Locator'], seen }, 'unknown') }),
+    // logic_section, which needs `playhead` and `locators` too. The three names are from the real Edit menu. Nobody has seen yet what they do.
+    ...(untried.has('section') && { section: (seen: Front, what: keyof typeof SECTION) => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Edit', 'Cut/Insert Time', SECTION[what]], seen }, 'unknown') }),
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
     // lanes.py, for logic_automate, which needs `playhead` too.
     ...(untried.has('lane') && { lane: async (seen: Front, parameter: string, plugin?: string, slot?: number) => (await ask<string | null>({ do: 'lane', seen, parameter, plugin, slot })) ?? undefined }),

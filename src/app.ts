@@ -56,6 +56,7 @@ import { canRead, readPartTool } from './tools/read-part.js';
 import { renamer } from './tools/rename.js';
 import { canRemove, removePartTool } from './tools/remove-part.js';
 import { saveTool } from './tools/save.js';
+import { canCutSections, sectionTool } from './tools/section.js';
 import { canSend, sendTool } from './tools/send.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
@@ -199,6 +200,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   const changed = new Changed();
   if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock, ours: changed }, session, lookNow, lookAt));
   if (canSetLocators(wires.ui)) server.add(locatorsTool(wires.ui, desk));
+  if (canCutSections(wires.ui)) server.add(sectionTool({ ui: wires.ui, desk, clock, time: () => session().timeSignature, forget: () => lines.maybeGone() }));
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
   const turning = canTurnKnobs(wires.ui) ? wires.ui : undefined;
   const knobs = turning && knobsInWindows(turning, async () => {

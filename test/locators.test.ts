@@ -84,6 +84,16 @@ test('without a wish it only says where they are, also if the playhead stands on
   await hangUp();
 });
 
+test('an end can be at a beat, and in the same bar as the other', async () => {
+  const { logic, ask, hangUp } = await setUp();
+  assert.match(await ask('logic_locators', { left: 9, leftBeat: 3, right: 17 }), /^The left locator is at "9 3 1 1", the right one at bar 17\. Before, they were at bar 1 and bar 5\. Cycle is off, as before\./);
+  assert.deepEqual([logic.cycle.from, logic.cycle.to], [8 * BAR + 2 * 960, 16 * BAR]);
+  assert.match(await ask('logic_locators', { left: 9, leftBeat: 2, right: 9, rightBeat: 4 }), /^The left locator is at "9 2 1 1", the right one at "9 4 1 1"\. Before, /);
+  assert.match(await ask('logic_locators', { left: 9, leftBeat: 4, right: 9, rightBeat: 4 }), /^The left locator has to come before the right one, and "9 4 1 1" doesn't come before "9 4 1 1"\. Nothing was done\.$/);
+  assert.match(await ask('logic_locators', { leftBeat: 2 }), /^Say both, left and right, or neither/);
+  await hangUp();
+});
+
 test('nothing is done if it makes no sense, or if Logic is busy with something else', async () => {
   const cases: [left: number | undefined, right: number | undefined, why: RegExp, prepare?: (logic: SimLogic) => void][] = [
     [9, undefined, /^Say both, left and right, or neither/], [17, 9, /^The left locator has to come before the right one, and bar 17 doesn't come before bar 9\./], [9, 9, /^The left locator has to come before/],

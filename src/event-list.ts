@@ -219,7 +219,7 @@ function gathered(read: { region: Lying; list: EventList }[], time: string): Lis
 }
 
 /** Bar, beat, division and tick, each from 1, out of "1 bar" or "3 bars 2 beats". What is 1 is left out there [measured]. */
-function placeOf(words: string): number[] {
+export function placeOf(words: string): number[] {
   const units = ['bar', 'beat', 'division', 'tick'];
   const at = [NaN, 1, 1, 1];
   for (const [, count, unit] of words.matchAll(/(-?\d+) (bar|beat|division|tick)s?\b/g)) at[units.indexOf(unit!)] = Number(count);
@@ -227,7 +227,8 @@ function placeOf(words: string): number[] {
   return at;
 }
 
-function tickOf([bar = 1, beat = 1, division = 1, tick = 1]: number[], time: string): number {
+/** A tick of the song, from 0. */
+export function tickOf([bar = 1, beat = 1, division = 1, tick = 1]: number[], time: string): number {
   return ticksIn([bar - 1, beat - 1, division - 1, tick - 1], time);
 }
 

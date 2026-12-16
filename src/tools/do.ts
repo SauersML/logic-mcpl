@@ -168,7 +168,7 @@ export function doTool({ ui, clock, session, saw, server, texts, undone }: Hands
       }
       if (care.kind !== 'free') {
         const target = `${name}${item.path[0] === 'Edit' && !BACK.test(item.path[1]!) ? await chosen(front) : ''}${hits(item.path, before)}`;
-        const because = care.kind === 'yes' ? care.because : 'it needs care';
+        const because = care.because ?? 'it needs care';
         if (yes === undefined) throw new Error(`This needs a yes, because ${because}. If the person wants it, or if it is about your own work, call again with yes: ${JSON.stringify(target)}. Nothing was pressed.`);
         if (plain(yes) !== plain(target)) throw new Error(`That yes was for something else. Now it would be: ${JSON.stringify(target)}. Look whether that is still what is wanted. Nothing was pressed.`);
       }
