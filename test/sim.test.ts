@@ -206,6 +206,21 @@ test('the track list stops where someone starts typing', async () => {
   await assert.rejects(ui.tracks(seen), /typing/);
 });
 
+test('the menu bar says what can be chosen, and a press agrees', async () => {
+  const { logic } = await connect({ tracks: ['Drums'] });
+  const ui = logic.wires.ui!;
+  const seen = await ui.front();
+  const { items, all } = await ui.more!.menus(seen);
+  assert.deepEqual([all, items.map(({ path, on }) => [path.join(' > '), on])], [true, [['Track > New Software Instrument Track', true], ['Edit > Undo', false]]]);
+  for (const { path, on } of items) {
+    if (on) assert.equal(await ui.menu(path, seen), 'pressed');
+    else await assert.rejects(ui.menu(path, seen), /greyed out\. Nothing was pressed/);
+  }
+  logic.openDialog('Do you want to save the changes?', ['Save', 'Cancel']);
+  await assert.rejects(ui.more!.menus(seen), /not what was seen before \(dialog\)/);
+  await assert.rejects(ui.more!.menus(await ui.front()), /dialog is open/);
+});
+
 test('menus refuse when someone types or something else is in front', async () => {
   const { logic } = await connect({ tracks: ['Drums'] });
   const ui = logic.wires.ui!;

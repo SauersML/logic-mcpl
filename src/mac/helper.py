@@ -21,6 +21,7 @@ import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, 
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
 sys.dont_write_bytecode = True  # this program writes no files, not even beside itself
+from menus import menus
 from windows import Mac, Refused, Unread, Windows
 
 # Logic asks on both who we are. Only the surface may answer: from the keys, it could make Logic add a second one.
@@ -202,6 +203,8 @@ def answer(windows, order, greeters):
             return {"result": windows.front()}
         if order["do"] == "tracks":
             return {"result": windows.tracks(order["seen"])}
+        if order["do"] == "menus":
+            return {"result": menus(windows, order["seen"])}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
         return {"error": f"{why}. Nothing was pressed." if order["do"] == "menu" else str(why)}

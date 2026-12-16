@@ -12,7 +12,7 @@
  */
 
 import type { Track } from '../logic.js';
-import type { Front, Wires } from '../wires.js';
+import type { Front, MenuItem, Wires } from '../wires.js';
 import { HandClock } from './clock.js';
 import { changes, greeting, type Face, type Part } from './face.js';
 import { plain, squeeze } from './squeeze.js';
@@ -140,7 +140,7 @@ export class SimLogic {
         },
       },
       keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
-      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen) },
+      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen), tracks: async (seen) => this.list(seen), more: { menus: async (seen) => this.menus(seen) } },
       clock: this.clock,
       close: async () => {
         this.closed = true;
@@ -549,9 +549,18 @@ export class SimLogic {
   private async menu(path: string[], seen: Front): Promise<'pressed'> {
     this.mustBeInFront(seen);
     if (this.front.dialog !== null) throw new Error('A dialog is open in Logic, so its menus are greyed out. Nothing was pressed.'); // [guess]
-    if (path.join(' > ') !== 'Track > New Software Instrument Track') throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
+    const name = path.join(' > ');
+    const item = MENUS.find((one) => one.path.join(' > ') === name);
+    if (!item) throw new Error(`Logic has no menu item ${name}. Nothing was pressed.`);
+    if (!item.on) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
     this.clock.after(200, () => this.addTrack()); // Logic takes its time after a press [guess]
     return 'pressed';
+  }
+
+  private menus(seen: Front): { items: MenuItem[]; all: boolean } {
+    this.mustBeInFront(seen);
+    if (this.front.dialog !== null) throw new Error('A dialog is open in Logic.');
+    return { items: MENUS.map((item) => ({ ...item })), all: true };
   }
 
   /** Volume and pan may be in the headers too, but nobody of us has seen them there yet. */
@@ -577,6 +586,11 @@ export class SimLogic {
   }
 }
 
+/** The real Logic has about a thousand. Only the first does something here; Undo is grey in a new song [guess]. */
+const MENUS: MenuItem[] = [
+  { path: ['Track', 'New Software Instrument Track'], on: true, keys: '⌥⌘S' },
+  { path: ['Edit', 'Undo'], on: false, keys: '⌘Z' },
+];
 const label = (one: Strip) => (one.kind === 'stereo-out' ? 'St Out' : squeeze(one.name)); // "St Out" [measured]
 const over = (row: string, from: number, text: string) => row.slice(0, from) + text + row.slice(from + text.length);
 const hex = (message: Uint8Array) => Array.from(message, (byte) => byte.toString(16).padStart(2, '0')).join(' ');

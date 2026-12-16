@@ -62,6 +62,29 @@ export interface UiWire {
    * numbers of the closed stacks: at the end of the list there is no gap.
    */
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
+  more?: MoreUi;
+}
+
+/** For what has no tool of its own. */
+export interface MoreUi {
+  /**
+   * Logic's menu bar, read without opening a menu. With the same care as
+   * tracks(), and like there, `all` is false if something came between. Left
+   * out are menus within windows, the Apple menu, what other programs offer,
+   * and the names of songs: those under Open Recent and in the Window menu.
+   */
+  menus(seen: Front): Promise<{ items: MenuItem[]; all: boolean }>;
+}
+
+export interface MenuItem {
+  /** As menu() takes it. */
+  path: string[];
+  /** False while it is greyed out. */
+  on: boolean;
+  /** What stands in front of it, such as "✓". */
+  mark?: string;
+  /** Its shortcut, such as "⌥⌘S". People can change them. */
+  keys?: string;
 }
 
 /** What may stand between us and Logic on this Mac. */
