@@ -51,25 +51,29 @@ export function greeting(face: Face): Uint8Array[] {
   ];
 }
 
+/** What arrives together: the text and the time, or everything else. */
+export type Part = 'display' | 'lights';
+
 /**
  * Only what differs [measured for the lights: pressing play sends the play and
  * the stop light, nothing else]. How Logic cuts up a changed row, and the
  * order, are a [guess].
  */
-export function changes(before: Face, after: Face): Uint8Array[] {
-  const out: Uint8Array[] = [];
+export function changes(before: Face, after: Face): Record<Part, Uint8Array[]> {
+  const display: Uint8Array[] = [];
+  const lights: Uint8Array[] = [];
   for (const row of [0, 56]) {
     const changed = range(row, row + 55).filter((i) => before.text[i] !== after.text[i]);
     const from = changed[0];
-    if (from !== undefined) out.push(sysex(0x12, from, ...letters(after.text.slice(from, (changed.at(-1) ?? from) + 1))));
+    if (from !== undefined) display.push(sysex(0x12, from, ...letters(after.text.slice(from, (changed.at(-1) ?? from) + 1))));
   }
-  for (const i of DIGITS) if (before.digits[i] !== after.digits[i]) out.push(Uint8Array.of(0xb0, 0x40 + i, after.digits[i] ?? 0));
-  for (const id of LIGHTS) if (before.lights.get(id) !== after.lights.get(id)) out.push(light(id, after.lights.get(id)));
+  for (const i of DIGITS) if (before.digits[i] !== after.digits[i]) display.push(Uint8Array.of(0xb0, 0x40 + i, after.digits[i] ?? 0));
+  for (const id of LIGHTS) if (Boolean(before.lights.get(id)) !== Boolean(after.lights.get(id))) lights.push(light(id, after.lights.get(id)));
   after.faders.forEach((value, strip) => {
-    if (before.faders[strip] !== value) out.push(fader(strip, value));
+    if (before.faders[strip] !== value) lights.push(fader(strip, value));
   });
   after.rings.forEach((value, strip) => {
-    if (before.rings[strip] !== value) out.push(Uint8Array.of(0xb0, 0x30 + strip, value));
+    if (before.rings[strip] !== value) lights.push(Uint8Array.of(0xb0, 0x30 + strip, value));
   });
-  return out;
+  return { display, lights };
 }
