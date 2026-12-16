@@ -117,7 +117,7 @@ export class SimSlots implements StripUi {
   /** What a number says. Output Volume is measured at four places, in between it is a [guess]. */
   readonly wordsOf: Record<string, (value: number) => string> = {
     Cutoff: (value) => (value / 500).toFixed(3), 'Output Volume': (value) => decibels(value), 'Oscillator 1 Shape': (value) => (value / 1000).toFixed(3),
-    'Filter Cutoff': (value) => hertz(value), 'Filter Resonance': (value) => `${Math.round(value * 100)} %`,
+    'Filter Cutoff': (value) => hertz(value), 'Filter Resonance': (value) => (value * 4).toFixed(2),
   };
   /** By what the slot says. A track where one was put in has its own `knobs` for those that a line can move. Some of Retro Synth's 70 knobs, as its list shows them in 13.0.1; two of one name is a [guess]. */
   readonly knobsOf: Record<string, PlugInKnobs> = {
@@ -147,8 +147,9 @@ export class SimSlots implements StripUi {
     if (knob.enabled === false) throw new Error(`'${name}' is greyed out. Nothing was turned.`);
     this.moves.push(to);
     if (this.stubborn === 'turn') return {};
-    const own = ownOf(now, holds, name);
-    if (own && typeof to === 'number') own.place = (to - knob.low!) / (knob.high! - knob.low!);
+    const own = ownOf(now, holds, name), { low = 0, high = 1 } = knob;
+    if (typeof to === 'number') to = valueAt((to - low) / (high - low), low, high);
+    if (own && typeof to === 'number') own.place = (to - low) / (high - low);
     else {
       knob.value = to;
       if (typeof to !== 'boolean' && knob.shows !== undefined) knob.shows = typeof to === 'number' ? this.words(name, to) : to;
@@ -197,10 +198,10 @@ function valueAt(place: number, low: number, high: number): number {
   return high - low > 1 ? Math.round(value) : value;
 }
 
-/** Some of an Audio Unit's knobs. That a new Patina's filter stands at 9 kHz is [measured], the rest is a [guess]. */
+/** Some of an Audio Unit's knobs. Their words are from Apple's auval [measured]; that the list in Logic has them from 0 to 1 is a [guess]. */
 const patina = (): PlugInKnobs => ({ missing: 0, knobs: [
   { name: 'Filter Cutoff', kind: 'Slider', value: Math.log(9000 / 20) / Math.log(1000), shows: '9.0 kHz', low: 0, high: 1, enabled: true },
-  { name: 'Filter Resonance', kind: 'Slider', value: 0.1, shows: '10 %', low: 0, high: 1, enabled: true },
+  { name: 'Filter Resonance', kind: 'Slider', value: 0.05, shows: '0.20', low: 0, high: 1, enabled: true },
 ] });
 
 function hertz(place: number): string {
