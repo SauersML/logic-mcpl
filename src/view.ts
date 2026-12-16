@@ -20,6 +20,7 @@ export function viewSession(session: Session, { from = 1, count = 32 }: { from?:
   const shown = tracks.filter((t) => (t.number >= from && t.number < from + count) || t.selected || t.solo || t.armed);
   lines.push(...table(shown));
   if (shown.some((t) => t.name === undefined && t.label !== undefined)) lines.push('', "~ is the mixer's short label, not the track's name.");
+  if (shown.some((t) => t.volumeAbout)) lines.push('', '≈ is our own estimate, from where the fader stands.');
   const unknown = notKnown(tracks); // the hidden ones too: one of them may be armed
   if (unknown) lines.push('', `Not known: ${unknown}.`);
   const hidden = tracks.filter((t) => !shown.includes(t)).map((t) => t.number);
@@ -113,10 +114,10 @@ export function nameOf({ name, label }: Track): string {
 
 const STEPS = [-48, -30, -18, -12, -6, -1, 1];
 
-function faderOf({ volumeDb: db }: Track): string {
+function faderOf({ volumeDb: db, volumeAbout }: Track): string {
   if (db === undefined) return '?';
   const bar = '▁▂▃▄▅▆▇█'[STEPS.filter((step) => db >= step).length];
-  return `${bar} ${decibels(db).padStart(5)}`;
+  return `${bar} ${((volumeAbout ? '≈' : '') + decibels(db)).padStart(5)}`;
 }
 
 export function decibels(db: number): string {
@@ -136,6 +137,7 @@ function notesOf(t: Track): string {
   return [
     t.selected && 'selected', t.armed && 'armed', t.solo && 'solo', t.mute && 'muted',
     t.instrument === undefined ? t.kind : quoted(t.instrument),
+    t.levelAge !== undefined && `(level seen ${duration(t.levelAge)} ago)`,
   ].filter(Boolean).join(' ');
 }
 
