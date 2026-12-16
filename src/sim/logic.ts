@@ -1,0 +1,471 @@
+/**
+ * A small simulated Logic behind the same wires as the real one, for tests.
+ *
+ * Every behaviour carries where it comes from:
+ *   [manual]    the Logic Control manual (Emagic, version 2) or Apple's Logic guide
+ *   [measured]  seen in Logic 12.3 by the logic-pro-mcp project
+ *   [guess]     nobody has told us; to be replaced when our own check has seen it
+ * Where we had to guess, we took what makes life harder for the code under test.
+ *
+ * It says nothing about whether the real Logic does any of this. It can only
+ * catch us contradicting what we already know.
+ */
+
+import type { Front, Wires } from '../wires.js';
+import { HandClock } from './clock.js';
+import { changes, greeting, type Face } from './face.js';
+import { plain, squeeze } from './squeeze.js';
+
+const QUARTER = 960; // Logic's ticks
+
+export interface SimNote {
+  /** Ticks from bar 1. */
+  at: number;
+  length: number;
+  pitch: number;
+  velocity: number;
+}
+
+export interface Strip {
+  name: string;
+  kind: 'instrument' | 'audio' | 'stereo-out' | 'master';
+  volumeDb: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  armed: boolean;
+  notes: SimNote[];
+}
+
+export interface SimOptions {
+  /** Tracks from the top. A bare name is a software instrument. */
+  tracks?: (string | (Partial<Strip> & { name: string }))[];
+  tempo?: number;
+  beatsPerBar?: number;
+  /** Bars of count-in before a recording. One is a [guess] at Logic's own setting. */
+  countIn?: number;
+  /** The strip under the first fader when the surface is greeted, from 0. The recorded greeting began at the ninth strip, not the first [measured]. */
+  firstStrip?: number;
+  /** How long Logic takes to answer. [guess] */
+  answerMs?: number;
+}
+
+const strip = (from: Partial<Strip> & { name: string }): Strip => ({
+  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, notes: [], ...from,
+});
+
+export class SimLogic {
+  readonly clock = new HandClock();
+  readonly wires: Wires;
+
+  // The song. A test may change anything here as a person would in Logic's
+  // window, and then calls show().
+  readonly tracks: Strip[];
+  readonly stereoOut = strip({ name: 'Stereo Out', kind: 'stereo-out' });
+  readonly master = strip({ name: 'Master', kind: 'master' });
+  selected: Strip;
+  tempo: number;
+  click = false;
+  /** In ticks. Bars 1 to 4 are a [guess] at a new song's own setting. */
+  cycle = { on: false, from: 0, to: 16 * QUARTER };
+  front: Front = { typing: false, project: null, title: 'Untitled - Tracks', dialog: null };
+
+  private readonly bar: number;
+  private readonly countIn: number;
+  private readonly answerMs: number;
+
+  private running: 'stopped' | 'playing' | 'recording' = 'stopped';
+  private place = 0; // ticks, where we stand or where we set off
+  private since = 0; // when we set off
+  private recordFrom = 0;
+  private ticking?: () => void;
+  private held = new Map<number, { at: number; velocity: number; onto: Strip[] }>();
+
+  // The surface.
+  private listeners: ((message: Uint8Array) => void)[] = [];
+  private sent?: Face;
+  private answering = false;
+  private closed = false;
+  private first = 0; // the strip under the first fader
+  private touched = new Set<number>();
+  private blinkOn = false;
+  private blinking = false;
+  private timeShown = false;
+  private beats = true;
+  private message?: { from: number; upper: string; lower: string; forget: () => void };
+
+  constructor(options: SimOptions = {}) {
+    this.tracks = (options.tracks ?? []).map((track) => strip(typeof track === 'string' ? { name: track } : track));
+    this.selected = this.tracks[0] ?? this.stereoOut;
+    this.tempo = options.tempo ?? 120;
+    this.bar = (options.beatsPerBar ?? 4) * QUARTER;
+    this.countIn = options.countIn ?? 1;
+    this.answerMs = options.answerMs ?? 30;
+    this.first = options.firstStrip ?? 0;
+    this.wires = {
+      surface: {
+        send: (message) => this.fromSurface(message),
+        onMessage: (listener) => {
+          // The greeting comes about a quarter of a second after the port appears [measured].
+          if (this.listeners.push(listener) === 1) this.clock.after(260, () => this.greet());
+        },
+      },
+      keys: { send: (message) => this.fromKeys(message), onMessage: () => {} },
+      ui: { front: async () => this.look(), menu: (path, seen) => this.menu(path, seen) },
+      clock: this.clock,
+      close: async () => {
+        this.closed = true;
+      },
+    };
+  }
+
+  // --- What a person does in Logic's window -------------------------------
+
+  /** Where the playhead is, in ticks from bar 1. */
+  get position(): number {
+    if (this.running === 'stopped') return this.place;
+    const there = this.place + ((this.clock.now() - this.since) * this.tempo * QUARTER) / 60_000;
+    const { on, from, to } = this.cycle;
+    return on && this.place < to && there >= to ? from + ((there - to) % (to - from)) : there;
+  }
+
+  get state(): 'stopped' | 'playing' | 'recording' {
+    return this.running;
+  }
+
+  play(): void {
+    if (this.running === 'stopped') this.setOff('playing', this.place);
+  }
+
+  /** While running: stop there. While stopped: back to the start of the song, or with cycle on, to and fro between that and the cycle [manual]. */
+  stop(): void {
+    if (this.running === 'stopped') this.place = this.cycle.on && this.place !== this.cycle.from ? this.cycle.from : 0;
+    else {
+      for (const pitch of [...this.held.keys()]) this.release(pitch); // [guess]
+      this.place = this.position;
+      this.running = 'stopped';
+    }
+    this.timeShown = true;
+    this.show();
+  }
+
+  /** Records after the count-in [manual]; from the playhead at once if already playing [guess]. Again: plays on [guess]. */
+  record(): void {
+    if (this.running === 'recording') this.running = 'playing';
+    else if (this.running === 'playing') {
+      this.recordFrom = this.position;
+      this.running = 'recording';
+    } else {
+      this.recordFrom = this.place;
+      this.setOff('recording', this.place - this.countIn * this.bar);
+    }
+    this.show();
+  }
+
+  setCycle(on: boolean): void {
+    this.place = this.position; // what has been played stays played
+    this.since = this.clock.now();
+    this.cycle.on = on;
+    this.show();
+  }
+
+  /** The surface follows to the bank that has the track [measured]. */
+  select(target: Strip): void {
+    if (target === this.selected) return; // no message for the same track again [measured]
+    this.selected = target;
+    const index = this.strips.indexOf(target);
+    if (!this.shown.includes(target)) this.first = Math.min(index - (index % 8), this.lastBank);
+    this.say(target, 'Selected', target.name); // [manual]
+  }
+
+  arm(target: Strip, on: boolean): void {
+    target.armed = on;
+    this.say(target, 'Record Enable', on ? 'On' : 'Off'); // the upper row [measured], the lower a [guess]
+  }
+
+  /** Draw the surface again, after a change. Many changes at once make one answer. */
+  show(): void {
+    if (!this.blinking) this.blink();
+    if (!this.sent || this.answering) return;
+    this.answering = true;
+    this.clock.after(this.answerMs, () => {
+      this.answering = false;
+      const before = this.sent;
+      if (!before) return;
+      const now = this.face();
+      // Logic does not push against a finger [guess].
+      for (const i of this.touched) now.faders[i] = before.faders[i] ?? 0;
+      this.sent = now;
+      for (const message of changes(before, now)) this.emit(message);
+    });
+  }
+
+  // --- The surface --------------------------------------------------------
+
+  /** Logic's strips are the tracks and then the outputs, so they are not the same as tracks [measured]. */
+  private get strips(): Strip[] {
+    return [...this.tracks, this.stereoOut, this.master];
+  }
+
+  /** The last bank is pushed back so that it is full [manual, measured]. */
+  private get lastBank(): number {
+    return Math.max(0, this.strips.length - 8);
+  }
+
+  private get shown(): Strip[] {
+    const first = Math.min(this.first, this.lastBank);
+    return this.strips.slice(first, first + 8);
+  }
+
+  private greet(): void {
+    this.sent = this.face();
+    for (const message of greeting(this.sent)) this.emit(message);
+    this.show();
+  }
+
+  private emit(message: Uint8Array): void {
+    if (!this.closed) for (const listener of this.listeners) listener(message);
+  }
+
+  private face(): Face {
+    const { shown, running } = this;
+    const lights = new Map<number, boolean>();
+    const soloed = this.tracks.some((track) => track.solo);
+    shown.forEach((one, i) => {
+      lights.set(0x00 + i, one.armed && this.blinkOn);
+      lights.set(0x08 + i, one.solo);
+      // A solo lights the mute light of every track it silences, though their own mute is off [measured].
+      lights.set(0x10 + i, one.mute || (soloed && !one.solo && this.isTrack(one)));
+      lights.set(0x18 + i, one === this.selected);
+    });
+    lights.set(0x2a, true); // the knobs are pans
+    lights.set(0x4a, true); // automation: read
+    lights.set(0x56, this.cycle.on);
+    lights.set(0x59, this.click);
+    lights.set(0x5d, running === 'stopped');
+    lights.set(0x5e, running !== 'stopped'); // while recording: [guess]
+    lights.set(0x5f, running === 'recording');
+    lights.set(0x71, this.timeShown && !this.beats);
+    lights.set(0x72, this.timeShown && this.beats);
+    lights.set(0x73, soloed);
+
+    const cells = Array.from({ length: 8 }, (_, i) => shown[i]);
+    const upper = cells.map((one) => (one ? label(one) : '').padEnd(7)).join('');
+    const lower = cells.map((one) => (one && one.kind !== 'master' ? panText(one.pan) : '').padEnd(7)).join('');
+    const { message } = this;
+    return {
+      lights,
+      faders: [...cells, this.master].map((one) => (one ? toFader(one.volumeDb) : 0)),
+      rings: cells.map((one) => (one && one.kind !== 'master' ? ring(one.pan) : 0)), // no pan on the master [guess]
+      text: message ? over(upper, message.from, message.upper) + over(lower, message.from, message.lower) : upper + lower,
+      // Blank, with neither time light on, until something moves: the greeting is so [measured], the rest is a [guess].
+      digits: [...(this.timeShown ? this.time() : new Array<number>(10).fill(0)), 0x0e, 0x10], // "Pn"
+    };
+  }
+
+  /**
+   * A message that covers the names for a while and stays there even when the
+   * bank moves: "AbsZer Audio1 DelCls DelCls DelCls DelCls Record Enable "
+   * [measured, for the eighth strip]. For how long is a setting [manual]; two
+   * seconds is a [guess].
+   */
+  private say(about: Strip, upper: string, lower: string): void {
+    this.message?.forget();
+    const [up, low] = [plain(upper), plain(lower)];
+    const cells = Math.min(8, Math.ceil((Math.max(up.length, low.length) + 1) / 7));
+    const at = this.shown.indexOf(about);
+    const from = Math.min(at < 0 ? 8 : at, 8 - cells) * 7;
+    const pad = (text: string) => text.slice(0, cells * 7).padEnd(cells * 7);
+    const forget = this.clock.after(2000, () => {
+      this.message = undefined;
+      this.show();
+    });
+    this.message = { from, upper: pad(up), lower: pad(low), forget };
+    this.show();
+  }
+
+  /** An armed track's light goes on and off every 0.7 seconds, as messages of its own [measured]. All in step: [guess]. */
+  private blink(): void {
+    this.blinking = this.tracks.some((track) => track.armed);
+    this.blinkOn = this.blinking && !this.blinkOn;
+    if (!this.blinking) return;
+    this.clock.after(700, () => {
+      this.blink();
+      this.show();
+    });
+  }
+
+  /** "109.02.01.126", right to left; the point is a bit in the digit before it [manual]. Blanks before the bar: [guess]. */
+  private time(): number[] {
+    const ticks = Math.floor(this.position);
+    const inBar = ((ticks % this.bar) + this.bar) % this.bar;
+    const two = (value: number) => String(value).padStart(2, '0');
+    let text: string;
+    if (this.beats) {
+      const bar = String(Math.floor(ticks / this.bar) + 1).padStart(3).slice(-3);
+      const sixteenth = QUARTER / 4;
+      text = bar + two(Math.floor(inBar / QUARTER) + 1) + two(Math.floor((inBar % QUARTER) / sixteenth) + 1) + String((inBar % sixteenth) + 1).padStart(3, '0');
+    } else {
+      // Bar 1 at one hour, 25 frames: [guess].
+      const seconds = 3600 + (ticks * 60) / (this.tempo * QUARTER);
+      const whole = Math.floor(seconds);
+      text = String(Math.floor(whole / 3600)).padStart(3) + two(Math.floor(whole / 60) % 60) + two(whole % 60) + String(Math.floor((seconds - whole) * 25)).padStart(3, '0');
+    }
+    return Array.from(text, (letter, i) => letter.charCodeAt(0) + ([2, 4, 6].includes(i) ? 0x40 : 0)).reverse();
+  }
+
+  private fromSurface(message: Uint8Array): void {
+    if (this.closed) throw new Error('A message was sent to Logic after the wires were closed.');
+    const [status = 0, a = 0, b = 0] = message;
+    if (status === 0xf0) return; // answers to "who are you?"; a surface that Logic knows is greeted without them [measured]
+    if (status === 0x90 && a >= 0x68 && a <= 0x70) {
+      if (b > 0) this.touched.add(a - 0x68);
+      else this.touched.delete(a - 0x68);
+      return this.show();
+    }
+    if (status === 0x90) return b > 0 ? this.press(a) : undefined;
+    if (status >= 0xe0 && status <= 0xe8) return this.moveFader(status - 0xe0, a | (b << 7));
+    if (status === 0xb0 && a >= 0x10 && a <= 0x17) return this.turn(a - 0x10, (b & 0x40 ? -1 : 1) * (b & 0x3f));
+    throw new Error(`No surface sends this: ${hex(message)}`);
+  }
+
+  private press(button: number): void {
+    const { shown } = this;
+    if (button < 0x20) {
+      const target = shown[button % 8];
+      if (!target) return;
+      if (button >= 0x18) return this.select(target);
+      if (button >= 0x10) {
+        target.mute = !target.mute;
+        return this.say(target, 'Mute', target.mute ? 'On' : 'Off'); // [guess]
+      }
+      if (!this.isTrack(target)) return; // outputs have no arm and no solo [guess]
+      if (button < 0x08) return this.arm(target, !target.armed);
+      target.solo = !target.solo;
+      return this.say(target, 'Solo', target.solo ? 'On' : 'Off'); // [guess]
+    }
+    switch (button) {
+      // Banks go in whole eights, also back from the last one [manual, measured]. At an end nothing is drawn [measured].
+      case 0x2e: this.first = Math.max(0, Math.ceil(this.first / 8) * 8 - 8); break;
+      case 0x2f: this.first = Math.min(this.lastBank, Math.floor(this.first / 8) * 8 + 8); break;
+      case 0x30: this.first = Math.max(0, this.first - 1); break;
+      case 0x31: this.first = Math.min(this.lastBank, this.first + 1); break;
+      case 0x35: this.beats = !this.beats; this.timeShown = true; break;
+      case 0x56: return this.setCycle(!this.cycle.on);
+      case 0x59: this.click = !this.click; break;
+      case 0x5d: return this.stop();
+      case 0x5e: return this.play();
+      case 0x5f: return this.record();
+      default:
+        throw new Error(`The simulator does not know what Logic does with button 0x${button.toString(16)}.`);
+    }
+    this.show();
+  }
+
+  private moveFader(i: number, value: number): void {
+    const target = i === 8 ? this.master : this.shown[i];
+    if (!target) return;
+    target.volumeDb = toDb(value);
+    if (this.sent) this.sent.faders[i] = -1; // Logic answers with the place it took, which need not be ours [guess]
+    this.say(target, 'Volume', dbText(target.volumeDb)); // [manual]
+  }
+
+  /** One click of a knob is one step of pan [guess]. */
+  private turn(i: number, clicks: number): void {
+    const target = this.shown[i];
+    if (!target || target.kind === 'master') return;
+    target.pan = Math.max(-64, Math.min(63, target.pan + clicks));
+    this.show();
+  }
+
+  // --- Transport and keys -------------------------------------------------
+
+  private setOff(state: 'playing' | 'recording', from: number): void {
+    this.place = from;
+    this.since = this.clock.now();
+    this.running = state;
+    this.timeShown = true;
+    this.ticking?.();
+    const tick = () => {
+      if (this.running === 'stopped') return;
+      this.show();
+      this.ticking = this.clock.after(50, tick); // how often the time display moves: [guess]
+    };
+    tick();
+  }
+
+  private fromKeys(message: Uint8Array): void {
+    if (this.closed) throw new Error('A note was sent to Logic after the wires were closed.');
+    const [status = 0, pitch = 0, velocity = 0] = message;
+    const kind = status & 0xf0;
+    if (kind !== 0x90 && kind !== 0x80) return;
+    this.release(pitch);
+    const at = Math.round(this.position);
+    // What is played before the recording begins is lost [guess].
+    if (kind === 0x80 || velocity === 0 || this.running !== 'recording' || at < this.recordFrom) return;
+    // Onto every armed track; with none armed, onto the selected one [manual].
+    const armed = this.tracks.filter((track) => track.armed);
+    const onto = (armed.length ? armed : [this.selected]).filter((track) => track.kind === 'instrument');
+    this.held.set(pitch, { at, velocity, onto });
+  }
+
+  private release(pitch: number): void {
+    const note = this.held.get(pitch);
+    if (!note) return;
+    this.held.delete(pitch);
+    const length = Math.max(1, Math.round(this.position) - note.at);
+    for (const track of note.onto) track.notes.push({ at: note.at, length, pitch, velocity: note.velocity });
+  }
+
+  // --- Menus: only what the first goal needs, until we have seen the real names ---
+
+  private look(): Front {
+    return this.front.typing ? { typing: true } : { ...this.front };
+  }
+
+  private async menu(path: string[], seen: Front): Promise<'pressed'> {
+    const now = this.look();
+    if (now.typing !== false) throw new Error('Someone is typing in Logic. Nothing was pressed.');
+    for (const key of ['project', 'title', 'dialog'] as const) {
+      if (now[key] === undefined || now[key] !== seen[key]) throw new Error(`What is in front in Logic is not what was seen before (${key}). Nothing was pressed.`);
+    }
+    if (path.join(' > ') !== 'Track > New Software Instrument Track') throw new Error(`Logic has no menu item ${path.join(' > ')}. Nothing was pressed.`);
+    // Below the selected track [manual], and then selected; its name is a [guess].
+    const track = strip({ name: `Inst ${this.tracks.filter((one) => one.kind === 'instrument').length + 1}` });
+    const above = this.tracks.indexOf(this.selected);
+    this.tracks.splice(above < 0 ? this.tracks.length : above + 1, 0, track);
+    this.select(track);
+    return 'pressed';
+  }
+
+  private isTrack(one: Strip): boolean {
+    return one !== this.stereoOut && one !== this.master;
+  }
+}
+
+const label = (one: Strip) => (one.kind === 'stereo-out' ? 'St Out' : squeeze(one.name)); // "St Out" [measured]
+const over = (row: string, from: number, text: string) => row.slice(0, from) + text + row.slice(from + text.length);
+const hex = (message: Uint8Array) => Array.from(message, (byte) => byte.toString(16).padStart(2, '0')).join(' ');
+
+/** "0" [measured], "-64" to "+63" [manual]; the plus sign is a [guess]. */
+const panText = (pan: number) => (pan > 0 ? `+${pan}` : String(pan));
+
+/** The middle light on at 0 and the ring from the middle outwards: 0x56 [measured], the steps between a [guess]. */
+const ring = (pan: number) => (pan === 0 ? 0x40 : 0) | 0x10 | (6 + Math.round((pan * 5) / 64));
+
+/** "+0.1dB", "-oo dB" [manual]. */
+const dbText = (db: number) => (db === -Infinity ? '-oo dB' : `${db < 0 ? '' : '+'}${db.toFixed(1)}dB`);
+
+/**
+ * Fader positions in dB. 12443 is 0.0 dB [measured] and the top +6 dB; the
+ * curve between is a [guess], so nothing may be built on it: read the display.
+ * Logic keeps tenths of a dB [guess].
+ */
+const UNITY = 12443;
+const TOP = 16383;
+const toDb = (value: number) => {
+  if (value === 0) return -Infinity;
+  const db = value >= UNITY ? (6 * (value - UNITY)) / (TOP - UNITY) : 40 * Math.log10(value / UNITY);
+  return Math.round(db * 10) / 10;
+};
+const toFader = (db: number) => Math.round(db >= 0 ? UNITY + (db / 6) * (TOP - UNITY) : UNITY * 10 ** (db / 40));
