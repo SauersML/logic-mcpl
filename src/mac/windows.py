@@ -202,11 +202,11 @@ class Mac:
         """The error, 0 for none; whether it is so has to be read."""
         return self.ax.AXUIElementSetAttributeValue(element, self.name(attribute), self.own(self.cf.CFNumberCreate(None, 13, byref(c_double(number)))))
 
-    def select(self, table, rows):
-        """Makes these the selected rows of a list. The error, 0 for none; whether it is so has to be read."""
+    def select(self, table, rows, attribute="AXSelectedRows"):
+        """Makes these the selected rows of a list, and no others. The error, 0 for none; whether it is so has to be read."""
         keeping = ctypes.addressof(c_void_p.in_dll(self.cf, "kCFTypeArrayCallBacks"))
         these = self.own(self.cf.CFArrayCreate(None, (c_void_p * len(rows))(*rows), len(rows), keeping))
-        return self.ax.AXUIElementSetAttributeValue(table, self.name("AXSelectedRows"), these)
+        return self.ax.AXUIElementSetAttributeValue(table, self.name(attribute), these)
 
     def mark(self, element):
         """Selects one thing. The error, 0 for none; whether it is so has to be read."""

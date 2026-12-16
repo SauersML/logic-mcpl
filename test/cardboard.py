@@ -181,10 +181,11 @@ class CardboardMac:
         element.get("takes", lambda number: element.update({attribute: number}))(number)
         return self.error
 
-    def select(self, table, rows):
+    def select(self, table, rows, attribute="AXSelectedRows"):
         self.pressed.append(f"{len(rows)} selected")
         for row in table["AXChildren"]:
             row["AXSelected"] = any(row is one for one in rows)
+        table.get("does", lambda: None)()
         return self.error
 
     def mark(self, element):

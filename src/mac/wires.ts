@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { photograph } from './camera.js';
-import type { Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Strip, StripUi, UiWire, Wires } from '../wires.js';
+import type { Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -178,6 +178,14 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
         shut: (seen: Front, track: string, drawn: boolean) => ask<void>({ do: 'shut', seen, track, drawn }),
       }),
     } satisfies StripUi }),
+    // sends.py and logic_send, which needs `effects` too, and `turn` for the room's Dry. runs/slots/try_send.py asks the real Logic what a send looks like.
+    ...(untried.has('sends') && { sends: {
+      look: (seen, track) => ask<Send[]>({ do: 'sends', seen, track }),
+      buses: (seen, track) => ask<{ bus: string; to?: string }[]>({ do: 'buses', seen, track }),
+      add: (seen, slot, bus) => ask<'pressed' | 'unknown'>({ do: 'send', seen, slot, bus }, 'unknown'),
+      turn: (seen, slot, db) => ask<{ db?: number | null }>({ do: 'level', seen, slot, db }, {}),
+      follow: (seen, slot) => ask<Strip>({ do: 'follow', seen, slot }),
+    } satisfies SendsUi }),
     dialog: {
       controls: async () => (await ask<Control[] | null>({ do: 'controls' })) ?? undefined,
       set: (seen, which, to) => ask<'pressed' | 'unknown'>({ do: 'change', seen, which, to }, 'unknown'),

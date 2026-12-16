@@ -47,7 +47,7 @@ import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, 
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
 sys.dont_write_bytecode = True  # nothing appears beside this program
-import dialog, lanes, playhead, plug_in, presets, slots
+import dialog, lanes, playhead, plug_in, presets, sends, slots
 from menus import menus
 from windows import Halfway, Mac, Refused, Unread, Windows
 
@@ -221,7 +221,7 @@ def condition(mac, greeters):
                 "lowered": [name for name, pid in programs if mac.lowered(pid)]}
 
 
-PRESSES = ("menu", "playhead", "change", "push", "pick", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn")  # the orders after which something may have happened
+PRESSES = ("menu", "playhead", "change", "push", "pick", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
 
 
 def answer(windows, order, greeters):
@@ -277,6 +277,16 @@ def answer(windows, order, greeters):
             return {"result": slots.rename(windows, order["seen"], order["track"], order["to"])}
         if order["do"] in ("insert", "load", "add"):
             return {"result": getattr(slots, order["do"])(windows, order["seen"], order["slot"], order["item"])}
+        if order["do"] == "sends":
+            return {"result": sends.look(windows, order["seen"], order["track"])}
+        if order["do"] == "buses":
+            return {"result": sends.buses(windows, order["seen"], order["track"])}
+        if order["do"] == "send":
+            return {"result": sends.add(windows, order["seen"], order["slot"], order["bus"])}
+        if order["do"] == "level":
+            return {"result": sends.turn(windows, order["seen"], order["slot"], order["db"])}
+        if order["do"] == "follow":
+            return {"result": sends.follow(windows, order["seen"], order["slot"])}
         if order["do"] == "offer":  # Logic isn't asked, and shows it when its plug-in's menu is opened the next time [guess]
             return {"result": presets.offer(order["sound"], order["plug_in"], order["inside"], presets.PLACE, presets.OLDER)}
         if order["do"] == "menus":
@@ -286,11 +296,11 @@ def answer(windows, order, greeters):
         return {"error": str(why)}
     except (Unread, Refused) as why:
         nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "open": "Nothing was opened",
-                   "insert": "Nothing was chosen", "load": "Nothing was chosen", "add": "Nothing was chosen", "remove": "Nothing was chosen", "rename": "Nothing was changed", "turn": "Nothing was turned"}.get(order["do"], "Nothing was pressed")
+                   "insert": "Nothing was chosen", "load": "Nothing was chosen", "add": "Nothing was chosen", "remove": "Nothing was chosen", "rename": "Nothing was changed", "turn": "Nothing was turned", "send": "Nothing was chosen", "level": "Nothing was turned"}.get(order["do"], "Nothing was pressed")
         return {"error": f"{why}. {nothing}." if order["do"] in PRESSES else str(why)}
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()
-        unknown = {"load": {"took": "unknown"}, "turn": {}}.get(order["do"], "unknown")
+        unknown = {"load": {"took": "unknown"}, "turn": {}, "level": {}}.get(order["do"], "unknown")
         return {"result": unknown} if order["do"] in PRESSES else {"error": "the helper program made a mistake"}
 
 
