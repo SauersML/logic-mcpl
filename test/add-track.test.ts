@@ -10,7 +10,9 @@ function setUp(tracks: string[]) {
   const ui = logic.wires.ui!;
   const wires = { clock: logic.clock, ui: { ...ui, menu: (...args: Parameters<typeof ui.menu>) => (presses++, ui.menu(...args)) } };
   const add = () => logic.clock.finish(Promise.resolve(addTrackTool(wires).run({}, cancel.signal)));
-  return { logic, cancel, wires, add, presses: () => presses, names: () => logic.tracks.map((track) => track.name) };
+  /** What is told when it can't say what came of the press: never as an answer, always as an error. */
+  const unknown = () => add().then((answer) => assert.fail(`no error: ${answer}`), (error: Error) => error.message);
+  return { logic, cancel, wires, add, unknown, presses: () => presses, names: () => logic.tracks.map((track) => track.name) };
 }
 
 test('a new track is reported as the track list shows it', async () => {
@@ -39,9 +41,9 @@ test('it never takes someone\'s own track for the new one', async () => {
     }, /another project is in front/],
   ];
   for (const [what, tracks, instead, why] of cases) {
-    const { logic, add, presses } = setUp(tracks);
+    const { logic, unknown, presses } = setUp(tracks);
     logic.addTrack = () => instead(logic);
-    const answer = String(await add());
+    const answer = await unknown();
     assert.match(answer, /^Unknown: /, what);
     assert.match(answer, why, what);
     assert.equal(presses(), 1);
@@ -75,31 +77,31 @@ test('nothing is pressed when someone types, a dialog is open, the menus are clo
   await assert.rejects(Promise.resolve(closed), /Accessibility isn't allowed/);
 });
 
-test('when the result can\'t be seen the answer is "unknown", after one press', async () => {
+test('when the result can\'t be seen that is an error, "Unknown: ...", after one press', async () => {
   const slow = setUp(['Drums']);
   slow.logic.addTrack = () => {};
-  assert.match(String(await slow.add()), /^Unknown: the menu item was pressed once, but no new track is in the list yet\./);
+  assert.match(await slow.unknown(), /^Unknown: the menu item was pressed once, but no new track is in the list yet\./);
 
   const asked = setUp(['Drums']);
   asked.logic.addTrack = () => asked.logic.openDialog('Choose a track type', ['Create', 'Cancel']);
-  assert.match(String(await asked.add()), /^Unknown: .*A dialog is open in Logic: "Choose a track type"/);
+  assert.match(await asked.unknown(), /^Unknown: .*A dialog is open in Logic: "Choose a track type"/);
 
   const busy = setUp(['Drums', 'Bass']);
   busy.logic.addTrack = () => {
     SimLogic.prototype.addTrack.call(busy.logic);
     busy.logic.tracks.at(-1)!.name = 'Sub Bass'; // the person renames one at the same moment
   };
-  assert.match(String(await busy.add()), /^Unknown: .*changed in another way/);
+  assert.match(await busy.unknown(), /^Unknown: .*changed in another way/);
   const away = setUp(['Drums']);
   away.logic.addTrack = () => {
     away.logic.front.project = '/Songs/Other.logicx';
   };
-  assert.match(String(await away.add()), /^Unknown: .*another project is in front/);
+  assert.match(await away.unknown(), /^Unknown: .*another project is in front/);
   const half = setUp(['Drums']);
   half.logic.addTrack = () => {
     half.logic.typingAfter = 1;
     SimLogic.prototype.addTrack.call(half.logic);
   };
-  assert.match(String(await half.add()), /^Unknown: .*Someone is typing/);
+  assert.match(await half.unknown(), /^Unknown: .*Someone is typing/);
   for (const { presses } of [slow, asked, busy, away, half]) assert.equal(presses(), 1);
 });

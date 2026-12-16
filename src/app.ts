@@ -36,8 +36,9 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
   let gone = 'problem' in wires ? wires.problem : undefined;
   const about = (session: () => Session) => ({ version: '0.0.1', whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
-  const withFind = (server: Server) => server.add(findTool(texts, (tool) => server.has(tool)));
-  if ('problem' in wires) return withFind(new Server(about(() => nothing)).add(sessionTool(() => nothing, async () => [gone]))).serve(conn);
+  if ('problem' in wires) {
+    return new Server(about(() => nothing)).add(sessionTool(() => nothing, async () => [gone]), findTool(texts, (tool) => tool === 'logic_session')).serve(conn);
+  }
 
   const { clock } = wires;
   const surface = new MackieSurface(wires.surface, () => clock.now());
@@ -61,7 +62,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const problem = await server.between(() => list.read(), () => list.old('An edit is under way'));
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
-  withFind(server.add(sessionTool(session, refresh), transportTool(desk), listenTool(news, () => server.mayPush)));
+  server.add(sessionTool(session, refresh), transportTool(desk, list, session), listenTool(news, () => server.mayPush), findTool(texts, (tool) => server.has(tool)));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   try {
     surface.hello();
