@@ -75,25 +75,30 @@ export async function target(folder: string, name: string, { list }: Pick<Disk, 
 export async function finished({ folder, name }: Target, clock: Clock, cancelled: AbortSignal, from: Disk = disk): Promise<Bounced> {
   let last = '';
   let since = clock.now();
-  let why = `no file called ${quoted(name, 100)} has come into ${quoted(folder, 300)}`;
+  /** What we saw last, and what may still happen. An agent that hears "no file" while one is growing would bounce again. */
+  const none = [`no file called ${quoted(name, 100)} has come into ${quoted(folder, 300)}`, 'It may still come.'] as const;
+  let [why, then] = none as readonly [string, string];
+  const lost = () => {
+    throw new Error(`Unknown: ${why}, and now the folder can't be read any more. ${then} Look in Logic before you try again.`);
+  };
   for (;;) {
-    if (cancelled.aborted) throw new Error(`Cancelled, so nobody watches any more. Unknown: ${why}, but it may still come.`);
-    const names = await from.list(folder).catch(() => {
-      throw new Error(`Unknown: ${why}, and now the folder can't be read any more. It may still come. Look in Logic before you try again.`);
-    });
+    if (cancelled.aborted) throw new Error(`Cancelled, so nobody watches any more. Unknown: ${why}. ${then}`);
+    const names = await from.list(folder).catch(lost);
     const files = names.filter((one) => isOf(one, name) && AUDIO.test(one) && HALF.test(plain(one).slice(plain(name).length).replace(AUDIO, ''))).sort(wavesFirst);
-    const now = await state(folder, files, from);
+    const [first, ...also] = files;
+    const path = join(folder, first ?? '');
+    const there = `${quoted(path, 300)} is there, but`;
+    [why, then] = first === undefined ? none : [`${there} nobody can tell yet whether it is complete`, "Logic may still be writing it, so don't use it yet."];
+    const now = await state(folder, files, from).catch(lost);
     if (now !== last) [last, since] = [now, clock.now()];
     const still = clock.now() - since;
-    const [first, ...also] = files;
-    if (first !== undefined && still >= (WAVE.test(first) ? STILL_MS : STILL_UNREAD_MS)) {
-      const path = join(folder, first);
+    if (first !== undefined && still >= STILL_MS) {
       const sound = await read(path, from);
-      if (sound === NOT_YET) why = `${quoted(path, 300)} is there, but it is not complete`;
-      // Reading takes a while, and meanwhile it may have gone on.
-      else if (await state(folder, files, from) === now) return { path, sound, also: also.map((one) => join(folder, one)) };
+      if (sound === NOT_YET) why = `${there} it is not complete`;
+      // Where no header says that all of it is there, only time can. And reading takes a while, meanwhile it may have gone on.
+      else if ((typeof sound !== 'string' || still >= STILL_UNREAD_MS) && await state(folder, files, from).catch(lost) === now) return { path, sound, also: also.map((one) => join(folder, one)) };
     }
-    if (still >= PATIENCE_MS) throw new Error(`Unknown: ${why}, and nothing has happened there for ${PATIENCE_MS / 1000} s. It may still come. Look in Logic before you try again.`);
+    if (still >= PATIENCE_MS) throw new Error(`Unknown: ${why}, and nothing has happened there for ${PATIENCE_MS / 1000} s. ${then} Look in Logic before you try again.`);
     await new Promise<void>((resolve) => clock.after(LOOK_EVERY_MS, resolve));
   }
 }
@@ -101,7 +106,7 @@ export async function finished({ folder, name }: Target, clock: Clock, cancelled
 /** For the agent, who can't hear it. */
 export function described({ path, sound, also }: Bounced): string {
   const more = also.length ? ` With it came ${also.map((one) => quoted(one, 300)).join(' and ')}.` : '';
-  if (typeof sound === 'string') return `Bounced to ${quoted(path, 300)}. How long and how loud it is, nobody can tell from here: ${sound}.${more}`;
+  if (typeof sound === 'string') return `Bounced to ${quoted(path, 300)}. How long and how loud it is, nobody can tell from here: ${sound}. Nor whether it is complete, only that it has stayed the same for ${STILL_UNREAD_MS / 1000} s.${more}`;
   const { seconds, channels, sampleRate, peakDb, lufs, picture } = sound;
   const kind = `${duration(seconds)}, ${channels === 1 ? 'mono' : channels === 2 ? 'stereo' : `${channels} channels`}, ${sampleRate / 1000} kHz`;
   if (peakDb === -Infinity) return `Bounced to ${quoted(path, 300)}: ${kind}. But it is silent from beginning to end.${more}`;
