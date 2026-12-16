@@ -15,6 +15,7 @@
  * for each other.
  */
 import type { Track } from './logic.js';
+import { STRIPS } from './mackie.js';
 
 export interface SeenStrip {
   label: string;
@@ -70,6 +71,15 @@ export function numbersOf(strips: SeenStrip[], tracks: Track[], whole: boolean):
   }
   // A track called "Master" could be the Master itself. Only the light tells them apart.
   return certain.map((number, i) => (i !== litStrip && OUTPUT.test(strips[i]!.label.trim()) ? undefined : number));
+}
+
+/**
+ * Whether the desk has all tracks in view, from the first one on. With more tracks than strips it can stand anywhere: it follows
+ * the selection. There are more than the list says if it ends with a closed stack, or if the selected one isn't in it.
+ */
+export function allInView({ tracks, shut = [] }: { tracks: Track[]; shut?: number[] }): boolean {
+  const last = Math.max(...tracks.map((track) => track.number));
+  return last <= STRIPS && !shut.includes(last) && tracks.some((track) => track.selected);
 }
 
 function findPins(strips: SeenStrip[], tracks: Track[], whole: boolean): Pin[] {

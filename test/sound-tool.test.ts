@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { Desk } from '../src/desk.js';
 import { MackieSurface } from '../src/mackie.js';
 import { SimLogic } from '../src/sim/logic.js';
-import type { SimSound } from '../src/sim/logic.js';
+import type { SimOptions, SimSound } from '../src/sim/logic.js';
 import type { Sound } from '../src/sounds.js';
 import { soundTool } from '../src/tools/sound.js';
 import type { SoundWires } from '../src/tools/sound.js';
@@ -14,18 +14,19 @@ const KIT = { name: 'Drum Synth Kit', place: ['Drums', 'Electronic'] };
 const sound = (from: { name: string; place: string[] }, more: Partial<Sound> = {}): Sound => ({ words: [], plugIns: [], stack: false, here: true, ...from, ...more });
 const SOUNDS = [sound(PAD), sound(KIT, { stack: true }), sound({ name: 'Twin', place: ['Bass'] }), sound({ name: 'Twin', place: ['Piano'] }), sound({ name: 'Far Away', place: ['Strings'] }, { here: false })];
 
-async function studio(tracks = ['Kick', 'Inst 2', 'Voice'], library: SimSound[] = [PAD, KIT]) {
+async function studio(tracks: SimOptions['tracks'] = ['Kick', 'Inst 2', 'Voice'], library: SimSound[] = [PAD, KIT], { selected = 2, tools = [] as string[], shut = (_: SimLogic): number[] => [] } = {}) {
   const logic = new SimLogic({ tracks }), { clock } = logic;
   logic.library = library;
   const surface = new MackieSurface(logic.wires.surface, () => clock.now()), desk = new Desk(surface, clock), cancel = new AbortController();
   surface.hello();
   await clock.pass(1000);
-  logic.select(logic.tracks[1]!);
+  logic.select(logic.tracks[selected - 1]!);
   await clock.pass(1000);
-  const { ui } = logic.wires;
+  const { ui } = logic.wires, list = ui!.tracks;
+  ui!.tracks = async (seen) => ({ ...await list(seen), shut: shut(logic) });
   let chosen = 0;
   const more = { ...ui!.more!, chooseSound: async (...what: Parameters<NonNullable<NonNullable<NonNullable<typeof ui>['more']>['chooseSound']>>) => { const took = await ui!.more!.chooseSound!(...what); chosen++; return took; } };
-  const tool = soundTool({ clock, ui: { ...ui!, more } } as SoundWires, () => SOUNDS, surface, () => ({ transport: desk.transport, tracks: [] }));
+  const tool = soundTool({ clock, ui: { ...ui!, more } } as SoundWires, () => SOUNDS, surface, () => ({ transport: desk.transport, tracks: [] }), { has: (name) => tools.includes(name) });
   const choose = (args: object = {}) => clock.finish(Promise.resolve().then(() => tool.run({ sound: 'Classic Pad', number: 2, name: 'Inst 2', ...args }, cancel.signal))) as Promise<string>;
   return { logic, clock, cancel, choose, chosen: () => chosen, says: (args?: object) => choose(args).then((answer) => assert.fail(`no error: ${answer}`), (error: Error) => error.message) };
 }
@@ -61,13 +62,14 @@ test('nothing is chosen unless everything is certain', async () => {
     ['another track is selected', {}, /track 1 is selected, not only track 2/, (logic) => logic.select(logic.tracks[0]!)],
     ['the track has another name', { name: 'Voice' }, /Track 2 is called "Inst 2", not "Voice"/],
     ['no such track', { number: 9 }, /no track 9/],
+    ['it has the name already', {}, /called "Classic Pad" already\. Perhaps it has this sound/, (logic) => { logic.tracks[1]!.name = 'Classic Pad'; }],
     ['someone types', {}, /Someone is typing/, (logic) => { logic.front.typing = true; }],
     ['a dialog is open', {}, /A dialog is open/, (logic) => logic.openDialog('Save?', ['Save'])],
   ];
   for (const [what, args, why, first] of cases) {
     const { logic, says, chosen } = await studio();
     first?.(logic);
-    const said = await says(args);
+    const said = await says({ ...args, ...what === 'it has the name already' && { name: 'Classic Pad' } });
     assert.match(said, why, what);
     assert.match(said, /Nothing was done/, what);
     assert.equal(chosen(), 0, what);
@@ -107,6 +109,33 @@ test('it never says "has" when it might not be so', async () => {
     assert.equal(chosen(), 1, what);
     assert.equal(logic.front.dialog === null, what !== 'Logic asks for a download', 'no dialog is answered');
   }
-  const again = await studio(['Kick', 'Classic Pad']);
-  assert.match(await again.says({ name: 'Classic Pad' }), /was called "Classic Pad" before, so its name proves nothing/);
+});
+
+test('how to select a track is said by what this server offers', async () => {
+  const said = async (tools: string[]) => (await studio(undefined, undefined, { selected: 1, tools })).says();
+  assert.match(await said([]), /No tool here can select a track yet: ask the person to click on it\.$/);
+  assert.match(await said(['logic_select']), /logic_select can select it\.$/);
+});
+
+const PORCH = ['Deluxe Classic', 'Nylon Plucked Bass', 'Realistic Vibraphones', 'Plucked Nylon Guitar', 'Smooth and Gentle', 'Delicate Bells', 'Deluxe Classic', 'Inst 8'];
+const PIECES = ['Kick', 'Snare', 'Clap', 'Hi-Hat', 'Tom', 'Crash', 'Ride', 'Cowbell'];
+test('a folded kit at the end: its own fader is still told', async () => {
+  const kit = { ...KIT, brings: PIECES, folded: true }, asked = { sound: 'Drum Synth Kit', number: 8, name: 'Inst 8', addsTracks: true };
+  for (const volumeDb of [undefined, -16]) {
+    const { choose } = await studio(PORCH, [{ ...kit, volumeDb }], { selected: 8, shut: (logic) => (logic.tracks.length > 8 ? [8] : []) });
+    assert.match(await choose(asked), volumeDb ? /tracks of its own, folded into this one, .* The fader of track 8 has moved with it: set it again/ : /folded into this one, .* No fader has moved\. Nobody/);
+  }
+});
+
+test('a fader of a track that the list does not have is never told as that of its double', async () => {
+  const hidden = ['Piano', 'Organ', 'Flute'].map((name) => ({ name, noHeader: true }));
+  const { logic, choose } = await studio(['Kick', 'Inst 2', 'Choir', ...hidden, 'Vocals', 'Snare', 'Piano', 'Organ', 'Flute'], [PAD], { shut: () => [3] });
+  const load = logic.load.bind(logic);
+  logic.load = (...how) => { load(...how); logic.tracks[4]!.volumeDb = -6; }; // the Organ in the closed stack, which is on the desk
+  assert.match(await choose(), /Its fader has not moved\. 5 other faders can't be seen from here\./);
+});
+
+test('of a long song only a part is in view, and that is said', async () => {
+  const { choose } = await studio([...PORCH, ...PIECES], [PAD], { selected: 8 });
+  assert.match(await choose({ number: 8, name: 'Inst 8' }), /Its fader has not moved\. 8 other faders can't be seen from here\./);
 });

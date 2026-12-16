@@ -17,7 +17,7 @@ import type { Desk } from './desk.js';
 import type { Change, Track } from './logic.js';
 import { ECHO_STEP, FADER_TOP, STRIPS, STRIP_BUTTON } from './mackie.js';
 import type { Heard, MackieSurface, Strip } from './mackie.js';
-import { numbersOf } from './strips.js';
+import { allInView, numbersOf } from './strips.js';
 import { notNow } from './tools/add-track.js';
 import { findTrack } from './view.js';
 import type { Clock, UiWire } from './wires.js';
@@ -216,16 +216,12 @@ export class Mixer {
   private async find(which: Which): Promise<number> {
     for (let look = 1; ; look++) {
       const { stirs } = this;
-      const { tracks, shut = [] } = await this.list();
-      const { number } = findTrack({ transport: {}, tracks, allTracksSeen: true }, which);
-      // With more tracks than strips the desk can stand anywhere: it follows the selection. There are more than the list says if it
-      // ends with a closed stack, or if the selected one isn't in it.
-      const last = Math.max(...tracks.map((track) => track.number));
-      const whole = last <= STRIPS && !shut.includes(last) && tracks.some((track) => track.selected);
+      const list = await this.list();
+      const { number } = findTrack({ transport: {}, tracks: list.tracks, allTracksSeen: true }, which);
       // The list can know of a click that isn't on the desk yet. They are from the same moment if nothing comes for a while.
       await this.desk.until(() => this.stirs !== stirs, DRAWN_MS);
       const still = this.stirs === stirs && this.surface.layout !== undefined;
-      const strip = still ? numbersOf(this.strips(), tracks, whole).indexOf(number) : -1;
+      const strip = still ? numbersOf(this.strips(), list.tracks, allInView(list)).indexOf(number) : -1;
       if (strip >= 0) return strip;
       if (look === LOOKS) throw refused("The desk can't tell for certain which of its strips is this track. Select the track in Logic and ask again");
       await this.desk.until(() => false, LOOK_AGAIN_MS);

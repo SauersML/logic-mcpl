@@ -1,9 +1,9 @@
 import { ECHO_STEP, STRIPS } from '../mackie.js';
 import type { MackieSurface } from '../mackie.js';
 import type { Session, Track } from '../logic.js';
-import type { Tool } from '../server.js';
+import type { Server, Tool } from '../server.js';
 import type { Sound } from '../sounds.js';
-import { numbersOf } from '../strips.js';
+import { allInView, numbersOf } from '../strips.js';
 import { quoted } from '../view.js';
 import type { Clock, MoreUi, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
@@ -17,17 +17,20 @@ const NAMES_MS = 3000;
 type List = Awaited<ReturnType<UiWire['tracks']>>;
 export type SoundWires = { clock: Clock; ui: UiWire & { more: MoreUi & Required<Pick<MoreUi, 'chooseSound'>> } };
 
-export function soundTool({ ui, clock }: SoundWires, sounds: () => Sound[], surface: Pick<MackieSurface, 'strip' | 'layout' | 'mode' | 'isLit'>, session: () => Session, saw: Saw = () => {}): Tool {
+/** `server` tells whether another of our tools can select a track. */
+export function soundTool(
+  { ui, clock }: SoundWires, sounds: () => Sound[], surface: Pick<MackieSurface, 'strip' | 'layout' | 'mode' | 'isLit'>,
+  session: () => Session, server: Pick<Server, 'has'>, saw: Saw = () => {},
+): Tool {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
-  /** Where the faders stand, once the desk shows which is which. */
-  const faders = async (tracks: Track[], ours: number) => {
+  /** Where the faders stand, once the desk shows which is which. It is drawn a moment later than the list. */
+  const faders = async (list: List, ours: number) => {
     const end = clock.now() + NAMES_MS;
-    let known = fadersNow(surface, tracks);
-    while (!known.has(ours) && clock.now() < end) {
+    for (;;) {
       await pause(250);
-      known = fadersNow(surface, tracks);
+      const known = fadersNow(surface, list);
+      if (known.has(ours) || clock.now() >= end) return known;
     }
-    return known;
   };
   return {
     name: 'logic_sound',
@@ -55,8 +58,12 @@ export function soundTool({ ui, clock }: SoundWires, sounds: () => Sound[], surf
       const before = await ui.tracks(seen);
       if (!before.all) throw new Error("The track list couldn't be read to its end. Nothing was done.");
       saw(seen, before, false);
-      const track = theOne(before.tracks, asked);
-      const levels = await faders(before.tracks, track.number);
+      const track = theOne(before.tracks, asked, server);
+      if (same(track.name!, sound.name)) {
+        throw new Error(`Track ${track.number} is called ${quoted(track.name!, 60)} already. Perhaps it has this sound, and if not, nobody could tell afterwards whether it came: the name is all we see. `
+          + 'Nothing was done. If it sounds different, ask the person to give the track another name first.');
+      }
+      const levels = await faders(before, track.number);
       if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
 
       const took = await ui.more.chooseSound(seen, sound, { number: track.number, name: track.name! });
@@ -73,8 +80,8 @@ export function soundTool({ ui, clock }: SoundWires, sounds: () => Sound[], surf
           const came = compare(before, after, track, sound);
           if (typeof came === 'string') { missing = came; continue; }
           saw(now, after, true);
-          const since = await faders(after.tracks, track.number);
-          return `Track ${track.number} has the sound ${what} now, and is called ${quoted(sound.name, 60)}. It was called ${quoted(track.name!, 60)}.${added(came)}${moved(levels, since, track.number, came.shift)} Nobody has listened.`;
+          const since = await faders(after, track.number);
+          return `Track ${track.number} has the sound ${what} now, and is called ${quoted(sound.name, 60)}. It was called ${quoted(track.name!, 60)}.${added(came)}${moved(levels, since, track.number, came.shift, before.tracks.length)} Nobody has listened.`;
         } catch (error) {
           missing = `the track list can't be read (${error instanceof Error ? error.message : String(error)})`;
         }
@@ -99,13 +106,13 @@ function pick(all: Sound[], name: string, folder?: string): Sound {
   return found[0]!;
 }
 
-function theOne(tracks: Track[], { number, name }: { number: number; name: string }): Track {
+function theOne(tracks: Track[], { number, name }: { number: number; name: string }, server: Pick<Server, 'has'>): Track {
   const track = tracks.find((one) => one.number === number), selected = tracks.filter((one) => one.selected);
   if (!track) throw new Error(`Logic shows no track ${number}. Nothing was done.`);
   if (track.name !== name) throw new Error(`Track ${number} is called ${quoted(track.name ?? '?', 60)}, not ${quoted(name, 60)}. Nothing was done.`);
   if (selected.length !== 1 || selected[0] !== track) {
     throw new Error(`A sound goes to the selected track, and ${selected.length ? `track ${selected.map((one) => one.number).join(', ')} is selected` : 'none is'}, not only track ${number}. `
-      + 'Nothing was done. No tool here can select a track yet: ask the person to click on it.');
+      + `Nothing was done. ${server.has('logic_select') ? 'logic_select can select it' : 'No tool here can select a track yet: ask the person to click on it'}.`);
   }
   return track;
 }
@@ -131,7 +138,6 @@ function compare(before: List, after: List, track: Track, sound: Sound): Came | 
   }
   if (!mine?.selected || after.tracks.filter((one) => one.selected).length !== 1) return 'another track is selected now';
   if (shift && !sound.stack) return `${shift} tracks have come that this sound doesn't bring`;
-  if (track.name === sound.name) return `the track was called ${quoted(sound.name, 60)} before, so its name proves nothing`;
   if (mine.name !== sound.name) return `the track is called ${quoted(mine.name ?? '?', 60)}`;
   return { shift, fresh: now.slice(0, now.length - old.length), inside: after.shut?.includes(number) ?? false };
 }
@@ -143,17 +149,19 @@ function added({ shift, fresh, inside }: Came): string {
 }
 
 /** Where the faders of the tracks stand, as far as the desk can tell them apart. */
-function fadersNow(surface: Pick<MackieSurface, 'strip' | 'layout' | 'mode' | 'isLit'>, tracks: Track[]): Map<number, number> {
+function fadersNow(surface: Pick<MackieSurface, 'strip' | 'layout' | 'mode' | 'isLit'>, list: List): Map<number, number> {
   if (surface.layout === undefined || surface.mode !== 'PN' || surface.isLit('flip') !== false) return new Map();
   const strips = Array.from({ length: STRIPS }, (_, i) => surface.strip(i));
-  const known = numbersOf(strips, tracks, true).map((number, i) => [number, strips[i]!.fader] as const);
+  const known = numbersOf(strips, list.tracks, allInView(list)).map((number, i) => [number, strips[i]!.fader] as const);
   return new Map(known.filter((one): one is [number, number] => one[0] !== undefined && one[1] !== undefined));
 }
 
-function moved(before: Map<number, number>, after: Map<number, number>, ours: number, shift: number): string {
+/** `all`: how many tracks there were. The desk may show only some of them. */
+function moved(before: Map<number, number>, after: Map<number, number>, ours: number, shift: number, all: number): string {
   const both = [...before].map(([number, was]) => ({ number: number + (number > ours ? shift : 0), was })).filter(({ number }) => after.has(number));
   if (!both.some(({ number }) => number === ours)) return " Whether its fader has moved can't be told from here.";
-  const others = both.filter(({ number, was }) => Math.abs(after.get(number)! - was) > ECHO_STEP).map(({ number }) => number);
-  if (!others.length) return both.length === before.size ? ' No fader has moved.' : ' Its fader has not moved.';
-  return ` The fader of track ${others.join(' and ')} has moved with it: set it again if it matters.`;
+  const gone = both.filter(({ number, was }) => Math.abs(after.get(number)! - was) > ECHO_STEP).map(({ number }) => number);
+  const rest = both.length < all ? ` ${all - both.length === 1 ? 'One other fader' : `${all - both.length} other faders`} can't be seen from here.` : '';
+  if (gone.length) return ` The fader of track ${gone.join(' and ')} has moved with it: set it again if it matters.${rest}`;
+  return (rest ? ' Its fader has not moved.' : ' No fader has moved.') + rest;
 }

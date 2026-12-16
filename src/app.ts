@@ -88,7 +88,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   if (check) server.add(checkTool(async () => gone ?? check(), look));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(new Mixer(surface, desk, wires.ui, clock)));
-  if (wires.ui?.more?.chooseSound) server.add(soundTool({ clock, ui: wires.ui as SoundWires['ui'] }, allSounds, surface, session, saw));
+  if (wires.ui?.more?.chooseSound) server.add(soundTool({ clock, ui: wires.ui as SoundWires['ui'] }, allSounds, surface, session, server, saw));
   try {
     surface.hello();
     await server.serve(conn);
