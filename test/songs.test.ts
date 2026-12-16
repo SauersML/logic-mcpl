@@ -42,7 +42,7 @@ test('a song without a name of its own is not saved, though it has a file', asyn
   const { logic, songs, save } = await studio();
   songs.put('/Music/Logic/Untitled.logicx', { song: SONG });
   songs.show(SONG, '/Music/Logic/Untitled.logicx');
-  await assert.rejects(save(), /^Error: "Untitled" has never been saved under a name of its own, .*Nothing was done\.$/);
+  await assert.rejects(save(), /^Error: "Untitled" has never been saved under a name of its own, so the person has to do that first, .*Nothing was done\.$/);
   songs.show(SONG, null, 'Untitled - Tracks');
   await assert.rejects(save(), /^Error: "Untitled" has never been saved .*Nothing was done\.$/);
   songs.show(undefined, null, '');

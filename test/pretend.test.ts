@@ -76,6 +76,8 @@ test('a new song there keeps its time signature and its tempos, also in the boun
   // Two bars of 3 s, and two of 1.5 s.
   assert.match(await ask('logic_bounce', { name: 'Waltz', lastBar: 4 }), /Waltz\.wav": 9\.0 s, stereo/);
   // It has notes now, and Logic would ask before it lets go of them.
-  assert.match(await ask('logic_new_song', { name: 'Another' }), /"Waltz.*" is still open, because Logic asked: .*Nothing was done\./);
+  assert.match(await ask('logic_new_song', { name: 'Another' }), /^"Waltz" has something unsaved, so it stays open\. logic_save saves it/);
+  assert.match(await ask('logic_save'), /^Saved "Waltz"/);
+  assert.match(await ask('logic_new_song', { name: 'Another' }), /^Made "Another"/);
   await leave();
 });

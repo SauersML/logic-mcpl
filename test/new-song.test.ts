@@ -75,7 +75,7 @@ test('the tempo may change at once or little by little, and each step is looked 
 test('an unsaved song stays open, and no new one is made', async () => {
   const { ask, hangUp, logic, songs } = await studio('Night Bus');
   songs.edited = true;
-  assert.match(await ask('logic_new_song', HARD), /^"Night Bus" is still open, because Logic asked: ".*" We answered Cancel, .*Ask them\. Nothing was done\.$/);
+  assert.match(await ask('logic_new_song', HARD), /^"Night Bus" is still open, because Logic asked: ".*" We answered Cancel, .*Ask them\. If they want it saved, logic_save does that with name: "Night Bus"\. Nothing was done\.$/);
   songs.stubborn = 'Cancel';
   assert.match(await ask('logic_new_song', HARD), /^Logic asks something because "Night Bus" should close: ".*Ask them\. No new song was made\.$/);
   assert.deepEqual([songs.pressed, [...songs.files.keys()], logic.front.project], [['Cancel', 'Cancel'], ['/Music/Logic/Night Bus.logicx'], '/Music/Logic/Night Bus.logicx/']);

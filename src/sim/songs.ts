@@ -62,6 +62,10 @@ export class SimSongs implements DialogUi, Shelf {
     return file && { born: file.born, written: file.written };
   }
 
+  now(): number {
+    return this.clock.now();
+  }
+
   async list(folder: string): Promise<string[]> {
     return [...this.files.keys()].filter((path) => path.startsWith(`${folder}/`)).map((path) => path.slice(folder.length + 1));
   }
