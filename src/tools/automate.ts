@@ -251,12 +251,11 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
 
     // And is it so? At each corner, and in the middle of each slope.
     const asked = (but: string) => `All ${count} points were asked for, but ${but}. Edit > Undo in Logic takes them back one by one`;
-    left = asked("we haven't looked at all of the line");
     const wrong: string[] = [];
-    let looks = 0;
-    for (const { at, low, high } of checks(marks)) {
+    const places = checks(marks);
+    for (const [looks, { at, low, high }] of places.entries()) {
+      left = asked(`only ${looks} of the ${places.length} places where we check the line were looked at`);
       const { value, within } = await read(at);
-      looks++;
       if (value < low - within || value > high + within) wrong.push(`${say(value)} at ${placeText(at, line)}, not ${low === high ? say(low) : `between ${say(low)} and ${say(high)}`}`);
     }
     if (wrong.length) {
@@ -273,7 +272,7 @@ export async function drawLine({ track, name, what: called, plugin, slot, curve,
       `The ${what} of ${title} moves now, as a line on the track: ${there.map((stretch) => stretchText(scale, stretch, old, line)).join('; ')}.`,
       ...line.again?.map((words) => `${words}.`) ?? [],
       nearest.length ? `It stands at the nearest places it has: ${nearest.join(', ')}.` : '',
-      `Logic has shown it so at ${looks} places. ${still ? `Before, it was ${say(old(first!.from))} there` : 'Before, it stood still in each of these stretches'}.`,
+      `Logic has shown it so at ${places.length} places. ${still ? `Before, it was ${say(old(first!.from))} there` : 'Before, it stood still in each of these stretches'}.`,
       seenTo === undefined ? '' : `We can't see where the song ends, and have looked for older points only up to ${placeText(seenTo, line)}: any that come later are still there.`,
       back,
     ].filter(Boolean).join(' ');

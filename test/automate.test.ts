@@ -273,11 +273,12 @@ test('a line that Logic does not follow is no success', async () => {
 test('a line that could not be looked at to its end is not called wrong', async () => {
   const { line, drawn, hangUp, logic } = await studio();
   const { playhead } = logic.wires.ui!;
+  let checks = 0;
   logic.wires.ui!.playhead = async (...to) => {
-    if (drawn(2).length === 6) throw new Error('Someone is typing in Logic');
+    if (drawn(2).length === 6 && ++checks === 3) throw new Error('Someone is typing in Logic');
     return playhead!(...to);
   };
-  assert.equal(await line(), "Someone is typing in Logic. All 6 points were asked for, but we haven't looked at all of the line. Edit > Undo in Logic takes them back one by one.");
+  assert.equal(await line(), 'Someone is typing in Logic. All 6 points were asked for, but only 2 of the 7 places where we check the line were looked at. Edit > Undo in Logic takes them back one by one.');
   await hangUp();
 });
 
