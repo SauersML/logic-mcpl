@@ -76,7 +76,9 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
     const put: InSlot = at < 0 ? await addEffect({ ui, clock }, { whose, seen, before: strip, cancelled, again: AGAIN }, instrument)
       : { now: seen, strip, at, label: strip.effects[at]!, said: `${whose} has ${quoted(instrument.name, 60)}.` };
     const how = path ? await loadSetting(ui, put, path, cancelled, AGAIN) : 'It is as Logic starts it.';
-    return `${put.said} ${how} ${await onlyTheRoom(ui, put, () => notAtRest(session().transport), cancelled)}`;
+    const halt = () => notAtRest(session().transport), dry = await onlyTheRoom(ui, put, halt, cancelled), plays = halt();
+    if (plays) throw new Error(`Only in part: ${put.said} ${how} Its Dry may not be turned down yet. ${plays}`); // so the room isn't ready, and the next call does it
+    return `${put.said} ${how} ${dry}`;
   }
 
   const sent = (bus: string, track: string) => watch({ ui, clock }, (now) => ui.sends.look(now, track), (sends) => `its strip shows ${sends.map((one) => one.bus).join(', ') || 'no sends'}, not ${bus}`);

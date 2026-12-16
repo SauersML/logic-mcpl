@@ -97,7 +97,8 @@ test('somebody begins to play before the room is finished: its Dry is left alone
     await new Promise<void>((resolve) => logic.clock.after(500, resolve)); // until the desk has heard it
     return found;
   };
-  assert.match(await ask('logic_send', call), /nothing goes there yet\. Logic is playing\. .* The same call again looks first, and goes on from there\.$/);
+  assert.equal(await ask('logic_send', call), 'Track 1 "Guitar" has a send to Bus 1 now, but nothing goes there yet. Only in part: Bus 1 ("Aux 1") has "ChromaVerb" now, its only effect. Its setting is "Small Ambience" (Ambiences). '
+    + 'Its Dry may not be turned down yet. Logic is playing; stop it with logic_transport first. Not as asked: 1 "Guitar". The same call again looks first, and goes on from there.');
   assert.deepEqual([logic.slots.moves, dry(logic) > 0], [[], true]);
   strip.knobs = knobs!;
   logic.stop();
