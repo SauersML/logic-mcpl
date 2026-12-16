@@ -133,7 +133,7 @@ test('wherever it stops, a second call goes on from there and doubles nothing', 
         logic.selected = logic.tracks.at(-1)!;
         await wires(logic).menu(['Track', 'Delete Track'], logic.front);
         await logic.clock.pass(1000);
-        const asked = (await wires(logic).dialog!.controls(logic.front))!;
+        const asked = (await wires(logic).dialog!.controls())!;
         await wires(logic).dialog!.press(asked, asked.findIndex(({ name }) => name === 'Delete'));
         await logic.clock.pass(1000);
         second = await open();

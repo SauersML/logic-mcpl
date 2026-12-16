@@ -49,7 +49,7 @@ test('an empty track that Logic has made for an earlier file isn\'t taken for th
 
 test('nor is one with the same region on it, left from a try that stopped', async () => {
   const { write, hangUp, logic, names } = await studio(['Strings', 'Piano', 'GM Device 1'], (one) => {
-    one.scores.push({ name: 'Piano', bar: 5, bars: 2, on: one.tracks[2]!, held: { notes: [{ at: 0, length: 960, pitch: 36, velocity: 1 }], controls: [], aboutTheSong: false } });
+    one.scores.push({ name: 'Piano', bar: 5, bars: 2, on: one.tracks[2]!, held: { name: 'Piano', notes: [{ at: 0, length: 960, pitch: 36, velocity: 1 }], controls: [], last: 960, aboutTheSong: false } });
   });
   assert.match(await write(), /^6 notes, with pedal, are on track 2 "Piano", bars 5-6/);
   const on = (name: string) => logic.scores.filter((one) => one.on.name === name).map(({ held }) => held?.notes.length);
