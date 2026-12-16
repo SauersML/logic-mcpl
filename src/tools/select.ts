@@ -5,7 +5,7 @@ import type { Tool } from '../server.js';
 import { until } from '../songs.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
-import { LIST_CUT, sameProject } from './add-track.js';
+import { sameProject, whyCut } from './add-track.js';
 import { notNowFor, reasonOf } from './place-part.js';
 
 const DESELECT = ['Edit', 'Select', 'Deselect All'];
@@ -48,7 +48,7 @@ export function selectTool(ui: Selecting, clock: Clock): Tool {
       try {
         const home = await front();
         const list = await ui.tracks(home);
-        if (!list.all) throw new Error(LIST_CUT);
+        if (!list.all) throw new Error(whyCut(list));
         const { number, name: called = name } = findTrack({ transport: {}, tracks: list.tracks, allTracksSeen: true }, { number: track, name });
         const region = theOneAt(place, await ui.regions(home, number), `track ${number} ${quoted(called, 60)}`);
         const it = `${told(region)} on track ${number} ${quoted(called, 60)}`;

@@ -10,7 +10,7 @@ import type { Tool } from '../server.js';
 import { MAY_GO_ON } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, Region, UiWire } from '../wires.js';
-import { LIST_CUT, notNow, sameProject } from './add-track.js';
+import { notNow, sameProject, whyCut } from './add-track.js';
 import type { Saw } from './add-track.js';
 
 /**
@@ -47,7 +47,7 @@ export function removePartTool(ui: Ready, clock: Clock, desk: Desk, mixer: Pick<
     const why = notNow(front);
     if (why) throw new Error(why);
     const list = await ui.tracks(front);
-    if (!list.all) throw new Error(LIST_CUT);
+    if (!list.all) throw new Error(whyCut(list));
     saw(front, list, false);
     const track = findTrack({ transport: {}, tracks: list.tracks, allTracksSeen: true }, which);
     const mine = ours.find(track);

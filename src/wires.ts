@@ -73,8 +73,10 @@ export interface UiWire {
    * are tracks that nobody can see here, whatever `all` says. `shut` has the
    * numbers of the closed stacks: at the end of the list there is no gap.
    * `more`: there may be tracks after the last one, scrolled out of sight.
+   * `odd`: the rows, counted from 1, whose header can't be read. They are left
+   * out, and `all` is false then.
    */
-  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[]; more?: boolean }>;
+  tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[]; more?: boolean; odd?: number[] }>;
   /** The same behind a dialog, if `seen` has it: Logic's question whether a track should go doesn't say which one it means. */
   tracksBehind?: UiWire['tracks'];
   /**

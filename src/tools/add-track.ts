@@ -47,7 +47,7 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
     const why = notNow(seen);
     if (why) throw new Error(`${why}. ${did}.`);
     const before = await ui.tracks(seen);
-    if (!before.all) throw new Error(`${LIST_CUT}. ${did}.`);
+    if (!before.all) throw new Error(`${whyCut(before)}. ${did}.`);
     return { seen, before };
   };
   let { seen, before } = await look();
@@ -134,6 +134,12 @@ export function notNow({ typing, dialog }: Front): string | undefined {
 }
 
 export const LIST_CUT = "The track list couldn't be read to its end; try again in a moment";
+
+/** Which rows of the list can't be read. That doesn't get better by trying again. */
+export const oddRows = (odd: number[]): string => `${odd.length === 1 ? `Row ${odd[0]}` : `Rows ${odd.join(', ')}`} of Logic's list of tracks, counted from the top, can't be read: Logic words ${odd.length === 1 ? "that track's header" : "those tracks' headers"} in a way we don't know`;
+
+/** Why a list isn't enough for a tool that has to know all tracks. */
+export const whyCut = ({ odd }: { odd?: number[] }): string => (odd?.length ? oddRows(odd) : LIST_CUT);
 
 /** A track was to be selected, and `now` is instead, as far as we know. */
 export const notSelected = (now: Track | undefined): string => `The track couldn't be selected${now ? `: track ${now.number} is` : ''}. logic_session shows the tracks as they are now`;
