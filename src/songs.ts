@@ -86,7 +86,13 @@ export const songDisk: SongDisk = {
   },
 };
 
-export interface Stage { ui: UiWire; clock: Clock; disk: SongDisk }
+export interface Stage {
+  ui: UiWire;
+  clock: Clock;
+  disk: SongDisk;
+  /** Whether Logic shows something unsaved: its SAVE light. That goes on with a change [manual, seen once in 13.0.1]. Undefined if we don't know. */
+  unsaved?(): boolean | undefined;
+}
 
 /** The songs that this server has made since it started. Their files tell, because a title proves nothing. */
 export class OurSongs {
@@ -121,15 +127,18 @@ export function songIn(front: Front): string | null | undefined {
 /**
  * Saves the song in front where it already is. Resolves once the disk has it,
  * with when it was written, when the time before, and when we asked for it.
+ * Without `written` there was nothing to save, and the file is as it was.
  * Presses nothing else, whatever Logic asks.
  */
-export async function saveSong({ ui, clock, disk }: Stage, seen: Front, cancelled: AbortSignal): Promise<{ path: string; before: number; written: number; asked: number }> {
+export async function saveSong({ ui, clock, disk, unsaved }: Stage, seen: Front, cancelled: AbortSignal): Promise<{ path: string; before: number; written?: number; asked: number }> {
   const name = open(seen);
   const path = seen.project && plain(seen.project);
   const before = path && !neverSaved(seen) ? await disk.times(path) : undefined;
   if (!path || !before) throw new Error(`${name} has never been saved under a name of its own, so the person has to do that first, with File > Save As… in Logic. Nothing was done.`);
   stopIf(cancelled);
   const age = () => (before.written ? `from ${duration(Math.max(0, disk.now() - before.written))} ago` : 'still empty');
+  const dark = () => unsaved?.() === false;
+  let nothing = dark(); // from before the press on: a light that goes out after it may also be a save that never reached the disk
   const pressed = disk.now();
   await ui.menu(LOGIC.save, seen).catch((error) => { // nothing was pressed
     if (!String(error).includes(`${LOGIC.save.join(' > ')} is greyed out`)) throw error;
@@ -144,10 +153,12 @@ export async function saveSong({ ui, clock, disk }: Stage, seen: Front, cancelle
     const written = (await disk.times(path))?.written ?? 0;
     const still = written === last;
     last = written;
+    nothing &&= dark();
     return written > before.written && still && !asked ? true : undefined; // the same twice: it isn't being written any more
   });
   if (done) return { path, before: before.written, written: last, asked: pressed };
   if (asked) throw new Error(`Unknown: ${name} should be saved, and now Logic shows a window: ${quoted(asked, 300)} We pressed nothing in it. The person has to look.`);
+  if (nothing && last && last === before.written && !cancelled.aborted) return { path, before: last, asked: pressed };
   throw new Error(`Unknown: Save was pressed once for ${name}, but its file is ${last > before.written ? 'still changing' : `${age()}, as before. Either there was nothing to save, or Logic didn't do it`}. Ask the person to look before you go on.`);
 }
 

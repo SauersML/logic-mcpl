@@ -10,15 +10,16 @@ import type { Front } from '../src/wires.js';
 const NIGHT_BUS = '/Music/Logic/Night Bus.logicx';
 const SONG = { tempo: 90, beats: 4, unit: 4, markers: [], tracks: 1 };
 
-/** A simulated Logic with "Night Bus" open, or no song, and the three steps. */
-async function studio(open = true) {
+/** A simulated Logic with "Night Bus" open, or no song, and the three steps. `lights`: what the SAVE light shows each time it is looked at, and then the last of them. */
+async function studio(open = true, lights: readonly (boolean | undefined)[] = []) {
+  const left = [...lights];
   const logic = new SimLogic();
   const { songs, clock } = logic;
   songs.put(NIGHT_BUS, { song: SONG });
   if (open) songs.show(SONG, NIGHT_BUS);
   else songs.show(undefined, null, '');
   await clock.pass(1000);
-  const stage = { ui: logic.wires.ui!, clock, disk: songs };
+  const stage = { ui: logic.wires.ui!, clock, disk: songs, unsaved: () => (left.length > 1 ? left.shift() : left[0]) };
   const { signal } = new AbortController();
   const step = <T>(work: (seen: Front) => Promise<T>) => clock.finish(stage.ui.front().then(work), 120_000);
   return {
@@ -36,6 +37,22 @@ test('a song is saved when its file is newer, and not when Logic took the press'
   assert.deepEqual([songs.edited, songs.files.get(NIGHT_BUS)!.written > 1000, songs.pressed], [false, true, []]);
   songs.savesMs = Infinity;
   await assert.rejects(save(), /^Error: Unknown: Save was pressed once for "Night Bus", but its file is from 3\d s ago, as before\. Either there was nothing to save, or Logic didn't do it\. Ask the person/);
+});
+
+test('a file that stays as it was: there was nothing to save only if the SAVE light was dark before the press and ever since', async () => {
+  for (const lights of [[false], [true], [undefined], [true, false], [undefined, false], [false, true, false], [false, undefined, false]]) {
+    const { songs, save } = await studio(true, lights);
+    songs.rewrites = false;
+    songs.put(NIGHT_BUS, { song: SONG }); // now, because one that was written at 0 is empty
+    const { written } = songs.files.get(NIGHT_BUS)!;
+    if (lights.length === 1 && lights[0] === false) {
+      const saved = await save();
+      assert.deepEqual([saved.before, saved.written], [written, undefined]);
+    } else await assert.rejects(save(), /^Error: Unknown: Save was pressed once for "Night Bus", but its file is from 3\d s ago, as before\./, String(lights));
+    assert.equal(songs.files.get(NIGHT_BUS)!.written, written);
+  }
+  const { songs, save } = await studio(true, [false]);
+  assert.equal((await save()).written, songs.files.get(NIGHT_BUS)!.written, 'a file that is new counts, whatever the light says');
 });
 
 test('a song without a name of its own is not saved, though it has a file', async () => {
