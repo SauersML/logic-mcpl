@@ -427,6 +427,30 @@ test('the person wins: a track they select during our search or after our press 
   assert.ok(counts.before > 20 && counts.after > 1 && counts.sure > 1 && counts.crossed < 4, JSON.stringify(counts));
 });
 
+test('what a passing message leaves of a name is not taken for a name', async () => {
+  const eight = ['Kick', 'Bass', 'Choir', 'Piano', 'Organ', 'Flute', 'Snare', 'Acid'];
+  for (const wait of [40, 500, 1900, 2100]) { // the last strip shows the "d" of "Selected" for two seconds
+    const { logic, clock, surface, set, pushed } = await studio(eight);
+    logic.select(logic.tracks[7]!);
+    await clock.pass(wait);
+    assert.equal(surface.strip(7).label, wait < 2000 ? 'd' : 'Acid');
+    assert.equal(await clock.finish(set(8, { volumeDb: -6, pan: 5 })), 'Track 8 "Acid": volume -6.0 dB (was about 0.0), pan R5 (was C).', `${wait} ms`);
+    assert.equal(pushed.length, 3, 'touch, fader and knob, once each');
+  }
+  // "Acid" is in the next bank. The "d" is on Harp's strip, and no other name has one.
+  const { logic, clock, set, pushed } = await studio([...eight.slice(0, 7), 'Harp', 'Violin', 'Acid']);
+  logic.select(logic.tracks[6]!);
+  await clock.pass(100);
+  assert.equal(await clock.finish(set(10, { select: true })), 'Track 10 "Acid": selected.');
+  assert.deepEqual(pushed, [LEFT, RIGHT, '901d7f']);
+});
+
+test('a letter that never leaves the gap keeps nothing from being set', async () => {
+  const { clock, set, says } = await studio();
+  says(0xf0, 0, 0, 0x66, 0x14, 0x12, 55, 0x21, 0xf7);
+  assert.equal(await clock.finish(set(2, { mute: true })), 'Track 2 "Bass": muted.');
+});
+
 test('if the person selects the very track we are looking for, nothing is pressed', async () => {
   for (const wait of [100, 1500, 3000, 4100, 5500]) { // the click covers the letters for a while
     const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES]);

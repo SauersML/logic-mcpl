@@ -116,6 +116,7 @@ test('a real greeting from Logic 12.3, replayed', () => {
   assert.deepEqual(strips.map((strip) => strip.fader), [8192, ...Array(7).fill(12443)]);
   assert.equal(surface.master, 12443);
   for (const { armed, solo, muted, selected } of strips) assert.deepEqual([armed, solo, muted, selected], Array(4).fill(false));
+  assert.equal(surface.covered, false);
   assert.equal(surface.mode, 'PN');
   assert.equal(surface.isLit('stop'), true);
   assert.equal(surface.isLit('play'), false);
@@ -234,6 +235,20 @@ test('our own fader move is told apart from everyone else’s', () => {
   time.ms = 1001;
   logic('e2 40 3e');
   assert.equal(heard.at(-1), '2: 8000 not ours', 'too late to be an echo');
+});
+
+test('a word that runs on into the next strip is no name', () => {
+  const { surface, logic } = desk();
+  const labels = () => [0, 1, 2].map((strip) => surface.strip(strip).label);
+  assert.equal(surface.covered, false);
+  logic(text(0, 'Lead   Acid   TrckNm '));
+  assert.deepEqual([labels(), surface.covered], [['Lead', 'Acid', 'TrckNm'], false]);
+  logic(text(0, 'Selected      '));
+  assert.deepEqual([labels(), surface.covered], [['Select', 'd', 'TrckNm'], true]);
+  logic(text(0, 'Lead   Acid   '));
+  assert.equal(surface.covered, false);
+  logic(text(42, 'Record Enable '), text(56, 'Deluxe Classic'));
+  assert.equal(surface.covered, false, 'not every message can be told, and the lower row says nothing about it');
 });
 
 test('a press that can move the strips on to other tracks counts as a new layout, even if Logic stays silent', () => {

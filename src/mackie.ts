@@ -307,6 +307,15 @@ export class MackieSurface {
     return this.now() - this.shiftedAt < SHIFT_MS ? undefined : this.written;
   }
 
+  /**
+   * A passing message lies over the names for certain. After a name of six letters the seventh place is empty, in all rows we have seen,
+   * but a longer word runs on into the next strip: of "Selected" that one shows a lone "d", which could be short for "Acid". False proves
+   * nothing: "Volume" fits into one strip, and "Record Enable" has its blank in just that place.
+   */
+  get covered(): boolean {
+    return this.letters.slice(0, 56).some((letter, i) => i % 7 === 6 && letter !== ' ');
+  }
+
   get master(): number | undefined {
     return this.faders.get(MASTER);
   }
