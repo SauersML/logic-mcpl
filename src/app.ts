@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { McplConnection } from '@animalabs/mcpl-core';
 import type { Disk } from './bounce.js';
+import { canHearClips, Clips } from './clips.js';
 import { Desk } from './desk.js';
 import { gather } from './events.js';
 import type { Listening } from './events.js';
@@ -130,7 +131,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
 
   const server = new Server(about(session));
   const news = new NewsStand((event) => server.push(event), clock, listening);
-  const flush = gather(state, clock, (item) => news.tell(item));
+  const clips = canHearClips(wires.ui) ? new Clips(wires.ui, clock, desk, state, (look) => server.between(look, () => undefined)) : undefined;
+  const flush = gather(state, clock, (item) => news.tell(item), (where) => void clips?.ended(where).then((item) => item && news.tell(item)));
   let silent = true;
   wires.surface.onMessage(() => { silent = false; });
   wires.onGone?.((why) => {
@@ -142,6 +144,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const problem = await list.read();
     // As ours, so that it is no news: automation moves faders too, and so does our own scale when it learns.
     for (const track of list.latest ? await levels(list.latest) : []) state.heard('surface', { track }, { ours: true });
+    if (list.latest) await clips?.look();
     return problem;
   };
   /** For a tool that is an edit itself. Everybody else waits for a moment between two edits. */

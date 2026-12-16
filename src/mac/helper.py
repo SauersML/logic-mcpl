@@ -15,7 +15,7 @@ One JSON object on each line.
           {"id": 6, "do": "regions", "seen": {what front answered}, "track": 3}; without a track, those of all tracks
           {"id": 7, "do": "open", "path": "/Music/A.logicx", "seen": {what front answered}}
           {"id": 8, "do": "photo", "seen": {what front answered}}
-          {"id": 9, "do": "peaks", "seen": {what front answered}}
+          {"id": 9, "do": "peaks", "seen": {what front answered}}, or "output" for the output alone, without the Mixer
           {"id": 10, "do": "panes", "seen": {what front answered}}
           {"id": 13, "do": "views", "seen": {what front answered}}
           {"id": 12, "do": "roll", "seen": {what front answered}}
@@ -246,6 +246,8 @@ def answer(windows, order, greeters):
             return {"result": windows.choose(order["seen"], order["region"])}
         if order["do"] == "open":
             return {"result": windows.open(order["path"], order["seen"])}
+        if order["do"] == "output":
+            return {"result": slots.output(windows, order["seen"])}
         if order["do"] == "strip":
             return {"result": slots.look(windows, order["seen"])}
         if order["do"] == "knobs":

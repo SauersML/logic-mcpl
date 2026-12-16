@@ -185,6 +185,8 @@ export class SimLogic {
   private recordFrom = 0;
   private ticking?: () => void;
   private readonly peaks = new Map<Strip, number>();
+  /** Strips whose clip light is on from before, whatever their peak says now. Whether Logic leaves it on when it begins to play, nobody has seen. */
+  readonly stillLit = new Set<Strip>();
   private held = new Map<number, { at: number; velocity: number; onto: Strip[] }>();
 
   // The surface.
@@ -286,6 +288,10 @@ export class SimLogic {
           return 'pressed';
         },
         peaks: async (seen) => this.levels(seen),
+        output: async (seen) => {
+          this.mustBeInFront(seen);
+          return this.levelOf(this.stereoOut);
+        },
         ...listWires(this.regions, () => this.panes['List Editors'], (seen) => this.mustBeInFront(seen), this.clock, () => this.automation.shown),
         drag: async (seen) => {
           this.mustBeInFront(seen);
@@ -965,7 +971,11 @@ export class SimLogic {
   private levels(seen: Front): Peak[] {
     this.mustBeInFront(seen);
     if (!this.panes.Mixer) return [];
-    return [...this.tracks, ...this.sends.auxes, this.stereoOut].map((one) => ({ name: one.name, db: this.peaks.get(one), clipped: (this.peaks.get(one) ?? 0) > 0 }));
+    return [...this.tracks, ...this.sends.auxes, this.stereoOut].map((one) => this.levelOf(one));
+  }
+
+  private levelOf(one: Strip): Peak {
+    return { name: one.name, db: this.peaks.get(one), clipped: this.stillLit.has(one) || (this.peaks.get(one) ?? 0) > 0 };
   }
 
   /** Below the selected track [manual], and then selected. "Audio 3" is the third audio track [measured]; for the others see `newInstrument`. */
