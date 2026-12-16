@@ -305,6 +305,41 @@ class Background(unittest.TestCase):
         self.assertEqual(self.ask("menu", path=path), {"result": "pressed"})
         self.assertEqual((self.mac.pressed, self.ask("back"), self.front.watching()), (["Project or Section…"], {"result": None}, False))
 
+    def test_if_nobody_has_been_there_for_a_minute_the_program_behind_logic_gets_the_front(self):
+        self.comes()
+        self.mac.quiet = 59
+        self.pressed("New")
+        self.assertEqual(self.mac.active(), LOGIC)
+        self.mac.quiet = 61
+        self.ask("front")  # who only reads leaves everything as it is
+        self.assertEqual((self.mac.pressed, self.mac.active()), ([], LOGIC))
+        self.pressed("New")
+        self.assertEqual((self.mac.pressed, self.mac.active()), (["the other to the front"], OTHER))
+        self.comes()
+        self.mac.pressed.clear()
+        self.front.until, self.mac.on_top = 0, lambda: [LOGIC]
+        self.pressed("New")
+        self.assertEqual((self.mac.pressed, self.mac.active()), ([], LOGIC))  # there is no other
+
+    def test_logic_that_comes_while_a_press_still_waits_goes_back(self):
+        """At 16:59 on 16 December it stood there for 17 s, because nobody looked before the press."""
+        for chooses, ends in ((lambda: None, OTHER), (lambda: self.click(on_icon=True), LOGIC)):
+            with self.subTest(ends):
+                self.setUp()
+                path, began, came = self.item(does=lambda: None), self.time, []
+                self.mac.touched = lambda: self.time - began - 5  # they type for five seconds
+
+                def sleep(seconds):
+                    self.time += seconds
+                    if self.time > began + 2 and not came:
+                        came.append(self.time)
+                        chooses()
+                        self.comes()
+                self.front.sleep = sleep
+                self.assertEqual(self.ask("menu", path=path), {"result": "pressed"})
+                self.assertEqual((len(came), self.mac.active()), (1, ends))
+                self.assertGreater(self.time - began, 7.9)
+
     def test_whether_a_person_is_at_work_in_logic(self):
         person = lambda: self.ask("person")["result"]
         self.assertIs(person(), False)  # they are elsewhere

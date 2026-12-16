@@ -9,6 +9,9 @@ other program gets the front back at once. It asks macOS, not Logic.
 For so long Logic in front is our doing, unless a person has just clicked on one of its windows or on its icon in the Dock, or has
 chosen it with Command-Tab. Whatever can't be told is ours. Once a person has Logic, it is left to them.
 
+If Logic is in front already when we begin to look, nobody has seen how it came there. Whoever has touched the Mac in the last minute is
+at work in it, and it stays. Otherwise the front goes to the program whose window lies right behind Logic's.
+
 A Logic that was hidden stays hidden. It shows itself again whenever it opens a window: a song, a question, the Bounce window [measured].
 Then it is hidden again. Presses, questions and a whole bounce work while it is [measured]. Where it can be seen, nobody hides it.
 
@@ -32,6 +35,7 @@ CLOSELY, OFTEN, SELDOM, LIST = 0.005, 0.02, 0.3, 0.02  # how often we look: clos
 TRIES, AGAIN = 12, 0.15  # so often the front goes back, with a pause for macOS. After that somebody may want Logic there
 STANDS = 0.1  # so long a window has to stand before Logic is hidden again: once Logic crashed when it was asked while one was opening
 HANDS = 5  # whoever has touched nothing for so long isn't at work in Logic
+AWAY = 60  # and whoever has touched nothing for so long hasn't left it in front for themselves
 LONG = 0.5  # nobody should have Logic in front of them for longer
 LEFT = "Logic is in front now. Someone clicked on it or chose it with Command-Tab, so it was left there."
 STAYS = "Logic came to the front by itself and is still there: the program that was there before doesn't come back."
@@ -67,14 +71,20 @@ class Front:
         with self.lock, self.mac.asking():
             if self.is_up():  # the person is in Logic already
                 return
+        self.before()  # what happens while we wait counts as well: once Logic stood in front for 17 s then, and nobody knew where the person had been
         end = self.now() + PATIENCE
-        while self.mac.since_a_touch() < calm:
-            if self.leaving():
-                raise Refused("The client has left")
-            if self.now() > end:
-                raise Refused(f"{name} brings Logic to the front for a moment, and in {PATIENCE} seconds nobody stopped typing and clicking for {calm} s. "
-                              "A key could have gone into Logic")
-            self.sleep(0.1)
+        try:
+            while self.mac.since_a_touch() < calm:
+                if self.leaving():
+                    raise Refused("The client has left")
+                if self.now() > end:
+                    raise Refused(f"{name} brings Logic to the front for a moment, and in {PATIENCE} seconds nobody stopped typing and clicking for {calm} s. "
+                                  "A key could have gone into Logic")
+                self.sleep(0.1)
+                self.look()
+        finally:
+            with self.lock:
+                self.busy, self.until = False, max(self.until, self.now() + READ)
 
     def before(self, name=None, starts=False):
         """Remembers which program is in front. `name` is what is about to be pressed, if anything is. `starts`: Logic itself has just started."""
@@ -86,6 +96,9 @@ class Front:
             up = self.sense()
             if fresh:
                 self.theirs = up
+                if up and name and self.mac.quiet_for() >= AWAY:
+                    self.home = self.behind()
+                    self.theirs = self.home is None
             if not up:
                 self.settle()
             if name and self.hides is None:
@@ -95,6 +108,10 @@ class Front:
             if name:
                 self.pressed = name, inf
             self.awake.set()
+
+    def behind(self):
+        """The program whose window lies right behind Logic's, or None."""
+        return next((pid for pid in self.mac.on_top() if not self.mac.is_logic(pid)), None)
 
     def was_hidden(self, name):
         """Before the first press. A Logic without a window can't be seen either, and the song that opens then shall not be."""
