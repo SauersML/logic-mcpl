@@ -540,7 +540,7 @@ class Dialogs(unittest.TestCase):
         self.time += seconds
 
     def open_menu(self, *items):
-        self.kind["AXChildren"] = [{"AXRole": "AXMenu", "AXChildren": [
+        self.kind["AXChildren"] = [{"AXRole": "AXMenu", "shuts": lambda: self.kind.update(AXChildren=None), "AXChildren": [
             {"AXTitle": item, "AXEnabled": True, "does": lambda item=item: self.kind.update(AXValue=item, AXChildren=None)} for item in items or ("AIFF", "WAVE", "CAF")]}]
 
     def refused(self, why, do, *more):

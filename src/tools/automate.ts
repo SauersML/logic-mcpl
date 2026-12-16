@@ -1,7 +1,9 @@
 import { LINE_NOTATION, marksOf, parseLine, placeOf, placeText, SCALES, stretchText, type Mark, type Moving, type Written } from '../automation.js';
 import type { Desk } from '../desk.js';
 import type { Mixer } from '../mixer.js';
+import type { Known, LookAt } from '../picture.js';
 import type { Tool } from '../server.js';
+import { songName } from '../tracklist.js';
 import { findTrack, quoted } from '../view.js';
 import type { Clock, Front, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
@@ -42,8 +44,11 @@ export interface Drawing {
   desk: Desk;
   mixer: Pick<Mixer, 'select' | 'levels' | 'setVolume' | 'setPan'>;
   clock: Clock;
+  /** Hears of each track that has got a point, also if the line isn't complete. */
+  drew?(line: { project?: string; number: number; name: string; what: Moving }): void;
   /** The song's time signature, if anyone has said it. */
   time(): string | undefined;
+  lookAt: LookAt;
 }
 interface Asked { track?: number; name: string; what: string; curve: string }
 
@@ -67,7 +72,7 @@ export function automateTool(drawing: Drawing): Tool {
   };
 }
 
-async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mixer, clock, time }: Drawing, cancelled: AbortSignal): Promise<string> {
+async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mixer, clock, time, drew, lookAt }: Drawing, cancelled: AbortSignal): Promise<string> {
   const what = movingOf(called);
   const line = parseLine(what, curve, time());
   const { say } = SCALES[what];
@@ -164,6 +169,7 @@ async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mix
       if (!isAt(at)) throw new Error('Someone has moved the playhead');
       const pressed = await ui.menu(LOGIC.point, seen);
       drawn++;
+      drew?.({ project: songName(home), number: which.number, name: which.name, what });
       left = `${drawn} of ${count} points were asked for, up to ${placeText(at, line)}, so the line is not complete. Edit > Undo in Logic takes them back one by one`;
       if (pressed === 'unknown') throw new Error("Logic didn't answer when it was asked for the last of them, so that one may be there or not");
       await pause(DRAWS_MS);
@@ -183,16 +189,24 @@ async function draw({ track, name, what: called, curve }: Asked, { ui, desk, mix
     const [first] = line.stretches;
     const same = [...before.values()].every((value) => near(what, value, old(first!.from)));
     const back = await goBack(begun, goTo, line);
-    return [
+    const picture = await lookAt(which, { lines: line.stretches.map((stretch) => spanOf(what, stretch, line)) });
+    return `${[
       `The ${what} of ${title} moves now, as a line on the track: ${line.stretches.map((stretch) => stretchText(what, stretch, old, line)).join('; ')}.`,
       ...line.again?.map((words) => `${words}.`) ?? [],
       `Logic has shown it so at ${looks} places. ${same ? `Before, it was ${say(old(first!.from))} there` : 'Before, it stood still in each of these stretches'}.`,
       seenTo === undefined ? '' : `We can't see where the song ends, and have looked for older points only up to ${placeText(seenTo, line)}: any that come later are still there.`,
       back,
-    ].filter(Boolean).join(' ');
+    ].filter(Boolean).join(' ')}\n\n${picture}`;
   } catch (error) {
     throw new Error(`${reasonOf(error)}. ${left}.`);
   }
+}
+
+/** From which bar to which it moves, and between which values. */
+function spanOf(what: Moving, { from, until, points }: Written['stretches'][number], { bar }: Written): NonNullable<Known['lines']>[number] {
+  const values = points.map(({ value }) => value);
+  const [first, last] = [from, until === undefined ? points.at(-1)!.at : until - 1].map((at) => Math.floor(at / bar) + 1) as [number, number];
+  return { what, from: first, to: last, low: SCALES[what].say(Math.min(...values)), high: SCALES[what].say(Math.max(...values)) };
 }
 
 /** Which of the things that can move is meant. */

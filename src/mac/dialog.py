@@ -174,31 +174,60 @@ def as_seen(windows, seen, which):
     return found[which]
 
 
-def choose(windows, button, called, wanted):
+def choose(windows, button, called, wanted, unfold=None):
     """Opens the button's menu and chooses one item. If it isn't there, the menu is closed again. From the first press on,
-    only a closed menu proves that nothing was changed; whatever else goes wrong is "unknown"."""
+    only a closed menu proves that nothing was changed; whatever else goes wrong is "unknown".
+
+    `unfold`, if given, looks for the item inside submenus too, as slots.py does: it gets the menu and returns the item, or
+    None, and why there is none."""
     mac = windows.mac
     error = mac.press(button)
     if error in NOT_PRESSED:
         raise Refused(f"macOS would not touch {called} (error {error})")
     # Another error says nothing: one such button gave an error, and its menu was open [measured].
-    menu, items = None, []
+    menu, items, item, why = None, [], None, ""
     try:
-        for _ in range(10):
+        for _ in range(20):
             windows.sleep(0.2)
-            menu = next((one for one in mac.get(button, "AXChildren") or [] if mac.get(one, "AXRole") == "AXMenu"), menu)
+            menu = menu_at(mac, button) or menu
             items = mac.get(menu, "AXChildren") or [] if menu else []
             if items:
                 break
-        fits = [item for item in items if mac.get(item, "AXTitle") == wanted and mac.get(item, "AXEnabled") is not False]
+        if items:
+            item, why = unfold(menu) if unfold else plainly(mac, items, wanted)
     except Unread:  # with a menu open, Logic can be slow to answer
-        items, fits = [], []
-    if len(fits) == 1:
-        return "unknown" if mac.press(fits[0]) else "pressed"
-    closed = menu and not mac.perform(menu, "AXCancel")
-    if not closed or not items:
+        items, item = [], None
+    if item and not windows.leaving():
+        return "unknown" if mac.press(item) else "pressed"
+    if not menu or mac.perform(menu, "AXCancel") or not items or not gone(windows, button):
         return "unknown"
-    raise Refused(f"{called} offers {'more than one' if fits else 'no'} {wanted!r}")
+    raise Refused(f"{called} {why}" if why else "The client has left")
+
+
+def gone(windows, button):
+    """Whether its menu isn't there any more."""
+    windows.sleep(0.3)
+    try:
+        return not menu_at(windows.mac, button)
+    except Unread:
+        return False
+
+
+def plainly(mac, items, wanted):
+    fits = [item for item in items if mac.get(item, "AXTitle") == wanted and mac.get(item, "AXEnabled") is not False]
+    return (fits[0], "") if len(fits) == 1 else (None, f"offers {'more than one' if fits else 'no'} {wanted!r}")
+
+
+def menu_at(mac, button):
+    """The open menu. It hangs on the button, or on something around it, as in a channel strip [measured]."""
+    element = button
+    for _ in range(9):
+        for one in mac.get(element, "AXChildren") or []:
+            if mac.get(one, "AXRole") == "AXMenu":
+                return one
+        element = mac.get(element, "AXParent")
+        if not element:
+            return None
 
 
 def read(windows):

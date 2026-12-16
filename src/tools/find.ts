@@ -43,7 +43,7 @@ export function findTool(read: () => Texts, server: Pick<Server, 'has' | 'isEdit
       if (server.isEditing) throw new Error('An edit is under way in Logic, and a search could make its notes late. Nothing was looked up. Ask again when it is done.');
       if (among === 'sounds') {
         if (!wish) throw new Error('For sounds, say with "for" what it should sound like, such as "warm electric piano".');
-        return soundsFor(sounds ??= readSounds(), wish, count);
+        return soundsFor(sounds ??= readSounds(), wish, count, server.has('logic_sound'));
       }
       const { finder, aside, commands, source, translated } = ready ??= open();
       if (area) return shelf(area, commands, [...aside], source, [...end(), ...translated], wish ? finder.find(wish, 40) : []);
@@ -133,20 +133,30 @@ function names(commands: Command[]): string {
   return [...like.values()].flatMap((same) => (same.length < 4 ? same : [`${same[0]} (and ${same.length - 1} more like it, to ${same.at(-1)})`])).join(' | ');
 }
 
-function soundsFor(sounds: Sound[], wish: string, count: number): string {
+/** `canChoose`: logic_sound is there. It puts an instrument's settings on a track, but no patches, so those come first. */
+function soundsFor(sounds: Sound[], wish: string, count: number, canChoose: boolean): string {
   const [here, away] = [sounds.filter((sound) => sound.here), sounds.filter((sound) => !sound.here)];
-  const found = findSounds(here, wish, count), better = findSounds(away, wish, 3).filter(({ score }) => score > (found[0]?.score ?? 0));
+  const mine = here.filter((sound) => !canChoose || sound.instrument), found = findSounds(mine, wish, count);
+  const closer = (others: Sound[]) => findSounds(others, wish, 3).filter(({ score }) => score > (found[0]?.score ?? 0)).map(({ sound }) => path(sound)).join('; ');
+  const [patches, missing] = [closer(here.filter((sound) => !mine.includes(sound))), closer(away)];
   const asked = (word: string) => Number(wish.toLowerCase().includes(word));
-  const place = ({ sound }: Hit) => (sound.place.length ? sound.place.join(' > ') : 'at the top of the Library');
+  const about = ({ sound, unmet }: Hit) => [
+    [sound.plugIns.join(' and '), [...sound.words].sort((a, b) => asked(b) - asked(a)).slice(0, 7).join(', ')].filter(Boolean).join(': '),
+    sound.stack ? 'Brings several tracks, folded into one' : '', unmet.length ? `Not known as "${unmet.join('", "')}"` : '',
+  ].filter(Boolean).map((part) => `${part}.`).join(' ');
   return [
     `Of Logic's own sounds for software instruments, ${here.length} have all they need on this Mac, and ${away.length} don't, or don't say.`,
-    ...found.map((hit, i) => `${i + 1}. ${hit.sound.name} - ${place(hit)}. ${[hit.sound.plugIns.join(' and '), [...hit.sound.words].sort((a, b) => asked(b) - asked(a)).slice(0, 7).join(', ')].filter(Boolean).join(': ')}`
-      + (hit.sound.stack ? '. Brings several tracks, folded into one' : '') + (hit.unmet.length ? `. Not known as "${hit.unmet.join('", "')}"` : '')),
+    ...found.map((hit, i) => `${i + 1}. ${path(hit.sound)}${about(hit) && `\n   ${about(hit)}`}`),
     ...found.length ? [] : ['Nothing fits among those that are here. Try one word for the instrument and one for its character, such as "warm pad".'],
-    ...better.length ? [`Closer, but choosing one of these may start a download, so ask the person first: ${better.map((hit) => `${hit.sound.name} (${place(hit)})`).join(', ')}.`] : [],
+    ...found.length && canChoose ? ['To put one on a track, give its line to logic_sound as "sound".'] : [],
+    ...patches ? [`Closer, but these are patches in the Library, and no tool here can choose one yet. Only the person can: ${patches}.`] : [],
+    ...missing ? [`Closer, but choosing one of these may start a download, so ask the person first: ${missing}.`] : [],
     "The words are Logic's own. Nothing was chosen, and nobody has listened.",
   ].join('\n');
 }
+
+/** As logic_sound takes it. */
+const path = ({ place, name }: Sound) => [...place, name].join(' > ');
 
 function translated(language: string | undefined): string[] {
   if (language === 'en') return [];
