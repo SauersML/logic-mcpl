@@ -8,7 +8,9 @@ import type { Listening } from './events.js';
 import { Lines } from './lines.js';
 import { whyNoEdits } from './logic.js';
 import type { Session } from './logic.js';
+import type { Instrument, Setting } from './instruments.js';
 import { readSounds } from './mac/patches.js';
+import { readSettings, settingsAsSounds } from './mac/settings.js';
 import { readTexts } from './mac/texts.js';
 import type { Texts } from './mac/texts.js';
 import { MackieSurface } from './mackie.js';
@@ -34,6 +36,7 @@ import { saveTool } from './tools/save.js';
 import { sessionTool } from './tools/session.js';
 import { setTrackTool } from './tools/set-track.js';
 import { canShow, showTool } from './tools/show.js';
+import { Placed, soundTool } from './tools/sound.js';
 import { transportTool } from './tools/transport.js';
 import { writePartTool } from './tools/write-part.js';
 import type { Timed } from './tools/write-part.js';
@@ -52,7 +55,7 @@ const NEW_MS = 5000;
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, texts = readTexts, sounds = readSounds, before = '' }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, texts = readTexts, sounds = () => [...readSounds(), ...settingsAsSounds()], settings = readSettings, before = '' }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
@@ -64,6 +67,8 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   texts?(): Texts;
   /** Which sounds there are. */
   sounds?(): Sound[];
+  /** Which settings an instrument has. */
+  settings?(instrument: Instrument): Setting[];
   /** What the agent reads before the welcome. */
   before?: string;
 } = {}): Promise<void> {
@@ -125,9 +130,14 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
     const problem = await look();
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
+  const placed = new Placed();
+  const saw: Saw = (front, tracks, ours) => {
+    list.saw(front, tracks, ours);
+    const fresh = ours && tracks.tracks.find((track) => track.selected);
+    if (fresh) placed.note(front, fresh);
+  };
   /** For every tool that changes a track: the last lines of its answer. */
   const lookAt = eyesOn(wires.ui, session);
-  const saw: Saw = (front, tracks, ours) => list.saw(front, tracks, ours);
   // Logic never tells us the tempo, but its clock shows it while we play.
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
@@ -156,6 +166,7 @@ export async function serve(conn: McplConnection, wires: Wires | { problem: stri
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
   server.add(setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
     (number) => session().tracks.find((track) => track.number === number)?.moves));
+  if (wires.ui?.strip) server.add(soundTool({ ui: { ...wires.ui, strip: wires.ui.strip }, clock }, settings, mixer, session, placed, lookAt, saw));
   try {
     surface.hello();
     await server.serve(conn);

@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { photograph } from './camera.js';
-import type { Clock, Condition, Control, Front, MenuBar, MidiWire, Peak, Region, Roll, UiWire, Wires } from '../wires.js';
+import type { Clock, Condition, Control, Front, Loaded, MenuBar, MidiWire, Peak, Region, Roll, Strip, StripUi, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -140,6 +140,12 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
     photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
+    // Until slots.py has been tried in the real Logic, this is only for whoever tries it, and logic_sound is only offered with --pretend.
+    ...(process.env.LOGIC_MCPL_UNTRIED === 'sound' && { strip: {
+      look: (seen) => ask<Strip>({ do: 'strip', seen }),
+      insert: (seen, slot, item) => ask<'pressed' | 'unknown'>({ do: 'insert', seen, slot, item }, 'unknown'),
+      load: (seen, slot, item) => ask<Loaded>({ do: 'load', seen, slot, item }, { took: 'unknown' }),
+    } satisfies StripUi }),
     dialog: {
       controls: async () => (await ask<Control[] | null>({ do: 'controls' })) ?? undefined,
       set: (seen, which, to) => ask<'pressed' | 'unknown'>({ do: 'change', seen, which, to }, 'unknown'),

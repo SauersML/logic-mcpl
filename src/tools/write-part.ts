@@ -101,7 +101,7 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const moves = part.curves ? ` with ${part.curves.map(({ shape, called = shape }) => called).join(' and ')},` : '';
   const deaf = part.curves?.some(({ shape }) => shape === 'expression' || shape === 'mod') ? ' Not every instrument answers to expression or mod.' : '';
   const answer = `Played ${count}, ${range},${moves} into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${playhead} `
-    + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us." + deaf;
+    + "Logic doesn't show us the notes, so listen to them. Its instrument was not chosen by us" + (ui?.strip ? ': logic_sound does that.' : '.') + deaf;
   if (still) throw new Error(`${still.trim()} ${answer}`); // the notes are there, but it isn't plainly done
   return answer;
 }

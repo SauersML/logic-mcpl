@@ -13,6 +13,8 @@ export interface Sound {
   stack: boolean;
   /** All its files are on this Mac, so that choosing it can't start a download. */
   here: boolean;
+  /** It is one of this instrument's own settings, not a patch: no effects come with it. */
+  instrument?: string;
 }
 
 export type Tags = Pick<Sound, 'words' | 'plugIns' | 'stack'> & { needs?: string[] };
