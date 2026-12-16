@@ -17,6 +17,8 @@ export interface Deck {
   toStart(): Promise<Pick<Change<unknown>, 'confirmed'>>;
   /** From standstill. It waits by itself while the surface has just been drawn and nobody can tell what is armed. */
   record(): Promise<Pick<Change<unknown>, 'confirmed'>>;
+  /** From our confirmed record() until Logic shows that it stopped or only plays, whoever did that. A take after it isn't ours. */
+  readonly takeIsOurs: boolean;
   /** Ends the take that our record() began. Rejects if that one is over, so that it never ends a person's own. */
   endOurTake(): Promise<Pick<Change<unknown>, 'confirmed'>>;
 }
@@ -46,15 +48,15 @@ export async function writePart(part: Part, wires: Wires, deck: Deck, cancelled:
   const called = `track ${track.number}${track.name === undefined ? '' : ` ${quoted(track.name, 60)}`}`;
   const empty = (reason: string) => new Error(`${reason}. The new ${called} is there and empty; no note was played.`);
 
-  const refused = (error: unknown): never => { throw empty(reasonOf(error)); }; // it has pressed nothing
+  const refused = (error: unknown): never => { throw empty(reasonOf(error)); };
 
   // Everything above took a while. Look once more, right before the take.
-  const now = await ui.front();
+  const now = await ui.front().catch(refused);
   if (now.project !== seen.project) throw empty('Another project is in front now');
   if (now.typing || now.dialog) throw empty(now.typing ? 'Someone is typing in Logic' : `A dialog is open in Logic: ${quoted(now.dialog!, 200)}`);
   const start = await deck.toStart().catch(refused);
   if (!start.confirmed) throw empty("Logic didn't show that it went to bar 1");
-  const list = await ui.tracks(now);
+  const list = await ui.tracks(now).catch(refused);
   if (!list.all) throw empty("The track list couldn't be read to its end");
   const [selected, ...more] = list.tracks.filter((one) => one.selected);
   if (!selected || more.length || selected.number !== track.number || selected.name !== track.name) throw empty("It isn't the one selected track, so the notes would go elsewhere");
@@ -66,10 +68,16 @@ export async function writePart(part: Part, wires: Wires, deck: Deck, cancelled:
     throw new Error(`Unknown: record was pressed once, but Logic didn't show that it records. No note was played. Look whether it does; ${called} is new and was empty.`);
   }
 
+  /** Asked before every note, so that none of ours ends up in a take that someone else starts. */
+  const over = () => {
+    if (cancelled.aborted) return 'Cancelled';
+    if (!deck.takeIsOurs) return 'The take was stopped, not by us';
+    return deck.transport.state === 'recording' ? undefined : 'Logic no longer shows that it records';
+  };
   let played: Played | undefined;
   let trouble: string | undefined;
   try {
-    played = await playPart(part, wires, (listener) => deck.onTime(listener), cancelled);
+    played = await playPart(part, wires, (listener) => deck.onTime(listener), over);
   } catch (error) {
     trouble = reasonOf(error);
   }
@@ -100,9 +108,9 @@ async function endTake(deck: Deck): Promise<string> {
   return ` Logic ${state === 'recording' ? 'is' : 'may still be'} recording, and was left alone: ${why}.`;
 }
 
-/** Why something was refused, without a "Nothing was done" that isn't true any more. */
+/** Why something was refused, without a "Nothing was done" or "pressed" that isn't true any more. */
 function reasonOf(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).replace(/\.?( Nothing was done)?\.?$/, '');
+  return (error instanceof Error ? error.message : String(error)).replace(/\.?( Nothing was (done|pressed))?\.?$/, '');
 }
 
 function notReady({ state, cycle }: Transport): string | undefined {

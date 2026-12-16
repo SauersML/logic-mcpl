@@ -93,22 +93,42 @@ test('a refusal of the desk after the track was made is never called nothing', a
   }
 });
 
-test('someone who stops our take and starts their own keeps it', async () => {
-  const { logic, write } = await setUp();
-  const drums = logic.tracks[0]!;
-  logic.clock.after(8000, () => {
-    logic.stop();
-    logic.select(drums);
-    logic.clock.after(300, () => logic.record());
-  });
-  assert.match(String(await write(BASS)), /The part is not complete: track 2 "Inst 2" holds what was played until then\. Logic is recording, and was left alone: Our take is over\.$/);
-  assert.equal(logic.state, 'recording');
+test('if the last look fails, the answer still tells about the new track', async () => {
+  const { logic, deck, write } = await setUp();
+  const { toStart } = deck;
+  deck.toStart = async () => {
+    const done = await toStart();
+    logic.front.typing = true;
+    return done;
+  };
+  assert.match(String(await write(BASS)), /^Error: Someone is typing in Logic\. The new track 2 "Inst 2" is there and empty; no note was played\.$/);
+});
+
+test('someone who stops our take and starts their own keeps it, without a note of ours', async () => {
+  // Once so that we see the stop, once so that it is over again between two of our looks.
+  for (const [options, gap, left] of [
+    [{}, 100, ''],
+    [{ answerMs: 5, apartMs: 0 }, 10, ' Logic is recording, and was left alone: Our take is over.'],
+  ] as const) {
+    const { logic, write, notes } = await setUp({ countIn: 0, ...options });
+    const drums = logic.tracks[0]!;
+    logic.clock.after(8000, () => {
+      logic.stop();
+      logic.select(drums);
+      logic.clock.after(gap, () => logic.record());
+    });
+    assert.equal(String(await write('3-8 hat | x x x x x x x x x x x x x x x x |')), `Error: The take was stopped, not by us. The part is not complete: track 2 "Inst 2" holds what was played until then.${left}`);
+    await logic.clock.pass(1000);
+    assert.equal(logic.state, 'recording');
+    assert.equal(notes()[0], 0);
+    assert.ok(notes()[1]! > 0);
+  }
 });
 
 test('if the take breaks off, it says so, and nothing keeps running', async () => {
   const stopped = await setUp();
   stopped.logic.clock.after(8000, () => stopped.logic.stop());
-  assert.match(String(await stopped.write(BASS)), /stopped moving\. The part is not complete: track 2 "Inst 2" holds what was played until then\.$/);
+  assert.match(String(await stopped.write(BASS)), /^Error: The take was stopped, not by us\. The part is not complete: track 2 "Inst 2" holds what was played until then\.$/);
 
   const cancelled = await setUp();
   cancelled.logic.clock.after(8000, () => cancelled.cancel.abort());
@@ -117,7 +137,7 @@ test('if the take breaks off, it says so, and nothing keeps running', async () =
 
   const dialog = await setUp();
   dialog.logic.clock.after(8000, () => dialog.logic.openDialog('The disk is full'));
-  assert.match(String(await dialog.write(BASS)), /Logic may still be recording, and was left alone: it didn't show that it stopped\.$/);
+  assert.match(String(await dialog.write(BASS)), /^Error: Logic no longer shows that it records\..* Logic may still be recording, and was left alone: it didn't show that it stopped\.$/);
 });
 
 test('a long wait is asked about first', async () => {

@@ -13,7 +13,7 @@ async function record(text: string, options: SimOptions = {}, meanwhile: (logic:
   const part = parsePart(text);
   logic.record();
   meanwhile(logic, cancel);
-  const played = playPart(part, logic.wires, onTime, cancel.signal);
+  const played = playPart(part, logic.wires, onTime, () => (cancel.signal.aborted ? 'Cancelled' : undefined));
   const result = await logic.clock.finish(played.catch((error: Error) => error), 300_000);
   if (logic.state !== 'stopped') logic.stop();
   return { result, part, notes: logic.tracks[0]!.notes };
@@ -72,7 +72,7 @@ test('a display that makes no sense is given up on', async () => {
     again();
     return () => {};
   };
-  const played = playPart(parsePart('1 | C3 |'), logic.wires, nonsense, new AbortController().signal);
+  const played = playPart(parsePart('1 | C3 |'), logic.wires, nonsense, () => undefined);
   assert.match(String(await logic.clock.finish(played.catch((error: Error) => error))), /can't be followed|jumped/);
 });
 

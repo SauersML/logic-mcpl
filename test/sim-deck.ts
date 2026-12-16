@@ -43,6 +43,9 @@ export function simDeck(logic: SimLogic): Deck & { presses: number[] } {
     get transport() {
       return { state: state(), cycle: lights.get(0x56), position: state() === 'stopped' ? where() : undefined };
     },
+    get takeIsOurs() {
+      return ours;
+    },
     onTime: (listener) => (listeners.add(listener), () => void listeners.delete(listener)),
     toStart: () => press(0x5d, () => state() === 'stopped' && text().trim() === '10101001'),
     async record() {

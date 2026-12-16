@@ -77,9 +77,9 @@ class Follower {
  * Call it when Logic has set off. It waits for the part's first bar, plays,
  * and returns when the part's last bar is over. It throws, with every key let
  * go, when Logic's time stops, jumps or doesn't fit the part's time signature,
- * or when `cancelled` is aborted.
+ * or when `over` gives a reason to stop. That is asked before every note.
  */
-export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' | 'clock'>, onTime: OnTime, cancelled: AbortSignal): Promise<Played> {
+export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' | 'clock'>, onTime: OnTime, over: () => string | undefined): Promise<Played> {
   checkPart(part);
   const [beats = 4, unit = 4] = part.time.split('/').map(Number);
   const beat = (QUARTER * 4) / unit;
@@ -110,7 +110,8 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
   /** Waits until Logic is at `ticks`, and returns how late we are. */
   const until = async (ticks: number): Promise<number> => {
     for (;;) {
-      if (cancelled.aborted) throw new Error('Cancelled');
+      const reason = over();
+      if (reason) throw new Error(reason);
       if (jumped) throw new Error(`Logic's time jumped to bar ${jumped.bar}, beat ${jumped.beat}: the playhead was moved, cycle is on, the tempo changes there, or the song isn't in ${part.time}`);
       // Nobody has measured yet how often the display moves, so this is generous.
       if (clock.now() - heardAt > 1500) throw new Error("Logic's time display has stopped moving");
