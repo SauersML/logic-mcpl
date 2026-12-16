@@ -144,6 +144,8 @@ export class SimLogic {
   private cutOut: Score[] = [];
   /** Regions that stay selected beside the new one after an import. */
   alsoPicked: Score[] = [];
+  /** The Drag mode above the tracks. What the others than Overlap do to regions with notes, Apple's guide says of dragging and deleting; that Paste counts as dragging is a [guess]. */
+  drag = 'Overlap';
   /** Where a MIDI file goes: onto a track that Logic makes for it [measured], or onto the selected one, which nobody has seen. */
   midiGoes: 'a track of its own' | 'the selected track' = 'a track of its own';
   /** How it opens, saves and closes songs. With an empty title in `front`, none is open. */
@@ -285,6 +287,10 @@ export class SimLogic {
         },
         peaks: async (seen) => this.levels(seen),
         ...listWires(this.regions, () => this.panes['List Editors'], (seen) => this.mustBeInFront(seen), this.clock, () => this.automation.shown),
+        drag: async (seen) => {
+          this.mustBeInFront(seen);
+          return this.drag; // how the real one tells it, nobody has seen
+        },
         panes: async (seen) => {
           this.mustBeInFront(seen);
           return { ...this.panes };
@@ -1011,6 +1017,10 @@ export class SimLogic {
       this.scores = this.scores.filter((one) => one !== it);
       this.audio.splice(0, Infinity, ...this.audio.filter((one) => one !== it));
     }
+    if (this.drag.startsWith('Shuffle')) {
+      const gaps = gone.flatMap(({ on, it }) => ('bars' in it ? [{ on, gap: it as SimRegion }] : []));
+      for (const { on, gap } of gaps.sort((one, other) => other.gap.bar - one.gap.bar)) this.closeUp(on, gap); // from the back, so that those in front are still where they were
+    }
     this.regions.pick([]);
     this.did('Delete', () => {
       for (const { on, ...rest } of before.reverse()) Object.assign(on, rest);
@@ -1019,12 +1029,44 @@ export class SimLogic {
     });
   }
 
+  /** With Shuffle, the others on the track move by the length of what was deleted [manual]. That it is those behind it, and to the left, is a [guess]. Audio stays where it is: no test needs that. */
+  private closeUp(on: Strip, { bar, bars }: SimRegion): void {
+    const behind = bar + bars, moved = new Map<object, object>();
+    const nearer = <T extends { at: number }>(list: T[]) => list.map((one) => {
+      if (one.at < (behind - 1) * this.bar) return one;
+      const next = { ...one, at: one.at - bars * this.bar };
+      moved.set(one, next);
+      return next;
+    });
+    const shift = <T extends SimRegion>(one: T): T => (one.bar < behind ? one : { ...one, bar: one.bar - bars });
+    Object.assign(on, { notes: nearer(on.notes), controls: nearer(on.controls), ...(on.regions && { regions: on.regions.map(shift) }) });
+    this.scores = this.scores.map((one) => (one.on === on ? { ...shift(one), laid: one.laid?.map((it) => moved.get(it) ?? it) } : one));
+  }
+
+  /** With No Overlap, a later region cuts off what it covers of those that were brought in [manual]. What is left in front of it stays. */
+  private cutOff({ on, bar: from, bars: long }: Score): void {
+    const to = from + long;
+    for (const one of this.scores) {
+      const end = one.bar + one.bars;
+      if (one.on !== on || end <= from || one.bar >= to) continue;
+      const [bar, bars] = one.bar < from ? [one.bar, from - one.bar] : [to, end - to];
+      const stays = (it: object) => (it as { at: number }).at >= (bar - 1) * this.bar && (it as { at: number }).at < (bar - 1 + bars) * this.bar;
+      const gone = new Set(one.laid?.filter((it) => !stays(it)));
+      Object.assign(on, { notes: on.notes.filter((it) => !gone.has(it)), controls: on.controls.filter((it) => !gone.has(it)) });
+      Object.assign(one, { bar, bars });
+    }
+    this.scores = this.scores.filter(({ bars }) => bars > 0);
+  }
+
   /** One region goes to the selected track, at the playhead. Several go back to their old tracks [both measured]. */
   private paste(): void {
     const from = Math.min(...this.cutOut.map(({ bar }) => bar));
     const alone = this.cutOut.length === 1;
     const back = this.cutOut.map((one) => ({ ...one, on: alone ? this.selected : one.on, bar: this.place / this.bar + 1 + one.bar - from }));
-    back.forEach((one) => this.lay(one));
+    for (const one of back) {
+      if (this.drag === 'No Overlap') this.cutOff(one);
+      this.lay(one);
+    }
     this.regions.pickOnly(back);
   }
 

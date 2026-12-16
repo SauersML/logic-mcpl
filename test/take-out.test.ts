@@ -52,6 +52,8 @@ test('if anything isn\'t clear, nothing is deleted, and it says what is still th
     ['two alike', ({ logic }) => { logic.tracks[0]!.regions!.push({ name: 'Part', bar: 1, bars: 2 }); }, /^2 regions there have the same name and the same bars, and nobody can tell which is which\. The region "Part" on track 1 is still there\.$/],
     ['the Piano Roll', ({ logic }) => logic.pane('Editors', true), /^An editor is open below the tracks, such as the Piano Roll\. Edit > Delete could take what is selected in it\. Close it first\. The region "Part" on track 1 is still there\.$/],
     ['the lists', ({ logic }) => logic.pane('List Editors', true), /^The List Editors are open beside the tracks\. Edit > Delete could take what is selected in them\. Close them first\. /],
+    ['another Drag mode', ({ logic }) => { logic.drag = 'Shuffle L'; }, /^The Drag mode above the tracks is "Shuffle L", and then Logic may change other regions by itself\. Choose Overlap in the Drag menu above the tracks first\. The region "Part" on track 1 is still there\.$/],
+    ['no word on the Drag mode', ({ ui }) => { ui.drag = async () => undefined; }, /^It can't be seen which Drag mode is set above the tracks, .* The region "Part" on track 1 is still there\.$/],
     ['nobody knows', ({ ui }) => { ui.panes = async () => ({}); }, /^It can't be seen whether an editor is open below the tracks\. /],
     ['stays unselected', ({ logic }) => { logic.regions.stiff = true; }, /^Logic was asked to select the region "Part" on track 1 and no other, and it can't be seen that it did\. The region .* is still there\.$/],
     ['another one gets selected, too', ({ logic, ui }) => { const { choose } = ui; ui.choose = async (seen, region) => { const said = await choose(seen, region); logic.regions.choose(logic.regions.regions(2)[0]!); return said; }; }, /^Logic was asked to select the region "Part" on track 1 and no other, and it can't be seen that it did\. The region .* is still there\.$/],
@@ -70,11 +72,26 @@ test('if anything isn\'t clear, nothing is deleted, and it says what is still th
   }
 });
 
+test('why the Drag mode matters: with Shuffle, the pretended Logic moves the others up, and Undo brings all back', async () => {
+  const { logic, ui, lie, hangUp } = await setUp();
+  logic.drag = 'Shuffle L';
+  logic.regions.choose(logic.regions.regions(1)[0]!);
+  await logic.clock.pass(1000);
+  await ui.menu(['Edit', 'Delete'], await ui.front());
+  await logic.clock.pass(1000);
+  assert.deepEqual([lie(), logic.regions.regions(1).map(({ start }) => start)], [['Keys: Next End, 1 3', 'Bass: Part, 1 2'], ['1 bar', '3 bars']]);
+  await ui.menu(['Edit', 'Undo Delete'], await ui.front());
+  await logic.clock.pass(1000);
+  assert.deepEqual([lie(), logic.regions.regions(1).map(({ start }) => start)], [ALL, ['1 bar', '3 bars', '5 bars']]);
+  await hangUp();
+});
+
 test('after the press it never says more than it can see, and doesn\'t press again', async () => {
   for (const [what, change] of [
     ['nothing happens', ({ logic }) => { logic.deaf.add('Edit > Delete'); }],
     ['Logic asks', ({ logic, ui }) => { const { menu } = ui; ui.menu = async (path, seen) => { if (path.at(-1) !== 'Delete') return menu(path, seen); logic.openDialog('Delete it?', ['Cancel', 'Delete']); return 'pressed'; }; }],
     ['another one goes, too', ({ logic, ui }) => { const { menu } = ui; ui.menu = async (path, seen) => { if (path.at(-1) === 'Delete') logic.tracks[1]!.regions = []; return menu(path, seen); }; }],
+    ['the others move up', ({ logic, ui }) => { const { menu } = ui; ui.menu = async (path, seen) => { if (path.at(-1) === 'Delete') logic.drag = 'Shuffle L'; return menu(path, seen); }; }],
   ] as [string, (song: { logic: SimLogic; ui: Taking }) => void][]) {
     const song = await setUp();
     change(song);

@@ -123,6 +123,13 @@ export interface UiWire {
   panes?(seen: Front): Promise<Partial<Record<Pane, boolean>>>;
   /** Opens or closes one of them, on the terms of menu(). If it is so already, nothing is pressed. */
   pane?(seen: Front, which: Pane | View, shown: boolean): Promise<'pressed' | 'unknown'>;
+  /**
+   * The Drag mode of the tracks area in Logic's words, on the same terms:
+   * "Overlap", "No Overlap", "X-Fade", "Shuffle L" or "Shuffle R" [manual].
+   * Undefined if it can't be told. Missing where nobody has seen yet how Logic
+   * tells it. It can't be changed from here, on purpose: it is the person's.
+   */
+  drag?(seen: Front): Promise<string | undefined>;
   /** The same for what shows in the tracks area and in the open editor. Left out: what isn't there or can't be told. */
   views?(seen: Front): Promise<Partial<Record<View, boolean>>>;
   /** Missing where dialogs can't be worked yet. */

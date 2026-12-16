@@ -113,6 +113,8 @@ test('if anything speaks against it, nothing is changed', async () => {
     ['another name', ({ swap }) => swap(THIRD, '3', { name: 'Organ' }), /Nothing was changed\.$/],
     ['an editor', ({ swap, logic }) => { logic.pane('Editors', true); return swap(THIRD, '3'); }, /^An editor is open below the tracks, .* Nothing was changed\.$/],
     ['the lists', ({ swap, logic }) => { logic.pane('List Editors', true); return swap(THIRD, '3'); }, /^The List Editors are open beside the tracks\. .* Nothing was changed\.$/],
+    ['another Drag mode', ({ swap, logic }) => { logic.drag = 'No Overlap'; return swap(THIRD, '3'); }, /^The Drag mode above the tracks is "No Overlap", and then Logic may change other regions by itself\. Choose Overlap in the Drag menu above the tracks first\. Nothing was changed\.$/],
+    ['no word on the Drag mode', ({ swap, logic }) => { logic.wires.ui!.drag = async () => { throw new Error('no such menu'); }; return swap(THIRD, '3'); }, /^It can't be seen which Drag mode is set above the tracks, .* Nothing was changed\.$/],
     ['a muted note', ({ swap, logic }) => { logic.regions.muted = [960]; return swap(THIRD, '3', { theirs: true }); }, /^The region "Piano" can't be written anew without losing something: there is 1 muted event \(bar 1\) in it, and a MIDI file can't mute anything\. Nothing was changed\.$/],
     ['hidden kinds', ({ swap, logic }) => { logic.regions.hidden = ['Aftertouch']; return swap(THIRD, '3'); }, /^The region "Piano" can't be written anew without losing something: .* Nothing was changed\.$/],
   ];
@@ -174,6 +176,10 @@ test('nobody hears that the old region is still there unless it is', async () =>
   const CHANGED = 'The old region "Piano" isn\'t as it was any more: it is different now, or gone\\. Edit > Undo in Logic brings it back, step by step\\.$';
   const cases: [what: string, prepare: (song: Song) => void, says: RegExp, lies: string[] | undefined][] = [
     ['Logic shortens it', onPaste((song) => { old(song).bars = 2; }), new RegExp(`^Logic has changed what was there before: "Piano", bars 1-4\\. .* ${CHANGED}`), ['Piano 2: 1 bar to 5 bars', 'Piano: 1 bar to 3 bars']],
+    ['somebody chooses No Overlap on the way', (song) => {
+      const ui = song.logic.wires.ui!, { menu } = ui;
+      ui.menu = (path, seen) => { if (path.at(-1) === 'Paste') song.logic.drag = 'No Overlap'; return menu(path, seen); };
+    }, new RegExp(`^Logic has changed what was there before: "Piano", bars 1-4\\. .* ${CHANGED}`), ['Piano 2: 1 bar to 5 bars']],
     ['Logic takes it away', onPaste(takeAway), new RegExp(`^Logic has changed what was there before: "Piano", bars 1-4\\. .* ${CHANGED}`), ['Piano 2: 1 bar to 5 bars']],
     ['nobody can see it', onPaste(({ logic }) => { logic.wires.ui!.regions = async () => { throw new Error('The tracks can\'t be seen'); }; }), /It isn't clear where the notes are\. .* It can't be seen whether the old region "Piano" is still as it was\.$/, undefined],
     ['somebody deletes it while the new one is read', (song) => {
@@ -195,6 +201,18 @@ test('nobody hears that the old region is still there unless it is', async () =>
     if (lies) assert.deepEqual(song.lie().sort(), lies, what);
     await song.hangUp();
   }
+});
+
+test('if somebody chooses Shuffle on the way, the old region stays, and what lies behind it doesn\'t move', async () => {
+  const { write, swap, logic, lie, pressed, hangUp } = await studio();
+  await write(PART);
+  await write('5-6 | A2 | A2 |');
+  const ui = logic.wires.ui!, { menu } = ui;
+  ui.menu = (path, seen) => { if (path.at(-1) === 'Paste') logic.drag = 'Shuffle R'; return menu(path, seen); };
+  pressed.splice(0);
+  assert.match(await swap(THIRD, '3'), /^The new region "Piano 2" is there and right, but the old one should go, and that isn't certain: The Drag mode above the tracks is "Shuffle R", .* The region "Piano" on track 2 is still there\. As long as both are there, both sound\.$/);
+  assert.deepEqual([lie().sort(), pressed.includes('Delete')], [['Piano 2: 1 bar to 5 bars', 'Piano: 1 bar to 5 bars', 'Piano: 5 bars to 7 bars'], false]);
+  await hangUp();
 });
 
 test('an old region that doesn\'t go is never tried a second time, and the answer says that both sound', async () => {
