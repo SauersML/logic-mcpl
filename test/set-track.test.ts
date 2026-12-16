@@ -681,6 +681,18 @@ test('a name comes last, and it is said if two are the same, or if nobody can te
   await hangUp();
 });
 
+test('for a name Logic comes to the front for a moment, unless somebody is at the Mac', async () => {
+  const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums'] });
+  await ask('logic_add_track');
+  logic.behind = 'busy';
+  assert.match(await ask('logic_set_track', { track: 2, name: 'Inst 2', newName: 'Melody' }), /A track's name can't be written while another program is in front, and Logic only comes to the front when nobody has touched this Mac/);
+  assert.deepEqual([logic.tracks[1]!.name, logic.behind], ['Inst 2', 'busy']);
+  logic.behind = 'quiet';
+  assert.equal(await ask('logic_set_track', { track: 2, name: 'Inst 2', newName: 'Melody' }), 'Track 2 "Inst 2": selected already, called "Melody" now.');
+  assert.deepEqual([logic.tracks[1]!.name, logic.behind], ['Melody', 'quiet'], 'the other program is in front again');
+  await hangUp();
+});
+
 test('where no name can be given, nobody is told that it can', async () => {
   const { set, clock } = await studio();
   assert.ok(!('newName' in setTrackTool({} as Mixer).args!));

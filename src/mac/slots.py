@@ -8,7 +8,7 @@ is open, without opening what is inside it [measured].
 import re
 from contextlib import contextmanager
 from dialog import choose, pressed
-from windows import METER, NOT_PRESSED, Refused, Unread
+from windows import METER, NOT_PRESSED, Halfway, Refused, Unread
 
 # How Logic's help begins for each part. It comes from Apple's own list of these texts, so it is English only.
 STRIP, OUTPUT = "Left inspector channel strip.", "Right inspector channel strip."
@@ -18,6 +18,7 @@ EMPTY_AUDIO, EMPTY_MIDI, EMPTY_INSTRUMENT = "Audio Effect slot.", "MIDI Effect s
 COMMANDS = {"No Plug-in", "Recent", "Drum Machine Designer", "Setting", "Undo", "Redo", "Include Plug-in Undo Steps in Project Undo History", "Next", "Previous", "Copy", "Paste", "Load…", "Save",
             "Save As…", "Save A Copy As…", "Save As Default", "Recall Default", "Initialize Setting", "Delete"}
 MOST = 5000  # elements in one search
+RENAME = ("Track", "Rename Track")
 
 
 def look(windows, seen):
@@ -79,21 +80,56 @@ def remove(windows, seen, slot):
 
 
 def rename(windows, seen, track, to):
-    """Writes another name into the name field of the selected track's strip. Nothing opens for it, and the keyboard stays where
-    it is. That the field takes one this way, and the track with it, is a [guess]: the track list tells afterwards."""
+    """Gives the one selected track another name, as a person would: Track > Rename Track opens a field at the track's header, which has
+    the keyboard then. The name is written into it and confirmed, without a key [worked seven times in 13.0.1]. The name field in the
+    inspector's strip can't be written to [measured].
+
+    "pressed", or "unknown" if something may have happened. Raises Refused or Unread if the track is called what it was."""
     chosen = [(one["number"], one["name"]) for one in windows.tracks(seen)["tracks"] if one.get("selected")]
     if chosen != [(track["number"], track["name"])]:
         raise Refused(f"Track {track['number']} {track['name']!r} isn't the one selected track")
     with windows.mac.asking():
-        get, (pid, app) = windows.mac.get, in_front(windows, seen)
-        fields = [part for part in get(find_strip(windows, app), "AXChildren") or [] if get(part, "AXRole") == "AXTextField" and called(get, part) == "name"]
-        shows = [get(field, "AXValue") for field in fields]
-        if shows != [track["name"]]:
-            raise Refused(f"The inspector shows {', '.join(map(repr, shows)) or 'no name'}, not {track['name']!r}")
-        windows.must_be_in_front(pid, seen)  # reading the strip took a while
-        if windows.leaving():
-            raise Refused("The client has left")
-        return pressed(windows.mac.put(fields[0], "AXValue", to), "the strip's name field")
+        mac, (pid, app) = windows.mac, in_front(windows, seen)
+        if mac.get(app, "AXFrontmost") is False:  # there the field would open unseen, for Logic says then that nothing has the keyboard
+            windows.forward(app, "A track's name can't be written")
+        windows.press_item(pid, RENAME, seen)  # whatever it answers, the field tells
+        field = open_field(windows, app)
+        if not field:
+            raise Halfway("Track > Rename Track was pressed once, and no field for the name opened. The name wasn't changed. If a field opens late, Esc closes it.")
+        says = mac.get(field, "AXValue")
+        if says != track["name"]:
+            left(windows, app, field, f"The field that Track > Rename Track opened says {says!r}, not {track['name']!r}.")
+        if mac.put(field, "AXValue", to) in NOT_PRESSED:
+            left(windows, app, field, "The field that Track > Rename Track opened takes no text.")
+        try:
+            if mac.get(field, "AXValue") != to:
+                left(windows, app, field, "The field that Track > Rename Track opened didn't take the name.")
+        except Unread:  # it is closed already, and nobody knows with which name
+            return "unknown"
+        return "unknown" if mac.perform(field, "AXConfirm") else "pressed"
+
+
+def open_field(windows, app):
+    """The text field that has the keyboard, as soon as there is one, or None. Nothing else is asked for: to read the tracks while such a
+    field is open can close it [others have measured that in 12.3]."""
+    for _ in range(10):
+        windows.sleep(0.2)
+        try:
+            field = windows.mac.get(app, "AXFocusedUIElement")
+            if field and windows.mac.get(field, "AXRole") == "AXTextField":
+                return field
+        except Unread:
+            pass
+    return None
+
+
+def left(windows, app, field, why):
+    """Closes the field and leaves the name alone. If somebody is here, it may be their own field, and stays. Always raises."""
+    if windows.mac.quiet_for() < 3:
+        raise Halfway(f"{why} The name wasn't changed. Someone is using this Mac, so the field was left to them. If it is open and not theirs, Esc closes it.")
+    windows.mac.perform(field, "AXCancel")
+    stays = open_field(windows, app)
+    raise Halfway(f"{why} The name wasn't changed.{' The field is still open and has the keyboard. Esc closes it.' if stays else ''}")
 
 
 def from_menu(windows, strip, button, called, item):

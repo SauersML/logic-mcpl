@@ -144,7 +144,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     roll: (seen) => ask<Roll | null>({ do: 'roll', seen }),
     // logic_remove_part.
     ...(untried.has('remove') && { tracksBehind: (seen: Front) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen, behind: true }) }),
-    // logic_set_track's newName, and the name of a new part's track. runs/names/try_name.py asks the real Logic whether the field takes one.
+    // logic_set_track's newName, and the name of a new part's track. A script has given seven names in the real Logic this way. This code itself hasn't been run there yet.
     ...(untried.has('rename') && { rename: (seen: Front, track: { number: number; name: string }, to: string) => ask<'pressed' | 'unknown'>({ do: 'rename', seen, track, to }, 'unknown') }),
     // logic_read_part.
     ...(untried.has('read') && {

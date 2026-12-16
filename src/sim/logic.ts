@@ -311,6 +311,7 @@ export class SimLogic {
           this.mustBeInFront(seen);
           const track = this.selected, { name: old, unnamed } = track;
           if (this.tracks.indexOf(track) + 1 !== number || old !== name) throw new Error(`Track ${number} "${name}" isn't the selected one. Nothing was changed.`);
+          if (this.behind) this.comeForward("A track's name can't be written", 'Nothing was changed.');
           this.clock.after(200, () => {
             if (this.deaf.has('rename')) return;
             Object.assign(track, { name: to, unnamed: false }); // that a sound leaves such a name alone is a [guess]
@@ -889,9 +890,7 @@ export class SimLogic {
     const item = this.items().find((one) => one.path.join(' > ') === name);
     if (!item) throw new Error(`Logic has no menu item ${name}. Nothing was pressed.`);
     if (this.behind && this.isGrey(name)) {
-      if (this.behind === 'busy') throw new Error(`The menu item ${name} is greyed out while another program is in front, and Logic only comes to the front when nobody has touched this Mac for 10 seconds. Nothing was pressed.`);
-      this.behind = undefined;
-      this.brought = true;
+      this.comeForward(`The menu item ${name} is greyed out`, 'Nothing was pressed.');
     }
     if (!item.on || this.isGrey(name)) throw new Error(`The menu item ${name} is greyed out. Nothing was pressed.`);
     const does: Record<string, () => void> = {
@@ -1005,6 +1004,13 @@ export class SimLogic {
     const { notes } = this.selected, by = (steps: number) => { for (const note of notes) note.pitch += steps; };
     by(1);
     this.did('Transpose', () => by(-1));
+  }
+
+  /** Behind another program some things can't be done. If nobody is at the Mac, Logic comes to the front for them. */
+  private comeForward(why: string, nothing: string): void {
+    if (this.behind === 'busy') throw new Error(`${why} while another program is in front, and Logic only comes to the front when nobody has touched this Mac for 10 seconds. ${nothing}`);
+    this.behind = undefined;
+    this.brought = true;
   }
 
   /** Without a selected track everything under Track is grey, and without an audio track the import of audio [both measured]. */

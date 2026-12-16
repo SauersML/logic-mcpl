@@ -1,10 +1,11 @@
 """What src/mac/slots.py makes of a channel strip and its menus. mac.test.ts runs this; it needs no Mac."""
 import sys, unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
-from cardboard import CardboardMac, header, rail, song, strip
+from cardboard import CardboardMac, header, menu, rail, song, strip
 import slots
-from windows import Refused, Unread, Windows
+from windows import Halfway, Refused, Unread, Windows
 
 FRONT = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog": None}
 SIDE_CHAIN = "Side Chain pop-up menu. Choose a side chain source."
@@ -225,37 +226,89 @@ class Slots(unittest.TestCase):
     def rename(self, to, number=2, name="Nylon"):
         return slots.rename(self.windows, FRONT, {"number": number, "name": name}, to)
 
-    def with_tracks(self, *names, **more):
-        window = self.mac.logic["AXWindows"][0]
-        window["AXChildren"] = [window["AXChildren"][0], rail(*[header(i + 1, name) for i, name in enumerate(names)], **more)]
+    def with_tracks(self, *names, selected=0, says=None):
+        """As in Logic 13.0.1: Track > Rename Track opens a field with the track's name, and that has the keyboard. AXConfirm names the
+        track. What is written into the strip's own field does nothing. `says`: what stands in the field instead."""
+        logic, heads = self.mac.logic, [header(i + 1, name) for i, name in enumerate(names)]
+        window = logic["AXWindows"][0]
+        window["AXChildren"] = [window["AXChildren"][0], rail(*heads, selected=selected)]
 
-    def test_a_track_gets_its_name_through_the_strips_own_field(self):
-        self.with_tracks("Drums", "Nylon", selected=1)
+        def shut():
+            if self.mac.pressed[-1] == "AXConfirm":
+                heads[selected]["AXDescription"] = f"Track {selected + 1} “{self.field['AXValue']}”"
+            logic["AXFocusedUIElement"] = {"AXRole": "AXLayoutArea"}
+        self.field = {"AXRole": "AXTextField", "AXValue": says or names[selected], "shuts": shut}
+        self.opens = {"AXTitle": "Rename Track", "AXEnabled": True, "does": lambda: logic.update(AXFocusedUIElement=self.field)}
+        logic["AXMenuBar"] = {"AXChildren": [menu("Track", self.opens)]}
+
+    def names(self):
+        return [one["name"] for one in self.windows.tracks(FRONT)["tracks"]]
+
+    def not_named(self, why):
+        with self.assertRaisesRegex(Halfway, why):
+            self.rename("Melody")
+        self.assertEqual(self.names() if self.mac.logic["AXFocusedUIElement"]["AXRole"] == "AXLayoutArea" else ["Nylon", "Nylon"], ["Nylon", "Nylon"])
+
+    def test_a_track_gets_its_name_in_the_field_that_rename_track_opens(self):
+        self.with_tracks("Nylon", "Nylon", selected=1)
         self.assertEqual(self.rename("Melody"), "pressed")
-        self.assertEqual(self.mac.pressed, ["AXValue = Melody"])
-        self.assertEqual(slots.look(self.windows, FRONT)["name"], "Melody")
+        self.assertEqual(self.mac.pressed, ["Rename Track", "AXValue = Melody", "AXConfirm"])
+        self.assertEqual(self.names(), ["Nylon", "Melody"])
+
+    def test_for_a_name_logic_comes_to_the_front_unless_somebody_is_here(self):
+        self.with_tracks("Nylon", "Nylon", selected=1)
+        self.mac.logic["AXFrontmost"], self.mac.other["AXFrontmost"], self.mac.quiet = False, True, 9
+        with self.assertRaisesRegex(Refused, "^A track's name can't be written while another program is in front, and Logic only comes to the front when nobody has"):
+            self.rename("Melody")
+        self.assertEqual(self.mac.pressed, [])
+        self.mac.quiet = 10
+        self.assertEqual(self.rename("Melody"), "pressed")
+        self.assertEqual(self.mac.pressed, ["to the front", "Rename Track", "AXValue = Melody", "AXConfirm"])
+
+    def test_a_name_that_does_not_arrive_leaves_no_field_open(self):
+        self.with_tracks("Nylon", "Nylon", selected=1)
+        self.opens["AXEnabled"] = False
+        with self.assertRaisesRegex(Refused, "Rename Track is greyed out"):
+            self.rename("Melody")
+        self.assertEqual(self.mac.pressed, [])
+        self.opens.update(AXEnabled=True, does=lambda: None)
+        self.not_named(r"no field for the name opened\. The name wasn't changed\.")
+
+        self.mac.quiet = 10
+        self.with_tracks("Nylon", "Nylon", selected=1, says="Cello")
+        self.not_named(r"says 'Cello', not 'Nylon'\. The name wasn't changed\.$")
+        self.assertEqual(self.mac.pressed[-1], "AXCancel")
+        self.field["shuts"] = lambda: None
+        self.not_named(r"The name wasn't changed\. The field is still open and has the keyboard\. Esc closes it\.$")
+
+        self.with_tracks("Nylon", "Nylon", selected=1, says="Cello")
+        self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXLayoutArea"}
+        self.mac.quiet = 2
+        self.mac.pressed.clear()
+        self.not_named("Someone is using this Mac, so the field was left to them")
+        self.assertEqual(self.mac.pressed, ["Rename Track"])
+
+    def test_a_field_that_takes_no_text_is_closed_and_one_that_goes_away_is_unknown(self):
+        self.mac.quiet = 10
+        for put, why in ((lambda *_: -25201, "takes no text"), (lambda *_: 0, "didn't take the name")):
+            self.with_tracks("Nylon", "Nylon", selected=1)
+            with mock.patch.object(self.mac, "put", put):
+                self.not_named(why)
+            self.assertEqual(self.mac.pressed[-1], "AXCancel")
+        self.with_tracks("Nylon", "Nylon", selected=1)
+        with mock.patch.object(self.mac, "put", lambda field, *_: field.update(AXValue=Unread("gone", -25202))):
+            self.assertEqual(self.rename("Melody"), "unknown")
+        self.with_tracks("Nylon", "Nylon", selected=1)
+        self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXLayoutArea"}
+        with mock.patch.object(self.mac, "perform", lambda *_: -25200):
+            self.assertEqual(self.rename("Melody"), "unknown")
 
     def test_no_name_is_written_for_a_track_that_is_not_the_selected_one(self):
         self.with_tracks("Nylon", "Nylon", selected=1)
         for more in ({"number": 1}, {"number": 3}, {"name": "Cello"}):
             with self.assertRaisesRegex(Refused, "isn't the one selected track"):
                 self.rename("Melody", **more)
-        self.with_tracks("Nylon", "Cello", selected=1)  # the inspector is still at the other one
-        with self.assertRaisesRegex(Refused, "The inspector shows 'Nylon', not 'Cello'"):
-            self.rename("Melody", name="Cello")
-        self.strip["AXChildren"] = self.strip["AXChildren"][1:]
-        with self.assertRaisesRegex(Refused, "The inspector shows no name, not 'Cello'"):
-            self.rename("Melody", name="Cello")
         self.assertEqual(self.mac.pressed, [])
-
-    def test_a_name_field_that_may_not_be_touched_changes_nothing_and_another_error_is_unknown(self):
-        self.with_tracks("Drums", "Nylon", selected=1)
-        self.mac.error = -25211
-        with self.assertRaisesRegex(Refused, "would not touch the strip's name field"):
-            self.rename("Melody")
-        self.strip["AXChildren"][0]["AXValue"] = "Nylon"  # the cardboard Mac writes it all the same
-        self.mac.error = -25200
-        self.assertEqual(self.rename("Melody"), "unknown")
 
     def test_what_the_menu_does_not_have_leaves_it_closed(self):
         for why, *path in (("no 'Kazoo'", "Kazoo"), ("more than one 'Alchemy': Synthesizer > Alchemy; AU Instruments > Sauers > Alchemy", "Alchemy"),
