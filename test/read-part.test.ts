@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { SimOptions } from '../src/sim/logic.js';
 import { together } from './together.js';
 
-const PART = 'time 3/4\nvel 58\n1 | (A2 C3 E3) |\n2 | F2 (A2 C3):64 (A2 C3) |\n1 expression | 30 ~ 90 |\n2 expression | 90 ~ 30 |\n1-2 pedal | down |';
+const PART = 'time 3/4\nvel 58\n1 | {Am} |\n2 | F2 (A2 C3):64 (A2 C3) |\n1 expression | 30 ~ 90 |\n2 expression | 90 ~ 30 |\n1-2 pedal | down |';
 
 async function setUp(options: SimOptions = {}) {
   const song = await together('mcpl', { tracks: ['Drums', { name: 'Voice', kind: 'audio' }], tempo: 78, beatsPerBar: 3, ...options });
@@ -29,7 +29,7 @@ test('a part that was played in is read back as it was written, can be written a
 test('some bars, a clean score, and every tick', async () => {
   const notes = [[0, 2862, 50], [23, 2843, 64], [1456, 1410, 66], [2850, 2857, 57], [5760, 960, 69]].map(([at, length, pitch]) => ({ at: at!, length: length!, pitch: pitch!, velocity: 51 }));
   const { read, hangUp } = await setUp({ tracks: [{ name: 'Steel Guitar', notes }, 'Bass'] });
-  assert.match(await read(1, 'Steel Guitar', { bars: '1', round: 150 }), /^Track 1 "Steel Guitar", bar 1: 3 of 5 notes\.\n\ntime 3\/4\nvel 51\n1 \| \(D2 E3\) \|\n1 \| \. \. \. F#3 _ _ \|\n\n- 3 notes are shown on the beat and are up to 150 ticks off it\. round: 0 shows how much\.$/);
+  assert.match(await read(1, 'Steel Guitar', { bars: '1', round: 150 }), /^Track 1 "Steel Guitar", bar 1: 3 of 5 notes\.\n\ntime 3\/4\nvel 51\n1 \| \(D2 E3\) \|\n1 \| \. \. \. F#3 _ _ \|\n\n- 3 notes are shown on the beat and are up to 23 ticks off it\. round: 0 shows how much\.$/);
   const second = await read(1, 'Steel Guitar', { bars: '2', round: 0 });
   assert.match(second, /bar 2: 1 of 5 notes\.\n\ntime 3\/4\nvel 51\n1 \| \. \|\n2 \| A2=2857-30 \|\n\n- A note begins just before bar 2, so the text starts with a silent bar 1/);
   assert.match(await read(1, 'Steel Guitar', { bars: '7-9' }), /has no notes in bars 7-9\. What lies on it is in bars 1-3\.$/);
@@ -61,8 +61,8 @@ test('several regions are read one after the other, and only those with the bars
   assert.match(await read(2, 'Lead'), /^Track 2 "Lead", bars 1-9: 4 notes\.\n\ntime 3\/4\n1 \| C3 C3 \. \|\n/);
   assert.deepEqual(chosen.splice(0), ['1 bar', '5 bars', '9 bars']);
   assert.match(await read(2, 'Lead', { bars: 'bars 5 to 8' }), /^Track 2 "Lead", bars 5-8: 1 note\.\n\ntime 3\/4\n5 \| C3 \. \. \|/);
-  assert.deepEqual(chosen.splice(0), ['5 bars']);
-  assert.match(await read(2, 'Lead', { bars: '6' }), /^Track 2 "Lead" has no notes in bar 6\.$/);
+  assert.deepEqual(chosen.splice(0), ['1 bar', '5 bars']); // the first one ends where bar 5 begins
+  assert.match(await read(2, 'Lead', { bars: '6' }), /^Track 2 "Lead" has no notes in bar 6\. What lies on it is in bars 1-12\.$/);
   assert.match(await read(2, 'Lead', { bars: '20-30' }), /has no notes in bars 20-30\. What lies on it is in bars 1-12\.$/);
   assert.match(await read(2, 'Lead', { bars: 'the chorus' }), /"the chorus" can't be read\. Write it like "9-16"/);
   await hangUp();
@@ -78,6 +78,43 @@ test('what is selected with the track, or by a person, is never taken for the re
   logic.regions.lagsMs = 1800; // the list still shows the first when the second is selected
   assert.match(await read(1, 'Lead'), /, bars 1-3: 2 notes\./);
   assert.deepEqual([first!.selected, second!.selected], [false, true]);
+  await hangUp();
+});
+
+test('a region of the same name on another track is never read instead', async () => {
+  const part = [{ name: 'Part', bar: 1, bars: 1 }];
+  const { logic, read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes: at(0, 960), regions: part }, { name: 'Bass', notes: at(0, 960).map((note) => ({ ...note, pitch: 36 })), regions: part }] });
+  logic.pane('List Editors', true);
+  logic.regions.withTrack(logic.tracks[1]!);
+  await logic.clock.pass(1000);
+  logic.regions.lagsMs = 1800;
+  assert.match(await read(1, 'Lead'), /\n1 \| C3 C3 \. \|/);
+  assert.match(await read(2, 'Bass'), /\n1 \| C1 C1 \. \|/);
+  logic.regions.lagsMs = Infinity;
+  assert.match(await read(1, 'Lead'), /^Track 1 "Lead": Nothing is selected, and the Event List still shows a region "Part"\. So it can't be told whose notes these are\. Nothing in the song was changed\.$/);
+  await hangUp();
+});
+
+test('an early note and one that rings on are found in the region before', async () => {
+  const [pad, early, note] = [{ ...at(0)[0]!, length: 2880 + 960, pitch: 48 }, at(2880 - 10)[0]!, at(2880 + 960)[0]!];
+  const { read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes: [pad, early, note], regions: [{ name: 'One', bar: 1, bars: 1 }, { name: 'Two', bar: 2, bars: 1 }] }] });
+  const answer = await read(1, 'Lead', { bars: '2' });
+  assert.match(answer, /^Track 1 "Lead", bar 2: 2 of 3 notes\./);
+  assert.match(answer, /- Not in the text: C2 from before, still sounding until bar 2, beat 2\./);
+  assert.match(await read(1, 'Lead', { bars: '3' }), /has no notes in bar 3\. What lies on it is in bars 1-2\.$/);
+  await hangUp();
+});
+
+test('a list that shows something else at first is waited for', async () => {
+  const { logic, read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes: at(0, 960) }] });
+  const { events } = logic.wires.ui!;
+  let first = true;
+  logic.wires.ui!.events = async (seen) => {
+    if (!first) return events!(seen);
+    first = false;
+    throw new Error('the Event List has other columns than expected');
+  };
+  assert.match(await read(1, 'Lead'), /: 2 notes\./);
   await hangUp();
 });
 
