@@ -127,6 +127,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       tell({ id: asks, ...order });
     });
   };
+  /** What nobody has tried in the real Logic yet is only for whoever tries it: LOGIC_MCPL_UNTRIED=sound,import. With --pretend everything is there. */
+  const untried = new Set((process.env.LOGIC_MCPL_UNTRIED ?? '').split(','));
   const ui: UiWire = {
     front: () => ask<Front>({ do: 'front' }),
     menu: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'menu', path, seen }, 'unknown'),
@@ -140,22 +142,23 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
     photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
-    // Until slots.py has been tried in the real Logic, this is only for whoever tries it, and logic_sound is only offered with --pretend.
-    ...(['sound', 'knobs'].includes(process.env.LOGIC_MCPL_UNTRIED ?? '') && { strip: {
+    // slots.py and logic_sound.
+    ...((untried.has('sound') || untried.has('knobs')) && { strip: {
       look: (seen) => ask<Strip>({ do: 'strip', seen }),
       insert: (seen, slot, item) => ask<'pressed' | 'unknown'>({ do: 'insert', seen, slot, item }, 'unknown'),
       load: (seen, slot, item) => ask<Loaded>({ do: 'load', seen, slot, item }, { took: 'unknown' }),
-      // The same for plug_in.py and logic_plugin.
-      ...(process.env.LOGIC_MCPL_UNTRIED === 'knobs' && { knobs: (seen: Front, slot: PlugInSlot) => ask<PlugInKnobs>({ do: 'knobs', seen, slot }) }),
+      // plug_in.py and logic_plugin.
+      ...(untried.has('knobs') && { knobs: (seen: Front, slot: PlugInSlot) => ask<PlugInKnobs>({ do: 'knobs', seen, slot }) }),
     } satisfies StripUi }),
     dialog: {
       controls: async () => (await ask<Control[] | null>({ do: 'controls' })) ?? undefined,
       set: (seen, which, to) => ask<'pressed' | 'unknown'>({ do: 'change', seen, which, to }, 'unknown'),
       press: (seen, which) => ask<'pressed' | 'unknown'>({ do: 'push', seen, which }, 'unknown'),
       // It worked by hand with eight stems. Until logic_import_audio itself has been tried in the real Logic, it is only offered with --pretend.
-      ...(process.env.LOGIC_MCPL_UNTRIED === 'import' && { file: (seen: Control[], path: string) => ask<'pressed' | 'unknown'>({ do: 'pick', seen, path }, 'unknown') }),
+      ...(untried.has('import') && { file: (seen: Control[], path: string) => ask<'pressed' | 'unknown'>({ do: 'pick', seen, path }, 'unknown') }),
     },
-    more: { menus: (seen) => ask<MenuBar>({ do: 'menus', seen }) },
+    // logic_do.
+    ...(untried.has('do') && { more: { menus: (seen: Front, only?: string[]) => ask<MenuBar>({ do: 'menus', seen, only }) } }),
   };
   return {
     surface: port('surface'),

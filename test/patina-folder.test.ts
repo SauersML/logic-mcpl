@@ -31,7 +31,7 @@ test('it reads the whole song, with the paths that the other tools need', async 
   const [pad, sub, rain] = tracks;
   assert.deepEqual(pad, {
     name: 'pad', volumeDb: -4.2, pan: -8, leftOut: ['reverb_send 0.3', 'stereo 1.5'], notes: 12,
-    plugIn: { type: 'aumu', subtype: 'Ptst', maker: 'Saur', name: 'Patina Test' }, sound: join(FOLDER, 'sounds/pad.aupreset'),
+    plugIn: { type: 'aumu', subtype: 'Ptst', maker: 'Saur', makerName: 'Sauers', name: 'Patina Test' }, sound: join(FOLDER, 'sounds/pad.aupreset'),
     lanes: [{ knob: 'Cutoff', id: 'cutoff', unit: 'Hz', points: [[0, 640], [13440, 900], [26880, 480]] }],
   });
   assert.ok(isPlayed(sub!) && sub.notes === 8);

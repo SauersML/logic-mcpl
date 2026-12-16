@@ -240,7 +240,7 @@ def answer(windows, order, greeters):
         if order["do"] in ("insert", "load"):
             return {"result": getattr(slots, order["do"])(windows, order["seen"], order["slot"], order["item"])}
         if order["do"] == "menus":
-            return {"result": menus(windows, order["seen"])}
+            return {"result": menus(windows, order["seen"], order.get("only"))}
         return {"result": windows.menu(order["path"], order["seen"])}
     except (Unread, Refused) as why:
         nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "open": "Nothing was opened",

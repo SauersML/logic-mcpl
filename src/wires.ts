@@ -71,9 +71,11 @@ export interface UiWire {
    * Shows automation in the tracks area, and this parameter in the lane of the
    * one selected track, on the terms of menu(). Says which one the lane shows
    * afterwards, by the name it has there ("Volume"); undefined if that can't be
-   * read. It stays shown: the person is to see it.
+   * read. It stays shown: the person is to see it. For a knob, `plugin` is the
+   * plug-in it belongs to, because two on a track can each have a "Mix". It
+   * rejects if it can't tell which of them it would show.
    */
-  lane?(seen: Front, parameter: string): Promise<string | undefined>;
+  lane?(seen: Front, parameter: string, plugin?: string): Promise<string | undefined>;
   /**
    * The regions in the tracks area, on the same terms; with a number only those
    * on that track. It rejects if one of them can't be read, or if that track
@@ -190,9 +192,10 @@ export interface MoreUi {
    * out are menus within windows, the Apple menu, what other programs offer,
    * and the names of songs: those under Open Recent and in the Window menu.
    * `empty` has the paths of submenus that show nothing while they are closed:
-   * what is in them, nobody knows from here.
+   * what is in them, nobody knows from here. With `only`, just the menus of
+   * the bar that are called so, such as "Edit": that is much quicker.
    */
-  menus(seen: Front): Promise<MenuBar>;
+  menus(seen: Front, only?: string[]): Promise<MenuBar>;
 }
 
 export interface MenuBar { items: MenuItem[]; empty: string[][]; all: boolean }

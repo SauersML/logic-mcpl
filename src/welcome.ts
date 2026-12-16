@@ -23,9 +23,30 @@ const WISHES: { what: string; by?: string }[] = [
 
 /** The tools that WISHES has been checked against. A test asks for each new one, so that nothing here gets out of date. */
 export const CHECKED = [
-  'logic_session', 'logic_listen', 'logic_transport', 'logic_check', 'logic_find', 'logic_add_track', 'logic_write_part', 'logic_set_track',
-  'logic_bounce', 'logic_sound', 'logic_new_song', 'logic_look', 'logic_play_through', 'logic_save', 'logic_automate', 'logic_show', 'logic_import_audio', 'logic_plugin',
-  'patina_sounds', 'patina_render', 'patina_listen', // for Patina's own songs, so nothing about Logic changes
+  // One on each line: so two new tools don't get in each other's way.
+  'logic_session',
+  'logic_listen',
+  'logic_transport',
+  'logic_check',
+  'logic_find',
+  'logic_add_track',
+  'logic_write_part',
+  'logic_set_track',
+  'logic_bounce',
+  'logic_sound',
+  'logic_new_song',
+  'logic_look',
+  'logic_play_through',
+  'logic_save',
+  'logic_automate',
+  'logic_show',
+  'logic_import_audio',
+  'logic_do',
+  'logic_plugin',
+  // For Patina's own songs, so nothing about Logic changes.
+  'patina_sounds',
+  'patina_render',
+  'patina_listen',
 ];
 
 /** `has` tells which tools this server offers. */
