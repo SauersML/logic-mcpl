@@ -86,9 +86,9 @@ test('numbers outside the desk are refused, not wrapped around to another strip'
   assert.deepEqual(sent, []);
 });
 
-test('buttons that act on the whole project or answer a dialog cannot be pressed by name', () => {
+test('buttons that act on the whole project, answer a dialog or type cannot be pressed by name', () => {
   const pressable: number[] = [...Object.values(BUTTON), ...Object.values(STRIP_BUTTON)];
-  for (const [name, id] of Object.entries({ pushKnob: 0x20, option: 0x47, write: 0x4b, save: 0x50, cancel: 0x52, enter: 0x53 })) {
+  for (const [name, id] of Object.entries({ pushKnob: 0x20, option: 0x47, write: 0x4b, save: 0x50, cancel: 0x52, enter: 0x53, cursorUp: 0x60, cursorRight: 0x63 })) {
     assert.ok(!pressable.includes(id), name);
   }
 });
@@ -104,9 +104,11 @@ test('the handshake: who we are, the riddle, the welcome', () => {
 });
 
 test('a real greeting from Logic 12.3, replayed', () => {
-  const { surface, logic } = desk();
+  const { surface, logic, time } = desk();
   const recording = readFileSync(new URL('./recordings/logic-12.3-start.txt', import.meta.url), 'utf8');
   logic(...recording.split('\n').filter((line) => line && !line.startsWith('#')));
+  assert.equal(surface.strip(0).armed, undefined, 'may be the dark half of a blink');
+  time.ms = 1000;
 
   const strips = Array.from({ length: 8 }, (_, strip) => surface.strip(strip));
   assert.deepEqual(strips.map((strip) => strip.label), [...Array(3).fill('DelCls'), ...Array(5).fill('StdGrn')]);
@@ -161,6 +163,49 @@ test('an armed track blinks, and is still armed while dark', () => {
   assert.equal(surface.strip(0).armed, true);
   time.ms = 1701;
   assert.equal(surface.strip(0).armed, false);
+});
+
+test('an armed track that arrives while its light is dark is not taken for unarmed', () => {
+  const { surface, logic, time } = desk();
+  const armed = () => surface.strip(0).armed;
+  logic(text(0, 'DelCls'), '90 00 00');
+  time.ms = 5000;
+  assert.equal(armed(), false);
+  logic(text(0, 'DelCls')); // the next bank, with the same letters
+  assert.equal(armed(), undefined);
+  time.ms = 5600;
+  logic('90 00 7f');
+  assert.equal(armed(), true);
+});
+
+test('the track that was here before does not make this one armed', () => {
+  const { surface, logic, time } = desk();
+  const armed = () => surface.strip(0).armed;
+  logic('90 00 7f', text(0, 'StdGrn'));
+  assert.equal(armed(), undefined);
+  logic('90 00 00');
+  time.ms = 999;
+  assert.equal(armed(), undefined);
+  time.ms = 1000;
+  assert.equal(armed(), false);
+
+  logic('90 00 7f', text(0, 'StdGrn'));
+  time.ms = 2000; // still lit, and Logic saw no need to say so again
+  assert.equal(armed(), true);
+  logic(text(56, '-6.0'));
+  assert.equal(armed(), true, 'the lower row holds values, not tracks');
+});
+
+test('after a dialog the arm lights have to prove themselves again', () => {
+  const { surface, logic, time } = desk();
+  logic('90 00 7f');
+  time.ms = 100;
+  logic('90 00 00', clock('20 20 20 20 20 14 12 05 0c 01'));
+  time.ms = 60_000;
+  logic(clock('20 20 20 20 20 20 20 20 20 20'));
+  assert.equal(surface.strip(0).armed, undefined);
+  logic('90 00 7f');
+  assert.equal(surface.strip(0).armed, true);
 });
 
 test('with a solo on, a lit mute light proves nothing', () => {
