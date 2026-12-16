@@ -9,7 +9,8 @@
  *
  * After 24 bytes the file is one piece after the other. A piece has 36 bytes in
  * front: its tag backwards, its kind at 6, its number at 10, its place among
- * its like at 18 and its length at 28.
+ * its like at 18 and its length at 28. The regions of one recording share its
+ * number, and which of them it is stands at 14.
  */
 
 /** One note that somebody has sung or played. */
@@ -35,7 +36,7 @@ export interface PitchTrack { name?: string; regions: PitchRegion[] }
 /** Says why, to go on after "can't be read: ". */
 export class Unreadable extends Error {}
 
-interface Piece { tag: string; kind: number; number: number; place: number; body: Buffer }
+interface Piece { tag: string; kind: number; number: number; part: number; place: number; body: Buffer }
 
 const HEAD = 36;
 const RECORD = 80;
@@ -53,11 +54,11 @@ export function pitchTracksIn(data: Buffer): PitchTrack[] {
   const [arrangement, twin] = lists.filter(({ body }) => body.length === longest);
   if (twin) throw new Unreadable('it has two arrangements of the same length');
 
-  const [names, recordings] = [numbered(pieces, 'Envi'), numbered(pieces, 'AuRg')];
+  const [channels, recordings] = [pieces.filter(({ tag }) => tag === 'Envi'), pieces.filter(({ tag }) => tag === 'AuRg')];
   const tracks = pieces.filter(({ tag, number, body }) => tag === 'Trak' && number === arrangement!.number && body.length >= 12).sort((a, b) => a.place - b.place)
     .map(({ place, body }) => {
-      const [channel, other] = names.get(body.readUInt32LE(8)) ?? [];
-      return { place, name: other ? undefined : textAt(channel, 158), regions: [] as PitchRegion[] };
+      const [channel, other] = channels.filter(({ number }) => number === body.readUInt32LE(8));
+      return { place, name: other ? undefined : textAt(channel?.body, 158), regions: [] as PitchRegion[] };
     });
   let region: PitchRegion | undefined;
   for (const row of rowsOf(arrangement!.body)) {
@@ -82,18 +83,11 @@ function piecesIn(data: Buffer): Piece[] {
   while (i + HEAD <= data.length) {
     const tag = data.toString('latin1', i, i + 4), end = i + HEAD + Number(data.readBigUInt64LE(i + 28));
     if (!/^[A-Za-z]{4}$/.test(tag) || end > data.length) break;
-    found.push({ tag: [...tag].reverse().join(''), kind: data.readUInt16LE(i + 6), number: data.readUInt32LE(i + 10), place: data.readUInt32LE(i + 18), body: data.subarray(i + HEAD, end) });
+    found.push({ tag: [...tag].reverse().join(''), kind: data.readUInt16LE(i + 6), number: data.readUInt32LE(i + 10), part: data.readUInt32LE(i + 14), place: data.readUInt32LE(i + 18), body: data.subarray(i + HEAD, end) });
     i = end;
   }
   if (!found.length || i !== data.length) throw new Unreadable('it isn\'t built the way we know it');
   return found;
-}
-
-/** Several pieces can share a number. */
-function numbered(pieces: Piece[], tag: string): Map<number, Buffer[]> {
-  const all = new Map<number, Buffer[]>();
-  for (const piece of pieces) if (piece.tag === tag) all.set(piece.number, [...all.get(piece.number) ?? [], piece.body]);
-  return all;
 }
 
 const rows = (body: Buffer) => Array.from({ length: Math.floor(body.length / RECORD) }, (_, i) => body.subarray(i * RECORD, (i + 1) * RECORD));
@@ -107,15 +101,13 @@ function rowsOf(body: Buffer): Buffer[] {
   return all;
 }
 
-function regionIn(row: Buffer, recordings: Map<number, Buffer[]>): PitchRegion {
-  const [one, ...others] = (recordings.get(row.readUInt32LE(44)) ?? []).map((body) => {
-    if (body.length < 74) throw new Unreadable('one of its recordings is shorter than we know it');
-    const name = textAt(body, 74);
-    return { ...(name !== undefined && { name }), length: Number(body.readBigUInt64LE(22)) };
-  });
+function regionIn(row: Buffer, recordings: Piece[]): PitchRegion {
+  const [one, other] = recordings.filter(({ number, part }) => number === row.readUInt32LE(44) && part === row.readUInt32LE(40));
   if (!one) throw new Unreadable('the recording of one of its regions is missing');
-  if (others.some(({ name, length }) => name !== one.name || length !== one.length)) throw new Unreadable('several pieces of its recordings share a number, so nobody can tell which one a region plays');
-  return { ...one, at: row.readUIntLE(4, 3) - BAR_1, notes: [] };
+  if (other) throw new Unreadable('two pieces of its recordings have the same number, so nobody can tell which one a region plays');
+  if (one.body.length < 74) throw new Unreadable('one of its recordings is shorter than we know it');
+  const name = textAt(one.body, 74);
+  return { ...(name !== undefined && { name }), at: row.readUIntLE(4, 3) - BAR_1, length: Number(one.body.readBigUInt64LE(22)), notes: [] };
 }
 
 /** Undefined for a mark without a pitch: Flex Time has those. */

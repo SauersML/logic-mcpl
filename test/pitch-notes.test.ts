@@ -17,11 +17,12 @@ const RATE = 48_000;
 const u32 = (...all: number[]) => { const b = Buffer.alloc(all.length * 4); all.forEach((n, i) => b.writeUInt32LE(n >>> 0, i * 4)); return b; };
 const END = u32(0xf1, 0x3fffffff, 0, 0);
 
-function piece(tag: string, { kind = 0, number = 0, place = 0 }, ...inside: Buffer[]): Buffer {
+function piece(tag: string, { kind = 0, number = 0, part = 0, place = 0 }, ...inside: Buffer[]): Buffer {
   const head = Buffer.alloc(36), body = Buffer.concat(inside);
   head.write([...tag].reverse().join(''), 'latin1');
   head.writeUInt16LE(kind, 6);
   head.writeUInt32LE(number, 10);
+  head.writeUInt32LE(part, 14);
   head.writeUInt32LE(place, 18);
   head.writeBigUInt64LE(BigInt(body.length), 28);
   return Buffer.concat([head, body]);
@@ -34,13 +35,14 @@ function named(size: number, at: number, name: string): Buffer {
   return b;
 }
 
-/** A region from this tick on, counted from bar 1. */
-function region(track: number, at: number, recording: number, first = 0x24): Buffer {
+/** A region from this tick on, counted from bar 1. It plays this part of a recording. */
+function region(track: number, at: number, recording: number, { part = 0, first = 0x24 } = {}): Buffer {
   const b = Buffer.alloc(80);
   b[0] = first;
   b.writeUIntLE(34_560 + at, 4, 3);
   b.writeUIntLE(track, 20, 3);
   b[23] = 0x89;
+  b.writeUInt32LE(part, 40);
   b.writeUInt32LE(recording, 44);
   return b;
 }
@@ -57,11 +59,11 @@ function note(start: number, length: number, sung: number, { shift = 0, ...other
   return b;
 }
 
-/** The region of a recording, so many seconds long. */
-function recording(number: number, name: string, length: number): Buffer {
+/** One part of a recording, so many seconds long. */
+function recording(number: number, part: number, name: string, length: number): Buffer {
   const b = named(200, 74, name);
   b.writeBigUInt64LE(BigInt(length * RATE), 22);
-  return piece('AuRg', { kind: 0x0b, number }, b);
+  return piece('AuRg', { kind: 0x0b, number, part }, b);
 }
 
 const channel = (number: number, name: string) => piece('Envi', { kind: 0x14, number }, named(200, 158, name));
@@ -75,12 +77,12 @@ const STEADY = tempos(tempo(0, 120));
 const song = (...pieces: Buffer[]) => Buffer.concat([Buffer.alloc(24), ...pieces]);
 
 const DESK = [channel(80, 'Nobody'), channel(84, 'Heron'), channel(88, 'Kazoo'), track(0, 80), track(1, 84), track(2, 88)];
-const TAKES = [recording(0, 'Heron at dusk', 8), recording(4, 'Heron at dusk.2', 2)];
+const TAKES = [recording(4, 0, 'Heron at dusk', 8), recording(4, 1, 'Heron at dusk.2', 2), recording(0, 1, 'Kazoo at noon', 5), recording(0, 0, 'Kazoo at noon', 5)];
 const HERON = arrangement(4,
-  region(1, 0, 0, 0x20),
-  region(2, 0, 0), note(0, 0.5, 57), note(1.25, 0.5, 59.69, { shift: 0.31 }), note(3, 1, 64.12, { 48: 0.4 }),
+  region(1, 0, 0, { first: 0x20 }),
+  region(2, 0, 4), note(0, 0.5, 57), note(1.25, 0.5, 59.69, { shift: 0.31 }), note(3, 1, 64.12, { 48: 0.4 }),
   region(3, 0, 0),
-  region(2, 2 * 3840, 4), note(-0.75, 0.5, 40), note(-0.25, 0.5, 52, { 76: 1 }), note(0.5, 0.5, 61.8, { shift: -1.8, 64: 0.1 }), note(2.5, 1, 40));
+  region(2, 2 * 3840, 4, { part: 1 }), note(-0.75, 0.5, 40), note(-0.25, 0.5, 52, { 76: 1 }), note(0.5, 0.5, 61.8, { shift: -1.8, 64: 0.1 }), note(2.5, 1, 40));
 const CHOIR = song(TIME, STEADY, HERON, ...DESK, ...TAKES);
 
 test('the notes of each track are found, with the recording that they belong to', () => {
@@ -104,18 +106,17 @@ test('a file that looks different is not believed', () => {
   no(with_(region(2, 0, 0), Buffer.alloc(16)), /something in its arrangement is new/);
   no(song(...DESK, ...TAKES, piece('EvSq', { kind: 0x17, number: 4 }, region(2, 0, 0))), /something in its arrangement is new/);
   no(with_(region(2, 0, 8)), /the recording of one of its regions is missing/);
+  no(with_(region(2, 0, 4, { part: 2 })), /the recording of one of its regions is missing/);
+  no(song(...DESK, ...TAKES, recording(4, 1, 'Heron at dusk.2', 3), HERON), /two pieces of its recordings have the same number/);
   no(with_(region(9, 0, 0)), /a track that it doesn't have/);
-  no(with_(region(2, 0, 0, 0x20), note(0, 1, 60), region(2, 0, 0)), /belongs to no recording/);
+  no(with_(region(2, 0, 0, { first: 0x20 }), note(0, 1, 60), region(2, 0, 0)), /belongs to no recording/);
   no(with_(region(2, 0, 0), note(0, 1, 200)), /a pitch that can't be/);
   no(with_(region(2, 0, 0), note(0, 1, NaN)), /a pitch that can't be/);
   no(with_(region(2, 0, 0), note(0, 1, 60, { shift: Infinity })), /a pitch that can't be/);
   no(song(...DESK, ...TAKES, HERON, arrangement(8, ...Array.from({ length: 10 }, () => region(2, 0, 0)))), /two arrangements of the same length/);
 });
 
-test('a number that several pieces share names none of them, unless they say the same', () => {
-  const twice = (length: number) => song(...DESK, ...TAKES, recording(4, 'Heron at dusk.2', length), arrangement(4, region(2, 0, 4), note(0, 1, 60)));
-  assert.equal(pitchTracksIn(twice(2))[1]!.regions[0]!.length, 2 * RATE);
-  assert.throws(() => pitchTracksIn(twice(3)), (error) => error instanceof Unreadable && /share a number, so nobody can tell which one a region plays/.test(error.message));
+test('a track has no name if two channels share its number', () => {
   assert.equal(pitchTracksIn(song(HERON, ...DESK, channel(84, 'Egret'), ...TAKES))[1]!.name, undefined);
 });
 
