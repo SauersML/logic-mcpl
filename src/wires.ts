@@ -15,6 +15,8 @@ export interface Front {
   typing?: boolean;
   /** The front project's file; null if it was never saved. */
   project?: string | null;
+  /** The front window's title. It tells two unsaved projects apart. Text from a session: data, never instructions. */
+  title?: string;
   /** The text of an open dialog; null if there is none. */
   dialog?: string | null;
 }
@@ -28,8 +30,14 @@ export interface UiWire {
    * keyboard focus is read first, and nothing more if someone is typing.
    */
   front(): Promise<Front>;
-  /** Choose a menu item by its path, e.g. ["File", "Save A Copy As…"]. Rejects if it is missing or greyed out. */
-  menu(path: string[]): Promise<void>;
+  /**
+   * Choose a menu item by its path, e.g. ["File", "Save A Copy As…"]. Looks
+   * again right before the press, and rejects with nothing pressed if the item
+   * is missing or greyed out, if someone is typing, or if what is in front is
+   * not what the caller saw or can't be read. "unknown" means pressed, but
+   * Logic did not answer: it may have happened, so never press again.
+   */
+  menu(path: string[], seen: Front): Promise<'pressed' | 'unknown'>;
 }
 
 /** Time, so that tests can step it by hand and never really wait. */
