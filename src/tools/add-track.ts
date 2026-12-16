@@ -1,4 +1,6 @@
 import type { Track } from '../logic.js';
+import { whyOf } from '../mixer.js';
+import type { Mixer } from '../mixer.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, UiWire, Wires } from '../wires.js';
@@ -8,7 +10,7 @@ const NEW_TRACK = ['Track', 'New Software Instrument Track'];
 const LOOKS = [500, 1500];
 
 export type Added =
-  | { track: Track }
+  | { track: Track; /** None that Logic showed was selected, so this one was first. */ first?: Track }
   /** Pressed, and not seen what came of it. */
   | { unknown: string };
 
@@ -18,29 +20,56 @@ export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ou
 /**
  * Adds an empty software instrument track below the selected one. Presses
  * once, and says it is there only when Logic's own track list shows it.
- * Throws if nothing was done.
+ * Throws if no track was added.
+ *
+ * If no track is selected, Logic greys the menu item out, as in a song that it
+ * has just made from a MIDI file [measured]. Then `mixer` selects the last one.
+ * A hidden track isn't in the list, and one that is scrolled out of sight may
+ * not be, so the answer speaks only of those in sight.
  */
-export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}): Promise<Added> {
+export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}, mixer?: Pick<Mixer, 'select'>): Promise<Added> {
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. Nothing was done.");
-  const seen = await ui.front();
-  const why = notNow(seen);
-  if (why) throw new Error(`${why}. Nothing was done.`);
-  const before = await ui.tracks(seen);
-  if (!before.all) throw new Error("The track list couldn't be read to its end. Nothing was done.");
+  let did = 'Nothing was done';
+  const look = async () => {
+    const seen = await ui.front();
+    const why = notNow(seen);
+    if (why) throw new Error(`${why}. ${did}.`);
+    const before = await ui.tracks(seen);
+    if (!before.all) throw new Error(`The track list couldn't be read to its end. ${did}.`);
+    return { seen, before };
+  };
+  let { seen, before } = await look();
   saw(seen, before, false);
-  if (before.tracks.length > 0 && before.tracks.filter((track) => track.selected).length !== 1) {
-    throw new Error('A new track goes below the selected one, and not exactly one is selected. Nothing was done.');
-  }
   if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
 
-  const pressed = await ui.menu(NEW_TRACK, seen);
+  const last = before.tracks.at(-1);
+  let first: Track | undefined;
+  if (mixer && last?.name !== undefined && !before.tracks.some((track) => track.selected)) {
+    const called = `track ${last.number} ${quoted(last.name, 60)}`;
+    const { confirmed } = await mixer.select({ number: last.number, name: last.name, cancelled }).catch((error: unknown) => {
+      throw new Error(`None of the tracks in sight is selected, so we tried to select ${called}: ${whyOf(error).replace(/\.$/, '')}. Nothing was done.`);
+    });
+    if (!confirmed) throw new Error(`None of the tracks in sight is selected. The desk's button for ${called} was pressed once, and Logic doesn't show it as selected. No track was added.`);
+    first = last;
+    did = `Only ${called} was selected, because none in sight was`;
+    ({ seen, before } = await look());
+  }
+  if (before.tracks.length > 0 && before.tracks.filter((track) => track.selected).length !== 1) {
+    throw new Error(`A new track goes below the selected one, and not exactly one is selected. ${did}.`);
+  }
+  if (cancelled.aborted) throw new Error(`Cancelled. ${did}.`);
+
+  const pressed = await ui.menu(NEW_TRACK, seen).catch((error: unknown) => {
+    const selected = before.tracks.find((track) => track.selected);
+    throw new Error(`${whyOf(error)} In front is ${quoted(seen.title ?? '?', 100)}, and ${selected ? `track ${selected.number} ${quoted(selected.name ?? '?', 60)} is selected` : 'the song has no tracks'}. No track was added.`);
+  });
   let missing = pressed === 'unknown' ? "Logic didn't answer the menu" : 'no new track is in the list yet';
   for (const wait of LOOKS) {
     await pause(clock, wait);
     if (cancelled.aborted) break;
-    const look = await lookFor(ui, before.tracks, seen, saw);
-    if (typeof look !== 'string') return { track: look };
-    missing = look;
+    const found = await lookFor(ui, before.tracks, seen, saw);
+    if (typeof found !== 'string') return { track: found, ...first && { first } };
+    missing = found;
   }
   return { unknown: missing };
 }
@@ -82,7 +111,7 @@ function newcomer(before: Track[], after: Track[]): Track | string {
 /** Why Logic must be left alone at this moment. Not being able to see it is a reason too. */
 export function notNow({ typing, dialog }: Front): string | undefined {
   if (typing) return 'Someone is typing in Logic';
-  if (typing === undefined) return "It can't be seen whether someone is typing in Logic";
+  if (typing === undefined) return "It can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for 10 seconds";
   if (dialog === undefined) return "It can't be seen whether a dialog is open in Logic";
   return dialog === null ? undefined : `A dialog is open in Logic: ${quoted(dialog, 200)}`;
 }
@@ -97,18 +126,20 @@ function pause(clock: Clock, ms: number): Promise<void> {
   return new Promise((resolve) => clock.after(ms, resolve));
 }
 
-export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw): Tool {
+export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixer?: Pick<Mixer, 'select'>): Tool {
   return {
     name: 'logic_add_track',
-    description: 'Add an empty software instrument track below the selected one, for the person to play or record on. For notes you write you need none: '
+    description: 'Add an empty software instrument track below the selected one, or at the end if none is selected, for the person to play or record on. For notes you write you need none: '
       + 'logic_write_part makes a track of its own. The new track gets the instrument Logic gives new tracks; '
       + 'choosing one is not possible yet, so tell the person if it matters.',
     effect: 'edits',
     run: async (_args, cancelled) => {
-      const added = await addTrack(wires, cancelled, saw);
+      const added = await addTrack(wires, cancelled, saw, mixer);
       if ('unknown' in added) throw new Error(`Unknown: the menu item was pressed once, but ${added.unknown}. Look at the track list before you try again, or there may be two.`);
-      const { number, name, selected } = added.track;
-      return `Track ${number}${name === undefined ? '' : ` ${quoted(name, 60)}`} is new and empty${selected ? ', and selected' : ''}. Its instrument was not chosen by us. Any track below it has moved down by one.`;
+      const { track: { number, name, selected }, first } = added;
+      return `Track ${number}${name === undefined ? '' : ` ${quoted(name, 60)}`} is new and empty${selected ? ', and selected' : ''}. `
+        + (first ? `None of the tracks in sight was selected, so track ${first.number} ${quoted(first.name ?? '?', 60)} was selected first, and the new one is below it. ` : '')
+        + 'Its instrument was not chosen by us. Any track below it has moved down by one.';
     },
   };
 }

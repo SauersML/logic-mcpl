@@ -45,8 +45,8 @@ export class SimSongs implements DialogUi, Shelf {
   open?: 'question' | 'busy' | 'save';
   private name = '';
 
-  /** `inFront` is Logic's own, to be changed here. `changed`: another song is open now, or none. */
-  constructor(private readonly clock: Clock, private readonly inFront: () => Front, private readonly changed: (song: SimSong | undefined) => void) {}
+  /** `inFront` is Logic's own, to be changed here. `changed`: another song is open now, or none; `fresh`: Logic has just made it. */
+  constructor(private readonly clock: Clock, private readonly inFront: () => Front, private readonly changed: (song: SimSong | undefined, fresh: boolean) => void) {}
 
   private get front(): Front {
     return this.inFront();
@@ -62,6 +62,10 @@ export class SimSongs implements DialogUi, Shelf {
     return file && { born: file.born, written: file.written };
   }
 
+  now(): number {
+    return this.clock.now();
+  }
+
   async list(folder: string): Promise<string[]> {
     return [...this.files.keys()].filter((path) => path.startsWith(`${folder}/`)).map((path) => path.slice(folder.length + 1));
   }
@@ -73,6 +77,12 @@ export class SimSongs implements DialogUi, Shelf {
 
   async clear(path: string): Promise<void> {
     this.files.delete(path);
+  }
+
+  async midi(path: string): Promise<Uint8Array> {
+    const midi = this.files.get(path)?.midi;
+    if (!midi) throw new Error('there is no such file');
+    return midi;
   }
 
   async read(path: string, markers: string[]): Promise<Saved | undefined> {
@@ -108,7 +118,7 @@ export class SimSongs implements DialogUi, Shelf {
       this.to(undefined, null);
       const { song, midi } = this.files.get(path)!;
       if (midi) this.put(NEW, { song: readSong(midi) });
-      this.show(song ?? this.files.get(NEW)!.song, midi ? NEW : path);
+      this.show(song ?? this.files.get(NEW)!.song, midi ? NEW : path, undefined, midi !== undefined);
       this.edited = midi !== undefined;
     });
   }
@@ -167,11 +177,11 @@ export class SimSongs implements DialogUi, Shelf {
   }
 
   /** Another song is in front, or none. macOS ends its path with a slash, and Finder may show all endings [measured]. */
-  show(song: SimSong | undefined, path: string | null, title = `${path!.replace(/^.*\//, '')} - Tracks`): void {
+  show(song: SimSong | undefined, path: string | null, title = `${path!.replace(/^.*\//, '')} - Tracks`, fresh = false): void {
     this.front.project = path && `${path}/`;
     this.front.title = title;
     this.edited = false;
-    this.changed(song);
+    this.changed(song, fresh);
   }
 }
 

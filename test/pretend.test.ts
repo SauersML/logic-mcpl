@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { McplConnection } from '@animalabs/mcpl-core';
 
@@ -31,28 +32,53 @@ test('a question for help, or a word it doesn\'t know, opens nothing', async () 
   }
 });
 
-test('in the pretended Logic a newcomer writes, mixes and bounces, and the numbers follow', async (t) => {
+/** A client of the pretended Logic, once that has greeted the desk. */
+async function visit(t: TestContext) {
   const { program, opened } = start('--pretend');
   t.after(() => program.kill('SIGKILL'));
   const exit = once(program, 'exit');
   const client = McplConnection.fromStreams(program.stdout, program.stdin);
   const { instructions } = await client.sendRequest('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '0' } }) as { instructions: string };
-  assert.match(instructions, /^This Logic is only pretended/);
   const ask = async (name: string, args: object = {}) => (await client.sendRequest('tools/call', { name, arguments: args }) as { content: { text: string }[] }).content[0]!.text;
+  let look = '';
+  while (!look.includes('Stopped')) look = await ask('logic_session'); // it takes a moment
+  const leave = async () => {
+    program.stdin.end();
+    assert.deepEqual(await exit, [0, null]);
+    assert.equal(opened(), false);
+  };
+  return { instructions, look, ask, leave };
+}
+
+test('in the pretended Logic a newcomer writes, mixes and bounces, and the numbers follow', async (t) => {
+  const { instructions, look, ask, leave } = await visit(t);
+  assert.match(instructions, /^This Logic is only pretended/);
   const peak = (answer: string) => Number(/Peak (-?[\d.]+) dB/.exec(answer)?.[1]);
 
-  let look = '';
-  while (!look.includes('Stopped')) look = await ask('logic_session'); // it takes a moment until Logic has greeted us
   assert.match(look, /^"Pretended song"[^]*No tracks/);
   assert.match(await ask('logic_write_part', { part: '1-2 | C3 . E3 . | [C3 E3 G3] {Am} _ . |' }), /^Played/);
   assert.match(await ask('logic_read_part', { track: 1, name: 'Inst 1' }), /\n1 \| C3 \. E3 \. \|\n2 \| C3 E3 G3 \(A2 C3 E3\) _ /);
   const one = await ask('logic_bounce', { name: 'One', lastBar: 2 });
   assert.match(one, /One\.wav": 4\.0 s, stereo, 44\.1 kHz\. Peak -/); // two bars at 120
-  assert.match(await ask('logic_set_track', { number: 1, name: 'Inst 1', volumeDb: -12 }), /volume -12\.0 dB/);
+  assert.match(await ask('logic_set_track', { track: 1, name: 'Inst 1', volumeDb: -12 }), /volume -12\.0 dB/);
   const two = await ask('logic_bounce', { name: 'Two', lastBar: 2 });
   assert.ok(Math.abs(peak(one) - 12 - peak(two)) < 0.3, `${one}\n${two}`);
 
-  program.stdin.end();
-  assert.deepEqual(await exit, [0, null]);
-  assert.equal(opened(), false);
+  // With swing the last note ends a little after the bar line.
+  assert.match(await ask('logic_write_part', { part: 'swing 58 1/8\n1-2 hat | x x x x x x x x |' }), /^Played/);
+  assert.match(await ask('logic_bounce', { name: 'Three', lastBar: 2 }), /Three\.wav": 4\.0 s/);
+  await leave();
+});
+
+test('a new song there keeps its time signature and its tempos, also in the bounce', async (t) => {
+  const { ask, leave } = await visit(t);
+  assert.match(await ask('logic_new_song', { name: 'Waltz', time: '3/4', tempo: 60, tempoChanges: [{ bar: 3, tempo: 120 }] }), /^Made "Waltz": an empty song at 60 bpm in 3\/4, going to 120 bpm in bar 3/);
+  assert.match(await ask('logic_write_part', { part: 'time 3/4\n1-4 | C3 E3 G3 |' }), /^Played 12 notes.*into bars 1-4/);
+  // Two bars of 3 s, and two of 1.5 s.
+  assert.match(await ask('logic_bounce', { name: 'Waltz', lastBar: 4 }), /Waltz\.wav": 9\.0 s, stereo/);
+  // It has notes now, and Logic would ask before it lets go of them.
+  assert.match(await ask('logic_new_song', { name: 'Another' }), /^"Waltz" has something unsaved, so it stays open\. logic_save saves it/);
+  assert.match(await ask('logic_save'), /^Saved "Waltz"/);
+  assert.match(await ask('logic_new_song', { name: 'Another' }), /^Made "Another"/);
+  await leave();
 });

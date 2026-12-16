@@ -55,3 +55,11 @@ test('the file for Logic lies in a folder of its own, and only that goes away ag
   await assert.rejects(shelf.clear(other), /ENOTEMPTY/);
   assert.equal(await readFile(join(dirname(other), 'letter.txt'), 'utf8'), 'x');
 });
+
+test('a MIDI file is only read from a whole path, and only if it is a file', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'sheet-'));
+  await writeFile(join(folder, 'a.mid'), 'MThd');
+  assert.equal(Buffer.from(await shelf.midi(join(folder, 'a.mid'))).toString(), 'MThd');
+  await assert.rejects(shelf.midi('a.mid'), /has to begin with "\/"/);
+  for (const path of [folder, join(folder, 'b.mid')]) await assert.rejects(shelf.midi(path), /there is no such file/);
+});
