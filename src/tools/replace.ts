@@ -149,6 +149,6 @@ export function nextName(name: string, regions: Region[], track?: string): strin
 }
 
 /** Also of a region of ours: somebody may have muted a note in it since, and then it still looks as we wrote it. */
-const unseen = (untold: string[] = []) => listOf([...untold, 'whether the region itself is muted, transposed, looped or quantized']);
+const unseen = (untold: string[]) => listOf([...untold, 'whether the region itself is muted, transposed, looped or quantized']);
 const notes = (count: number) => (count === 1 ? '1 note' : `${count} notes`);
 const capital = (words: string) => words[0]!.toUpperCase() + words.slice(1);

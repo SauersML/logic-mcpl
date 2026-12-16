@@ -34,7 +34,7 @@ NOTE, STEPS = re.compile(r"Note at (.+?)\s*, ([A-G])([♯♭]?)(-?\d[\d,]*)", re
 # The List Editors [all measured]. Its cells are known by the names of their columns; what the buttons hide isn't in the list.
 LISTS, COUNT = {"Event", "Marker", "Tempo", "Signature"}, re.compile(r"(\d[\d,. ]*) \w+")
 KINDS = ("Notes", "Progr. Change", "Pitch Bend", "Controller", "Aftertouch", "Poly Aftertouch", "Syst. Exclusive")
-COLUMNS = ("Position", "Status", "Ch", "Num", "Val", "Length")
+COLUMNS, MUTED = ("Position", "Status", "Ch", "Num", "Val", "Length"), "Muted"
 AREA, REGION = "Tracks contents", re.compile(r"Region starts at (.+?)\s+and ends at (.+?)\s*,[^,.]* region\.", re.DOTALL)
 # With these errors macOS never handed the press to Logic: a bad argument, Accessibility not allowed. No other error says
 # so for sure: a pop-up button answered -25205, "no such attribute", and opened [measured].
@@ -622,7 +622,7 @@ class Windows:
             columns = [get(one, "AXIdentifier") for one, role in zip(children, roles) if role == "AXColumn"]
             if not set(COLUMNS) <= set(columns):
                 raise Unread("the Event List has other columns than expected")
-            where = {name: columns.index(name) for name in COLUMNS}
+            where = {name: columns.index(name) for name in (*COLUMNS, MUTED) if name in columns}
             rows = []
             for row in [one for one, role in zip(children, roles) if role == "AXRow"]:
                 if len(rows) % 10 == 0:
@@ -666,7 +666,19 @@ class Windows:
             row.update(channel=number("Ch", "AXValue"), number=number("Num", "AXValue"), value=number("Val", "AXValueDescription"))
         if kind == "Note":
             row["length"] = four("Length")
+        if MUTED in cells and self.filled(cells[MUTED]):
+            row["muted"] = True
         return row
+
+    def filled(self, cell):
+        """Whether anything is in a cell. Of an empty one Logic says that something went wrong [measured]. That it says more
+        of a muted event is a [guess]: nobody has seen one yet."""
+        try:
+            return bool(self.mac.get(cell, "AXChildren"))
+        except Unread as unread:
+            if unread.error != FAILED:
+                raise
+            return False
 
     def peaks(self, seen):
         """Every strip of the Mixer in the front window, in Logic's order; none if it is closed. The strips in the inspector aren't part of it."""

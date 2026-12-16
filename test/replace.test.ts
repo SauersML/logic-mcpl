@@ -8,8 +8,7 @@ import { together } from './together.js';
 const BAR = 3840;
 const PART = 'time 4/4\n1-4 | C3 E3 G3 E3 | F3 A3 C4 A3 | G3 B3 D4 B3 | C3 _ _ _ |\n1-3 pedal | down _ _ up |\n4 pedal | down |';
 const THIRD = 'time 4/4\n3 | D4:110 B3 G3 D3 |';
-/** What else can't be seen may come before it. */
-const UNSEEN = /couldn't be seen .*whether the region itself is muted, transposed, looped or quantized\. The new one has none of that: every note in it sounds, as it is written\. To go back, undo in Logic until "Piano 2" is gone\.$/;
+const UNSEEN = /couldn't be seen whether notes in it are muted, whether notes in it have articulations and whether the region itself is muted, transposed, looped or quantized\. The new one has none of that: every note in it sounds, as it is written\. To go back, undo in Logic until "Piano 2" is gone\.$/;
 
 /** An agent, and a person's song in which track 2 is a piano. */
 async function studio(piano: NonNullable<SimOptions['tracks']>[number] = 'Piano') {
@@ -67,7 +66,7 @@ test('a region that isn\'t ours needs a yes of its own, each time', async () => 
   const notes = [0, 1, 2, 3].map((bar) => ({ at: bar * BAR + 7, length: 900, pitch: 60 + bar, velocity: 77 }));
   const { swap, lie, sounds, pitches, hangUp } = await studio({ name: 'Piano', notes, regions: [{ name: 'Take', bar: 1, bars: 4 }] });
   const before = sounds();
-  const no = /^This server can't tell that "Take( 2)?" is only yours: .* It can't be seen from here .*whether the region itself is muted, transposed, looped or quantized\. The new region has none of that: .* If the person wants it changed, call again with theirs: true\. Nothing was changed\.$/;
+  const no = /^This server can't tell that "Take( 2)?" is only yours: .* It can't be seen from here whether notes in it are muted, whether notes in it have articulations and whether the region itself is muted, transposed, looped or quantized\. The new region has none of that: .* If the person wants it changed, call again with theirs: true\. Nothing was changed\.$/;
   assert.match(await swap(THIRD, '3'), no);
   assert.deepEqual([lie(), sounds()], [['Take: 1 bar to 5 bars'], before]);
   assert.match(await swap(THIRD, '3', { theirs: true }), /^Bar 3 of "Take" on track 2 "Piano" is written anew: 1 note went, 4 came, and the other 3 are where they were\. /);
@@ -101,6 +100,7 @@ test('if anything speaks against it, nothing is changed', async () => {
     ['another name', ({ swap }) => swap(THIRD, '3', { name: 'Organ' }), /Nothing was changed\.$/],
     ['an editor', ({ swap, logic }) => { logic.pane('Editors', true); return swap(THIRD, '3'); }, /^An editor is open below the tracks, .* Nothing was changed\.$/],
     ['the lists', ({ swap, logic }) => { logic.pane('List Editors', true); return swap(THIRD, '3'); }, /^The List Editors are open beside the tracks\. .* Nothing was changed\.$/],
+    ['a muted note', ({ swap, logic }) => { logic.regions.muted = [960]; return swap(THIRD, '3', { theirs: true }); }, /^The region "Piano" can't be written anew without losing something: there is 1 muted event \(bar 1\) in it, and a MIDI file can't mute anything\. Nothing was changed\.$/],
     ['hidden kinds', ({ swap, logic }) => { logic.regions.hidden = ['Aftertouch']; return swap(THIRD, '3'); }, /^The region "Piano" can't be written anew without losing something: .* Nothing was changed\.$/],
   ];
   for (const [what, ask, says] of cases) {

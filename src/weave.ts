@@ -48,7 +48,7 @@ export function eventsIn(part: Part): Events {
  * the new part has a line for is as it says there, and after the last of these
  * bars as it was before. All others stay. Throws if anything would be lost.
  */
-export function weave({ region, track, left, hidden, beyond }: Listed & { region: Lying }, fresh: Events, { from, bars, time, name }: { from: number; bars: number; time: string; name: string }): Woven {
+export function weave({ region, track, left, hidden, beyond, lost: mute }: Listed & { region: Lying }, fresh: Events, { from, bars, time, name }: { from: number; bars: number; time: string; name: string }): Woven {
   const { bar } = meter(time);
   const [start, end] = [(from - 1) * bar, (from - 1 + bars) * bar];
   const inside = (note: Note) => home(note.start) >= start && home(note.start) < end;
@@ -56,8 +56,9 @@ export function weave({ region, track, left, hidden, beyond }: Listed & { region
 
   const lost = left.length ? `there ${/^1 /.test(left[0]!) ? 'is' : 'are'} ${left.join(' and ')} in it, and those can't be read yet`
     : hidden.length ? `somebody has hidden ${hidden.map((kind) => quoted(kind, 40)).join(', ')} in Logic's Event List, so nobody can tell whether there are any in it`
-      : track.channels.length > 1 ? `its notes are on ${track.channels.length} MIDI channels, and Logic would make several tracks of it`
-        : beyond ? `${beyond === 1 ? '1 event lies' : `${beyond} events lie`} beyond its borders, silent, and ${beyond === 1 ? 'that' : 'those'} would be gone` : undefined;
+      : mute.length ? `there ${/^1 /.test(mute[0]!) ? 'is' : 'are'} ${mute.join(' and ')} in it, and a MIDI file can't mute anything`
+        : track.channels.length > 1 ? `its notes are on ${track.channels.length} MIDI channels, and Logic would make several tracks of it`
+          : beyond ? `${beyond === 1 ? '1 event lies' : `${beyond} events lie`} beyond its borders, silent, and ${beyond === 1 ? 'that' : 'those'} would be gone` : undefined;
   if (lost) throw new Error(`The region ${quoted(region.name, 60)} can't be written anew without losing something: ${lost}`);
   const stray = fresh.notes.find((note) => !inside(note));
   if (stray) throw new Error(`Only ${only} should change, and the new part has a note in bar ${Math.floor(home(stray.start) / bar) + 1}`);

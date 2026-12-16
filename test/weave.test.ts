@@ -27,7 +27,7 @@ const pedal = moves(64), swell = moves(11), mod = moves(1);
 function region(from: number, to: number, notes: Note[], messages: Message[] = [], more: Partial<Listed> = {}): Listed & { region: Lying } {
   return {
     region: { name: 'Piano', start: `${from} bars`, end: `${to + 1} bars`, track: 1, from: at(from), to: at(to + 1) },
-    track: { notes, messages, channels: [1] }, left: [], hidden: [], says: [], ...more,
+    track: { notes, messages, channels: [1] }, left: [], hidden: [], lost: [], untold: [], says: [], ...more,
   };
 }
 const put = (old: Listed & { region: Lying }, fresh: Events | string, from: number, bars: number) => weave(old, typeof fresh === 'string' ? eventsIn(parsePart(fresh)) : fresh, { from, bars, time: TIME, name: 'Piano 2' });
@@ -149,6 +149,7 @@ test('if anything would be lost, nothing is woven, and it says what', () => {
   const cases: [Partial<Listed>, string, RegExp][] = [
     [{ left: ['12 events of the kind "Pitch Bend"'] }, '2 | C4 |', /^Error: The region "Piano" can't be written anew without losing something: there are 12 events of the kind "Pitch Bend" in it, and those can't be read yet$/],
     [{ hidden: ['Controller'] }, '2 | C4 |', /somebody has hidden "Controller" in Logic's Event List/],
+    [{ lost: ['1 muted event (bar 1)'] }, '2 | C4 |', /there is 1 muted event \(bar 1\) in it, and a MIDI file can't mute anything$/],
     [{ track: { notes: tones, messages: [], channels: [1, 2] } }, '2 | C4 |', /its notes are on 2 MIDI channels/],
     [{ beyond: 2 }, '2 | C4 |', /: 2 events lie beyond its borders, silent, and those would be gone$/],
     [{}, '2-3 | C4 | D4 |', /^Error: Only bar 2 should change, and the new part has a note in bar 3$/],
@@ -186,6 +187,7 @@ test('in Logic: read, woven, laid down, read back, compared, and only then the o
     const [old, ...others] = await lyingOn(ui, front, 2, TIME);
     assert.equal(others.length, 0);
     const listed = await notesOn({ ui, clock }, front, [old!], TIME, busy, never);
+    assert.deepEqual([listed.lost, listed.untold], [[], ['whether notes in it are muted', 'whether notes in it have articulations']]); // for a person's region somebody has to say so
     assert.equal(unlike(all, listed, TIME), undefined);
 
     const woven = weave({ ...listed, region: old! }, eventsIn(parsePart('3 | D4:110 B3 G3 D3 |')), { from: 3, bars: 1, time: TIME, name: 'Piano 2' });

@@ -27,6 +27,8 @@ export class SimList {
   front = 'Event';
   /** The kinds that somebody has hidden with the buttons above the list. */
   hidden: string[] = [];
+  /** Whatever begins at these ticks of the song is muted. How the real list says that is a [guess]. */
+  muted: number[] = [];
   /** Logic tells of no more rows than this. Nobody has seen yet what it does with a long part. */
   most = Infinity;
   /** How long the list still shows what was selected before. [guess] */
@@ -118,7 +120,7 @@ export class SimList {
       ...mine.notes.map(({ at, length, pitch, velocity }) => ({ tick: at, kind: 'Note', at: this.place(at), channel: 1, number: pitch, value: velocity, length: this.parts(length) })),
     ];
     const seen = rows.filter(({ kind }) => !this.hidden.includes(`${kind}s`) && !(kind === 'Control' && this.hidden.includes('Controller')))
-      .sort((a, b) => a.tick - b.tick).map(({ tick: _, ...row }) => row);
+      .sort((a, b) => a.tick - b.tick).map(({ tick, ...row }): EventRow => (this.muted.includes(tick) ? { ...row, muted: true } : row));
     return { list: 'Event', region: name, count: seen.length, rows: seen.slice(0, this.most), hidden: [...this.hidden] };
   }
 
