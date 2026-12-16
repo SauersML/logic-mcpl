@@ -4,6 +4,7 @@ import type { Part, Session, Track, Transport } from '../logic.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
 import { playPart, type Played } from '../play.js';
 import type { Tool } from '../server.js';
+import { outOfSight } from '../tracklist.js';
 import { quoted } from '../view.js';
 import type { Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
@@ -27,8 +28,8 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const seen = await ui.front();
   const later = notNow(seen);
   if (later) throw new Error(`${later}. Nothing was done.`);
-  const { tracks } = await ui.tracks(seen);
-  const listening = othersListening(tracks) ?? withoutHeader(tracks);
+  const before = await ui.tracks(seen);
+  const listening = othersListening(before.tracks) ?? withoutHeader(before);
   if (listening) throw new Error(`${listening}. Nothing was done.`);
 
   const added = await addTrack(wires, cancelled, saw);
@@ -51,7 +52,7 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   if (!list.all) throw empty("The track list couldn't be read to its end");
   const [selected, ...more] = list.tracks.filter((one) => one.selected);
   if (!selected || more.length || selected.number !== track.number || selected.name !== track.name) throw empty("It isn't the one selected track, so the notes would go elsewhere");
-  const other = othersListening(list.tracks.filter((one) => one !== selected)) ?? withoutHeader(list.tracks) ?? notReady(desk.transport);
+  const other = othersListening(list.tracks.filter((one) => one !== selected)) ?? withoutHeader(list) ?? notReady(desk.transport);
   if (other) throw empty(other);
   if (cancelled.aborted) throw empty('Cancelled');
   const take = await desk.record().catch(refused);
@@ -135,16 +136,9 @@ function othersListening(tracks: Track[]): string | undefined {
     : `It isn't known whether these are armed, and then the notes would be recorded there too: ${names}`;
 }
 
-/** Such tracks leave gaps in the numbers. At the end of the list nobody would notice. */
-function withoutHeader(tracks: Track[]): string | undefined {
-  const gaps: string[] = [];
-  let next = 1;
-  for (const { number } of tracks) {
-    if (number > next) gaps.push(number - next === 1 ? `${next}` : `${next}-${number - 1}`);
-    next = number + 1;
-  }
-  if (gaps.length === 0) return undefined;
-  return `Logic's window doesn't show these tracks: ${gaps.join(', ')}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
+function withoutHeader(list: Parameters<typeof outOfSight>[0]): string | undefined {
+  const numbers = outOfSight(list);
+  return numbers && `Logic's window doesn't show these tracks: ${numbers}. They may be hidden or in a closed stack, and if one of them is armed, the notes would be recorded there too`;
 }
 
 function bars({ from, bars: count }: Part): string {

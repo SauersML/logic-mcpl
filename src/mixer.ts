@@ -1,0 +1,321 @@
+/**
+ * One track's volume, pan, mute and solo, on the desk. The desk has strips, not
+ * tracks, and shows six letters for each. So right before every push we read
+ * Logic's own list and compare the order (strips.ts). That is worth nothing any
+ * more once something stirs: then we look again, or refuse.
+ *
+ * What is left: somebody moves a track in the few milliseconds before our push
+ * arrives. Then it lands on another track, and we never say "confirmed". If it
+ * is our fader that they move just then, ours comes last; as long as they hold
+ * it, their next move wins. And if two tracks with the same letters change
+ * places, we notice it only by the selection. That dragging a track selects it
+ * is a guess.
+ */
+import { refused } from './desk.js';
+import type { Desk } from './desk.js';
+import type { Change, Track } from './logic.js';
+import { ECHO_STEP, FADER_TOP, STRIPS, STRIP_BUTTON } from './mackie.js';
+import type { Heard, MackieSurface, Strip } from './mackie.js';
+import { numbersOf } from './strips.js';
+import { notNow } from './tools/add-track.js';
+import { findTrack } from './view.js';
+import type { Clock, UiWire } from './wires.js';
+
+/** Logic writes "Volume" over the names for 2 s (seen in Logic 13); how long is a setting (manual). */
+const SETTLE_MS = 5000;
+/** How often we look for the strip before we give up, and how long we wait in between. The names may be covered. */
+const LOOKS = 4;
+const LOOK_AGAIN_MS = 1000;
+/** Guess. How much later than its window Logic changes the desk. In Logic 13 text came after 16 ms, a light after 80. */
+const DRAWN_MS = 150;
+/** Guess. A fader that moved this recently may still be in somebody's hand. */
+const RESTING_MS = 500;
+/** Guess. After this long, Logic won't act any more on a push it hasn't answered. */
+const LATE_MS = 10_000;
+/** How often we push for one value. */
+const PUSHES = 5;
+/** The most clicks of a knob that fit into one message. */
+const CLICKS = 63;
+
+/** The fader at 0 dB (seen in Logic 12.3). */
+const UNITY = 12443;
+/** Guess. Logic's scale is not known, only that the top is +6 dB. */
+const guessDb = (fader: number) => (fader >= UNITY ? (6 * (fader - UNITY)) / (FADER_TOP - UNITY) : 40 * Math.log10(fader / UNITY));
+const guessFader = (db: number) => (db >= 0 ? UNITY + (db / 6) * (FADER_TOP - UNITY) : UNITY * 10 ** (db / 40));
+
+/** One height of a fader in dB: on our own scale, and as Logic wrote it. */
+interface Height { ours: number; logic: number }
+
+type Control = 'volume' | 'pan' | 'mute' | 'solo';
+/** A track by its number in Logic's list, and its name as a check. */
+export interface Which {
+  number: number;
+  name?: string;
+  /** Once this is aborted, nothing more is sent. */
+  cancelled?: AbortSignal;
+}
+
+export interface Moved<T> extends Change<T> {
+  /** Why we stopped on the way. */
+  why?: string;
+}
+/** `after` is only what Logic itself has written, in dB. `about` is where the fader stands by our own scale. */
+export interface Volume extends Moved<number> { about?: number }
+
+interface Push<T> {
+  read(strip: number): T | undefined;
+  /** It is so already. */
+  is(now: T): boolean;
+  /** Logic has answered. */
+  done(now: T, before: T): boolean;
+  /** Sends everything in one breath. */
+  send(strip: number, before: T): void;
+  /** Called with each message while we wait. */
+  watch?(strip: number): void;
+}
+
+export class Mixer {
+  /** Counts what could mean that a strip is another track now. */
+  private stirs = 0;
+  /** Those among them that no push of ours can cause. */
+  private strangers = 0;
+  /** When a fader last moved without us, by strip. */
+  private readonly moved = new Map<number, number>();
+  /** Until when Logic may still act on a push that it hasn't answered. */
+  private readonly late = new Map<Control, number>();
+  private heights: Height[] = [{ ours: 0, logic: 0 }];
+
+  constructor(
+    private readonly surface: MackieSurface,
+    private readonly desk: Desk,
+    private readonly ui: UiWire | undefined,
+    private readonly clock: Clock,
+  ) {
+    surface.onHeard((heard, ours) => {
+      const fader = heard.kind === 'fader' && !ours && heard.strip < STRIPS;
+      if (fader) this.moved.set(heard.strip, clock.now());
+      if (fader || isSelect(heard)) this.strangers++;
+      if (fader || isSelect(heard) || heard.kind === 'text') this.stirs++;
+    });
+  }
+
+  /** A track whose automation is on Read may still go back to its old volume at the next playback. */
+  async setVolume(which: Which, db: number): Promise<Volume> {
+    let written: number | undefined;
+    const change = await this.approach(which, 'volume', () => {
+      const value = this.toFader(db);
+      const near = (fader: number) => Math.abs(fader - value) <= ECHO_STEP;
+      return {
+        read: (strip) => this.surface.strip(strip).fader,
+        is: near,
+        done: near,
+        send: (strip) => {
+          written = undefined;
+          this.slide(strip, value);
+        },
+        watch: (strip) => { written = this.written(strip) ?? written; },
+      };
+    }, (before, after) => {
+      if (before === after || written === undefined) return true;
+      // When we touch a fader, Logic writes its old volume (seen in Logic 13). If it writes no other, it has told us nothing.
+      if (Math.abs(written - this.toDb(before)) < 0.05) written = undefined;
+      if (written === undefined) return true;
+      this.learn({ ours: guessDb(after), logic: written });
+      return Math.abs(written - db) < 0.15;
+    });
+    const about = (fader: number | undefined) => (fader === undefined ? undefined : this.toDb(fader));
+    return { ...change, before: about(change.before), after: change.confirmed ? written : undefined, about: about(change.after) };
+  }
+
+  /** From -64 to 63. The desk can only turn a knob on, never say where to. */
+  setPan(which: Which, pan: number): Promise<Moved<number>> {
+    let step = 1; // of pan, for one click: a guess, and then what Logic showed
+    let clicks = 0;
+    return this.approach(which, 'pan', () => ({
+      read: (strip) => numberIn(this.surface.strip(strip).value),
+      is: (now) => now === pan,
+      done: (now, before) => now !== before,
+      send: (strip, before) => {
+        const wanted = Math.round((pan - before) / step) || Math.sign(pan - before);
+        clicks = Math.max(-CLICKS, Math.min(CLICKS, wanted));
+        this.surface.turn(strip, clicks);
+      },
+    }), (before, after) => {
+      step = (after - before) / clicks;
+      return after === pan || step <= 0; // turned back: that wasn't us
+    });
+  }
+
+  setMute(which: Which, on: boolean): Promise<Change<boolean>> {
+    return this.switch(which, 'mute', on, ({ muted }) => muted);
+  }
+
+  setSolo(which: Which, on: boolean): Promise<Change<boolean>> {
+    return this.switch(which, 'solo', on, ({ solo }) => solo);
+  }
+
+  private switch(which: Which, button: 'mute' | 'solo', on: boolean, read: (strip: Strip) => boolean | undefined): Promise<Change<boolean>> {
+    return this.push(which, button, {
+      read: (strip) => read(this.surface.strip(strip)),
+      is: (now) => now === on,
+      done: (now) => now === on,
+      send: (strip) => this.surface.pressStrip(button, strip),
+    });
+  }
+
+  /**
+   * Pushes until it is `enough`: how far one push goes is a guess, and Logic
+   * shows where it went. Never again after an answer that didn't come, and
+   * never after somebody else has moved it: then it stays where they put it.
+   */
+  private async approach(
+    which: Which, control: Control, next: () => Push<number>, enough: (before: number, after: number) => boolean,
+  ): Promise<Moved<number>> {
+    let now = await this.push(which, control, next());
+    const { before } = now;
+    for (let pushes = 1; pushes < PUSHES; pushes++) {
+      if (!now.confirmed || now.before === undefined || now.after === undefined || enough(now.before, now.after)) break;
+      try {
+        now = await this.push(which, control, next(), now.after);
+      } catch (error) {
+        return { ...now, before, why: whyOf(error) };
+      }
+    }
+    return { ...now, before };
+  }
+
+  /** One push for one track. Rejects if nothing was sent. `left`: where our last push left it. */
+  private push<T>(which: Which, control: Control, { read, is, done, send, watch }: Push<T>, left?: T): Promise<Change<T>> {
+    return this.desk.alone(async () => {
+      const began = this.clock.now();
+      this.ready(control);
+      const strip = await this.find(which);
+      this.ready(control); // the look took a while
+      const before = read(strip);
+      if (before === undefined) throw refused(UNREAD[control]);
+      if (left !== undefined && before !== left) throw refused('Somebody or something else has moved it since');
+      if (is(before)) return { before, after: before, confirmed: true };
+      if ((this.moved.get(strip) ?? -Infinity) > began - RESTING_MS) throw refused('Somebody or something has just moved this fader');
+
+      const [names, strangers] = [this.names(), this.strangers];
+      const same = () => this.names() === names && this.strangers === strangers;
+      if (which.cancelled?.aborted) throw refused('Cancelled');
+      send(strip, before);
+      const confirmed = await this.settled(() => {
+        watch?.(strip);
+        const now = read(strip);
+        return same() && now !== undefined && done(now, before);
+      });
+      if (!confirmed) this.late.set(control, this.clock.now() + LATE_MS);
+      return { before, after: same() ? read(strip) : undefined, confirmed };
+    });
+  }
+
+  /** Which strip is this track, at this moment? Rejects unless the order of the strips proves it. */
+  private async find(which: Which): Promise<number> {
+    for (let look = 1; ; look++) {
+      const { stirs } = this;
+      const tracks = await this.list();
+      const { number } = findTrack({ transport: {}, tracks, allTracksSeen: true }, which);
+      const last = Math.max(...tracks.map((track) => track.number)); // of all, the hidden ones too
+      if (last > STRIPS) throw refused(`There are ${last} tracks, and so far we can do this only in a project with up to ${STRIPS}`);
+      // The list can know of a click that isn't on the desk yet. They are from the same moment if nothing comes for a while.
+      await this.desk.until(() => this.stirs !== stirs, DRAWN_MS);
+      const still = this.stirs === stirs && this.surface.layout !== undefined;
+      const strip = still ? numbersOf(this.strips(), tracks, true).indexOf(number) : -1;
+      if (strip >= 0) return strip;
+      if (look === LOOKS) throw refused("The desk can't tell for certain which of its strips is this track. Select the track in Logic and ask again");
+      await this.desk.until(() => false, LOOK_AGAIN_MS);
+    }
+  }
+
+  private async list(): Promise<Track[]> {
+    if (!this.ui) throw refused("macOS Accessibility isn't allowed for this program, and without the track list the desk can't tell the tracks apart");
+    const seen = await this.ui.front();
+    const why = notNow(seen);
+    if (why) throw refused(why);
+    const { tracks, all } = await this.ui.tracks(seen);
+    if (!all) throw refused("The track list couldn't be read to its end");
+    return tracks;
+  }
+
+  /** Throws unless it is safe to push, and the desk is on its page of names, volumes and pans. */
+  private ready(control: Control): void {
+    this.desk.ready();
+    if (this.desk.transport.state === 'playing') {
+      throw refused("While Logic plays, this can write over the track's automation, and we can't see whether that is on. It works once playback has stopped");
+    }
+    // On other pages, or with FLIP on, a fader can be a pan, a send or an EQ (manual, "Fader Behavior in Other Modes").
+    if (this.surface.mode !== 'PN' || this.surface.isLit('flip') !== false) throw refused("The desk's faders and knobs may not be volume and pan now");
+    if (this.clock.now() < (this.late.get(control) ?? -Infinity)) throw refused(`Logic hasn't answered our last push on ${control}, and may still act on it`);
+  }
+
+  /** All in one breath, so that nothing can come between touching and letting go. */
+  private slide(strip: number, value: number): void {
+    try {
+      this.surface.touch(strip, true);
+      this.surface.moveFader(strip, value);
+    } finally {
+      this.surface.touch(strip, false);
+    }
+  }
+
+  /** Whether it holds within a few seconds, and still does a moment later. */
+  private async settled(holds: () => boolean): Promise<boolean> {
+    const end = this.clock.now() + SETTLE_MS;
+    while (this.clock.now() < end) if (await this.desk.shown(holds, end - this.clock.now())) return true;
+    return false;
+  }
+
+  private strips(): Strip[] {
+    return Array.from({ length: STRIPS }, (_, strip) => this.surface.strip(strip));
+  }
+
+  private names(): string {
+    return this.strips().map(({ label, selected }) => `${label} ${selected}`).join();
+  }
+
+  /** The volume in dB, if Logic is writing it under this strip: "+0.0 dB" (seen in Logic 13), "-oo dB" (manual). At the last strip it ends with the row. */
+  private written(strip: number): number | undefined {
+    const [row, last] = [this.surface.lowerRow, strip === STRIPS - 1];
+    const [, db] = (last ? /(?:^| )(-oo|[+-]?\d+(?:\.\d+)?) ?dB *$/ : /^(-oo|[+-]?\d+(?:\.\d+)?) ?dB/).exec(row.slice((last ? strip - 1 : strip) * 7)) ?? [];
+    return db === undefined ? undefined : db === '-oo' ? -Infinity : Number(db);
+  }
+
+  /** Of heights close to each other only the newest stays: Logic writes tenths, too coarse to measure a step between them. */
+  private learn(height: Height): void {
+    if (!Number.isFinite(height.ours) || !Number.isFinite(height.logic)) return;
+    const apart = (one: Height) => Math.min(Math.abs(one.ours - height.ours), Math.abs(one.logic - height.logic)) > 0.5;
+    this.heights = [...this.heights.filter(apart), height];
+  }
+
+  private toFader(db: number): number {
+    return Math.max(0, Math.min(FADER_TOP, Math.round(guessFader(across(this.heights, 'logic', 'ours', db)))));
+  }
+
+  private toDb(fader: number): number {
+    return across(this.heights, 'ours', 'logic', guessDb(fader));
+  }
+}
+
+/** From one scale to the other, on the line through the two nearest heights we know. */
+function across(heights: Height[], from: keyof Height, to: keyof Height, db: number): number {
+  const [a, b] = [...heights].sort((one, other) => Math.abs(one[from] - db) - Math.abs(other[from] - db));
+  if (!a) return db;
+  return a[to] + (db - a[from]) * (b ? (a[to] - b[to]) / (a[from] - b[from]) : 1);
+}
+
+const UNREAD: Record<Control, string> = {
+  volume: "Logic hasn't shown where this fader is",
+  pan: "The desk doesn't show this track's pan as a number",
+  mute: "While any track is soloed, Logic lights the mute light of all others too, so the desk can't tell which are muted. End the solo first",
+  solo: "Logic hasn't shown whether this track is soloed",
+};
+
+const isSelect = (heard: Heard) => heard.kind === 'light' && heard.id >= STRIP_BUTTON.select && heard.id < STRIP_BUTTON.select + STRIPS;
+const numberIn = (text: string) => (/^[+-]?\d+$/.test(text) ? Number(text) : undefined);
+
+/** The reason without "Nothing was done", which isn't true for a call that has done something before. */
+export function whyOf(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).replace(/ Nothing was (done|pressed)\.$/, '');
+}
