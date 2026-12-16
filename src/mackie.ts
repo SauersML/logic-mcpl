@@ -280,7 +280,9 @@ export class MackieSurface {
   /**
    * Goes up each time Logic writes into the upper row. While it stays the
    * same, the strips show the same tracks. The labels alone don't tell: the
-   * next eight tracks can have the same six letters.
+   * next eight tracks can have the same six letters. Take it only while the row
+   * shows names: Logic also writes passing messages there, such as "Volume"
+   * while a fader moves.
    */
   get layout(): number {
     return this.written;
