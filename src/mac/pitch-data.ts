@@ -12,20 +12,22 @@
  * its like at 18 and its length at 28.
  */
 
-/** One note that somebody has sung or played, in samples of its recording. */
+/** One note that somebody has sung or played. */
 export interface PitchNote {
+  /** In samples from the start of its region. Below 0 it begins before it, and it may lie behind its end, too. */
   start: number;
+  /** In samples. */
   length: number;
   /** As a MIDI number, with what it is off as its fraction. */
   sung: number;
   /** How far somebody has moved it, in semitones. */
   shift: number;
-  /** Something else about it was changed, too. What the numbers at 48 and 64 are isn't known yet. */
+  /** Something else about it was changed, too. What, isn't known yet. */
   other: boolean;
 }
 
-/** A region on an audio track. It plays `length` samples of its recording, from `begin` on. */
-export interface PitchRegion { name?: string; at: number; begin: number; length: number; notes: PitchNote[] }
+/** A region on an audio track: where it is, in ticks from bar 1, and how many samples of its recording it plays. */
+export interface PitchRegion { name?: string; at: number; length: number; notes: PitchNote[] }
 
 /** `name` is missing if it can't be read. Tracks that Logic doesn't show are in here, too. */
 export interface PitchTrack { name?: string; regions: PitchRegion[] }
@@ -45,16 +47,18 @@ const BAR_1 = 34_560;
 
 export function pitchTracksIn(data: Buffer): PitchTrack[] {
   const pieces = piecesIn(data);
-  const numbered = (tag: string) => new Map(pieces.filter((piece) => piece.tag === tag).map(({ number, body }) => [number, body]));
   const lists = pieces.filter(({ tag, kind, body }) => tag === 'EvSq' && kind === REGIONS && rows(body).some((row) => row[0] === AUDIO && isRegion(row)));
   if (!lists.length) return [];
   const longest = Math.max(...lists.map(({ body }) => body.length));
   const [arrangement, twin] = lists.filter(({ body }) => body.length === longest);
   if (twin) throw new Unreadable('it has two arrangements of the same length');
 
-  const [names, recordings] = [numbered('Envi'), numbered('AuRg')];
+  const [names, recordings] = [numbered(pieces, 'Envi'), numbered(pieces, 'AuRg')];
   const tracks = pieces.filter(({ tag, number, body }) => tag === 'Trak' && number === arrangement!.number && body.length >= 12).sort((a, b) => a.place - b.place)
-    .map(({ place, body }) => ({ place, name: textAt(names.get(body.readUInt32LE(8)), 158), regions: [] as PitchRegion[] }));
+    .map(({ place, body }) => {
+      const [channel, other] = names.get(body.readUInt32LE(8)) ?? [];
+      return { place, name: other ? undefined : textAt(channel, 158), regions: [] as PitchRegion[] };
+    });
   let region: PitchRegion | undefined;
   for (const row of rowsOf(arrangement!.body)) {
     if (isRegion(row)) {
@@ -85,6 +89,13 @@ function piecesIn(data: Buffer): Piece[] {
   return found;
 }
 
+/** Several pieces can share a number. */
+function numbered(pieces: Piece[], tag: string): Map<number, Buffer[]> {
+  const all = new Map<number, Buffer[]>();
+  for (const piece of pieces) if (piece.tag === tag) all.set(piece.number, [...all.get(piece.number) ?? [], piece.body]);
+  return all;
+}
+
 const rows = (body: Buffer) => Array.from({ length: Math.floor(body.length / RECORD) }, (_, i) => body.subarray(i * RECORD, (i + 1) * RECORD));
 const isRegion = (row: Buffer) => row[23] === 0x89 && (row[0] === AUDIO || row[0] === OTHER);
 
@@ -96,19 +107,25 @@ function rowsOf(body: Buffer): Buffer[] {
   return all;
 }
 
-function regionIn(row: Buffer, recordings: Map<number, Buffer>): PitchRegion {
-  const body = recordings.get(row.readUInt32LE(44));
-  if (!body || body.length < 74) throw new Unreadable('the recording of one of its regions is missing');
-  const name = textAt(body, 74);
-  return { ...(name !== undefined && { name }), at: row.readUIntLE(4, 3) - BAR_1, begin: Number(body.readBigUInt64LE(14)), length: Number(body.readBigUInt64LE(22)), notes: [] };
+function regionIn(row: Buffer, recordings: Map<number, Buffer[]>): PitchRegion {
+  const [one, ...others] = (recordings.get(row.readUInt32LE(44)) ?? []).map((body) => {
+    if (body.length < 74) throw new Unreadable('one of its recordings is shorter than we know it');
+    const name = textAt(body, 74);
+    return { ...(name !== undefined && { name }), length: Number(body.readBigUInt64LE(22)) };
+  });
+  if (!one) throw new Unreadable('the recording of one of its regions is missing');
+  if (others.some(({ name, length }) => name !== one.name || length !== one.length)) throw new Unreadable('several pieces of its recordings share a number, so nobody can tell which one a region plays');
+  return { ...one, at: row.readUIntLE(4, 3) - BAR_1, notes: [] };
 }
 
 /** Undefined for a mark without a pitch: Flex Time has those. */
 function noteIn(row: Buffer): PitchNote | undefined {
-  const sung = row.readFloatLE(40), shift = row.readFloatLE(32);
+  // [Measured: against the sound of frozen tracks.]
+  const [shift, sung] = [row.readFloatLE(32), row.readFloatLE(40)];
   if (sung === 0) return undefined;
   if (!(sung > 0 && sung < 128) || !(Math.abs(shift) <= 127)) throw new Unreadable('one of its notes has a pitch that can\'t be');
-  return { start: row.readUInt32LE(0), length: row.readUInt32LE(16), sung, shift, other: row.readFloatLE(48) !== 0 || row.readFloatLE(64) !== 0 };
+  // In notes that were changed by hand, these four are where a number other than 0 was seen.
+  return { start: row.readInt32LE(0), length: row.readUInt32LE(16), sung, shift, other: [28, 48, 64, 76].some((at) => row.readFloatLE(at) !== 0) };
 }
 
 /** A text with its length, in bytes, in front of it. */
