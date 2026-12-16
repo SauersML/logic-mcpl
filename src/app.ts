@@ -14,7 +14,7 @@ import { transportTool } from './tools/transport.js';
 import { TrackList } from './tracklist.js';
 import type { Wires } from './wires.js';
 
-const SILENT = 'Logic has not said anything yet. It may not be running, or it has no Mackie Control on the MIDI ports "logic-mcpl": '
+const SILENT = 'Logic has not said anything on the MIDI ports "logic-mcpl" yet. If it is running, it may have no Mackie Control there: '
   + 'the person can add one in Logic Pro > Control Surfaces > Setup.';
 
 /**

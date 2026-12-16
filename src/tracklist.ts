@@ -36,11 +36,13 @@ export class TrackList {
       if (front.typing) return this.old('Someone is typing in Logic');
       if (front.typing === undefined) return this.old("It can't be seen whether someone is typing in Logic");
       if (front.dialog) return this.old(`Logic shows a dialog, ${quoted(front.dialog, 200)}`);
-      const { tracks, all } = await this.ui.tracks(front);
+      const { tracks, all, shut = [] } = await this.ui.tracks(front);
+      const last = tracks.at(-1)?.number;
+      const open = last === undefined || !shut.includes(last);
       this.takeProject(front);
-      this.takeTracks(tracks, all);
+      this.takeTracks(tracks, all && open);
       this.readAt = this.clock.now();
-      return all ? this.hidden(tracks) : 'The list of tracks could not be read to its end.';
+      return all ? this.hidden(tracks, open) : 'The list of tracks could not be read to its end.';
     } catch (error) {
       return this.old(`Logic's window can't be read (${error instanceof Error ? error.message : String(error)})`);
     }
@@ -65,14 +67,15 @@ export class TrackList {
     this.state.heard('window', { song: { project: name } });
   }
 
-  /** Tracks without a header leave gaps in the numbers. At the end of the list nobody would notice. */
-  private hidden(tracks: Track[]): string | undefined {
+  /** Tracks without a header leave gaps in the numbers, except at the end of the list. `open`: it doesn't end with a closed stack. */
+  private hidden(tracks: Track[], open: boolean): string | undefined {
     const gaps: string[] = [];
     let next = 1;
     for (const { number } of tracks) {
       if (number > next) gaps.push(number - next === 1 ? `${next}` : `${next}-${number - 1}`);
       next = number + 1;
     }
+    if (!open) gaps.push(`${next} and on`);
     if (gaps.length === 0) return undefined;
     return `Logic's window doesn't show these tracks: ${gaps.join(', ')}. They may be hidden or in a closed stack, and what is listed for them may be old.`;
   }

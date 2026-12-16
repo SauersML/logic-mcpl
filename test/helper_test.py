@@ -2,7 +2,7 @@
 import ctypes, struct, sys, unittest
 
 sys.dont_write_bytecode = True
-from cardboard import CardboardMac, helper, song
+from cardboard import CardboardMac, header, helper, rail, song
 from windows import Refused, Unread, Windows
 
 
@@ -158,6 +158,70 @@ class Looking(unittest.TestCase):
     def test_a_client_that_has_left_presses_nothing(self):
         self.gone = True
         self.refused("client has left")
+
+
+class Headers(unittest.TestCase):
+    def setUp(self):
+        self.mac = CardboardMac()
+        self.windows = Windows(self.mac, sleep=self.pass_time, now=lambda: self.time)
+        self.time = 0.0
+
+    def pass_time(self, seconds):
+        self.time += seconds
+
+    def show(self, *headers, **more):
+        self.mac.logic["AXWindows"] = [{"AXRole": "AXWindow", "AXModal": False, "AXMain": False}, {**song(), "AXChildren": [rail(*headers, **more)]}]
+        return self.windows.tracks(HOME)
+
+    def test_number_name_and_switches(self):
+        read = self.show(header(1, "Drums"), header(2, "Say “Track 9” twice", mute=1), header(3, "Größe\n2", armed=1), selected=1)
+        off = {"mute": False, "solo": False, "armed": False, "selected": False}
+        self.assertEqual(read, {"all": True, "shut": [], "tracks": [
+            {**off, "number": 1, "name": "Drums"},
+            {**off, "number": 2, "name": "Say “Track 9” twice", "mute": True, "selected": True},
+            {**off, "number": 3, "name": "Größe\n2", "armed": True},
+        ]})
+
+    def test_what_a_solo_hides_is_left_out(self):
+        one, two = self.show(header(1, "Drums", solo=1), header(2, "Bass", mute=-1))["tracks"]
+        self.assertNotIn("mute", one)
+        self.assertNotIn("mute", two)
+        self.assertIs(one["solo"], True)
+
+    def test_a_switch_that_is_not_shown_is_left_out(self):
+        bare = header(1, "Drums")
+        bare["AXChildren"] = [child for child in bare["AXChildren"] if child.get("AXDescription") != "Record Enable"]
+        self.assertNotIn("armed", self.show(bare)["tracks"][0])
+
+    def test_closed_stacks_are_named(self):
+        read = self.show(header(1, "Strings", stack=1), header(2, "Cello"), header(3, "Brass", stack=0), header(9, "Choir", stack=0))
+        self.assertEqual(read["shut"], [3, 9])
+        self.assertEqual([track["number"] for track in read["tracks"]], [1, 2, 3, 9])
+
+    def test_it_stops_when_someone_types_or_a_window_opens(self):
+        for happens in (lambda: self.mac.logic.update(AXFocusedUIElement={"AXRole": "AXTextField"}), lambda: self.mac.numbers.append(2)):
+            self.setUp()
+            first = header(1, "Drums")
+            children = first["AXChildren"]
+            first["AXChildren"] = lambda: happens() or children
+            read = self.show(first, header(2, "Bass"))
+            self.assertEqual(([track["name"] for track in read["tracks"]], read["all"]), (["Drums"], False))
+
+    def test_tracks_that_move_meanwhile_are_not_mixed_up(self):
+        one, two = header(1, "Drums"), header(2, "Bass")
+        children = two["AXChildren"]
+        two["AXChildren"] = lambda: one.update(AXDescription="Track 1 “Bass”") or children
+        with self.assertRaisesRegex(Unread, "changed while they were read"):
+            self.show(one, two)
+
+    def test_no_list_is_never_an_empty_list(self):
+        self.assertEqual(self.show(), {"tracks": [], "all": True, "shut": []})
+        for windows, why in (([song()], "no track headers"), ([], "not what was seen before")):
+            self.mac.logic["AXWindows"] = windows
+            with self.assertRaisesRegex((Unread, Refused), why):
+                self.windows.tracks(HOME)
+        with self.assertRaisesRegex(Unread, "as expected"):
+            self.show({"AXRole": "AXLayoutItem", "AXDescription": "Spur 1 „Bass“"})
 
 
 if __name__ == "__main__":
