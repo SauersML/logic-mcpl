@@ -214,8 +214,10 @@ def knock(ports, logic_runs, greeted, patience=1.0, sleep=time.sleep):
     ports.open()
     if logic_runs() and not greeted.wait(patience):
         ports.close()
+        greeted.clear()  # it may have come just as we closed
         sleep(patience)
         ports.open()
+        greeted.wait(patience)  # so that the first look already knows the song
 
 
 def main(make_ports=Ports, make_mac=Mac, patience=1.0):

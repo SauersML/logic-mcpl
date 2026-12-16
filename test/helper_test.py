@@ -54,6 +54,7 @@ class Knocking(unittest.TestCase):
                 done.append("close")
 
         helper.knock(Door(), lambda: runs, greeted, patience=0.01, sleep=lambda seconds: done.append("wait"))
+        self.greeted = greeted.is_set()
         return done
 
     def test_once_if_logic_greets_or_is_not_there(self):
@@ -62,7 +63,24 @@ class Knocking(unittest.TestCase):
 
     def test_twice_if_it_stays_silent_and_never_more(self):
         self.assertEqual(self.knock(greets_at=2), ["open", "close", "wait", "open"])
+        self.assertTrue(self.greeted)
         self.assertEqual(self.knock(greets_at=None), ["open", "close", "wait", "open"])
+
+    def test_it_waits_for_the_greeting_after_the_second_opening_too(self):
+        done, greeted = [], threading.Event()
+
+        class Door:
+            def open(self):
+                done.append("open")
+                if len(done) > 1:
+                    threading.Timer(0.02, lambda: (done.append("greeting"), greeted.set())).start()
+
+            def close(self):
+                done.append("close")
+                greeted.set()  # too late: nobody hears the rest
+
+        helper.knock(Door(), lambda: True, greeted, patience=0.1, sleep=lambda seconds: None)
+        self.assertEqual(done, ["open", "close", "open", "greeting"])
 
 
 class Condition(unittest.TestCase):
