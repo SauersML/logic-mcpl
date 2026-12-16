@@ -14,21 +14,24 @@ import { transportTool } from './tools/transport.js';
 import { TrackList } from './tracklist.js';
 import type { Wires } from './wires.js';
 
+const SILENT = 'Logic has not said anything yet. It may not be running, or it has no Mackie Control on the MIDI ports "logic-mcpl": '
+  + 'the person can add one in Logic Pro > Control Surfaces > Setup.';
+
 /**
  * Serves one client on these wires, real or simulated, until it leaves. Then
- * nothing in Logic is held any more, and the wires are closed. Without wires
- * nothing is known, and there is only the look.
+ * nothing in Logic is held any more, and the wires are closed. If there are
+ * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, wires?: Wires, { log, listening }: {
+export async function serve(conn: McplConnection, wires: Wires | { problem: string }, { log, listening }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
 } = {}): Promise<void> {
-  const about = (session: () => Session) => ({ version: '0.0.1', whyNoEdits: () => whyNoEdits(session()), log });
-  if (!wires) {
-    const nothing = (): Session => ({ transport: {}, tracks: [] });
-    return new Server(about(nothing)).add(sessionTool(nothing)).serve(conn);
-  }
+  const nothing: Session = { transport: {}, tracks: [] };
+  /** Why Logic can't be reached. Then nothing we knew counts any more. */
+  let gone = 'problem' in wires ? wires.problem : undefined;
+  const about = (session: () => Session) => ({ version: '0.0.1', whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log });
+  if ('problem' in wires) return new Server(about(() => nothing)).add(sessionTool(() => nothing, async () => [gone])).serve(conn);
 
   const { clock } = wires;
   const surface = new MackieSurface(wires.surface, () => clock.now());
@@ -36,14 +39,21 @@ export async function serve(conn: McplConnection, wires?: Wires, { log, listenin
   const state = new State(clock);
   const list = new TrackList(wires.ui, state, desk, clock);
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
-  const session = (): Session => ({ ...state.session, transport: desk.transport });
+  const session = (): Session => (gone ? nothing : { ...state.session, transport: desk.transport });
 
   const server = new Server(about(session));
   const news = new NewsStand((event) => server.push(event), clock, listening);
   const flush = gather(state, clock, (item) => news.tell(item));
+  let silent = true;
+  wires.surface.onMessage(() => { silent = false; });
+  wires.onGone?.((why) => {
+    gone = why;
+    news.tell({ text: why, tags: ['logic:trouble'], level: 'quiet' });
+  });
   const refresh = async () => {
+    if (gone) return [gone, news.collect(flush)];
     const problem = await server.between(() => list.read(), () => list.old('An edit is under way'));
-    return [problem, news.collect(flush)];
+    return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
   server.add(sessionTool(session, refresh), transportTool(desk), listenTool(news, () => server.mayPush));
   desk.onTransport((seen, ours) => state.heard('surface', { transport: seen }, { ours }));
@@ -51,7 +61,10 @@ export async function serve(conn: McplConnection, wires?: Wires, { log, listenin
     surface.hello();
     await server.serve(conn);
   } finally {
-    surface.letGo();
-    await wires.close();
+    try {
+      if (!gone) surface.letGo();
+    } finally {
+      await wires.close();
+    }
   }
 }
