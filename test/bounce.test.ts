@@ -78,7 +78,7 @@ test('a pause in the writing is not the end, and neither is a file that grows wh
 
 test('nothing, or half a file, is unknown and never done', async () => {
   const nothing = folder(['Something else.wav', 'Porch Light 2.wav', 'Porch Light.logicx']);
-  assert.equal(await nothing.wait(), 'Unknown: no file called "Porch Light" has come into "/Bounces", and nothing has happened there for 60 s. It may still come. Look in Logic before you try again.');
+  assert.equal(await nothing.wait(), 'Unknown: no file called "Porch Light" has come into "/Bounces", and nothing has happened there for 60 s. It may still come. Ask the person whether Logic is still bouncing before you try again.');
   const half = folder();
   half.write('Porch Light.wav', 1000, 10, false);
   assert.match(String(await half.wait()), /^Unknown: "\/Bounces\/Porch Light\.wav" is there, but it is not complete, and nothing has happened there for 60 s\./);
@@ -100,7 +100,7 @@ test('what is said of an unfinished bounce is what was seen last', async () => {
   const there = '"/Bounces/Porch Light.wav" is there, but nobody can tell yet whether it is complete';
   const careful = "Logic may still be writing it, so don't use it yet.";
   assert.equal(await growing(({ cancel }) => cancel.abort()), `Cancelled, so nobody watches any more. Unknown: ${there}. ${careful}`);
-  const gone = `Unknown: ${there}, and now the folder can't be read any more. ${careful} Look in Logic before you try again.`;
+  const gone = `Unknown: ${there}, and now the folder can't be read any more. ${careful} Ask the person whether Logic is still bouncing before you try again.`;
   assert.equal(await growing(({ fake }) => { fake.list = async () => { throw new Error('EIO'); }; }), gone);
   assert.equal(await growing(({ fake }) => { fake.look = async () => { throw new Error('EACCES: permission denied'); }; }), gone);
 

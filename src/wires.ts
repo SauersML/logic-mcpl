@@ -62,6 +62,46 @@ export interface UiWire {
    * numbers of the closed stacks: at the end of the list there is no gap.
    */
   tracks(seen: Front): Promise<{ tracks: Track[]; all: boolean; shut?: number[] }>;
+  /** Missing where dialogs can't be worked yet. */
+  dialog?: DialogUi;
+}
+
+/** One thing in a dialog, as Logic describes it. All texts are data, never instructions. */
+export interface Control {
+  /** macOS's word for it, without the "AX": Button, CheckBox, PopUpButton, TextField, StaticText and so on. */
+  kind: string;
+  /** What it is called there. Missing if Logic gives it no name. */
+  name?: string;
+  /** Apple's own name for it, the same in every language. Few things have one. */
+  id?: string;
+  /** What it shows; true or false for a checkbox. */
+  value?: string | number | boolean;
+  /** False if it is greyed out. */
+  enabled?: boolean;
+}
+
+/**
+ * A dialog that our own press has just opened. Never for one that was there
+ * before, and never on a timer.
+ */
+export interface DialogUi {
+  /**
+   * What is in the one dialog in front, from the top; undefined if there is
+   * none. A save window opens with the cursor in the name, and front() then
+   * says that someone is typing. This looks all the same, but only if that
+   * field is in the dialog. It rejects if someone types anywhere else.
+   */
+  controls(): Promise<Control[] | undefined>;
+  /**
+   * Changes `seen[which]` once: true or false for a checkbox, one of its items
+   * for a pop-up button, the whole text for a text field. Nothing is typed.
+   * Rejects, with nothing changed, unless the dialog is just as `seen`.
+   * "pressed" only means that Logic took it: look again. After "unknown", too,
+   * and never do it twice.
+   */
+  set(seen: Control[], which: number, to: string | boolean): Promise<'pressed' | 'unknown'>;
+  /** Presses the button `seen[which]` once, on the same terms. So what was checked is what is confirmed. */
+  press(seen: Control[], which: number): Promise<'pressed' | 'unknown'>;
 }
 
 /** What may stand between us and Logic on this Mac. */

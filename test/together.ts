@@ -6,11 +6,11 @@ import { SimLogic } from '../src/sim/logic.js';
 import type { SimOptions } from '../src/sim/logic.js';
 
 /** An agent and a person at the same simulated Logic. The agent has only what a client has. */
-export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { tracks: ['Drums', 'Bass'], tempo: 120 }) {
+export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { tracks: ['Drums', 'Bass'], tempo: 120 }, bounces?: NonNullable<Parameters<typeof serve>[2]>['bounces']) {
   const logic = new SimLogic(options);
   const up = new PassThrough();
   const down = new PassThrough();
-  const served = serve(McplConnection.fromStreams(up, down), logic.wires);
+  const served = serve(McplConnection.fromStreams(up, down), logic.wires, { bounces });
   const host = McplConnection.fromStreams(down, up);
   const events: PushEventParams[] = [];
   host.on('request', (request) => {
