@@ -703,8 +703,8 @@ export class SimLogic {
   /**
    * A note is as loud as a tone in pretend.ts, fades like one, and even a short
    * one is seen. What sounds together is added up, so the output is about as
-   * loud as the bounce: a little louder, because real waves don't all peak at
-   * once. If the output has `sounds` of its own in this bar, those count.
+   * loud as the bounce: one to three dB louder with several notes, because real
+   * waves don't all peak at once. If the output has `sounds` of its own in this bar, those count.
    */
   private hear(): void {
     const { position, tempos } = this;
