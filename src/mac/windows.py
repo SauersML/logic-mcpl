@@ -55,7 +55,7 @@ class Mac:
             (ax, "AXUIElementPerformAction", c_int32, c_void_p, c_void_p),
             (ax, "AXUIElementSetAttributeValue", c_int32, c_void_p, c_void_p, c_void_p),
             (ax, "AXUIElementSetMessagingTimeout", c_int32, c_void_p, c_float),
-            (ax, "CGSessionCopyCurrentDictionary", c_void_p),
+            (ax, "CGSessionCopyCurrentDictionary", c_void_p), (ax, "CGPreflightScreenCaptureAccess", c_bool),
             (ax, "CGWindowListCopyWindowInfo", c_void_p, c_uint32, c_uint32),
         ):
             function = getattr(lib, name)
@@ -138,6 +138,18 @@ class Mac:
     def allowed(self):
         """Whether the person allows Accessibility for the app that started us. This never makes macOS ask them."""
         return self.ax.AXIsProcessTrusted()
+
+    def may_see(self):
+        """Whether the person allows screen recording for the app that started us. This never makes macOS ask them."""
+        return self.ax.CGPreflightScreenCaptureAccess()
+
+    def window_number(self, window):
+        """Its number at the window server, or None. macOS has this function but doesn't document it, so check whose window it is."""
+        ask, number = getattr(self.ax, "_AXUIElementGetWindow", None), c_uint32()
+        if not ask:
+            return None
+        ask.restype, ask.argtypes = c_int32, (c_void_p, POINTER(c_uint32))
+        return None if ask(window, byref(number)) else number.value
 
     def screen_locked(self):
         session = self.own(self.ax.CGSessionCopyCurrentDictionary())
@@ -243,6 +255,19 @@ class Windows:
                 if said != now or chosen != selection() or len(get(rail, "AXChildren") or []) != len(inside):
                     raise Unread("the tracks changed while they were read")
             return {"tracks": found, "all": len(found) == len(headers), "shut": shut}
+
+    def photo(self, seen):
+        """The number of the window in front, for a picture of that one and of nothing else."""
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            if not self.mac.may_see():
+                raise Refused("macOS doesn't allow this program to take pictures of windows. The person can allow it in System Settings > Privacy & Security > "
+                              "Screen & System Audio Recording, for the app that started this server, and then start it again")
+            number = self.mac.window_number(self.main(self.mac.app(pid)))
+            if number not in self.mac.window_numbers(pid):
+                raise Unread("macOS doesn't say which window is the one in front")
+            return number
 
     def tempo(self, seen):
         """What the control bar shows. Not every display mode shows it."""

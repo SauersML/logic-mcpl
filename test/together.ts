@@ -39,6 +39,7 @@ export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { t
   }) as { instructions?: string };
   if (client === 'mcpl') await host.sendRequest('featureSets/update', { effectiveCapabilities: ['tools', 'pushEvents'] });
   await logic.clock.pass(1000);
+  const raw = (name: string, args: object = {}) => logic.clock.finish(host.sendRequest('tools/call', { name, arguments: args }), 600_000) as Promise<{ content: { type: string; text?: string; data?: string }[] }>;
   return {
     logic,
     /** What the agent was told as it arrived. */
@@ -48,9 +49,8 @@ export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { t
     heard: () => events.splice(0).map(({ tags, payload }) => [tags, payload.content.map((block) => 'text' in block && block.text).join()]),
     /** The names of the tools an agent is offered. */
     offered: async (): Promise<string[]> => (await host.sendRequest('tools/list', {}) as { tools: { name: string }[] }).tools.map(({ name }) => name),
-    ask: async (name: string, args: object = {}): Promise<string> => {
-      const { content } = await logic.clock.finish(host.sendRequest('tools/call', { name, arguments: args }), 600_000) as { content: { text: string }[] };
-      return content[0]!.text;
-    },
+    ask: async (name: string, args: object = {}): Promise<string> => (await raw(name, args)).content[0]!.text!,
+    /** The whole answer, with pictures. */
+    raw,
   };
 }

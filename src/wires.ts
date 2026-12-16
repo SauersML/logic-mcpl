@@ -66,6 +66,12 @@ export interface UiWire {
   tempo?(seen: Front): Promise<number>;
   /** The regions in the tracks area, on the same terms: all that Logic tells of, or it rejects. Whether it tells of those that are scrolled out of sight, nobody has seen yet. */
   regions?(seen: Front): Promise<Region[]>;
+  /**
+   * A JPEG of Logic's window in front, of that alone and just as it is, on the
+   * same terms. Rejects, saying what the person can turn on, if macOS doesn't
+   * allow it. It never makes macOS ask them.
+   */
+  photo?(seen: Front): Promise<Uint8Array>;
   /** Missing where dialogs can't be worked yet. */
   dialog?: DialogUi;
   /**

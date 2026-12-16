@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { photograph } from './camera.js';
 import type { Clock, Condition, Control, Front, MidiWire, Region, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
@@ -132,6 +133,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     tracks: (seen) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen }),
     tempo: (seen) => ask<number>({ do: 'tempo', seen }),
     regions: (seen) => ask<Region[]>({ do: 'regions', seen }),
+    photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
     dialog: {
       controls: async () => (await ask<Control[] | null>({ do: 'controls' })) ?? undefined,
       set: (seen, which, to) => ask<'pressed' | 'unknown'>({ do: 'change', seen, which, to }, 'unknown'),

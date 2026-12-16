@@ -221,6 +221,17 @@ class Looking(unittest.TestCase):
         self.mac.logic["AXMenuBar"]["AXChildren"][0]["AXChildren"][0]["AXChildren"][0]["AXEnabled"] = other
         self.refused("not what was seen before .title")
 
+    def test_a_picture_is_only_of_the_window_in_front_and_only_if_the_person_allows_it(self):
+        self.assertEqual(self.windows.photo(HOME), 1)
+        self.mac.logic["AXWindows"][0]["number"] = 5  # somebody else's
+        with self.assertRaisesRegex(Unread, "doesn't say which window"):
+            self.windows.photo(HOME)
+        self.mac.sees = False
+        with self.assertRaisesRegex(Refused, "Screen & System Audio Recording"):
+            self.windows.photo(HOME)
+        with self.assertRaisesRegex(Refused, "not what was seen before .title"):
+            self.windows.photo({**HOME, "title": "Mine - Tracks"})
+
     def test_a_client_that_has_left_presses_nothing(self):
         self.gone = True
         self.refused("client has left")
