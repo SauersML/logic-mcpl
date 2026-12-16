@@ -96,6 +96,9 @@ export function whereIs(region: Region): string {
   return seen ? bars(seen.from, seen.to) : `from ${quoted(region.start, 40)} to ${quoted(region.end, 40)}`;
 }
 
+/** Nobody has seen yet whether Logic tells of rows and regions that are scrolled away. */
+const SIGHT = "What is scrolled out of Logic's window may be missing.";
+
 /** Signs in one row of the map. */
 const WIDEST = 64;
 
@@ -107,7 +110,7 @@ export function mapOf(tracks: Track[], regions: Region[]): string {
   });
   const other = regions.length - placed.length;
   const rest = other ? `${other === 1 ? 'One region is' : `${other} regions are`} not in the map, because Logic says their place in a way we don't know.` : '';
-  if (!placed.length) return [...tracks.map((track) => `${track.number} ${nameOf(track)}`), '', rest || 'There are no regions.'].join('\n');
+  if (!placed.length) return [...tracks.map((track) => `${track.number} ${nameOf(track)}`), '', `${rest || 'No regions in sight.'} ${SIGHT}`].join('\n');
   const [first, last] = [Math.min(1, ...placed.map(({ from }) => from)), Math.max(...placed.map(({ to }) => to))];
   let step = 1;
   while ((last - first + 1) / step > WIDEST) step *= 2;
@@ -125,7 +128,7 @@ export function mapOf(tracks: Track[], regions: Region[]): string {
   return [
     `${''.padEnd(margin)}  ${ruler.trimEnd()}`,
     ...rows.map(([name, signs]) => `${name}${' '.repeat(margin - [...name].length)}  ${signs}`),
-    '', `One sign is ${step === 1 ? 'a bar' : `${step} bars`}. A region begins at "[".`,
+    '', `One sign is ${step === 1 ? 'a bar' : `${step} bars`}. A region begins at "[". ${SIGHT}`,
     ...(rest ? [rest] : []),
   ].join('\n');
 }
