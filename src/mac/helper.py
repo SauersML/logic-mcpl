@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""logic-mcpl's hands on this Mac. Node can't open MIDI ports by itself, so this does it.
+
+Started by wires.ts, not by a person. Needs Python 3.9 or newer and nothing to install. It opens no network
+connection, writes no file and starts no program.
+
+One JSON object on each line.
+    in    {"to": "surface", "bytes": "905e7f", "at": 81234.5}
+    out   {"ready": true}, or {"failed": "why"} and the end
+          {"from": "surface", "bytes": "905d7f", "at": 81234.5}
+`at` is in milliseconds on the clock that Node's process.hrtime() reads too. Going in it may be missing. It is the
+moment a note was meant for: the note leaves at once, and says that it was played then.
+When the input ends, whatever is still held is let go, and the ports close.
+"""
+import ctypes, json, os, platform, signal, struct, sys, threading, time
+from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
+
+# Logic knows a port again by its number. Those of the surface are also in tools/check_logic.py, with which it is set up.
+PORTS = {
+    "surface": ("logic-mcpl", (0x4C4D4350, 0x4C4D4351)),
+    "keys": ("logic-mcpl keys", (0x4C4D4352, 0x4C4D4353)),
+}
+TAKEN = "Another program has our MIDI ports, perhaps a second logic-mcpl or check_logic.py. Only one at a time can talk to Logic."
+
+
+class Failed(Exception):
+    """Why there are no ports, as a sentence."""
+
+
+class Splitter:
+    """Cuts a stream of MIDI bytes into whole messages; a SysEx may arrive in pieces."""
+    def __init__(self):
+        self.part = b""
+
+    def feed(self, data):
+        for byte in data:
+            if byte >= 0xF8 or (byte < 0x80 and not self.part) or (byte == 0xF7 and self.part[:1] != b"\xf0"):
+                continue
+            if byte >= 0x80 and byte != 0xF7:
+                self.part = b""
+            self.part += bytes([byte])
+            status = self.part[0]
+            if status == 0xF0 and byte != 0xF7:
+                continue
+            if status == 0xF0 or len(self.part) == (2 if 0xC0 <= status < 0xE0 else 3):
+                yield self.part
+                self.part = self.part[:1] if status < 0xF0 else b""
+
+
+class Held:
+    """What would stay down if we went away now: keys, buttons, touched faders, the pedal."""
+    def __init__(self):
+        self.down = {}
+
+    def saw(self, message):
+        kind, channel = message[0] & 0xF0, message[0] & 0x0F
+        if kind in (0x80, 0x90):
+            self.set(bytes([0x90 | channel, message[1], 0]), kind == 0x90 and message[2] > 0)
+        elif kind == 0xB0 and message[1] == 64:
+            self.set(bytes([0xB0 | channel, 64, 0]), message[2] >= 64)
+
+    def set(self, release, down):
+        self.down.pop(release, None)
+        if down:
+            self.down[release] = True
+
+    def releases(self):
+        return list(reversed(self.down))
+
+
+class HostTime:
+    """CoreMIDI's clock stands still while the Mac sleeps, and Node's goes on. So both are read now, and only the distance to now counts."""
+    LONGEST = 1_000_000_000  # what is older than a second, or yet to come, counts as now
+
+    def __init__(self, ticks, nanoseconds, numer, denom):
+        self.ticks, self.nanoseconds, self.numer, self.denom = ticks, nanoseconds, numer, denom
+
+    @classmethod
+    def of_this_mac(cls):
+        system = ctypes.CDLL(None)
+        system.mach_absolute_time.restype = c_uint64
+        base = (c_uint32 * 2)()
+        system.mach_timebase_info(base)
+        return cls(system.mach_absolute_time, lambda: time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW), *base)
+
+    def to_ticks(self, at):
+        now, ago = self.ticks(), 0 if at is None else self.nanoseconds() - int(at * 1e6)
+        return now - (ago * self.denom // self.numer if 0 <= ago < self.LONGEST else 0)
+
+    def to_ms(self, ticks):
+        ago, now = (self.ticks() - ticks) * self.numer // self.denom, self.nanoseconds()
+        return (now - (ago if 0 <= ago < self.LONGEST else 0)) / 1e6
+
+
+def read_packets(address, arm=platform.machine() == "arm64"):
+    """(time, bytes) of each packet in a CoreMIDI packet list. On ARM each packet starts at a multiple of four."""
+    count, at = c_uint32.from_address(address).value, address + 4
+    for _ in range(count):
+        length = c_uint16.from_address(at + 8).value
+        yield c_uint64.from_address(at).value, ctypes.string_at(at + 10, length)
+        at += 10 + length
+        if arm:
+            at = (at + 3) & ~3
+
+
+def write_packet(ticks, message):
+    return struct.pack("<IQH", 1, ticks, len(message)) + message
+
+
+class Ports:
+    """A virtual MIDI input and output for each name in PORTS."""
+    def __init__(self, heard):
+        self.heard, self.client, self.outs, self.kept = heard, c_uint32(), {}, []
+
+    def open(self):
+        frameworks = "/System/Library/Frameworks/"
+        self.time = HostTime.of_this_mac()
+        self.midi = midi = ctypes.CDLL(frameworks + "CoreMIDI.framework/CoreMIDI")
+        cf = ctypes.CDLL(frameworks + "CoreFoundation.framework/CoreFoundation")
+        cf.CFStringCreateWithCString.restype = c_void_p
+        cf.CFStringCreateWithCString.argtypes = [c_void_p, c_char_p, c_uint32]
+        callback = ctypes.CFUNCTYPE(None, c_void_p, c_void_p, c_void_p)
+        midi.MIDIClientCreate.argtypes = [c_void_p, c_void_p, c_void_p, POINTER(c_uint32)]
+        midi.MIDISourceCreate.argtypes = [c_uint32, c_void_p, POINTER(c_uint32)]
+        midi.MIDIDestinationCreate.argtypes = [c_uint32, c_void_p, callback, c_void_p, POINTER(c_uint32)]
+        midi.MIDIObjectFindByUniqueID.argtypes = [c_int32, POINTER(c_uint32), POINTER(c_int32)]
+        midi.MIDIObjectSetIntegerProperty.argtypes = [c_uint32, c_void_p, c_int32]
+        midi.MIDIReceived.argtypes = [c_uint32, c_char_p]
+        midi.MIDIClientDispose.argtypes = [c_uint32]
+        # This Mac may be busy, and music can't wait: ask for the class of work that a person is waiting for (0x21).
+        ctypes.CDLL(None).pthread_set_qos_class_self_np(0x21, 0)
+
+        def text(value):
+            return cf.CFStringCreateWithCString(None, value.encode(), 0x08000100)
+
+        def must(error, what):
+            if error == -10843:  # kMIDIIDNotUnique
+                raise Failed(TAKEN)
+            if error:
+                raise Failed(f"macOS would not {what} (error {error}).")
+
+        must(midi.MIDIClientCreate(text("logic-mcpl"), None, None, byref(self.client)), "let us use MIDI")
+        for _, numbers in PORTS.values():
+            for number in numbers:  # before ours exist, so that Logic never sees two
+                if midi.MIDIObjectFindByUniqueID(number, byref(c_uint32()), byref(c_int32())) == 0:
+                    raise Failed(TAKEN)
+        key = c_void_p.in_dll(midi, "kMIDIPropertyUniqueID")
+        for port, (name, numbers) in PORTS.items():
+            out, into, hear = c_uint32(), c_uint32(), callback(self.hearer(port))
+            self.kept.append(hear)  # CoreMIDI goes on calling it, so Python must not throw it away
+            must(midi.MIDISourceCreate(self.client, text(name), byref(out)), "make a MIDI port")
+            must(midi.MIDIDestinationCreate(self.client, text(name), hear, None, byref(into)), "make a MIDI port")
+            for end, number in zip((out, into), numbers):
+                must(midi.MIDIObjectSetIntegerProperty(end, key, number), "give a MIDI port its number")
+            self.outs[port] = out
+
+    def hearer(self, port):
+        splitter = Splitter()
+
+        def hear(packets, *_):
+            for ticks, data in read_packets(packets):
+                for message in splitter.feed(data):
+                    self.heard(port, message, self.time.to_ms(ticks))
+        return hear
+
+    def send(self, port, message, at=None):
+        # For a virtual port a time of 0 does not mean "now" (MIDIServices.h), so each message says when it is.
+        self.midi.MIDIReceived(self.outs[port], write_packet(self.time.to_ticks(at), message))
+
+    def close(self):
+        time.sleep(0.1)  # a guess: what we sent last should arrive before the ports go
+        self.midi.MIDIClientDispose(self.client)
+
+
+def main(make_ports=Ports):
+    writing = threading.Lock()  # CoreMIDI calls from a thread of its own
+
+    def tell(**what):
+        with writing:
+            try:
+                os.write(1, json.dumps(what).encode() + b"\n")
+            except OSError:
+                pass  # Node is gone, so our input ends too
+
+    # Ctrl-C reaches the whole group. Node hears it as well, lets go of everything and then ends our input.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+
+    ports = make_ports(lambda port, message, at: tell(**{"from": port, "bytes": message.hex(), "at": at}))
+    try:
+        ports.open()
+    except Failed as why:
+        tell(failed=str(why))
+        return 1
+    held = {port: Held() for port in PORTS}
+    try:
+        tell(ready=True)
+        for line in iter(sys.stdin.buffer.readline, b""):
+            order = json.loads(line)
+            port, message = order["to"], bytes.fromhex(order["bytes"])
+            held[port].saw(message)
+            ports.send(port, message, order.get("at"))
+    finally:
+        for port, keys in held.items():
+            for release in keys.releases():
+                ports.send(port, release)
+        ports.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
