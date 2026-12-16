@@ -17,7 +17,7 @@ import { decibels, duration, panned, quoted } from '../view.js';
 import type { Clock, Front, UiWire } from '../wires.js';
 import { addTrack, notNow } from './add-track.js';
 import type { Saw } from './add-track.js';
-import { HalfALine, minutesFor } from './automate.js';
+import { HalfALine, minutesFor, MovesAlready } from './automate.js';
 import { reasonOf } from './bounce.js';
 import { canPlace } from './place-part.js';
 
@@ -67,6 +67,9 @@ interface Seat { number: number; name: string }
 interface Survey { tracks: Seat[]; holding(titles?: string[]): number[] }
 /** A track of ours as it is now. `fresh`: this call has made it, or finished it. `whole`: a later call has nothing to do on it. */
 interface Laid extends Seat { said: string; fresh: boolean; whole: boolean; /** Its sound, its fader or its pan isn't as in Patina. */ off: boolean }
+
+/** The track is in the song and saved. Only the look at it afterwards didn't come about. */
+class NotLookedAt extends Error {}
 
 /**
  * Lays a whole Patina song out in Logic. It is made of the other tools: this
@@ -187,7 +190,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
 
     // The notes come last. So a track with notes has its sound and its place in the mix, and is left as it is.
     const levels = ({ number, name }: Seat) => use('logic_set_track', { track: number, name, volumeDb: onFader(track.volumeDb), pan: track.pan }, cancelled);
-    let setting: string | undefined, notes: string | undefined;
+    let setting: string | undefined, notes: string | undefined, strays = false;
     const drawn: Lane[] = [], kept: Lane[] = [], left: string[] = [], without: string[] = [], again: string[] = [];
     const keyOf = (lane: Lane) => JSON.stringify([home, track.name, lane.on, lane.knob]);
     if (isPlayed(track)) {
@@ -214,7 +217,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
         const line = { track: seat.number, name: seat.name, what: lane.knob, ...(!lane.on && { plugin: track.plugIn.name }), curve: lineText(withinReach(lane), song.frame.time), ...(lane.points.length > SHORT && { canWait: true }) };
         const call = `logic_automate ${JSON.stringify(line)}`, key = keyOf(lane);
         try {
-          await use('logic_automate', line, cancelled);
+          await use('logic_automate', { ...line, keep: true }, cancelled); // an agent may have made it better since
           drawn.push(lane);
           halves.delete(key);
           if (isVolume(lane) && lane.points.some(([, db]) => db > HIGHEST)) without.push(`its volume above ${HIGHEST} dB, because Logic's fader ends there`);
@@ -225,15 +228,21 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
             throw new Error(said);
           }
           if (cancelled.aborted) throw error;
-          if (/ moves already where /.test(reasonOf(error))) {
+          if (error instanceof MovesAlready) {
             const half = halves.get(key);
             if (half && !half.heard) {
               half.heard = true;
               throw new Error(`From the try that was cut off, and Undo only fits if nobody has changed the song since: ${half.said}`);
             }
             kept.push(lane);
-            left.push(half ? `${its(lane)} is not all as in Patina, because an earlier try stopped there. The person can take its points out, in Logic's Mix menu or by hand. To draw it whole after that: ${call}`
-              : `${its(lane)} moved already. That line was left as it is, and nobody has compared it with Patina's`);
+            const { whole, where } = error.agrees;
+            if (whole) {
+              halves.delete(key);
+              left.push(`${its(lane)} moved already, and that line was left as it is. It is as in Patina ${where}`);
+            } else {
+              strays = true;
+              left.push(`${its(lane)} ${half ? 'is not all as in Patina, because an earlier try stopped there' : 'moved already, and that line was left as it is'}. It is as in Patina ${where}. The person can take its points out, in Logic's Mix menu or by hand. To draw Patina's whole after that: ${call}`);
+            }
           } else { // nothing of it was drawn, and the next time it is tried again
             without.push(`how ${its(lane)} moves (${reasonOf(error)})`);
             again.push(call);
@@ -244,16 +253,20 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     await use('logic_save', { name: song.name }, cancelled);
     if (fresh) begun = undefined; // one that was finished before says nothing about the one that wasn't
 
-    if (!fresh || drawn.length) await refresh(); // somebody may have moved its fader since, or now its line does
-    const { instrument, effects } = await ui.strip.look(await calm(home, cancelled));
-    await aside.hide();
-    const picture = await lookAt(seat, { ...inWords(drawn, song), ...(fresh && !kept.length && !drawn.length && { lines: [] }), ...(fresh && !isPlayed(track) && { notes: [] }), effects, ...(instrument && { sound: { instrument, ...(setting !== undefined && { setting }) } }) });
-    const { off, lines } = remarks(track, seat, instrument, { notes, drawn, kept, left, without, again, fresh });
-    return { ...seat, fresh, off, whole: !again.length && !kept.some((lane) => halves.has(keyOf(lane))), said: [picture, ...lines].join('\n') };
+    try {
+      if (!fresh || drawn.length) await refresh(); // somebody may have moved its fader since, or now its line does
+      const { instrument, effects } = await ui.strip.look(await calm(home, cancelled));
+      await aside.hide();
+      const picture = await lookAt(seat, { ...inWords(drawn, song), ...(fresh && !kept.length && !drawn.length && { lines: [] }), ...(fresh && !isPlayed(track) && { notes: [] }), effects, ...(instrument && { sound: { instrument, ...(setting !== undefined && { setting }) } }) });
+      const { off, lines } = remarks(track, seat, instrument, { notes, drawn, kept, left, strays, without, again, fresh });
+      return { ...seat, fresh, off, whole: !again.length && !kept.some((lane) => halves.has(keyOf(lane))), said: [picture, ...lines].join('\n') };
+    } catch (error) {
+      throw new NotLookedAt(reasonOf(error));
+    }
   };
 
   /** What isn't as in Patina, and what Logic doesn't do of it. It goes below the picture that every tool gives of a track. */
-  const remarks = (track: PatinaTrack, { number, name }: Seat, instrument: string | null | undefined, { notes, drawn, kept, left, without, again, fresh }: { notes?: string; drawn: Lane[]; kept: Lane[]; left: string[]; without: string[]; again: string[]; fresh: boolean }): { off: boolean; lines: string[] } => {
+  const remarks = (track: PatinaTrack, { number, name }: Seat, instrument: string | null | undefined, { notes, drawn, kept, left, strays, without, again, fresh }: { notes?: string; drawn: Lane[]; kept: Lane[]; left: string[]; /** One of `kept` is another line than Patina's. */ strays: boolean; without: string[]; again: string[]; fresh: boolean }): { off: boolean; lines: string[] } => {
     const { volumeDb, pan } = session().tracks.find((one) => one.number === number) ?? {};
     const rides = (knob: string) => [...drawn, ...kept].some((lane) => lane.on && lane.knob === knob); // then it stands wherever its line is
     const off = [
@@ -263,7 +276,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     ].filter(Boolean);
     const rest = track.volumeDb - onFader(track.volumeDb);
     const missing = [...track.leftOut, ...without, ...(rest ? [`${decibels(Math.abs(rest))} dB ${rest > 0 ? 'more' : 'less'} volume, because Logic's fader ends there`] : [])];
-    return { off: off.length > 0, lines: [
+    return { off: off.length > 0 || strays, lines: [
       ...(namesOf(track).includes(name) ? [] : [`  in Patina it is called ${quoted(track.name, 60)}`]),
       ...(isPlayed(track) ? [] : [`  a sound file, because: ${quoted(track.why, 120)}`]),
       ...(notes ? [`  ${notes}`] : []),
@@ -279,7 +292,6 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     name: 'logic_open_patina_song',
     description: 'Lay a Patina song out in Logic, as a song that the person can go on with there. It makes a new song with the tempo, time signature and markers of this one. '
       + 'Each of its tracks gets one in Logic, with its plug-in and sound, its notes in the Piano Roll, its fader and pan, and its moving knobs as automation. What no plug-in can play comes as audio. '
-      + 'To bring notes in, Logic first makes another track at the end of the list, and that one is deleted again once it is empty. '
       + 'It takes about a minute for each track, longer for one with moving knobs, and saves after each. If it stops on the way, call it again with the same path: it goes on from there, and makes no track twice. '
       + 'The answer says what is on each track now, and what Patina does there that is left out in Logic. The open song is closed first, and only if it has nothing unsaved.'
       + (comparer ? ' With compare: true it lays nothing, and tells whether the finished song is as Patina meant it.' : ''),
@@ -336,10 +348,11 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
           if (!same && laid.whole) before.set(track.name, { ...laid, at: clock.now() });
         } catch (error) {
           const names = (some: PatinaTrack[]) => some.map(({ name }) => quoted(name, 60)).join(', ');
-          const [ready, later] = [wanted.slice(0, done.length), wanted.slice(done.length + 1)], why = reasonOf(error);
+          const saved = error instanceof NotLookedAt, why = reasonOf(error);
+          const [ready, later] = [wanted.slice(0, done.length + Number(saved)), wanted.slice(done.length + 1)];
           // With goOn, an earlier server may have finished some that this one hasn't looked at.
           const none = goOn ? 'None of its tracks was finished in this call; some may have been before' : 'None of its tracks is finished';
-          throw new Error(`Only in part: ${called} is open in Logic. ${ready.length ? `Finished and saved: ${names(ready)}` : none}. It stopped at ${quoted(track.name, 60)}: ${why}. `
+          throw new Error(`Only in part: ${called} is open in Logic. ${ready.length ? `Finished and saved: ${names(ready)}` : none}. It stopped ${saved ? `before it could look at ${quoted(track.name, 60)} again` : `at ${quoted(track.name, 60)}`}: ${why}. `
             + `${later.length ? `${goOn ? 'Not looked at in this call' : 'Not begun'}: ${names(later)}. ` : ''}${/^Unknown|still may|may still/.test(why) ? 'That may still come, so look first. Then' : 'Once nothing is in the way,'} call this again with the same path, and it goes on from there.${[...replaced, ...(zoomed ? [IN_SIGHT] : [])].map((one) => ` ${one}`).join('')}`);
         }
       }

@@ -275,8 +275,8 @@ function runs(cells: ShapeCell[]): ShapeCell[][] {
   return all;
 }
 
-/** A point in Logic's own line, which runs straight from each to the next. */
-export interface Mark { at: number; value: number }
+/** A point in Logic's own line, which runs straight from each to the next. `added`: nobody has asked for it, see through(). */
+export interface Mark { at: number; value: number; added?: true }
 
 /**
  * The fewest points that draw it. Logic joins two points with a slope, so a jump takes one point right before it.
@@ -305,14 +305,37 @@ export function marksOf({ from, until, points }: Stretch, old: (at: number) => n
   });
 }
 
+/**
+ * The same line with a point at each of these places, too. A new point takes
+ * the place of an old one, so where the old points are known, none of them is
+ * left in the new line. `between`: where a straight line is, on the way.
+ */
+export function through(marks: Mark[], places: number[], between: (one: number, other: number, part: number) => number): Mark[] {
+  const added = places.filter((place) => !marks.some(({ at }) => at === place)).map((at): Mark => {
+    const [a, b] = [marks.findLast((mark) => mark.at < at)!, marks.find((mark) => mark.at > at)];
+    return { at, value: !b || a.value === b.value ? a.value : between(a.value, b.value, (at - a.at) / (b.at - a.at)), added: true };
+  });
+  return [...marks, ...added].sort((one, other) => one.at - other.at);
+}
+
+/** How it was in these bars, so that it can be written again. `corners`: the old points in them, and `old`: the old value at a tick. */
+export function stretchBefore({ say }: LineScale, { from, until }: Stretch, corners: Mark[], old: (at: number) => number): Stretch {
+  const all = [{ at: from, value: old(from) }, ...corners.filter(({ at }) => at > from)];
+  const end = until === undefined ? [] : [{ at: until, value: old(until) }];
+  return { from, until, points: all.map(({ at, value }, i) => {
+    const next = [...all, ...end][i + 1];
+    return { at, value, glides: next !== undefined && next.at > at + 1 && say(next.value) !== say(value) };
+  }) };
+}
+
 /** The most places that are told one by one. */
 const TOLD = 16;
 
-/** A stretch as places, in the notation above: "13.1 0.0 dB ~ 16.4 -∞ dB, 17.1 as before (0.0 dB)". So it can be written on another track as it is. */
-export function stretchText({ say }: LineScale, { points, until }: Stretch, old: (at: number) => number, written: Pick<Written, 'bar' | 'beat'>): string {
+/** A stretch as places, in the notation above: "13.1 0.0 dB ~ 16.4 -∞ dB, 17.1 as before (0.0 dB)". So it can be written on another track as it is. `most`: a line that has to come back needs all its places. */
+export function stretchText({ say }: LineScale, { points, until }: Stretch, old: (at: number) => number, written: Pick<Written, 'bar' | 'beat'>, most = TOLD): string {
   const told = points.filter(({ value, glides }, i) => glides || value !== points[i - 1]?.value || points[i - 1]!.glides);
-  const text = told.slice(0, TOLD).map(({ at, value }, i) => `${i === 0 ? '' : told[i - 1]!.glides ? ' ~ ' : ', '}${placeText(at, written)} ${say(value)}`).join('');
-  const more = told.length > TOLD ? `, and so on, ${told.length} places in all` : '';
+  const text = told.slice(0, most).map(({ at, value }, i) => `${i === 0 ? '' : told[i - 1]!.glides ? ' ~ ' : ', '}${placeText(at, written)} ${say(value)}`).join('');
+  const more = told.length > most ? `, and so on, ${told.length} places in all` : '';
   return `${text}${more}${points.at(-1)!.glides ? ' ~ ' : ', '}${until === undefined ? `and ${TO_THE_END}` : `${placeText(until, written)} as before (${say(old(until))})`}`;
 }
 

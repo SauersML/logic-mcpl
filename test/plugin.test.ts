@@ -90,6 +90,51 @@ test('a wish that is not granted says where the knob is, and what was not tried'
   assert.equal(logic.slots.window, undefined);
 });
 
+test('for a whole line the window opens once, and closes however the line ends', async () => {
+  const { logic } = await together('mcp', { tracks: TRACKS });
+  const ui = logic.wires.ui as Turnable, knobs = knobsInWindows(ui, () => ui.front()), look = ui.strip.knobs.bind(ui.strip);
+  let opened = 0;
+  ui.strip.knobs = (...what) => { opened++; return look(...what); };
+  const during = <T>(work: () => Promise<T>) => { opened = 0; return knobs.during!(work); };
+
+  await during(async () => {
+    const cutoff = await knobs.find('Lead', 'Cutoff', 'RetroSyn');
+    assert.deepEqual(logic.slots.window, { track: 'Lead', holds: 'RetroSyn', effect: undefined });
+    assert.deepEqual(await knobs.set(cutoff, '0.9'), { done: true, shows: '0.900' });
+    assert.deepEqual(await knobs.set(cutoff, '7'), { done: false, shows: '0.900' }, 'put back');
+    assert.equal((await knobs.find('Lead', 'Cutoff', 'RetroSyn')).shows, '0.900');
+    assert.equal((await knobs.find('Lead', 'Output Volume', 'RetroSyn')).shows, '-6.5 dB', 'another knob in the same window');
+    await assert.rejects(knobs.find('Bass', 'Cutoff', 'RetroSyn'), /inspector shows "Lead", not "Bass"/);
+  });
+  assert.deepEqual([opened, logic.slots.window], [1, undefined]);
+
+  await assert.rejects(during(async () => {
+    await knobs.find('Lead', 'Cutoff', 'RetroSyn');
+    throw new Error('cancelled, or anything else');
+  }), /anything else/);
+  assert.deepEqual([opened, logic.slots.window], [1, undefined]);
+
+  await during(async () => {
+    const cutoff = await knobs.find('Lead', 'Cutoff', 'RetroSyn');
+    logic.slots.window = undefined; // the person closes it
+    await assert.rejects(knobs.find('Lead', 'Cutoff', 'RetroSyn'), /window isn't open any more/);
+    await assert.rejects(knobs.set(cutoff, '0.1'), /window isn't open any more/);
+    assert.deepEqual([opened, logic.slots.window], [1, undefined], 'theirs to close: it is not opened again');
+  });
+
+  await during(async () => {
+    assert.equal(await knobs.rest!(), false, 'none is open yet');
+    await knobs.find('Lead', 'Cutoff', 'RetroSyn');
+    assert.deepEqual([await knobs.rest!(), logic.slots.window], [true, undefined]);
+    assert.equal((await knobs.find('Lead', 'Cutoff', 'RetroSyn')).shows, '0.900');
+    assert.deepEqual([opened, logic.slots.window?.holds], [2, 'RetroSyn']);
+  });
+  assert.equal(logic.slots.window, undefined);
+
+  await knobs.find('Lead', 'Cutoff', 'RetroSyn');
+  assert.deepEqual([await knobs.rest!(), logic.slots.window], [false, undefined], 'outside of a line none stays open');
+});
+
 test('find and set, as logic_automate needs them', async () => {
   const { logic } = await together('mcp', { tracks: TRACKS });
   logic.slots.knobsOf.Comp = { missing: 0, knobs: [{ name: 'Mix', kind: 'Slider', value: 50, shows: '50', low: 0, high: 100 }] };

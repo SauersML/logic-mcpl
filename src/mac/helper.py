@@ -33,6 +33,7 @@ One JSON object on each line.
           {"id": 15, "do": "rename", "seen": {...}, "track": {"number": 3, "name": "Inst 3"}, "to": "Bass"}
           {"id": 16, "do": "knobs", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}}; "effect": 0 in it for the first effect. "only": {"name": "Cutoff", "row": 12} for one knob, "row" if it was read before. "keep": true leaves the window open
           {"id": 17, "do": "turn", "seen": {...}, "track": "Bass", "knob": {"name": "Cutoff", "row": 12}, "to": 242}, then {"do": "shut", "seen": {...}, "track": "Bass", "drawn": true}
+          {"id": 21, "do": "still", "seen": {...}, "track": "Bass", "knob": {"name": "Cutoff", "row": 12}} says how it stands in that same window
           {"id": 18, "do": "offer", "sound": "/Songs/A/sounds/Pad.aupreset", "plug_in": "Patina Test", "inside": ["logic-mcpl", "A"]}
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
@@ -264,6 +265,8 @@ def answer(windows, order, greeters):
             return {"result": slots.look(windows, order["seen"])}
         if order["do"] == "knobs":
             return {"result": plug_in.knobs(windows, order["seen"], order["slot"], order.get("only"), order.get("keep", False))}
+        if order["do"] == "still":
+            return {"result": plug_in.still(windows, order["seen"], order["track"], order["knob"])}
         if order["do"] == "turn":
             return {"result": plug_in.turn(windows, order["seen"], order["track"], order["knob"], order["to"])}
         if order["do"] == "shut":
