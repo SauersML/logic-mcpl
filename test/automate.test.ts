@@ -143,7 +143,7 @@ test('a line that is not complete says how far it came', async () => {
   const { line, drawn, hangUp, logic } = await studio();
   afterTwo(logic, () => logic.select(logic.tracks[2]!));
   const said = await line();
-  assert.match(said, /2 of 6 points were asked for, up to 5\.1, so the line is not complete\. Edit > Undo in Logic takes them back one by one\.$/);
+  assert.match(said, /2 of 6 points were asked for, up to 5\.1, so the line is not complete\. Edit > Undo in Logic takes them back one by one\. The person has selected track 3 "Strings" meanwhile, and that stays\.$/);
   assert.equal(drawn(2).length, 2);
   assert.deepEqual(drawn(3), []);
   assert.equal(logic.position, 4 * BAR, 'where the last point is');

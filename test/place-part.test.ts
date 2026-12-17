@@ -487,7 +487,7 @@ test('after Cut nothing is pasted unless the right track is selected', async () 
     if (gone && logic.tracks.length === 3) logic.select(logic.tracks[2]!);
     return tracks(seen);
   };
-  assert.match(await write(), new RegExp(`^.*\\. Selected now: track 3 "Bass"\\. ${CUT.replace(/[/()+.>]/g, '\\$&')}$`));
+  assert.match(await write(), new RegExp(`^.*\\. Selected now: track 3 "Bass"\\. ${CUT.replace(/[/()+.>]/g, '\\$&')} The person has selected track 3 "Bass" meanwhile, and that stays\\.$`));
   assert.equal(pasted, false);
   assert.deepEqual([names().length, scores().length], [3, 1]);
   await hangUp();
@@ -586,6 +586,8 @@ test('if anything about the tracks is different once the notes are cut, no track
     ['the one at its number has another name', ({ tracks }) => { tracks[3]!.name = 'Mine'; }, LIST, 'came in as track 4', ['Strings', 'Piano', 'Bass', 'Mine']],
   ];
   for (const [what, does, why, where, there] of cases) {
+    const theirs = { 'someone selects another empty one': '3 "Bass"', 'another empty one stands at its number, and is selected': '4 "Mine"' }[what];
+    const stays = theirs ? ` The person has selected track ${theirs} meanwhile, and that stays.` : '';
     for (const at of [1, 2]) { // when we look whether they are cut, and right before the press
       const { write, hangUp, logic, names, scores } = await studio();
       const chosen = atThatMoment(logic, 'Cut', () => {}), { tracks } = logic.wires.ui!;
@@ -594,7 +596,7 @@ test('if anything about the tracks is different once the notes are cut, no track
         if (chosen.includes('Cut') && !logic.tracks.some(({ notes }) => notes.length) && ++looks === at) does(logic);
         return tracks(seen);
       };
-      assert.equal(await write(), `The empty track was left alone, because ${why}. ${CUT.slice(0, -1)}. Nothing was deleted: the empty track ${where} "GM Device 1".`, `${what}, ${at}`);
+      assert.equal(await write(), `The empty track was left alone, because ${why}. ${CUT.slice(0, -1)}. Nothing was deleted: the empty track ${where} "GM Device 1".${stays}`, `${what}, ${at}`);
       assert.deepEqual([names(), scores().length, chosen.filter((item) => /Delete Track|Undo|Paste/.test(item))], [there, 1, []], `${what}, ${at}`);
       await hangUp();
     }
@@ -619,7 +621,7 @@ const MEANT = 'Track 4 "GM Device 1" was meant to go, the empty one that Logic h
 test('if another track goes in its place, that one is brought back at once, and stays the person\'s', async () => {
   const { write, hangUp, logic, names, scores, ask } = await studio();
   const chosen = atThatMoment(logic, 'Delete Track', () => logic.select(logic.tracks[2]!));
-  assert.equal(await write(), `${MEANT}Edit > Undo Delete Track has brought it back, and all tracks and regions are as they were. ${CUT} The empty track, "GM Device 1", is still in the list.`);
+  assert.equal(await write(), `${MEANT}Edit > Undo Delete Track has brought it back, and all tracks and regions are as they were. ${CUT} The empty track, "GM Device 1", is still in the list. The person has selected track 3 "Bass" meanwhile, and that stays.`);
   assert.deepEqual([names(), scores()], [['Strings', 'Piano', 'Bass', 'GM Device 1'], ['Melody: bars 1-4 on Piano, no notes']]);
   assert.deepEqual(chosen.filter((item) => /Delete|Undo|Paste/.test(item)), ['Delete Track', 'Undo Delete Track']);
   assert.match(await ask('logic_remove_track', { track: 3, name: 'Bass' }), / stays\. /);

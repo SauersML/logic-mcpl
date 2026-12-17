@@ -314,7 +314,7 @@ export class Mixer {
       if (!stays) {
         if (tracks.filter(({ selected }) => selected).length > 1) throw refused(SEVERAL);
         const { taken } = this; // a tool can select one track after the other
-        this.taken = taken && !theirChoice(taken, before, tracks.length) ? { ...taken, ours: number, since: tracks.length } : { theirs: before, ours: number, of: tracks.length, since: tracks.length, lying };
+        this.taken = taken && !theirChoice(taken, before, tracks) ? { ...taken, ours: number, called: name, since: tracks.length } : { theirs: before, ours: number, called: name, of: tracks.length, since: tracks.length, lying };
       }
       const pressed = name === undefined ? undefined : await this.ui?.track?.(seen, { number, name }, chosen(tracks)).catch(() => undefined);
       if (pressed) {
@@ -351,7 +351,7 @@ export class Mixer {
   /** The track that the person has selected: not one that a tool has taken since, or that has come since. */
   theirs(tracks: Track[]): Track | undefined {
     const { taken } = this, now = theSelected(tracks);
-    if (!taken || theirChoice(taken, now, tracks.length)) return now;
+    if (!taken || theirChoice(taken, now, tracks)) return now;
     const { theirs } = taken;
     return theirs && tracks.find(({ number, name }) => number === theirs.number && name === theirs.name);
   }
@@ -363,13 +363,13 @@ export class Mixer {
    */
   async lends(seen: Front, tracks: Track[]): Promise<(made: Track) => void> {
     const { taken } = this, now = theSelected(tracks);
-    const earlier = taken && !theirChoice(taken, now, tracks.length) ? taken : undefined;
+    const earlier = taken && !theirChoice(taken, now, tracks) ? taken : undefined;
     const { theirs, of, lying } = earlier ?? { theirs: now, of: tracks.length, lying: await this.ui?.regions?.(seen).catch(() => undefined) };
     if (now) await this.ui?.calm?.(seen, chosen(tracks)); // with none selected there is nothing to lose
-    return ({ number }) => {
+    return ({ number, name }) => {
       const moved = (track: number) => (track >= number ? track + 1 : track);
       this.taken = {
-        theirs: theirs && { ...theirs, number: moved(theirs.number) }, ours: number, of: of + 1, since: tracks.length + 1,
+        theirs: theirs && { ...theirs, number: moved(theirs.number) }, ours: number, called: name, of: of + 1, since: tracks.length + 1,
         lying: lying?.map((one) => (one.track === undefined ? one : { ...one, track: moved(one.track) })),
       };
     };
@@ -383,8 +383,8 @@ export class Mixer {
 
   /**
    * After a tool: selects again what the person had selected, by the track's header or, if that does nothing, by the desk, unless they
-   * have chosen another one meanwhile.
-   * Returns what to say if that didn't work. Also while Logic plays: selecting changes no sound.
+   * have chosen something else meanwhile: that stays.
+   * Returns what to say then, or if it didn't work. Also while Logic plays: selecting changes no sound.
    */
   async giveBack(): Promise<string | undefined> {
     const { taken } = this;
@@ -394,7 +394,9 @@ export class Mixer {
     for (let look = 1; look <= LOOKS; look++) {
       try {
         const back = await this.desk.alone(() => this.selectAgain({ ...taken, theirs: taken.theirs! }));
-        if (back) return back === 'as it is' ? undefined : await this.regionsBack(taken, back.moved);
+        if (back === 'as it is') return undefined;
+        if (back && 'theirs' in back) return `The person has selected ${back.theirs} meanwhile, and that stays.`;
+        if (back) return await this.regionsBack(taken, back.moved);
         why = "it was pressed once, and Logic doesn't show it as selected";
         break;
       } catch (error) { // nothing was pressed
@@ -420,17 +422,22 @@ export class Mixer {
     return now.length > 0 && now.length < its.length && now.every((one) => its.some((other) => sameRegion(one, other)));
   }
 
-  /** False if it was pressed and can't be seen. 'as it is': the person has chosen something else. Rejects if nothing was pressed. */
-  private async selectAgain(taken: Taken & { theirs: Track }): Promise<false | 'as it is' | { moved: number }> {
+  /**
+   * False if it was pressed and can't be seen. 'as it is': the person has their track already, or it is gone, or a region was chosen
+   * on ours. `theirs`: the track they have selected instead. Rejects if nothing was pressed.
+   */
+  private async selectAgain(taken: Taken & { theirs: Track }): Promise<false | 'as it is' | { moved: number } | { theirs: string }> {
+    const called = ({ number, name }: Track) => `track ${number} ${quoted(name ?? '?', 60)}`;
     const { theirs, ours, of } = taken;
     if (this.desk.transport.state === 'recording') throw refused('A take is running');
     const { tracks, seen } = await this.list();
     const now = theSelected(tracks);
-    if (!now && tracks.some(({ selected }) => selected)) return 'as it is'; // the person has just selected several
+    if (!now && tracks.some(({ selected }) => selected)) return { theirs: 'several tracks' };
     const places = [theirs.number, theirs.number + tracks.length - of]; // a track that came or went above it has moved it
     const isTheirs = (one: Track) => one.name === theirs.name && places.includes(one.number);
-    if (now && now.number !== ours && (isTheirs(now) || theirChoice(taken, now, tracks.length))) return 'as it is';
-    if (now?.number === ours && await this.theyPicked(taken, seen)) return 'as it is';
+    if (now && now.number !== ours && isTheirs(now)) return 'as it is';
+    if (now && theirChoice(taken, now, tracks)) return { theirs: called(now) };
+    if (now?.number === ours && await this.theyPicked(taken, seen)) return 'as it is'; // some tools pick a region there themselves, so nobody is told that it was the person
     const [back, ...more] = tracks.filter((one) => one !== now && isTheirs(one));
     if (!back) return 'as it is'; // it is gone, or has another name: somebody wanted that
     if (more.length || back.name === undefined) throw refused("it can't be told from another track with the same name");
@@ -440,7 +447,7 @@ export class Mixer {
     let after = await this.onceSelected(now, HEADER_MS);
     if (after?.number === now?.number) after = await this.byDesk({ number: back.number, name: back.name }, back, tracks).catch(() => this.onceSelected(now));
     if (after === undefined || after.number === now?.number) return false;
-    return after.number === back.number ? { moved: back.number - theirs.number } : 'as it is'; // the person has clicked another one just then
+    return after.number === back.number ? { moved: back.number - theirs.number } : { theirs: called(after) }; // they have clicked just then
   }
 
   private selected(wanted: Track, before: Track | undefined, after: Track | undefined): Change<Track> {
@@ -974,14 +981,24 @@ const likely: Choose = (strips, tracks, whole, number) => {
 interface Taken {
   theirs: Track | undefined;
   ours: number;
+  called: string | undefined;
   of: number;
   since: number;
   /** Missing if Logic didn't tell. */
   lying?: Region[];
 }
 
-/** Whether the person has chosen this track since. Not if none is: then a bus is selected [measured]. And if ours is gone, Logic takes a neighbour [guess]. */
-const theirChoice = ({ ours, since }: Taken, now: Track | undefined, tracks: number) => now !== undefined && now.number !== ours && !(tracks !== since && Math.abs(now.number - ours) === 1);
+/**
+ * Whether the person has chosen this track since. Not if none is: then a bus is selected [measured]. If ours is gone, Logic takes a
+ * neighbour [guess]. And ours can have another number by now, if somebody has moved it: then none of its name stands at the old one.
+ * With more tracks than before and another name, the one at our number is a new one of theirs.
+ */
+function theirChoice({ ours, called, since }: Taken, now: Track | undefined, tracks: Track[]): boolean {
+  if (now === undefined) return false;
+  if (now.number === ours) return tracks.length > since && called !== undefined && now.name !== called;
+  if (tracks.length !== since && Math.abs(now.number - ours) === 1) return false;
+  return called === undefined || now.name !== called || tracks.some(({ number, name }) => number === ours && name === called);
+}
 
 /** Those that are selected, as the helper compares them right before a press. */
 const chosen = (tracks: Track[]): Chosen[] => tracks.filter(({ selected }) => selected).map(({ number, name }) => ({ number, name }));

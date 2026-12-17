@@ -68,6 +68,18 @@ test('the person chooses another track while the tool works: that one stays, wha
   assert.deepEqual(late, [], `lost if they click after ${late.join(', ')} ms`);
 });
 
+test('what the person has chosen meanwhile stays, and the answer says so in one sentence', async () => {
+  const { logic, ask, hangUp } = await studio();
+  const { slots } = logic, add = slots.add.bind(slots);
+  slots.add = async (...what) => {
+    logic.select(logic.tracks[2]!);
+    return add(...what);
+  };
+  assert.match(await ask('logic_effect', REVERB), / The person has selected track 3 "Choir" meanwhile, and that stays\.$/);
+  assert.equal(logic.selected.name, 'Choir');
+  await hangUp();
+});
+
 test('while Logic is hidden its headers select nothing, and the desk does it, there and back', async () => {
   const { logic, ask, path, hangUp } = await studio();
   logic.deaf.add('Has Focus');
