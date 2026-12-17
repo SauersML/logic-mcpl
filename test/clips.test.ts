@@ -8,12 +8,12 @@ import { together } from './together.js';
 /** At 120 bpm a bar takes two seconds. */
 const BAR_MS = 2000;
 
-/** `mac`: only with what the Mac has, and these locks open. */
-async function setUp({ looked = true, mac }: { looked?: boolean; mac?: string } = {}) {
+/** `mac`: only with what the Mac has, and these locks open. `showsPlace`: whether the clock shows a place before anything has moved. */
+async function setUp({ looked = true, mac, showsPlace = true }: { looked?: boolean; mac?: string; showsPlace?: boolean } = {}) {
   const asThere = mac === undefined ? undefined : await onTheMac(mac);
   /** What Logic was doing each time somebody asked for the output's peak. */
   const asked: string[] = [];
-  const song = await together('mcpl', { tracks: ['Drums'], tempo: 120 }, undefined, (logic) => {
+  const song = await together('mcpl', { tracks: ['Drums'], tempo: 120, showsPlace }, undefined, (logic) => {
     asThere?.(logic);
     const ui = logic.wires.ui!, { output } = ui;
     if (output) ui.output = (seen) => { asked.push(logic.state); return output(seen); };
@@ -42,13 +42,15 @@ function loud(logic: SimLogic, db: number): void {
 }
 
 test('when the person has played and the output clipped, the agent hears it once', async () => {
-  const { plays, asked, hangUp } = await setUp();
-  const told = await plays(3.9);
-  assert.equal(told.length, 1);
-  assert.deepEqual(told[0]![0], ['logic:clip']);
-  assert.equal(told[0]![1], 'The output clipped: peak +3.9 dB (played: about 4 s, up to bar 3).'); // nobody saw where it began
-  assert.ok(asked.length > 1 && asked.every((state) => state === 'stopped'), `asked while Logic was ${asked}`);
-  await hangUp();
+  for (const [showsPlace, played] of [[true, 'bars 1-2'], [false, 'about 4 s, up to bar 3']] as const) { // with a blank clock nobody sees where it began
+    const { plays, asked, hangUp } = await setUp({ showsPlace });
+    const told = await plays(3.9);
+    assert.equal(told.length, 1);
+    assert.deepEqual(told[0]![0], ['logic:clip']);
+    assert.equal(told[0]![1], `The output clipped: peak +3.9 dB (played: ${played}).`);
+    assert.ok(asked.length > 1 && asked.every((state) => state === 'stopped'), `asked while Logic was ${asked}`);
+    await hangUp();
+  }
 });
 
 test('nothing is said if it did not clip, and nothing of a light that may be an old one', async () => {
