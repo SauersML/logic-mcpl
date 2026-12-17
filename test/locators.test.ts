@@ -62,7 +62,7 @@ test('one that is right already is left alone, and both together, too', async ()
   };
   await set(9, 17);
   assert.deepEqual(pressed, [0x56, 0x5c, 0x56], 'the right one, and cycle off again');
-  assert.match(await set(9, 17), /^The left locator is at bar 9, the right one at bar 17\. They were there already, and nothing was changed\. /);
+  assert.match(await set(9, 17), /^The left locator is at bar 9, the right one at bar 17\. They were there already, and nothing was changed\.$/);
   assert.equal(pressed.length, 3);
   await hangUp();
 });
@@ -78,7 +78,7 @@ test('without a wish it only says where they are, also if the playhead stands on
     await hangUp();
   }
   const { logic, set, hangUp } = await setUp({ from: 9, to: 5 });
-  assert.match(await set(), /^The left locator is at bar 9, the right one at bar 5\. The left one comes after the right one: with cycle on, Logic skips what is between them\. /);
+  assert.match(await set(), /^The left locator is at bar 9, the right one at bar 5\. The left one comes after the right one: with cycle on, Logic skips what is between them\.$/);
   logic.cycle.to = 9 * BAR + 960;
   assert.match(await set(), /^The left locator is at bar 9, the right one at "10 2 1 1"\.$/);
   await hangUp();

@@ -39,7 +39,7 @@ test('the answer says how to see the notes, if that is possible', async () => {
   ui!.photo = async () => new Uint8Array();
   assert.match(String(await write('1 | C3 |')), / opens them for the person, and then logic_look with picture: true shows them to you\. Its instrument /);
   delete ui!.panes;
-  assert.match(String(await write('1 | C3 |')), / now\. Logic doesn't show us the notes, so listen to them\. Its instrument /);
+  assert.match(String(await write('1 | C3 |')), / moved down by one\. Logic doesn't show us the notes, so listen to them\. Its instrument /);
 });
 
 test('a pad swells, and afterwards its instrument is back at rest, outside the take', async () => {

@@ -42,16 +42,19 @@ test('the same after some bars were played, and after the locators were looked a
 });
 
 test('where the person puts it meanwhile, it stays', async () => {
-  const { logic, ask, hangUp } = await studio();
-  const { menu } = logic.wires.ui!;
-  logic.wires.ui!.menu = async (path, seen) => {
-    const done = await menu(path, seen);
-    if (path.at(-1) === 'Paste') logic.locate(30 * BAR);
-    return done;
-  };
-  assert.match(await ask('logic_write_part', PART), DONE);
-  assert.equal(logic.position, 30 * BAR);
-  await hangUp();
+  // Logic takes 200 ms to paste here. Whoever moves it before that takes the notes along, and the answer says where they are.
+  for (const [after, said] of [[300, DONE], [100, /^They should begin at bar 5\. The notes are in the song: on track 2, bar 31\. Edit > Undo in Logic takes them back\.$/]] as const) {
+    const { logic, ask, hangUp } = await studio();
+    const { menu } = logic.wires.ui!;
+    logic.wires.ui!.menu = async (path, seen) => {
+      const done = await menu(path, seen);
+      if (path.at(-1) === 'Paste') logic.clock.after(after, () => logic.locate(30 * BAR));
+      return done;
+    };
+    assert.match(await ask('logic_write_part', PART), said);
+    assert.equal(logic.position, 30 * BAR);
+    await hangUp();
+  }
 });
 
 test('whoever moves it between two steps of ours gets it back to there, not to where it was at first', async () => {

@@ -76,7 +76,7 @@ test('whoever is told to wait hears what works meanwhile: a new copy of the song
   await logic.clock.pass(40_000);
   logic.play();
   await logic.clock.pass(1000);
-  assert.match(await ask('logic_add_track'), new RegExp(`The person is playing; .* Nothing was done\\. ${copy.source} Go on there, and don't keep asking here\\.$`));
+  assert.match(await ask('logic_write_part', { part: '1 | C3 |' }), new RegExp(`^The person is playing; .* Nothing was done\\. logic_set_track changes .* without waiting for that\\. ${copy.source} Go on there, and don't keep asking here\\.$`));
   await hangUp();
 });
 

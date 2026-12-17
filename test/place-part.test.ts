@@ -525,7 +525,7 @@ test('somebody who plays the song meanwhile hears it to their end: the notes wai
 
 test('nor are the notes left behind if somebody plays only for a moment, while the playhead is on its way', async () => {
   const { write, hangUp, logic, scores } = await studio(), { clock } = logic, { playhead } = logic.wires.ui!;
-  let cut = false;
+  let cut = false, theirs = NaN;
   const times: number[] = [];
   atThatMoment(logic, 'Cut', () => {
     cut = true;
@@ -536,12 +536,13 @@ test('nor are the notes left behind if somebody plays only for a moment, while t
     const said = await playhead!(...place);
     if (cut && times.push(clock.now()) === 1) {
       clock.after(50, () => logic.play());
-      clock.after(380, () => logic.stop());
+      clock.after(380, () => { logic.stop(); theirs = logic.position; });
     }
     return said;
   };
   assert.match(await write(), /^6 notes, with pedal, are on track 2 "Piano", bars 5-6: /);
-  assert.deepEqual([times.length, scores()[1]], [2, 'Piano: bars 5-6 on Piano, 6 notes']);
+  assert.deepEqual([times.length, scores()[1]], [3, 'Piano: bars 5-6 on Piano, 6 notes'], 'twice for the notes, and once back');
+  assert.ok(Math.abs(logic.position - theirs) < 2, `it is at ${logic.position}, and they had stopped it at ${theirs}`);
   await hangUp();
 });
 
