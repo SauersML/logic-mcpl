@@ -16,12 +16,15 @@ const LOOK_AGAIN_MS = 500;
 
 const HANDS = 'somebody is at work in Logic';
 
+/** What an agent can do right now, if no gap comes: while somebody is at work there, and while they play. Empty if there is nothing. */
+export interface Instead { hands: string; playing: string }
+
 export class Gap {
   private playing = false;
   /** When something last stopped that had played for the person. */
   private stoppedAt = -Infinity;
 
-  constructor(private readonly clock: Clock, private readonly desk: Desk, private readonly ui?: Pick<UiWire, 'person'>) {
+  constructor(private readonly clock: Clock, private readonly desk: Desk, private readonly ui: Pick<UiWire, 'person'> | undefined, private readonly instead: () => Instead) {
     desk.onTransport(() => {
       const playing = this.playsForThem();
       if (this.playing && !playing) this.stoppedAt = clock.now();
@@ -31,11 +34,11 @@ export class Gap {
 
   /**
    * Waits for a gap, and says meanwhile what for. Rejects if somebody has been at work all the time. If the person still plays by
-   * then, it is over, too: a tool that can't work beside that says so itself, in better words.
+   * then, it is over, too: a tool that can't work beside that says so itself, and what this returns belongs behind its words.
    */
-  async comes(cancelled: AbortSignal): Promise<void> {
+  async comes(cancelled: AbortSignal): Promise<string | undefined> {
     let why = await this.against();
-    if (!why) return;
+    if (!why) return undefined;
     const began = this.clock.now();
     await doing(() => `waiting for a gap of ${GAP_S} s, because ${why}`, async () => {
       while (why && !cancelled.aborted && this.clock.now() - began < PATIENCE_MS) {
@@ -43,9 +46,10 @@ export class Gap {
         why = await this.against();
       }
     });
-    if (why !== HANDS || cancelled.aborted) return;
+    if (cancelled.aborted) return undefined;
+    if (why !== HANDS) return this.playsForThem() ? this.instead().playing || undefined : undefined;
     throw new Error(`The person is at work in Logic, and this would get in their way. It waits for ${GAP_S} s without a key or the mouse, and in ${duration(this.clock.now() - began)} there were none. `
-      + 'Call again in a moment. They need not leave Logic for this. Nothing was done.');
+      + ['They need not leave Logic for this: try it again later. Nothing was done.', this.instead().hands].filter(Boolean).join(' '));
   }
 
   private playsForThem(): boolean {

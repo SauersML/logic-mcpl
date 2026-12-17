@@ -161,7 +161,11 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   });
 
   const { ui } = wires;
-  const gap = new Gap(clock, desk, ui);
+  const gap = new Gap(clock, desk, ui, () => {
+    const copy = server.has('logic_together') ? 'logic_together with "as" puts changes into a new copy of the song as it was last saved, without disturbing anybody.' : '';
+    const live = 'logic_set_track changes volume, pan, mute and solo here without waiting for that.';
+    return { hands: [live, copy].filter(Boolean).join(' '), playing: [ui?.modes && live, copy && `${copy} Go on there, and don't keep asking here.`].filter(Boolean).join(' ') };
+  });
   const givesBack = async () => (gone ? undefined : [await mixer.giveBack(), await playheadBack(ui, desk)].filter(Boolean).join(' ') || undefined);
   const server = new Server({ ...about(session), sameSong: same, gap: (cancelled) => gap.comes(cancelled), givesBack, ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
   const news = new NewsStand((event) => server.push(event), clock, listening);

@@ -84,6 +84,8 @@ const TAKE = 'A take is running: somebody is recording, so wait until that has e
 /** For what Logic's control surface should have told us by now. logic_session says so if it has never told us anything. */
 export const unsaid = (what: string): string => `Logic hasn't said whether ${what}; logic_session may tell why`;
 
+export const PLAYING = 'The person is playing; ';
+
 /**
  * Why something has to wait until Logic stands still, or undefined if it does. It says whose playback it is, because nobody stops
  * a person's for a change of ours. In doubt it is theirs.
@@ -92,7 +94,7 @@ export function notAtRest({ state, ours }: Transport): string | undefined {
   if (state === 'stopped') return undefined;
   if (state === undefined) return unsaid('it is playing');
   if (state === 'recording') return TAKE;
-  return ours ? 'You started playback; stop it with logic_transport first' : "The person is playing; wait until they have stopped, and don't stop it for this";
+  return ours ? 'You started playback; stop it with logic_transport first' : `${PLAYING}wait until they have stopped, and don't stop it for this`;
 }
 
 /** What to do about cycle or the click where a tool needs it off and can't switch it on again itself. `ours`: you switched it on, not the person. */

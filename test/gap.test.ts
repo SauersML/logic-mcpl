@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SimLogic } from '../src/sim/logic.js';
+import type { SongFiles } from '../src/song-files.js';
 import { together } from './together.js';
 
 /** Notes when a menu item is pressed. */
@@ -35,7 +36,7 @@ test('while somebody is at work in Logic nothing begins, and it comes right afte
 test('if there is none, nothing is done, the answer says so, and what they don\'t notice goes through at once', async () => {
   const { logic, ask, pressed, names, hangUp } = await studio(), before = names();
   works(logic, 60);
-  assert.match(await ask('logic_add_track'), /^The person is at work in Logic, and this would get in their way\. It waits for 3 s without a key or the mouse, and in 2\d s there were none\. Call again in a moment\. They need not leave Logic for this\. Nothing was done\.$/);
+  assert.match(await ask('logic_add_track'), /^The person is at work in Logic, and this would get in their way\. It waits for 3 s without a key or the mouse, and in 2\d s there were none\. They need not leave Logic for this: try it again later\. Nothing was done\. logic_set_track changes volume, pan, mute and solo here without waiting for that\.$/);
   assert.deepEqual([pressed, names()], [[], before]);
 
   const asked = logic.clock.now();
@@ -60,6 +61,22 @@ test('after they have played it comes three seconds later, and if they play on, 
   const before = names();
   assert.match(await ask('logic_write_part', { part: '1 | C3 |' }), /^The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/);
   assert.deepEqual([logic.state, names()], ['playing', before]);
+  await hangUp();
+});
+
+test('whoever is told to wait hears what works meanwhile: a new copy of the song', async () => {
+  const more: NonNullable<Parameters<typeof together>[4]> = {};
+  const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', 'Waltz', 'Bass'] }, undefined, ({ songs }) => {
+    more.songs = { folder: '/Music/Logic', shelf: songs, files: {} as SongFiles };
+  }, more);
+  await logic.clock.pass(5000);
+  const copy = /logic_together with "as" puts changes into a new copy of the song as it was last saved, without disturbing anybody\./;
+  works(logic, 40);
+  assert.match(await ask('logic_add_track'), new RegExp(`^The person is at work in Logic, .* Nothing was done\\. logic_set_track changes volume, pan, mute and solo here without waiting for that\\. ${copy.source}$`));
+  await logic.clock.pass(40_000);
+  logic.play();
+  await logic.clock.pass(1000);
+  assert.match(await ask('logic_add_track'), new RegExp(`The person is playing; .* Nothing was done\\. ${copy.source} Go on there, and don't keep asking here\\.$`));
   await hangUp();
 });
 
