@@ -232,7 +232,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
     };
 
     // How it is now. The new line has to meet the old one, and may not have old points in it. The desk follows the selection.
-    left = 'Nothing was drawn. This track may be selected now';
+    left = 'Nothing was drawn';
     let thing: Mover;
     putBack = async () => {
       const ready = await front(home).then(() => true, () => false);

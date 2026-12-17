@@ -62,7 +62,8 @@ export async function regionsAgain(ui: Pick<UiWire, 'regions' | 'repick'>, front
     }
     return `The person had ${said(before)} selected before this, and has ${said(now)} selected now${why}. Tell them.`;
   } catch {
-    return `The person had ${said(before)} selected before this, and it can't be seen what is selected now. Tell them.`;
+    // Whoever had none has lost none, and what is selected now they see better than we do.
+    return picked(before).length ? `The person had ${said(before)} selected before this, and it can't be seen what is selected now. Tell them.` : undefined;
   }
 }
 

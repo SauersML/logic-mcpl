@@ -108,7 +108,7 @@ test('what moves already is left as it is', async () => {
   const { line, drawn, hangUp, logic } = await studio((logic) => {
     logic.automation.line(logic.tracks[1]!, 'Volume').push({ at: 4 * BAR, value: -4 }, { at: 5 * BAR, value: -20 });
   });
-  assert.match(await line(), /^The volume of track 2 "Bass" moves already where you want to draw: -4\.0 dB at 5\.1, -1\d\.\d dB at 5\.3\. Its old points .* Nothing was drawn\. This track may be selected now\.$/);
+  assert.match(await line(), /^The volume of track 2 "Bass" moves already where you want to draw: -4\.0 dB at 5\.1, -1\d\.\d dB at 5\.3\. Its old points .* Nothing was drawn\.$/);
   assert.equal(drawn(2).length, 2);
   assert.equal(logic.position, 2 * BAR, 'the playhead is back');
   await hangUp();
@@ -218,15 +218,15 @@ test('as long as nothing is drawn, fader and playhead go back', async () => {
   const looks = (then: () => void = () => {}) => async () => { faders.push(bass.volumeDb); then(); await new Promise<void>((resolve) => logic.clock.after(200, resolve)); return undefined; };
   const curve = '1-2 | -12 |'; // from bar 1 on nothing stands before it, so the fader goes there at once
   logic.wires.ui!.lane = looks();
-  assert.match(await line({ curve }), /we can't read what it shows\. Nothing was drawn\. This track may be selected now\.$/);
+  assert.match(await line({ curve }), /we can't read what it shows\. Nothing was drawn\.$/);
   assert.deepEqual([faders[0]!.toFixed(1), bass.volumeDb.toFixed(1), logic.position], ['-12.0', '-4.0', 2 * BAR]);
 
   logic.wires.ui!.lane = looks(() => logic.locate(20 * BAR));
-  assert.match(await line({ curve }), /Nothing was drawn\. This track may be selected now\. The playhead is somewhere else than before\.$/);
+  assert.match(await line({ curve }), /Nothing was drawn\. The playhead is somewhere else than before\.$/);
   assert.deepEqual([bass.volumeDb.toFixed(1), logic.position], ['-4.0', 20 * BAR], 'where the person has put it, it stays');
 
   logic.wires.ui!.lane = looks(() => { logic.front.title = 'Other - Tracks'; });
-  assert.match(await line({ curve }), /This track may be selected now\. The volume may not be back at -4\.0 dB\. The playhead is somewhere else than before\.$/);
+  assert.match(await line({ curve }), /Nothing was drawn\. The volume may not be back at -4\.0 dB\. The playhead is somewhere else than before\. The person had track 1 "Drums" selected before this, and it couldn't be selected again: Another project is in front now, "Other"\. Tell them, or select it with logic_set_track\.$/);
   assert.equal(bass.volumeDb.toFixed(1), '-12.0', 'in another project nothing is touched');
   assert.deepEqual(drawn(2), []);
   await hangUp();

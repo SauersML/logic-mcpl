@@ -106,11 +106,12 @@ test('what is selected with the track, or by a person, is never taken for the re
   const { logic, read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes: at(0, 5760), regions }, { name: 'Bass', notes: at(960) }] });
   logic.regions.withTrack(logic.tracks[1]!);
   await logic.clock.pass(1000);
+  const selected = () => logic.regions.regions().map((one) => one.selected);
   assert.match(await read(1, 'Lead'), /, bars 1-3: 2 notes\./);
-  const [first, second] = logic.regions.regions(1);
+  assert.deepEqual(selected(), [false, false, true], "the person's own is selected again");
   logic.regions.lagsMs = 1800; // the list still shows the first when the second is selected
   assert.match(await read(1, 'Lead'), /, bars 1-3: 2 notes\./);
-  assert.deepEqual([first!.selected, second!.selected], [false, true]);
+  assert.deepEqual(selected(), [false, false, true]);
   await hangUp();
 });
 

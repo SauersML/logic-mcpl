@@ -1495,6 +1495,8 @@ class Song(unittest.TestCase):
         self.fails(lambda seen: self.windows.repick(seen, [two, {**three, "track": 1}]), "isn't where it was")
         self.assertEqual(self.windows.repick(HOME, []), "pressed")
         self.assertEqual([one["selected"] for one in self.windows.regions(HOME)], [False] * 4)
+        self.assertEqual(self.mac.pressed, ["two let go", "three let go"])
+        self.mac.pressed.clear()
         self.window(area(("Bass", [marked("one", True), marked("one", False)])))
         self.fails(lambda seen: self.windows.repick(seen, [{"name": "one", "start": "1 bar", "end": "71 bars", "track": 1}]), "two of it")
 

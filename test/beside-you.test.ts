@@ -220,6 +220,13 @@ test('volume and pan of a track in another bank: the desk goes there and back, a
   }
 });
 
+test('a message that lies over the letters of the next bank, too, is waited for', async () => {
+  const { logic, clock, set } = await studio();
+  await clock.finish(set(12, { arm: true })); // now "Record Enable" lies over two strips, wherever the desk goes
+  assert.match(await clock.finish(set(12, { volumeDb: -12 })), /^Track 12 "Harp": volume -12\.0 dB /);
+  only(logic, { 12: { armed: true, volumeDb: -12 } });
+});
+
 test('where the letters could be those of several banks, nothing is moved, and the desk goes back', async () => {
   const { logic, clock, set, sent, letters } = await studio([...Array<string>(24).fill('Strings'), 'Flute']);
   const home = letters();
@@ -243,8 +250,11 @@ test('two tracks on one strip shift the banks: then nobody counts', async () => 
 
 test('whatever the person selects, and whenever: it stays selected, and no other track than the one we name is moved', async () => {
   let sure = 0;
+  const alone = await studio(), began = alone.clock.now();
+  await alone.clock.finish(alone.set(19, { volumeDb: -12 }));
+  const takes = alone.clock.now() - began;
   for (const to of [2, 12, 20, 26]) {
-    for (let wait = 0; wait <= 4500; wait += 75) { // on its way there and back, it takes about three seconds
+    for (let wait = 0; wait <= takes + 1000; wait += 75) { // on its way there, on its way back, and just when it has ended
       const { logic, clock, set } = await studio();
       clock.after(wait, () => logic.select(logic.tracks[to - 1]!));
       const done = await clock.finish(set(19, { volumeDb: -12 })).then(() => true, () => false);

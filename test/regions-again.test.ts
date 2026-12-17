@@ -46,10 +46,10 @@ test('if that does not work, the answer says what was selected and what is now',
 
 test('what the person selects meanwhile stays', async () => {
   const { logic, ask, hangUp } = await studio('Drums 2');
-  const { slots } = logic, insert = slots.insert.bind(slots);
-  slots.insert = async (...what) => {
+  const { slots } = logic, add = slots.add.bind(slots);
+  slots.add = async (...what) => {
     pick(logic, 'Bass 3');
-    return insert(...what);
+    return add(...what);
   };
   assert.doesNotMatch(await ask('logic_effect', REVERB), /The person had/);
   assert.deepEqual([logic.selected.name, picked(logic)], ['Bass', ['Bass 3']]);

@@ -90,7 +90,7 @@ test('in bars, with units and without', async () => {
 
 test('a knob that can not go there is found out before anything is drawn', async () => {
   const { line, drawn, now, turned, logic } = await studio();
-  assert.equal(await line({ curve: '9 640 Hz ~ 13 90 kHz' }), 'The knob "Cutoff" ("Retro Synth") doesn\'t go to 90000 Hz. The nearest it shows is "20.0 kHz". Nothing was drawn. This track may be selected now.');
+  assert.equal(await line({ curve: '9 640 Hz ~ 13 90 kHz' }), 'The knob "Cutoff" ("Retro Synth") doesn\'t go to 90000 Hz. The nearest it shows is "20.0 kHz". Nothing was drawn.');
   assert.deepEqual([drawn(), now(), turned, logic.position], [[], '632 Hz', ['640 Hz', '90000 Hz', '640 Hz', '632 Hz'], 2 * BAR]);
 });
 
@@ -147,7 +147,7 @@ test('what someone else has turned meanwhile is theirs', async () => {
   const { line, drawn, now, bass } = await studio((logic) => {
     logic.wires.ui!.lane = async () => { logic.tracks[1]!.knobs![0]!.place = 0.9; return 'Volume'; };
   });
-  assert.match(await line(), /^The track's automation should show "Cutoff", and shows "Volume"\. Nothing was drawn\. This track may be selected now\. The knob "Cutoff" \("Retro Synth"\) is at 10000 Hz, and was at 632 Hz before\.$/);
+  assert.match(await line(), /^The track's automation should show "Cutoff", and shows "Volume"\. Nothing was drawn\. The knob "Cutoff" \("Retro Synth"\) is at 10000 Hz, and was at 632 Hz before\.$/);
   assert.deepEqual([drawn(), now(), bass.knobs![0]!.place], [[], '10.0 kHz', 0.9]);
 });
 
@@ -163,7 +163,7 @@ test('someone selects another track before a knob is turned', async () => {
 
 test('cancelled while a knob is turned', async () => {
   const { line, drawn, cancel, logic } = await studio((_, knobs) => { knobs.set = async ({ shows }) => { cancel.abort(); return { done: false, shows }; }; });
-  assert.equal(await line(), 'Cancelled. Nothing was drawn. This track may be selected now.');
+  assert.equal(await line(), 'Cancelled. Nothing was drawn.');
   assert.deepEqual([drawn(), logic.position], [[], 2 * BAR]);
 });
 
@@ -181,11 +181,11 @@ test('a song can go on without a line that was not drawn, and hears of one that 
 
   const stuck = await studio((_, knobs) => { knobs.set = async ({ shows }) => ({ done: false, shows }); });
   const error = await stuck.failed(curve);
-  assert.match(error!.message, /^The knob "Cutoff" \("Retro Synth"\) didn't get to 900 Hz: it shows "632 Hz", as before\. Nothing was drawn\. This track may be selected now\.$/);
+  assert.match(error!.message, /^The knob "Cutoff" \("Retro Synth"\) didn't get to 900 Hz: it shows "632 Hz", as before\. Nothing was drawn\.$/);
   assert.deepEqual([error instanceof HalfALine, stuck.drawn(), stuck.now(), stuck.logic.position], [false, [], '632 Hz', 2 * BAR]);
 
   const refused = await studio((_, knobs) => { knobs.set = async () => { throw new Error('Knobs can be read here, but not turned yet'); }; });
-  assert.equal((await refused.failed(curve))!.message, 'Knobs can be read here, but not turned yet. Nothing was drawn. This track may be selected now.');
+  assert.equal((await refused.failed(curve))!.message, 'Knobs can be read here, but not turned yet. Nothing was drawn.');
 
   let turns = 0;
   const half = await studio((_, knobs) => { const { set } = knobs; knobs.set = async (...what) => (++turns > 3 ? { done: false } : set(...what)); });
@@ -333,7 +333,7 @@ test('somebody begins to play after the playhead has jumped, and nothing is move
       }
       return took;
     };
-    assert.match(await ask('logic_automate', { name: 'Pad', what, curve: what === 'volume' ? '1 -20 ~ 2 -10 ~ 3 -20 ~ 4 -10' : FOUR }), /^(?:The person is playing; wait until they have stopped, and don't stop it for this|While Logic plays, this can write over .*)\. 2 of 4 points were asked for, up to 2\.1, /);
+    assert.match(await ask('logic_automate', { name: 'Pad', what, curve: what === 'volume' ? '1 -20 ~ 2 -10 ~ 3 -20 ~ 4 -10' : FOUR }), /^The person is playing; wait until they have stopped, and don't stop it for this\. 2 of 4 points were asked for, up to 2\.1, /);
     assert.ok(then! > 0, what);
     assert.deepEqual([moves(), drawn], [then, 2], what);
     if (what !== 'volume') assert.equal(line().length, 2);

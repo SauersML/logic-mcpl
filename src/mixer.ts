@@ -20,7 +20,7 @@ import { ECHO_STEP, FADER_TOP, STRIPS, STRIP_BUTTON } from './mackie.js';
 import type { Heard, MackieSurface, Strip } from './mackie.js';
 import { writes } from './modes.js';
 import { regionsAgain, sameRegion } from './regions.js';
-import { likelyStrip, numbersOf, placeOf } from './strips.js';
+import { fits, likelyStrip, numbersOf, placeOf } from './strips.js';
 import { notNow } from './tools/add-track.js';
 import { findTrack, quoted } from './view.js';
 import type { Chosen, Clock, Front, Region, Switch, UiWire } from './wires.js';
@@ -95,6 +95,8 @@ export interface Which {
   name?: string;
   /** Once this is aborted, nothing more is sent. */
   cancelled?: AbortSignal;
+  /** Never while Logic plays, whatever the automation is on: it is for the place where the playhead stands. */
+  atRest?: true;
 }
 
 export interface Moved<T> extends Change<T> {
@@ -477,7 +479,11 @@ export class Mixer {
         this.away = { first: undefined, selected, banks }; // from here on it has to go back, whatever happens
         await this.quiet();
         const [from, to] = right ? [at + 1, at + 2 * STRIPS - 1] : [at - 2 * STRIPS + 1, at - 1];
-        const now = moved && !this.surface.covered ? placeOf(this.strips(), tracks, from, to) : undefined;
+        const where = () => (moved && !this.surface.covered ? placeOf(this.strips(), tracks, from, to) : undefined);
+        // "Record Enable" lies over the names for a while, in every bank [measured]. Then some letters are no track's.
+        const hidden = () => moved && this.strips().some(({ label }) => !tracks.some(({ name }) => fits(label, name)));
+        for (let look = 1; look < LOOKS && where() === undefined && hidden(); look++) await this.desk.until(() => false, LOOK_AGAIN_MS);
+        const now = where();
         if (now === undefined || Math.abs(now - at) > STRIPS) throw refused(UNTOLD);
         at = now;
         this.away = { first: at, selected, banks };
@@ -583,6 +589,8 @@ export class Mixer {
         this.sees(one, track.name === undefined ? undefined : track);
         return one;
       });
+      // If somebody has begun to play while the list was read, the desk hears of it a moment later.
+      if (all.some(({ how, what }) => how === 'left' && WRITTEN.has(what))) await this.desk.until(() => this.plays, DRAWN_MS);
       const harmless = await this.holdBack(all, list.tracks, seen);
       for (let pressed = false; ; pressed = true) {
         const left = all.filter(({ how }) => how === 'left');
@@ -624,7 +632,7 @@ export class Mixer {
 
   /** The same for one track and its fader. Rejects if it could be written, and is false if Logic doesn't play. */
   private async harmless(which: Which): Promise<boolean> {
-    if (this.desk.transport.state !== 'playing' || !this.ui?.modes) return false;
+    if (which.atRest || this.desk.transport.state !== 'playing' || !this.ui?.modes) return false;
     const { tracks, seen } = await this.list();
     const track = findTrack({ transport: {}, tracks, allTracksSeen: true }, which);
     const why = writes(track, tracks, await this.ui.modes(seen));
@@ -698,11 +706,16 @@ export class Mixer {
   private push<T>(which: Which, control: Control, { read, is, done, send, watch }: Push<T>, left?: T): Promise<Moved<T>> {
     return this.desk.alone(async () => {
       const began = this.clock.now();
-      this.ready(control, this.ui?.modes !== undefined); // whether it is, comes once the strip is found
+      const ready = (harmless: boolean) => {
+        if (which.atRest && this.plays) throw refused(this.waits!);
+        this.ready(control, harmless);
+      };
+      ready(this.ui?.modes !== undefined); // whether it is, comes next
+      await this.harmless(which); // if it isn't, the desk needn't go anywhere for it
       const strip = await this.find(which), here = this.names();
       const harmless = await this.harmless(which);
       if (harmless && this.names() !== here) throw refused(UNTOLD);
-      this.ready(control, harmless); // the look took a while
+      ready(harmless); // the look took a while
       const before = read(strip);
       if (before === undefined) throw refused(UNREAD[control]);
       if (left !== undefined && before !== left) throw refused('Somebody or something else has moved it since');
