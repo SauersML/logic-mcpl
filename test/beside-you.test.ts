@@ -36,8 +36,9 @@ async function studio(tracks: SimOptions['tracks'] = LONG, selected = 1) {
     send(message, at);
   };
   const set = (number: number, what: object) => Promise.resolve(tool.run({ track: number, name: logic.tracks[number - 1]!.name, ...what }, cancel.signal)).then(String);
+  const many = (what: object) => Promise.resolve(tool.run(what, cancel.signal)).then(String);
   const letters = () => Array.from({ length: 8 }, (_, i) => surface.strip(i).label).join();
-  return { logic, clock, surface, desk, mixer, set, sent, cancel, letters };
+  return { logic, clock, surface, desk, mixer, set, many, sent, cancel, letters };
 }
 
 const levels = ({ volumeDb, pan, mute, solo, armed, monitor }: Strip) => ({ volumeDb: Math.round(volumeDb * 10) / 10, pan, mute, solo, armed, monitor });
@@ -84,9 +85,79 @@ test('nothing is armed in the middle of a take, or behind a question', async () 
   }
 });
 
+test('no microphone is open any more: one call for all tracks, while the person listens, and Logic is slow to show it', async () => {
+  const { logic, clock, desk, many, sent } = await studio();
+  const open = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 25, 26, 7];
+  for (const number of open) logic.tracks[number - 1]!.monitor = true;
+  const presses: number[][] = [];
+  const flip = logic.wires.ui!.flip!;
+  logic.wires.ui!.flip = async (seen, wanted) => { presses.push(wanted.map(({ track }) => track.number)); return flip(seen, wanted); };
+  logic.flipMs = 4000;
+  logic.play();
+  await clock.pass(1000);
+  const began = clock.now();
+  const said = await clock.finish(many({ all: true, monitor: false }));
+  assert.match(said, /^Input monitoring is off now on 18 tracks: 1 "Kick", 2 "Snare", .*, 26 "Drone"\. It was off already on 8 tracks\.$/);
+  only(logic, {});
+  assert.deepEqual(presses.map((some) => [...some].sort((a, b) => a - b)), [[...open].sort((a, b) => a - b)], 'one order, and each of them once');
+  assert.ok(clock.now() - began < 8000, 'as long as Logic takes for the last one, and not for each');
+  assert.equal(desk.transport.state, 'playing');
+  assert.deepEqual([logic.selected, sent], [logic.tracks[0], []], 'and nothing else is different for the person');
+  assert.equal(await clock.finish(many({ all: true, monitor: false })), 'Input monitoring was off already on all 26 tracks.');
+  assert.equal(presses.length, 1);
+});
+
+test('several tracks by number and name, and several switches', async () => {
+  const { logic, clock, many } = await studio();
+  const tracks = [{ track: 3, name: 'Hat' }, { track: 19, name: 'Hat' }, { track: 4, name: 'Bass' }];
+  assert.equal(await clock.finish(many({ tracks, arm: true, mute: true })), 'Mute is on now on 3 tracks: 3 "Hat", 19 "Hat", 4 "Bass". Record enable is on now on 3 tracks: 3 "Hat", 19 "Hat", 4 "Bass".');
+  only(logic, { 3: { mute: true, armed: true }, 19: { mute: true, armed: true }, 4: { mute: true, armed: true } });
+  await assert.rejects(clock.finish(many({ tracks: [...tracks, { track: 5, name: 'Bass' }], mute: false })), /Track 5 is "Keys", not "Bass"\. Nothing was done\.$/);
+  only(logic, { 3: { mute: true, armed: true }, 19: { mute: true, armed: true }, 4: { mute: true, armed: true } }, 'one wrong name, and none is touched');
+});
+
+test('two tracks that play one channel: a press on one changes both, and is not taken back by the other', async () => {
+  const { logic, clock, many } = await studio();
+  const [one, other] = [logic.tracks[2]!, logic.tracks[18]!]; // both are called Hat
+  let on = true;
+  for (const track of [one, other]) Object.defineProperty(track, 'monitor', { get: () => on, set: (now: boolean) => { on = now; }, enumerable: true, configurable: true });
+  logic.flipMs = 3000;
+  assert.match(await clock.finish(many({ all: true, monitor: false })), /^Input monitoring is off now on 1 track: 3 "Hat"\. It was off already on 25 tracks\.$/);
+  assert.equal(on, false);
+});
+
+test('what several tracks can not have at once is said before anything is pressed', async () => {
+  const { logic, clock, many } = await studio();
+  for (const [args, why] of [
+    [{ all: true, monitor: true }, /only switches off\..*microphone could be open/],
+    [{ all: true, volumeDb: -6 }, /only mute, solo, arm and monitor/],
+    [{ all: true }, /Give at least one of mute, solo, arm and monitor/],
+    [{ all: true, track: 1, name: 'Kick', mute: false }, /in one way only/],
+    [{ mute: true }, /^Error: Which track\? /],
+    [{ all: true, tracks: [{ track: 1, name: 'Kick' }], mute: false }, /in one way only/],
+  ] as const) await assert.rejects(clock.finish(many(args)), (error: Error) => why.test(String(error)) && error.message.endsWith('Nothing was done.'), JSON.stringify(args));
+  only(logic, {});
+});
+
+test('what Logic does not show in time, and what somebody has come in between, is told first', async () => {
+  const { logic, clock, many } = await studio();
+  for (const number of [4, 5, 6]) logic.tracks[number - 1]!.monitor = true;
+  const flip = logic.wires.ui!.flip!;
+  logic.wires.ui!.flip = async (seen, wanted) => ({ ...await flip(seen, wanted.slice(0, 1)), why: 'Someone is typing in Logic' });
+  await assert.rejects(clock.finish(many({ all: true, monitor: false })),
+    /^Error: Only in part: Input monitoring was not pressed on 2 tracks: 5 "Keys", 6 "Pad": Someone is typing in Logic\. Input monitoring is off now on 1 track: 4 "Bass"\. It was off already on 23 tracks\. The same call again looks first, /);
+  logic.wires.ui!.flip = flip;
+  logic.deaf.add('flip');
+  await assert.rejects(clock.finish(many({ all: true, monitor: false })), /^Error: Unknown: Input monitoring was pressed once on 2 tracks: 5 "Keys", 6 "Pad", and Logic doesn't show it as off\. /);
+  logic.deaf.delete('flip');
+  await clock.pass(11_000);
+  assert.match(await clock.finish(many({ all: true, monitor: false })), /^Input monitoring is off now on 2 tracks: /);
+  only(logic, {});
+});
+
 test('a switch that Logic does not show is no reason to press something else', async () => {
   const { logic, clock, set, sent } = await studio();
-  logic.wires.ui!.flip = async () => 'none';
+  logic.wires.ui!.flip = async (_, wanted) => ({ did: wanted.map(() => 'none' as const) });
   await assert.rejects(clock.finish(set(3, { monitor: true })), /Logic shows no switch for input monitoring in this track's header now\..*Nothing was done\.$/);
   assert.deepEqual(sent, []);
   assert.equal(await clock.finish(set(3, { mute: true })), 'Track 3 "Hat": muted.', 'the desk can do that one');

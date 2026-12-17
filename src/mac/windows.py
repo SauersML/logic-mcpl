@@ -52,6 +52,8 @@ NOT_PRESSED = (-25201, -25211)
 # "It went wrong", without a reason. Logic 13.0.1 says so about its keyboard after a region was cut, until somebody clicks [measured].
 FAILED = -25200
 NO_ANSWER = -25204
+# Between two switches, in seconds. With 0.15 a script set 18 of them in the real Logic, and one needed three presses [measured]. Shorter is a [guess].
+BREATH = 0.15
 # In seconds. Who types, touches a key more often than this [guess].
 QUIET = 10
 # Logic stays behind the program that a person works in, so nothing here ever brings it to the front. Behind another program, Logic 13.0.1
@@ -564,7 +566,7 @@ class Windows:
         with self.mac.asking():
             pid = self.logic()
             self.must_be_in_front(pid, seen)
-            headers = self.headers_of(pid, track)
+            headers = self.headers(pid).get((track["number"], track["name"]), [])
             if len(headers) != 1:
                 raise Refused(f"Logic's window has {'more than one header' if headers else 'no header'} of {it}")
             buttons = [part for part in get(headers[0], "AXChildren") or [] if get(part, "AXRole") == "AXRadioButton" and self.called(part) == FOCUS]
@@ -579,42 +581,61 @@ class Windows:
                 raise Refused(f"macOS would not select {it} (error {error})")
             return "unknown" if error else "pressed"
 
-    def headers_of(self, pid, track):
-        """The headers that say this number and this name."""
-        get = self.mac.get
-        told = [(HEADER.fullmatch(get(header, "AXDescription") or ""), header) for header in get(self.group(self.mac.app(pid), RAIL, "no track headers"), "AXChildren") or []]
-        return [header for says, header in told if says and (int(says[1]), says[2]) == (track["number"], track["name"])]
+    def headers(self, pid):
+        """{(number, name): the headers that say so}. Two would be a riddle."""
+        get, told = self.mac.get, {}
+        for header in get(self.group(self.mac.app(pid), RAIL, "no track headers"), "AXChildren") or []:
+            says = HEADER.fullmatch(get(header, "AXDescription") or "")
+            if says:
+                told.setdefault((int(says[1]), says[2]), []).append(header)
+        return told
 
-    def flip(self, seen, track, switch, on):
-        """Sets one of the SWITCHES in the header of this track, which needn't be selected for it. The same answers as menu(), on the same terms;
-        "already" if it stands so, and "none" if Logic shows no such switch now. tracks() tells afterwards what it says. Never twice: it would go back."""
-        get, it = self.mac.get, f"track {track['number']} “{track['name']}”"
+    def flip(self, seen, wanted):
+        """Sets SWITCHES in the headers of tracks, which needn't be selected for it. `wanted`: [{"track": …, "switch": …, "on": …}, …]. Tells in "did"
+        what became of each, on the terms of menu(): "pressed", "unknown", "already" if it stands so, "none" if Logic shows no such switch now. If
+        something comes between, it ends there and "why" says so; an error means that nothing was pressed. tracks() tells afterwards what they say,
+        some of them only seconds later [measured]. Nothing is pressed twice: it would go back."""
+        did, touched = [], ("pressed", "unknown")
         with self.mac.asking():
             pid = self.logic()
             self.must_be_in_front(pid, seen)
-            headers = self.headers_of(pid, track)
-            if len(headers) > 1:
-                raise Refused(f"Logic's window has more than one header of {it}")
-            words = [word for word, name in SWITCHES.items() if name == switch]
-            buttons = [part for header in headers for part in get(header, "AXChildren") or [] if get(part, "AXRole") == "AXCheckBox" and get(part, "AXDescription") in words]
-            if len(buttons) != 1:
-                return "none"
-            self.wait_for_hands()
-            self.must_be_in_front(pid, seen)  # all that took a while
-            says = HEADER.fullmatch(get(headers[0], "AXDescription") or "")
-            if not says or (int(says[1]), says[2]) != (track["number"], track["name"]):
-                raise Refused(f"The tracks have just changed: that header isn't the one of {it} any more")
-            now = get(buttons[0], "AXValue")
-            if now not in (0, 1):  # -1: silenced by another track's solo
-                raise Refused(f"Logic doesn't tell now whether {words[0]} is on at {it}. While another track is on solo, it doesn't")
-            if (now == 1) == on:
-                return "already"
-            if self.leaving():
-                raise Refused("The client has left")
-            error = self.mac.press(buttons[0])
-            if error in NOT_PRESSED:
-                raise Refused(f"macOS would not press {words[0]} at {it} (error {error})")
-            return "unknown" if error else "pressed"
+            headers = self.headers(pid)
+            try:
+                for one in wanted:
+                    if did and did[-1] in touched:
+                        self.sleep(BREATH)
+                    did.append(self.flip_one(pid, seen, headers, one["track"], one["switch"], one["on"]))
+            except (Refused, Unread) as why:
+                if not any(how in touched for how in did):
+                    raise
+                return {"did": did, "why": str(why)}
+        return {"did": did}
+
+    def flip_one(self, pid, seen, headers, track, switch, on):
+        get, it = self.mac.get, f"track {track['number']} “{track['name']}”"
+        fits = headers.get((track["number"], track["name"]), [])
+        if len(fits) > 1:
+            raise Refused(f"Logic's window has more than one header of {it}")
+        words = [word for word, name in SWITCHES.items() if name == switch]
+        buttons = [part for header in fits for part in get(header, "AXChildren") or [] if get(part, "AXRole") == "AXCheckBox" and get(part, "AXDescription") in words]
+        if len(buttons) != 1:
+            return "none"
+        self.wait_for_hands()
+        self.must_be_in_front(pid, seen)  # all that took a while
+        says = HEADER.fullmatch(get(fits[0], "AXDescription") or "")
+        if not says or (int(says[1]), says[2]) != (track["number"], track["name"]):
+            raise Refused(f"The tracks have just changed: that header isn't the one of {it} any more")
+        now = get(buttons[0], "AXValue")
+        if now not in (0, 1):  # -1: silenced by another track's solo
+            raise Refused(f"Logic doesn't tell now whether {words[0]} is on at {it}. While another track is on solo, it doesn't")
+        if (now == 1) == on:
+            return "already"
+        if self.leaving():
+            raise Refused("The client has left")
+        error = self.mac.press(buttons[0])
+        if error in NOT_PRESSED:
+            raise Refused(f"macOS would not press {words[0]} at {it} (error {error})")
+        return "unknown" if error else "pressed"
 
     def wait_for_hands(self):
         """Until no button of the mouse and no key is down: nothing of ours may come into the middle of a drag."""

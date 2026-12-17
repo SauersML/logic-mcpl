@@ -43,6 +43,8 @@ const LATE_MS = 10_000;
 const SELECTED_MS = 300;
 /** So long after that press the desk's letters may be another bank's: it follows the selection. The same time as after a press of its own. */
 const FOLLOWS_MS = 2000;
+/** How long a switch in a header gets to show what was pressed. Input monitoring showed it later than 0.6 s, and was right some seconds later [measured]. The most is a guess. */
+const SHOWS_MS = 15_000;
 /** How often we push for one value. */
 const PUSHES = 5;
 /** The most clicks of a knob that fit into one message. */
@@ -81,7 +83,7 @@ const APART = 5;
 const STEEP = 3;
 
 type Control = 'volume' | 'pan' | 'mute' | 'solo';
-const CALLED: Record<Switch, string> = { mute: 'mute', solo: 'solo', armed: 'record enable', monitor: 'input monitoring' };
+export const CALLED: Record<Switch, string> = { mute: 'mute', solo: 'solo', armed: 'record enable', monitor: 'input monitoring' };
 /** A track by its number in Logic's list, and its name as a check. */
 export interface Which {
   number: number;
@@ -93,6 +95,16 @@ export interface Which {
 export interface Moved<T> extends Change<T> {
   /** Why we stopped on the way. */
   why?: string;
+}
+/** What became of one switch. "untold": Logic doesn't show it now. "silent": pressed once, and it doesn't show that. "left": not pressed. */
+export interface Flipped {
+  number: number;
+  name: string;
+  what: Switch;
+  on: boolean;
+  before: boolean | undefined;
+  after: boolean | undefined;
+  how: 'done' | 'already' | 'untold' | 'silent' | 'left';
 }
 /** `after` is only what Logic itself has written, in dB. `about` is where the fader stands by our own scale. It is missing where nobody knows how far that is from Logic's, and so is `before`. */
 export interface Volume extends Moved<number> { about?: number }
@@ -496,35 +508,80 @@ export class Mixer {
     return change;
   }
 
+  /** One switch, by the track's own header. Undefined, with nothing pressed, if Logic shows no such switch or doesn't say how it stands. */
+  private async flip(which: Which, what: Switch, on: boolean): Promise<Change<boolean> | undefined> {
+    if (!this.ui?.flip) return undefined;
+    const { all: [one] } = await this.flips([what], (tracks) => [{ track: findTrack({ transport: {}, tracks, allTracksSeen: true }, which), what, on }], which.cancelled);
+    if (!one || one.how === 'untold') return undefined;
+    return { before: one.before, after: one.after, confirmed: one.how !== 'silent' };
+  }
+
+  /** The same for several tracks, or for all that Logic lists. `why`: something came between, and those that are "left" weren't pressed. */
+  setSwitches(which: Which[] | 'all', wanted: Partial<Record<Switch, boolean>>, cancelled?: AbortSignal): Promise<{ all: Flipped[]; list: List; why?: string | undefined }> {
+    const whats = (Object.keys(CALLED) as Switch[]).filter((what) => wanted[what] !== undefined);
+    return this.flips(whats, (tracks) => {
+      const chosen = which === 'all' ? tracks : which.map((one) => findTrack({ transport: {}, tracks, allTracksSeen: true }, one));
+      return whats.flatMap((what) => chosen.map((track) => ({ track, what, on: wanted[what]! })));
+    }, cancelled);
+  }
+
   /**
-   * One switch, by the track's own header. That has number and name, so nothing has to be selected, the desk can stand anywhere
-   * and twins are told apart. Pressed once at most: a second press would take the first one back. Undefined, with nothing
-   * pressed, if Logic shows no such switch or doesn't say how it stands.
+   * Switches, each by its track's own header. That has number and name, so nothing has to be selected, the desk can stand anywhere
+   * and twins are told apart. The tracks are read once before and then until all of them show it. Each is pressed once at most: a
+   * second press would take the first one back, and Logic can be late to show it. Two tracks can play the same channel, and then one
+   * press changes both. Those mostly have the same name, so of several with one name each waits until the one before shows it.
    */
-  private flip(which: Which, what: Switch, on: boolean): Promise<Change<boolean> | undefined> {
+  private flips(whats: Switch[], choose: (tracks: Track[]) => { track: Track; what: Switch; on: boolean }[], cancelled?: AbortSignal): Promise<{ all: Flipped[]; list: List; why?: string | undefined }> {
     return this.desk.alone(async () => {
-      if (!this.ui?.flip) return undefined;
-      this.mayFlip(what);
-      const { tracks, seen } = await this.list();
-      const { number, name, [what]: before } = findTrack({ transport: {}, tracks, allTracksSeen: true }, which);
-      if (name === undefined || before === undefined) return undefined;
-      if (before === on) return { before, after: before, confirmed: true };
-      this.mayFlip(what); // reading the list took a while
-      if (which.cancelled?.aborted) throw refused('Cancelled');
-      const pressed = await this.ui.flip(seen, { number, name }, what, on);
-      if (pressed === 'none') return undefined;
-      const after = pressed === 'already' ? on : await this.onceFlipped({ number, name }, what, on);
-      if (after !== on) this.late.set(what, this.clock.now() + LATE_MS);
-      return { before, after, confirmed: after === on };
+      const may = () => whats.forEach((what) => this.mayFlip(what));
+      may();
+      const { seen, ...list } = await this.list();
+      const all = choose(list.tracks).map(({ track, what, on }): Flipped => {
+        const one: Flipped = { number: track.number, name: track.name ?? '?', what, on, before: undefined, after: undefined, how: 'left' };
+        this.sees(one, track.name === undefined ? undefined : track);
+        return one;
+      });
+      for (let pressed = false; ; pressed = true) {
+        const left = all.filter(({ how }) => how === 'left');
+        const next = left.filter((one, i) => !left.slice(0, i).some(({ name, what }) => name === one.name && what === one.what));
+        if (!next.length) return { all, list };
+        try {
+          may(); // reading the list took a while
+          if (cancelled?.aborted) throw refused('Cancelled');
+          const { did, why } = await this.ui!.flip!(seen, next.map(({ number, name, what, on }) => ({ track: { number, name }, switch: what, on })));
+          const sent = next.filter((_, i) => did[i] === 'pressed' || did[i] === 'unknown');
+          next.forEach((one, i) => {
+            if (did[i] === 'none') one.how = 'untold';
+            if (did[i] === 'already') [one.how, one.after] = ['already', one.on];
+          });
+          const now = await this.onceFlipped(sent);
+          for (const { how, what } of sent) if (how === 'silent') this.late.set(what, this.clock.now() + LATE_MS);
+          if (why !== undefined || did.length < next.length || sent.some(({ how }) => how === 'silent')) return { all, list, why: why ?? 'Logic has to show the ones before first' };
+          for (const one of left) if (one.how === 'left') this.sees(one, now?.find(({ number, name }) => number === one.number && name === one.name));
+        } catch (error) {
+          if (!pressed) throw error;
+          return { all, list, why: whyOf(error) };
+        }
+      }
     });
   }
 
-  /** What the header says once it is as asked, or after a few seconds. Undefined if it can't be read any more. */
-  private async onceFlipped({ number, name }: { number: number; name: string }, what: Switch, on: boolean): Promise<boolean | undefined> {
-    for (const end = this.clock.now() + SETTLE_MS; ;) {
-      await this.desk.until(() => false, SELECTED_MS);
-      const now = await this.list().then(({ tracks }) => tracks.find((one) => one.number === number && one.name === name)?.[what], () => undefined);
-      if (now === on || this.clock.now() >= end) return now;
+  /** What a header says of a switch, before that is pressed. */
+  private sees(one: Flipped, track: Track | undefined): void {
+    one.before = one.after = track?.[one.what];
+    one.how = one.before === undefined ? 'untold' : one.before === one.on ? 'already' : 'left';
+  }
+
+  /** Until the headers say what was pressed, or for so long that they won't any more. Returns what they said last. */
+  private async onceFlipped(sent: Flipped[]): Promise<Track[] | undefined> {
+    for (const end = this.clock.now() + SHOWS_MS; ;) {
+      if (sent.length) await this.desk.until(() => false, SELECTED_MS);
+      const tracks = await this.list().then((list) => list.tracks, () => undefined);
+      for (const one of sent) {
+        one.after = tracks?.find(({ number, name }) => number === one.number && name === one.name)?.[one.what];
+        one.how = one.after === one.on ? 'done' : 'silent';
+      }
+      if (sent.every(({ how }) => how === 'done') || this.clock.now() >= end) return tracks;
     }
   }
 

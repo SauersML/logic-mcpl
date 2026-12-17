@@ -59,9 +59,9 @@ test('with a new name it goes on in a new copy, and the old one stays as it is',
   const { go, hangUp, did, inFront } = await studio();
   const said = await go({ as: 'Try 2', steps: STEPS.slice(1) });
   assert.match(said, /^"Try 2" is a new copy of "Try"\. In "Try 2", the step is done:\n1\. track 1 "Keys": volume -4\.0 dB/);
-  assert.match(said, /\n"Try" was open in Logic and was closed for this\. "Try 2" is open now\. The playhead is at 9 1 1 1, as before\.$/);
-  assert.deepEqual(did, ['rehearse, open', 'copy, closed', 'change, closed']);
-  assert.equal(inFront(), '/Music/Logic/Try 2.logicx/');
+  assert.match(said, /\n"Try" is open in Logic and was left alone\. What isn't saved there isn't in the copy\. logic_open_song opens "Try 2"\.$/);
+  assert.deepEqual(did, ['rehearse, open', 'copy, open', 'change, open']);
+  assert.equal(inFront(), `${TRY}/`);
   await hangUp();
 });
 
@@ -105,7 +105,7 @@ test('a song that a person is in is never closed: the changes go into a new copy
     assert.deepEqual(did, ['rehearse, open', 'copy, open', 'change, open'], what);
     assert.deepEqual([logic.state, logic.selected], before, what);
     assert.deepEqual([made.length, inFront()], [1, `${TRY}/`], what);
-    assert.match(await go({ as: 'Try 2' }), /^"Try 2" is a new copy of "Try"\..*\n"Try" is open in Logic and was left alone: /s, what);
+    assert.match(await go({ as: 'Try 2' }), /^"Try 2" is a new copy of "Try"\..*\n"Try" is open in Logic and was left alone\./s, what);
     assert.equal(inFront(), `${TRY}/`, what);
     await hangUp();
   }
@@ -116,7 +116,7 @@ test('if the change fails after all, the song is opened again as it was', async 
   now.refuses = 'change';
   assert.equal(await go(), 'The disk is full. Nothing was changed. "Try" was closed for this and is open again, as it was.');
   assert.deepEqual([did, inFront()], [['rehearse, open', 'change, closed'], `${TRY}/`]);
-  assert.match(await go({ as: 'Try 2' }), /^The disk is full\. "Try 2" was made before that, a copy with nothing changed in it\. Nothing was changed\. "Try" was closed for this and is open again, as it was\.$/);
+  assert.match(await go({ as: 'Try 2' }), /^The disk is full\. "Try 2" was made before that, a copy with nothing changed in it\. Nothing was changed\.$/);
   assert.equal(inFront(), `${TRY}/`);
   await hangUp();
 });

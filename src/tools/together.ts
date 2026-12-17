@@ -43,12 +43,12 @@ export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong:
     description: `Several changes to a copy of a song in one call: all of them or none. Each step is a call of ${names.join(' or ')}, as you would make it with song, but song is said only once. `
       + 'If the copy is open in Logic, it is closed, changed and opened again behind all other programs, with the playhead where it was. For that it must have nothing unsaved. '
       + 'While the person is in it, or it plays, it stays open and untouched, and the changes go into a new copy. '
-      + 'The answer says what each step has done. If one of them can\'t be done, it says which and why, and the song stays as it was.',
+      + 'With as, too, whatever is open in Logic stays open. The answer says what each step has done. If one of them can\'t be done, it says which and why, and the song stays as it was.',
     effect: 'edits',
     busy: 'A song is being changed',
     checksItself: true,
     args: {
-      song: { type: 'string', minLength: 1, description: `A copy that logic_copy has made: its name in ${folder}, or its whole path. With as, it can be any song` },
+      song: { type: 'string', minLength: 1, description: `A copy that logic_copy has made: its name in ${folder}, or its whole path. With as it can be any song, and so it can while the person is in it` },
       as: { type: 'string', minLength: 1, maxLength: 100, description: 'Makes a new copy with this name first, changes that one, and leaves song as it is. A song that Logic itself has saved is changed only this way' },
       steps: {
         type: 'array', minItems: 1, maxItems: MOST_STEPS,
@@ -74,7 +74,7 @@ export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong:
       const blamed = (error: unknown): never => { try { return all.blame(error); } catch (why) { return nothing(why); } };
       const front = await inLogic(path, called, ui);
       if (front && !logic && as === undefined) throw refused(`${called} is open in Logic, and can't be closed from here`);
-      const stays = async () => (front && logic ? notAtRest(logic.desk.transport)?.replace(/;.*/, '') ?? await logic.somebody() : undefined);
+      const stays = async () => (front && logic && as === undefined ? notAtRest(logic.desk.transport)?.replace(/;.*/, '') ?? await logic.somebody() : undefined);
       let theirs = await stays(); // why their song stays open, and a new copy is made
       // Before anything is closed or copied it is certain that all of it can be done.
       await files.rehearse(path, all.changes, all.file, as !== undefined || theirs !== undefined).catch(blamed);
@@ -98,9 +98,9 @@ export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong:
         ...all.says(changed).map((said, i) => `${i + 1}. ${said}`),
         'Nothing else in its file is different.',
       ].join('\n');
-      if (theirs !== undefined) {
+      if (front && (as !== undefined || theirs !== undefined)) { // the copy is another file, so nothing has to be closed for it
         const done = await work().catch(blamed);
-        return `${done}\n${called} is open in Logic and was left alone: ${lowered(theirs)}. What isn't saved there isn't in the copy. logic_open_song opens ${calledAt(goal)} once they have finished.`;
+        return `${done}\n${called} is open in Logic and was left alone${theirs === undefined ? '' : `: ${lowered(theirs)}`}. What isn't saved there isn't in the copy. logic_open_song opens ${calledAt(goal)}${theirs === undefined ? '' : ' once they have finished'}.`;
       }
       if (!front || !logic) return work().catch(blamed);
 
@@ -111,17 +111,17 @@ export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong:
       const done = await doing(`changing ${called}`, work).catch((error: unknown) => {
         try { return blamed(error); } catch (why) { return why as Error; }
       });
-      const failed = done instanceof Error, back = failed ? path : goal;
-      const opened = await openFile(stage, back, seen).catch((error: Error) => error);
+      const failed = done instanceof Error;
+      const opened = await openFile(stage, path, seen).catch((error: Error) => error);
       if (opened instanceof Error) {
         const so = failed ? done.message : done;
         throw new Error(unknown(opened.message) ? `${opened.message}\nBefore that, ${called} was closed. ${so}`
-          : `Only in part: ${called} was closed, and ${calledAt(back)} isn't open: ${reasonOf(opened)}. logic_open_song opens it. ${so}`);
+          : `Only in part: ${called} was closed, and isn't open: ${reasonOf(opened)}. logic_open_song opens it. ${so}`);
       }
       if (failed) throw new Error(`${done.message} ${called} was closed for this and is open again${unknown(done.message) ? '' : ', as it was'}.`);
       return [
         done,
-        `${called} was open in Logic and was closed for this. ${goal === path ? 'It is open again.' : `${calledAt(goal)} is open now.`} ${await putBack(logic, opened.now, position)}`,
+        `${called} was open in Logic and was closed for this. It is open again. ${await putBack(logic, opened.now, position)}`,
         ...(opened.missing ? [opened.missing] : []),
       ].join('\n');
     },

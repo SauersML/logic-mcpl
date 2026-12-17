@@ -111,13 +111,14 @@ function oneText({ set, was, now }: Changed): string {
   return `${what}${say(now)}${was === now ? ' already' : ` (was ${say(was)})`}`;
 }
 
-interface TrackArgs { track: number; name: string; select?: true; volumeDb?: number; pan?: number; mute?: boolean; solo?: boolean; arm?: boolean; monitor?: boolean; newName?: string }
+interface TrackArgs { track?: number; name?: string; tracks?: unknown; all?: true; select?: true; volumeDb?: number; pan?: number; mute?: boolean; solo?: boolean; arm?: boolean; monitor?: boolean; newName?: string }
 
 /** For logic_set_track. */
 export const trackPlan: Plan<TrackArgs> = (args) => ({ changes: trackChanges(args), says: changedText });
 
-function trackChanges({ track, name, select, volumeDb, pan, mute, solo, arm, monitor, newName }: TrackArgs): Change[] {
+function trackChanges({ track, name, tracks, all: every, select, volumeDb, pan, mute, solo, arm, monitor, newName }: TrackArgs): Change[] {
   if (select || [solo, arm].some((one) => one !== undefined)) throw new Error('In a closed copy nothing can be selected, soloed or armed: give volumeDb, pan, mute, monitor or newName. Nothing was changed.');
+  if (tracks || every || track === undefined || name === undefined) throw new Error('In a closed copy each call is for one track: give track and name. logic_together takes many of them. Nothing was changed.');
   const at = { track, called: name };
   const all: Change[] = [
     ...(volumeDb === undefined ? [] : [{ set: 'fader' as const, ...at, to: volumeDb }]),

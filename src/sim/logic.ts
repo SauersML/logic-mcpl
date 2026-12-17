@@ -235,6 +235,8 @@ export class SimLogic {
   private steps: { name: string; back(): void }[] = [];
   /** Menu items that do nothing although they were pressed, by their path. With "rename", a new name doesn't come either. */
   readonly deaf = new Set<string>();
+  /** How long a switch in a track's header takes to show what was pressed. Input monitoring took longer than 600 ms, and some seconds at most [measured]. */
+  flipMs = 100;
   private closed = false;
   private gone = false;
   private onTheWay = { surface: { count: 0, last: 0 }, logic: { count: 0, last: 0 } }; // messages held up, and when the last of them arrives
@@ -327,18 +329,21 @@ export class SimLogic {
           this.clock.after(200, () => this.select(track));
           return 'pressed';
         },
-        flip: async (seen, { number, name }, which, on) => {
+        flip: async (seen, wanted) => {
           this.mustBeInFront(seen);
-          const track = this.tracks[number - 1];
-          if (track?.name !== name || track.noHeader || !this.inSight(track)) return 'none';
-          if (track[which] === on) return 'already';
-          this.clock.after(100, () => {
-            if (this.deaf.has('flip')) return;
-            if (which === 'armed') this.arm(track, !track.armed);
-            else track[which] = !track[which]; // a press turns it over, whatever we wanted; that no track gets selected with it is a [guess]
-            this.show();
+          const did = wanted.map(({ track: { number, name }, switch: which, on }, i) => {
+            const track = this.tracks[number - 1];
+            if (track?.name !== name || track.noHeader || !this.inSight(track)) return 'none';
+            if (track[which] === on) return 'already';
+            this.clock.after(this.flipMs + 150 * i, () => {
+              if (this.deaf.has('flip')) return;
+              if (which === 'armed') this.arm(track, !track.armed);
+              else track[which] = !track[which]; // a press turns it over, whatever we wanted. No track gets selected with it [measured]
+              this.show();
+            });
+            return 'pressed';
           });
-          return 'pressed';
+          return { did };
         },
         tempo: async (seen) => {
           this.mustBeInFront(seen);

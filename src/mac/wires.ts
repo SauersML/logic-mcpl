@@ -7,7 +7,7 @@ import { availableParallelism, loadavg } from 'node:os';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { photograph } from './camera.js';
-import type { Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, Switch, UiWire, Wires } from '../wires.js';
+import type { Flip, Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -143,8 +143,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     tracks: (seen) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen }),
     // Tried by hand in the real Logic, there also for one of two tracks with the same name [measured].
     track: (seen, track) => ask<'pressed' | 'unknown'>({ do: 'track', seen, track }, 'unknown'),
-    // logic_set_track's arm and monitor, and its mute and solo without the desk. A script has read these switches at 80 tracks in the real Logic. Nobody has written down yet whether a press leaves the selection alone.
-    ...(untried.has('flip') && { flip: (seen: Front, track: { number: number; name: string }, which: Switch, on: boolean) => ask<'pressed' | 'unknown' | 'already' | 'none'>({ do: 'flip', seen, track, switch: which, on }, 'unknown') }),
+    // logic_set_track's arm and monitor, and its mute and solo without the desk. A script has switched input monitoring off at 18 tracks of the real Logic this way: the same tracks were selected before and after, and Logic stayed behind [measured]. This code itself hasn't been run there yet.
+    ...(untried.has('flip') && { flip: (seen: Front, wanted: Flip[]) => ask<Awaited<ReturnType<NonNullable<UiWire['flip']>>>>({ do: 'flip', seen, wanted }, { did: wanted.map(() => 'unknown' as const) }) }),
     tempo: (seen) => ask<number>({ do: 'tempo', seen }),
     regions: (seen, track) => ask<Region[]>({ do: 'regions', seen, track }),
     open: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'open', path, seen }, 'unknown'),

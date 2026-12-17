@@ -40,6 +40,8 @@ export interface Front {
 
 /** The switches in a track's header: M, S, R and I. */
 export type Switch = 'mute' | 'solo' | 'armed' | 'monitor';
+/** One of them at one track, and how it should be. */
+export interface Flip { track: { number: number; name: string }; switch: Switch; on: boolean }
 
 /** Logic's menus and windows, through macOS Accessibility. */
 export interface UiWire {
@@ -110,9 +112,10 @@ export interface UiWire {
   /**
    * Sets one switch in a track's own header, on the terms of menu(). The header says number and name, so the track needn't be
    * selected, and twins are told apart. It waits while somebody holds a button of the mouse or a key. "already": it stood so,
-   * and "none": Logic shows no such switch now; then nothing was pressed. tracks() tells afterwards what it says.
+   * and "none": Logic shows no such switch now; then nothing was pressed. If something comes between, `did` ends there and `why` says so.
+   * tracks() tells afterwards what they say, some only seconds later [measured].
    */
-  flip?(seen: Front, track: { number: number; name: string }, which: Switch, on: boolean): Promise<'pressed' | 'unknown' | 'already' | 'none'>;
+  flip?(seen: Front, wanted: Flip[]): Promise<{ did: ('pressed' | 'unknown' | 'already' | 'none')[]; why?: string }>;
   /**
    * Gives a track another name, on the terms of menu(). It has to be the one
    * selected track, and still to have this number and name. The track list

@@ -12,7 +12,7 @@ One JSON object on each line.
           {"id": 20, "do": "playhead", "place": [5, 1, 1, 1], "seen": {what front answered}}
           {"id": 3, "do": "tracks", "seen": {what front answered}}
           {"id": 22, "do": "track", "track": {"number": 3, "name": "Bass"}, "seen": {what front answered}}
-          {"id": 23, "do": "flip", "track": {"number": 3, "name": "Bass"}, "switch": "armed", "on": true, "seen": {what front answered}}
+          {"id": 23, "do": "flip", "wanted": [{"track": {"number": 3, "name": "Bass"}, "switch": "armed", "on": true}, …], "seen": {what front answered}}
           {"id": 4, "do": "check"}
           {"id": 5, "do": "tempo", "seen": {what front answered}}
           {"id": 6, "do": "regions", "seen": {what front answered}, "track": 3}; without a track, those of all tracks
@@ -290,7 +290,7 @@ def done(windows, order, greeters):
         if order["do"] == "track":
             return {"result": windows.track(order["seen"], order["track"])}
         if order["do"] == "flip":
-            return {"result": windows.flip(order["seen"], order["track"], order["switch"], order["on"])}
+            return {"result": windows.flip(order["seen"], order["wanted"])}
         if order["do"] in ("tempo", "peaks", "photo", "panes", "views", "drag", "roll"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
         if order["do"] == "events":

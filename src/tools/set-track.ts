@@ -1,12 +1,14 @@
 import type { Change, Track } from '../logic.js';
-import { whyOf } from '../mixer.js';
-import type { Mixer, Moved, Volume } from '../mixer.js';
+import { CALLED, whyOf } from '../mixer.js';
+import type { Flipped, Mixer, Moved, Volume } from '../mixer.js';
 import type { Tool } from '../server.js';
+import { MAY_GO_ON, outOfSight } from '../tracklist.js';
 import { decibels, nameOf, panned, quoted } from '../view.js';
 import { listed } from './place-part.js';
 import type { Rename, Renamed } from './rename.js';
 
-interface Asked { track: number; name: string; select?: true; volumeDb?: number; pan?: number; mute?: boolean; solo?: boolean; arm?: boolean; monitor?: boolean; newName?: string }
+interface One { track: number; name: string }
+interface Asked { track?: number; name?: string; tracks?: One[]; all?: true; select?: true; volumeDb?: number; pan?: number; mute?: boolean; solo?: boolean; arm?: boolean; monitor?: boolean; newName?: string }
 
 /** Says what Logic shows now. Throws if that isn't what was asked for. */
 type Step = [what: string, set: () => Promise<string>];
@@ -21,6 +23,13 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
     effect: 'edits',
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
+      ...mixer.canArm && {
+        tracks: {
+          type: 'array', minItems: 1, maxItems: 300, description: 'Instead of track and name: several at once, for mute, solo, arm and monitor',
+          items: { type: 'object', properties: { track: { type: 'integer', minimum: 1 }, name: { type: 'string', minLength: 1 } }, required: ['track', 'name'], additionalProperties: false },
+        },
+        all: { enum: [true], description: 'Instead of track and name: every track, to switch mute, solo, arm or monitor off. "No microphone is open any more" is all: true, monitor: false' },
+      },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
       select: { enum: [true], description: 'Makes it the one selected track, in place of the one the person had selected. Comes before the rest' },
       volumeDb: { type: 'number', minimum: -60, maximum: 6, description: '0 is where a new track stands. For silence use mute' },
@@ -33,8 +42,13 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
       },
       ...rename && { newName: { type: 'string', minLength: 1, maxLength: 100, description: 'What it is called from now on, "Melody". A name that the person has given stays, unless they want another' } },
     },
-    required: ['track', 'name'],
-    run: async (asked: Asked, cancelled) => {
+    required: mixer.canArm ? [] : ['track', 'name'],
+    run: async ({ tracks, all, ...given }: Asked, cancelled) => {
+      if (tracks && all) throw new Error('Say it in one way only: tracks, or all: true. Nothing was done.');
+      if (tracks || all) return setMany(tracks, given, mixer, cancelled, tell);
+      const { track, name } = given;
+      if (track === undefined || name === undefined) throw new Error(`Which track? Give its number and its name${mixer.canArm ? ', or tracks for several, or all: true' : ''}. Nothing was done.`);
+      const asked = { ...given, track, name };
       const which = `Track ${asked.track} ${quoted(asked.name, 60)}`;
       const newName = asked.newName?.trim();
       if (newName !== undefined && (!rename || !newName || /\p{Cc}/u.test(newName))) throw new Error(`${rename ? 'newName has to be one line with something in it' : "A track can't get another name from here yet"}. Nothing was done.`);
@@ -68,11 +82,47 @@ const goesBack = (what: string) => `logic_automate has drawn a line for its ${wh
 
 const mayGoBack = (what: string) => `logic_automate has drawn a line for its ${what}. It may be gone by now, but if it is still there, it counts when the song plays, and not what was set now.`;
 
+/** As many names as somebody still reads. The numbers of all are always there. */
+const MOST_NAMES = 40;
+
+/** The switches of several tracks, or of all: read once before, and once Logic shows them. `tracks`: undefined for all. */
+async function setMany(tracks: One[] | undefined, { track, name, mute, solo, arm, monitor, ...others }: Asked, mixer: Mixer, cancelled: AbortSignal, tell: (track: Partial<Track> & { number: number }) => void): Promise<string> {
+  const nothing = (why: string) => new Error(`${why}. Nothing was done.`);
+  if (track !== undefined || name !== undefined) throw nothing('Say it in one way only: track with its name, or tracks, or all: true');
+  if (Object.values(others).some((one) => one !== undefined)) throw nothing('For several tracks at once there are only mute, solo, arm and monitor. The rest takes one call for each track');
+  const wanted = { mute, solo, armed: arm, monitor }, values = Object.values(wanted).filter((on) => on !== undefined);
+  if (!values.length) throw nothing('Give at least one of mute, solo, arm and monitor');
+  if (!tracks && values.includes(true)) throw nothing('all: true only switches off. To switch something on, say for which tracks: with all of them, every microphone could be open at once');
+  const { all, why, list } = await mixer.setSwitches(tracks?.map((one) => ({ number: one.track, name: one.name })) ?? 'all', wanted, cancelled);
+  for (const { number, what, after, how } of all) if (how === 'done') tell({ number, [what]: after });
+
+  const said: string[] = [], trouble: string[] = [];
+  let silent = false;
+  for (const what of new Set(all.map((one) => one.what))) {
+    const those = all.filter((one) => one.what === what), on = those[0]!.on ? 'on' : 'off', called = CALLED[what][0]!.toUpperCase() + CALLED[what].slice(1);
+    const [done, already, untold, waiting, left] = (['done', 'already', 'untold', 'silent', 'left'] as const).map((how) => those.filter((one) => one.how === how)) as [Flipped[], Flipped[], Flipped[], Flipped[], Flipped[]];
+    if (done.length) said.push(`${called} is ${on} now on ${named(done)}.`);
+    if (already.length) said.push(`${done.length ? 'It' : called} was ${on} already on ${already.length === those.length ? (those.length > 1 ? `all ${those.length} tracks` : named(those)) : count(already)}.`);
+    if (untold.length) said.push(`Logic doesn't show it for ${named(untold)}.`);
+    if (waiting.length) trouble.push(`${called} was pressed once on ${named(waiting)}, and Logic doesn't show it as ${on}.`);
+    if (left.length) trouble.push(`${called} was not pressed on ${named(left)}: ${(why ?? 'something came between').replace(/\.$/, '')}.`);
+    silent ||= waiting.length > 0;
+  }
+  const hidden = tracks ? undefined : outOfSight(list);
+  if (hidden) said.push(`Not touched, because Logic's window doesn't show them: ${hidden}. They may be hidden or in a closed stack.`);
+  if (!tracks && list.more) said.push(`${MAY_GO_ON}, and those weren't touched. Someone can scroll down, and then the same call does the rest.`);
+  if (!trouble.length) return said.join(' ');
+  throw new Error([silent ? 'Unknown:' : 'Only in part:', ...trouble, ...said, 'The same call again looks first, and presses only what is still to be done.'].join(' '));
+}
+
+const count = (some: Flipped[]) => `${some.length} track${some.length === 1 ? '' : 's'}`;
+const named = (some: Flipped[]) => `${count(some)}: ${some.map(({ number, name }, i) => (i < MOST_NAMES ? `${number} ${quoted(name, 60)}` : number)).join(', ')}`;
+
 /** Something was sent, and it isn't, or may not be, as asked. */
 class Unsure extends Error {}
 
 /** A solo ends first and begins last: while one is on, the desk can't tell what is muted. */
-function stepsFor({ track, name, select, volumeDb, pan, mute, solo, arm, monitor, newName }: Asked, mixer: Mixer, cancelled: AbortSignal, tell: (fact: Partial<Track>) => void, rename?: Rename): Step[] {
+function stepsFor({ track, name, select, volumeDb, pan, mute, solo, arm, monitor, newName }: Asked & One, mixer: Mixer, cancelled: AbortSignal, tell: (fact: Partial<Track>) => void, rename?: Rename): Step[] {
   const which = { number: track, name, cancelled };
   const steps: Step[] = [];
   /** Passes the change on, once Logic has confirmed it. */

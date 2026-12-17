@@ -33,7 +33,7 @@ test('nobody looks at the windows when the screen is locked, Accessibility is no
 
 test('it names what stands behind all others, and only as a fact', async () => {
   assert.match((await check({ lowered: ['Logic Pro', 'logic-mcpl', "logic-mcpl's helper"] })).text,
-    /Slow: something on this Mac has put Logic Pro, logic-mcpl and logic-mcpl's helper behind all other programs\. The sound can drop out/);
+    /Slow: something on this Mac gives Logic Pro, logic-mcpl and logic-mcpl's helper less computing time than all other programs\. The sound can drop out/);
 });
 
 test('it says which windows on the screen are Logic\'s, and that all others aren\'t', async () => {
@@ -81,5 +81,8 @@ test('what nobody has seen in the real Logic yet comes with what the person can 
 });
 
 test('if Logic cannot be reached at all, the reason is the answer', async () => {
+  const open = await checkTool(async () => FINE, undefined, [], false, undefined, undefined, () => [{ number: 4, name: 'Voice', monitor: true }, { number: 7, name: 'Keys', monitor: true, armed: true }, { number: 8, name: 'Bass' }])
+    .run({}, new AbortController().signal);
+  assert.match(String(open), /Input monitoring is on at 4 "Voice" and 7 "Keys": .* all: true and monitor: false .*\nRecord enable is on at 7 "Keys": /);
   assert.equal(await checkTool(async () => 'The helper program ended.').run({}, new AbortController().signal), 'The helper program ended.');
 });
