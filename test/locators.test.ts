@@ -94,10 +94,18 @@ test('an end can be at a beat, and in the same bar as the other', async () => {
   await hangUp();
 });
 
+test('while the person plays they are set all the same, and it plays on', async () => {
+  const { logic, set, there, hangUp } = await setUp();
+  logic.play();
+  await logic.clock.pass(1000);
+  assert.match(await set(9, 17), /^The left locator is at bar 9, the right one at bar 17\.[^]*The person was playing: .*playback stood still for \d+\.\d s\.$/);
+  assert.deepEqual([logic.state, there()], ['playing', [9, 17, false]]);
+  await hangUp();
+});
+
 test('nothing is done if it makes no sense, or if Logic is busy with something else', async () => {
   const cases: [left: number | undefined, right: number | undefined, why: RegExp, prepare?: (logic: SimLogic) => void][] = [
     [9, undefined, /^Say both, left and right, or neither/], [17, 9, /^The left locator has to come before the right one, and bar 17 doesn't come before bar 9\./], [9, 9, /^The left locator has to come before/],
-    [9, 17, /^The person is playing; wait until they have stopped, and don't stop it for this\./, (logic) => logic.play()],
     [9, 17, /^A dialog is open in Logic, and only the person can answer it: "Save\?"\./, (logic) => { logic.front.dialog = 'Save?'; }],
     [9, 17, /^Someone is typing in Logic\./, (logic) => { logic.front.typing = true; }],
   ];

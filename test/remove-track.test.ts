@@ -262,9 +262,18 @@ test('whatever may be somebody else\'s stays, and nothing is pressed', async () 
   }
 });
 
-test('nothing is pressed while Logic runs, or a person types or is asked something', async () => {
+test('while the person plays our track goes all the same, and they play on', async () => {
+  const { logic, remove, names, presses, hangUp } = await setUp(), { name } = logic.selected;
+  logic.play();
+  await logic.clock.pass(1000);
+  assert.match(await remove(2, 'Inst 3'), /^Took back track 2 "Inst 3"/);
+  assert.deepEqual([presses(), names(), logic.state], [1, ['Drums 0', 'Voice 0', 'Bass 0'], 'playing']);
+  if (name !== 'Inst 3') assert.equal(logic.selected.name, name);
+  await hangUp();
+});
+
+test('nothing is pressed while a person types or is asked something', async () => {
   const cases: [string, (logic: SimLogic) => void, RegExp][] = [
-    ['playing', (logic) => logic.play(), /The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/],
     ['typing', (logic) => { logic.front.typing = true; }, /Someone is typing in Logic\. Nothing was done\.$/],
     ['a dialog', (logic) => { logic.front.dialog = 'Save the changes?'; }, /A dialog is open in Logic, and only the person can answer it: "Save the changes\?"\. Nothing was done\.$/],
     ['half a list', (logic) => { logic.typingAfter = 1; }, /couldn't be read to its end; try again in a moment\. Nothing was done\.$/],

@@ -164,30 +164,24 @@ test('what is asked for in Hz or seconds is what the plug-in gets, and not only 
   }
 });
 
-test('when somebody begins to play, no knob is turned any more, and none is put back', async () => {
+test('when somebody begins to play, the knobs are turned all the same, and they play on', async () => {
   const { ask, logic } = await together('mcp', { tracks: TRACKS }), ui = logic.wires.ui as Turnable, turn = ui.strip.turn.bind(ui.strip);
-  let left = Infinity; // so many turns until somebody plays
   ui.strip.turn = async (...what) => {
     const now = await turn(...what);
-    if (--left > 0) return now;
-    logic.play();
-    await new Promise<void>((resolve) => logic.clock.after(500, resolve)); // until the desk has heard it
+    if (logic.state === 'stopped') {
+      logic.play();
+      await new Promise<void>((resolve) => logic.clock.after(500, resolve)); // until the desk has heard it
+    }
     return now;
   };
-  const again = async () => { logic.stop(); await logic.clock.pass(1000); logic.slots.moves.length = 0; };
-  left = 1; // it takes more
-  const said = await ask('logic_plugin', { ...SYNTH, ...set(['Output Volume', '-11 dB'], ['Cutoff', '0.9'], ['Mono', 'off']) }), stands = logic.slots.knobsOf.RetroSyn!.knobs[2]!.shows;
-  assert.equal(said, `The person is playing; wait until they have stopped, and don't stop it for this. "Output Volume" was on its way to "-11 dB" then, and stands at ${stands} (was -6.5 dB). Not tried: "Cutoff", "Mono".`);
-  assert.deepEqual([logic.slots.moves.length, logic.slots.window], [1, undefined]);
-  for (const next of [['Filter State', 'bypass'], ['Cutoff', '0.9']] as [string, string][]) {
-    await again();
-    left = 1;
-    const was = next[0] === 'Cutoff' ? 'on' : 'off';
-    assert.equal(await ask('logic_plugin', { ...SYNTH, ...set(['Mono', was], next) }), `"RetroSyn" on track 1 "Lead": "Mono" ${was} (was ${was === 'on' ? 'off' : 'on'}). The person is playing; wait until they have stopped, and don't stop it for this. Not tried: "${next[0]}".`);
-    assert.deepEqual([logic.slots.moves.length, logic.slots.window], [1, undefined]);
-  }
+  const said = await ask('logic_plugin', { ...SYNTH, ...set(['Output Volume', '-11 dB'], ['Mono', 'off']) });
+  assert.match(said, /"Output Volume" -11\.0 dB \(was -6\.5 dB\)[^]*"Mono" off \(was on\)/);
+  assert.doesNotMatch(said, /Not tried/);
+  assert.deepEqual([logic.state, logic.slots.window], ['playing', undefined]);
+});
 
-  await again();
+test('whoever gives a reason to stop is heard before every turn', async () => {
+  const { logic } = await together('mcp', { tracks: TRACKS }), ui = logic.wires.ui as Turnable;
   const knobs = knobsInWindows(ui, () => ui.front(), () => 'Logic is playing');
   const cutoff = await knobs.find('Lead', 'Cutoff', 'RetroSyn');
   assert.equal(cutoff.shows, '0.484', 'reading goes on');

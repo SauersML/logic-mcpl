@@ -175,9 +175,10 @@ test('while someone types, or a dialog is open, or a take runs, the old list sta
   logic.openDialog('Save the changes?');
   assert.equal(await list.read(), 'Logic shows a dialog, "Save the changes?", so the list of tracks is from 40 s ago.');
   logic.closeDialog();
-  desk.transport.state = 'recording';
-  assert.equal(await list.read(), 'A take is running, so the list of tracks is from 40 s ago.');
   assert.deepEqual(known(), ['1 Drums ?', '2 Bass ?']);
+  desk.transport.state = 'recording';
+  assert.equal(await list.read(), undefined, 'a take is no reason to look away');
+  assert.deepEqual(known(), ['1 Drums ?']);
 
   const { state } = window();
   const blind = new TrackList(undefined, state, desk, logic.clock);

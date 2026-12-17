@@ -204,7 +204,6 @@ test('a part that is not there as a whole is not read at all', async () => {
     ['a list that never follows', ({ logic }) => { logic.regions.lagsMs = Infinity; logic.regions.pick([]); }, /as it should: it shows ""/],
     ['a pane that stays shut', ({ logic }) => { logic.pane = () => {}; }, /asked once to open its List Editors, and it can't be seen that it did/],
     ['somebody types', ({ logic }) => { logic.front.typing = true; }, /Someone is typing in Logic\. Nothing in the song was changed/],
-    ['a run', ({ logic }) => logic.play(), /The person is playing; wait until they have stopped, and don't stop it for this/],
     ['another metre', ({ logic }) => { logic.changeTempo(78); (logic as unknown as { bar: number }).bar = 3840; }, /Logic counts 4 beats or more in a bar, and as far as I know the song is in 3\/4/],
   ];
   for (const [what, change, says] of cases) {
@@ -216,6 +215,15 @@ test('a part that is not there as a whole is not read at all', async () => {
     assert.deepEqual([song.logic.panes['List Editors'], song.logic.regions.front], [false, what === 'only the rows in sight' ? 'Tempo' : 'Event'], what);
     await song.hangUp();
   }
+});
+
+test('the notes can be read while the person plays, and they play on', async () => {
+  const { logic, read, hangUp } = await setUp({ tracks: [{ name: 'Lead', notes: at(0, 960) }] });
+  logic.play();
+  await logic.clock.pass(500);
+  assert.match(await read(1, 'Lead'), /: 2 notes\./);
+  assert.equal(logic.state, 'playing');
+  await hangUp();
 });
 
 test('somebody who comes while the list is read is left alone, and learns what is still open', async () => {
@@ -290,7 +298,7 @@ test('whoever comes between two pieces is seen, and two lists are never put toge
   type Song = Awaited<ReturnType<typeof setUp>>;
   const cases: [what: string, happens: (song: Song) => void, says: RegExp, asked: number[], after?: number][] = [
     ['somebody types', ({ logic }) => { logic.front.typing = true; }, /^Track 1 "Lead": Someone is typing in Logic\./, [0, 99]],
-    ['somebody plays', ({ logic }) => logic.play(), /^Track 1 "Lead": The person is playing; wait until they have stopped, and don't stop it for this/, [0, 99], 0], // that is heard while the second one is read
+    ['somebody plays', ({ logic }) => logic.play(), /: 250 notes\./, [0, 99, 199], 0], // and that is no reason to stop
     ['the region is moved', ({ logic }) => { logic.tracks[0]!.regions![0]!.bars = 23; }, /"Lead" as it should: while it was read, the region was moved, or isn't the one that is selected any more\. Nothing in the song was changed\.$/, [0, 99, 0]],
     ['nothing is selected any more', ({ logic }) => logic.regions.pick([]), /"Lead" as it should: it shows ""\. Nothing in the song was changed\.$/, [0, 99, 0, 0, 0]],
     ['a note is taken out', ({ logic }) => { logic.tracks[0]!.notes.pop(); }, /: 249 notes\./, [0, 99, 199, 0, 99, 199]],
