@@ -153,7 +153,8 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
       if (another && !meant) no('For a new room, `to` has to be an effect');
       const twice = tracks.find(({ track }, i) => tracks.findIndex((one) => one.track === track) < i);
       if (twice) no(`Track ${twice.track} is in the list twice`);
-      if (session().transport.state !== 'stopped') no('A new send could interrupt what is playing. Stop it with logic_transport first');
+      const running = notAtRest(session().transport);
+      if (running) no(`${running}. A new send could interrupt it`);
       await allThere(tracks).catch((error: unknown) => no(whyOf(error)));
 
       let room: Room | undefined = number === undefined ? undefined : { bus: `Bus ${Number(number)}`, ready: true };

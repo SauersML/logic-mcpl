@@ -180,7 +180,7 @@ test('nothing is said to have happened when nothing is seen', async () => {
   logic.vague = false;
   assert.match(await ask({ command: 'Undo' }), /so nobody could agree to it\. For the last step it has "Edit > Undo Transpose"\. Nothing was pressed\.$/);
   song.transport.state = 'playing';
-  assert.equal(await ask({ command: 'Show Tempo Track' }), 'ERROR Logic is playing; stop it with logic_transport first. Nothing was pressed.');
+  assert.equal(await ask({ command: 'Show Tempo Track' }), "ERROR The person is playing; wait until they have stopped, and don't stop it for this. Nothing was pressed.");
   assert.match(await ask({}), /^ERROR Give either a command/);
   assert.match(await ask({ command: 'x', press: 'y' }), /^ERROR Give either a command/);
 });

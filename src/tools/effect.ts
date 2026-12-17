@@ -1,6 +1,7 @@
 import { EFFECTS } from '../effects.js';
 import { finished, isThere, letters, like, pathOf, parts, saysSo, settingInMenu, unitsThere, whatThere } from '../instruments.js';
 import type { Chosen, Instrument, Setting, There } from '../instruments.js';
+import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
@@ -153,7 +154,8 @@ export function effectTool(
       if (path && !opens && !asked.remove) throw new Error(`${needsWindow(`Choosing the setting ${quoted(path.at(-1)!, 60)}`)}. ${quoted(wanted.name, 60)} alone goes without it, as Logic starts it. ${nothing}`);
       if (asked.remove && asked.another) throw new Error(`One more and one less at once: say either another or remove. ${nothing}`);
       if (tooLoud(wanted) && !asked.remove) throw new Error(`${tooLoud(wanted)} ${nothing}`);
-      if (session().transport.state !== 'stopped') throw new Error(`${asked.remove ? 'That' : 'A new effect'} could interrupt what is playing. Stop it with logic_transport first. ${nothing}`);
+      const running = notAtRest(session().transport);
+      if (running) throw new Error(`${running}. ${asked.remove ? 'Taking an effect out' : 'A new effect'} could interrupt it. ${nothing}`);
       const none = (error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} ${nothing}`); };
       const { after: chosen, confirmed } = await mixer.select({ number: asked.track, name: asked.name, cancelled }).catch(none);
       if (!confirmed) throw new Error(`${notSelected(chosen)}. ${nothing}`);

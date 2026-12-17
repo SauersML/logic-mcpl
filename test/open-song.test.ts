@@ -139,7 +139,7 @@ test('nothing is closed for a song that isn\'t there, or while somebody or Logic
   await refused(/^"Night Bus" is still open, because Logic asked: .* If they want it saved, logic_save does that with name: "Night Bus"\./);
   songs.edited = false;
   await ask('logic_transport', { action: 'play' });
-  await refused(/^Logic is playing; stop it with logic_transport first\./);
+  await refused(/^You started playback; stop it with logic_transport first\./);
   await hangUp();
 });
 

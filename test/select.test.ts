@@ -101,7 +101,7 @@ test('while Logic plays, or a dialog is open, the playhead is left alone', async
   logic.front.dialog = null;
   logic.play();
   await logic.clock.pass(500);
-  assert.match(await ask('logic_playhead', { at: '5' }), /^Logic is playing; stop it with logic_transport first\. Nothing was done\.$/);
+  assert.match(await ask('logic_playhead', { at: '5' }), /^The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/);
   await hangUp();
 });
 

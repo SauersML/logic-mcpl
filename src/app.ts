@@ -268,7 +268,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   else if (inTheSong) server.add(inTheSong);
   if (inCopies && plans.logic_region) server.add(inCopy(regionTool(), inCopies, plans.logic_region));
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts, undone: () => lines.maybeGone() }));
-  if (check) server.add(checkTool(async () => gone ?? check(), look, closedYet(wires.ui), hasStrip(wires.ui) && !pluginWindows, () => server.atWork, wires.ui && (() => wires.ui!.front()), () => session().tracks));
+  if (check) server.add(checkTool(async () => gone ?? check(), look, closedYet(wires.ui), hasStrip(wires.ui) && !pluginWindows, () => server.atWork, wires.ui && (() => wires.ui!.front()), { tracks: () => session().tracks, canArm: mixer.canArm }));
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
   desk.onTransport((seen, ours) => {
     if (seen.state === 'recording') tracks.recording();

@@ -119,7 +119,7 @@ test('nothing is touched if the wish can\'t be granted, or Logic is busy', async
   assert.match(await ask('logic_new_song', { name: 'New' }), /^A dialog is open in Logic, and only the person can answer it: "Hello"\. Nothing was done\.$/);
   logic.front.dialog = null;
   await ask('logic_transport', { action: 'play' });
-  await refused({}, /^Logic is playing; stop it with logic_transport first\. Nothing was done\.$/);
+  await refused({}, /^You started playback; stop it with logic_transport first\. Nothing was done\.$/);
   logic.stop(); logic.record(); await logic.clock.pass(1000);
   await refused({}, /^A take is running: somebody is recording, so wait until that has ended\. Nothing was done\.$/);
   assert.equal(logic.state, 'recording');

@@ -45,6 +45,8 @@ export interface Track {
 
 export interface Transport {
   state?: 'stopped' | 'playing' | 'recording';
+  /** Only while it plays: we have started that, and it hasn't stopped since. Missing if it may be the person's. */
+  ours?: true;
   position?: Position;
   cycle?: boolean;
   click?: boolean;
@@ -79,11 +81,15 @@ const TAKE = 'A take is running: somebody is recording, so wait until that has e
 /** For what Logic's control surface should have told us by now. logic_session says so if it has never told us anything. */
 export const unsaid = (what: string): string => `Logic hasn't said whether ${what}; logic_session may tell why`;
 
-/** Why something has to wait until Logic stands still, or undefined if it does. */
-export function notAtRest({ state }: Transport): string | undefined {
+/**
+ * Why something has to wait until Logic stands still, or undefined if it does. It says whose playback it is, because nobody stops
+ * a person's for a change of ours. In doubt it is theirs.
+ */
+export function notAtRest({ state, ours }: Transport): string | undefined {
   if (state === 'stopped') return undefined;
   if (state === undefined) return unsaid('it is playing');
-  return state === 'recording' ? TAKE : 'Logic is playing; stop it with logic_transport first';
+  if (state === 'recording') return TAKE;
+  return ours ? 'You started playback; stop it with logic_transport first' : "The person is playing; wait until they have stopped, and don't stop it for this";
 }
 
 /** A note in a part. Time is in Logic's ticks, 960 to a quarter note: a triplet has no exact length in beats. */

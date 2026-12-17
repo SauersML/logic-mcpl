@@ -73,17 +73,23 @@ test('what nobody has seen in the real Logic yet comes with what the person can 
   assert.equal(all.length, 16, all.join('\n'));
   for (const line of all) assert.match(line, /: .*\b(?:the person|you) .*[^.…]\.$/);
   for (const [untried, gone] of [
-    ['rename', /^- Names for tracks/], ['playhead', /^- A later bar/], ['playhead,locators', /^- (?:A later bar|logic_locators)/], ['playhead,locators,section', /^- (?:A later bar|logic_locators|logic_section)/], ['playhead,lane', /^- (?:A later bar|logic_automate)/],
-    ['flip', /^- Record enable/], ['playing', /^- Volume, pan, mute and solo while/],
+    ['rename', /^- Names for tracks/], ['flip', /^- Record enable and input monitoring/], ['playhead', /^- A later bar/], ['playhead,locators', /^- (?:A later bar|logic_locators)/], ['playhead,locators,section', /^- (?:A later bar|logic_locators|logic_section)/], ['playhead,lane', /^- (?:A later bar|logic_automate)/],
+    ['playing', /^- Volume, pan, mute and solo while/],
     ['sends,effects,out', /^- logic_(?:effect|send)/], ['read,drag', /^- (?:logic_read_part|logic_select|Writing some bars)/],
   ] as const) assert.deepEqual(await told(untried), all.filter((line) => !gone.test(line)), untried);
   assert.match((await told('effects')).join('\n'), /^- Taking out an effect/m);
   assert.deepEqual(await told(), [], 'the pretended Logic has everything');
 });
 
+test('an open microphone and an armed track are named, and nobody takes them away from the person unasked', async () => {
+  const tracks = () => [{ number: 4, name: 'Voice', monitor: true }, { number: 7, name: 'Keys', monitor: true, armed: true }, { number: 8, name: 'Bass' }];
+  const says = async (canArm: boolean) => String(await checkTool(async () => FINE, undefined, [], false, undefined, undefined, { tracks, canArm }).run({}, new AbortController().signal));
+  const [can, cannot] = [await says(true), await says(false)];
+  assert.match(can, /Input monitoring is on at 4 "Voice" and 7 "Keys": .* ask the person first: .* all: true and monitor: false .*\nRecord enable is on at 7 "Keys": .* ask the person first: .* all: true and arm: false /);
+  assert.match(cannot, /Input monitoring is on at 4 "Voice" and 7 "Keys": .* The person can switch it off, with the I button .*\nRecord enable is on at 7 "Keys": .* with the R button /);
+  assert.doesNotMatch(cannot, /logic_set_track/, 'it has no such switch then');
+});
+
 test('if Logic cannot be reached at all, the reason is the answer', async () => {
-  const open = await checkTool(async () => FINE, undefined, [], false, undefined, undefined, () => [{ number: 4, name: 'Voice', monitor: true }, { number: 7, name: 'Keys', monitor: true, armed: true }, { number: 8, name: 'Bass' }])
-    .run({}, new AbortController().signal);
-  assert.match(String(open), /Input monitoring is on at 4 "Voice" and 7 "Keys": .* all: true and monitor: false .*\nRecord enable is on at 7 "Keys": /);
   assert.equal(await checkTool(async () => 'The helper program ended.').run({}, new AbortController().signal), 'The helper program ended.');
 });

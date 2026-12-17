@@ -104,7 +104,7 @@ test('if anything speaks against it, nothing is sent and no room is made', async
   await no({}, /typing in Logic\. Nothing was sent\.$/);
   logic.front.typing = false;
   await ask('logic_transport', { action: 'play' });
-  await no({}, /Stop it with logic_transport first\. Nothing was sent\.$/);
+  await no({}, /^You started playback; stop it with logic_transport first\. A new send could interrupt it\. Nothing was sent\.$/);
   assert.deepEqual([sends(logic), logic.sends.auxes, logic.sends.chosen, logic.slots.chosen], [['', '', '', ''], [], [], []]);
   await hangUp();
 });
@@ -135,7 +135,7 @@ test('somebody begins to play before the room is finished: its Dry is left alone
     return found;
   };
   assert.equal(await ask('logic_send', call), 'Track 1 "Guitar" has a send to Bus 1 now, but nothing goes there yet. Only in part: Bus 1 ("Aux 1") has "ChromaVerb" now, its only effect. Its setting is "Small Ambience" (Ambiences). '
-    + 'Its Dry may not be turned down yet. Logic is playing; stop it with logic_transport first. Not as asked: 1 "Guitar". The same call again looks first, and goes on from there.');
+    + `Its Dry may not be turned down yet. The person is playing; wait until they have stopped, and don't stop it for this. Not as asked: 1 "Guitar". The same call again looks first, and goes on from there.`);
   assert.deepEqual([logic.slots.moves, dry(logic) > 0], [[], true]);
   strip.knobs = knobs!;
   logic.stop();

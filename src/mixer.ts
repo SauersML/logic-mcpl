@@ -14,10 +14,11 @@
  */
 import { refused } from './desk.js';
 import type { Desk } from './desk.js';
+import { notAtRest } from './logic.js';
 import type { Change, Track } from './logic.js';
 import { ECHO_STEP, FADER_TOP, STRIPS, STRIP_BUTTON } from './mackie.js';
 import type { Heard, MackieSurface, Strip } from './mackie.js';
-import { LATER, writes } from './modes.js';
+import { writes } from './modes.js';
 import { regionsAgain, sameRegion } from './regions.js';
 import { likelyStrip, numbersOf, placeOf } from './strips.js';
 import { notNow } from './tools/add-track.js';
@@ -537,7 +538,7 @@ export class Mixer {
     if (!this.ui?.flip) return undefined;
     const { all: [one], why } = await this.flips([what], (tracks) => [{ track: findTrack({ transport: {}, tracks, allTracksSeen: true }, which), what, on }], which.cancelled);
     if (!one || one.how === 'untold') return undefined;
-    if (one.how === 'kept') throw whilePlaying(one, one.why!);
+    if (one.how === 'kept') throw this.whilePlaying(one, one.why!);
     if (one.how === 'left') throw refused(why ?? 'Something came between');
     return { before: one.before, after: one.after, confirmed: one.how !== 'silent' };
   }
@@ -612,13 +613,23 @@ export class Mixer {
     const { tracks, seen } = await this.list();
     const track = findTrack({ transport: {}, tracks, allTracksSeen: true }, which);
     const why = writes(track, tracks, await this.ui.modes(seen));
-    if (why) throw whilePlaying(track, why);
+    if (why) throw this.whilePlaying(track, why);
     return true;
   }
 
   /** Whether what is changed now can be heard at once. */
   get plays(): boolean {
     return this.desk.transport.state === 'playing';
+  }
+
+  /** Why what has to wait for the end of playback has to wait now. Undefined if nothing plays any more. */
+  get waits(): string | undefined {
+    return notAtRest(this.desk.transport);
+  }
+
+  private whilePlaying({ number, name }: { number: number; name?: string | undefined }, why: string): Error {
+    const { waits } = this;
+    return refused(`While Logic plays, this can't be done on track ${number} ${quoted(name ?? '?', 60)}: ${why}${waits ? `. ${waits}` : ''}`);
   }
 
   /** What a header says of a switch, before that is pressed. */
@@ -643,7 +654,7 @@ export class Mixer {
   /** Throws unless this switch may be pressed now. What is armed or monitored can change while Logic plays: no automation has that. */
   private mayFlip(what: Switch, harmless: boolean): void {
     this.desk.ready();
-    if (this.plays && WRITTEN.has(what) && !harmless) throw refused(PLAYING);
+    if (this.plays && WRITTEN.has(what) && !harmless) throw refused(`${PLAYING}. ${this.waits}`);
     this.refuseIfLate(what, CALLED[what]);
   }
 
@@ -757,8 +768,8 @@ export class Mixer {
   private ready(control: Control | 'select' | 'bank', harmless = control === 'bank' && this.ui?.modes !== undefined): void {
     this.desk.ready();
     if (this.plays) {
-      if (control === 'select') throw refused('Logic is playing');
-      if (!harmless) throw refused(PLAYING);
+      if (control === 'select') throw refused(this.waits!);
+      if (!harmless) throw refused(`${PLAYING}. ${this.waits}`);
     }
     if (!this.showsLevels()) throw refused("The desk's faders and knobs may not be volume and pan now");
     const pressed = control === 'bank' ? 'select' : control;
@@ -854,13 +865,10 @@ function across(heights: Height[], from: keyof Height, to: keyof Height, db: num
   return a[to] + (db - a[from]) * (b ? (a[to] - b[to]) / (a[from] - b[from]) : 1);
 }
 
-const PLAYING = `While Logic plays, this can write over the track's automation, and we can't see whether that is on. ${LATER}`;
+const PLAYING = "While Logic plays, this can write over the track's automation, and we can't see whether that is on";
 const TAKES_BACK = 'While Logic plays, a line of automation on the track has the last word';
 /** What Logic can write down as automation. It has none for record enable and input monitoring. */
 const WRITTEN = new Set<Switch>(['mute', 'solo']);
-
-const whilePlaying = ({ number, name }: { number: number; name?: string | undefined }, why: string) =>
-  refused(`While Logic plays, this can't be done on track ${number} ${quoted(name ?? '?', 60)}: ${why}. ${LATER}`);
 
 const UNREAD: Record<Control, string> = {
   volume: "Logic hasn't shown where this fader is",

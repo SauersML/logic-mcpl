@@ -8,9 +8,6 @@ import type { Modes } from './wires.js';
 
 const READ = 'Read';
 
-/** What to do instead, for every refusal of this kind. */
-export const LATER = "It works once playback has stopped, but don't stop the person's for it";
-
 /** Why what is changed on this track now could be written down, or undefined if it can't be. */
 export function writes({ number, name }: { number: number; name?: string | undefined }, tracks: Track[], { headers, strip, mixer }: Modes): string | undefined {
   const [selected, ...more] = tracks.filter((one) => one.selected);

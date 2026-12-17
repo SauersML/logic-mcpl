@@ -253,7 +253,7 @@ test('whatever may be somebody else\'s stays, and nothing is pressed', async () 
 
 test('nothing is pressed while Logic runs, or a person types or is asked something', async () => {
   const cases: [string, (logic: SimLogic) => void, RegExp][] = [
-    ['playing', (logic) => logic.play(), /Logic is playing; stop it with logic_transport first\. Nothing was done\.$/],
+    ['playing', (logic) => logic.play(), /The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/],
     ['typing', (logic) => { logic.front.typing = true; }, /Someone is typing in Logic\. Nothing was done\.$/],
     ['a dialog', (logic) => { logic.front.dialog = 'Save the changes?'; }, /A dialog is open in Logic, and only the person can answer it: "Save the changes\?"\. Nothing was done\.$/],
     ['half a list', (logic) => { logic.typingAfter = 1; }, /couldn't be read to its end; try again in a moment\. Nothing was done\.$/],

@@ -134,7 +134,7 @@ test('nothing is touched if the call is wrong', async () => {
   assert.equal(logic.selected, logic.tracks[0]);
   logic.play();
   await logic.clock.pass(500);
-  assert.equal(await line(), 'Logic is playing; stop it with logic_transport first. Nothing was done.');
+  assert.equal(await line(), "The person is playing; wait until they have stopped, and don't stop it for this. Nothing was done.");
   assert.deepEqual(drawn(2), []);
   await hangUp();
 });
