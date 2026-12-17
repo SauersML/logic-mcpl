@@ -213,7 +213,10 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
       desk.takesBack();
     }
   } });
-  const rename = wires.ui?.rename && renamer({ ui: { ...wires.ui, rename: wires.ui.rename }, clock }, placed, saw);
+  const rename = wires.ui?.rename && renamer({ ui: { ...wires.ui, rename: wires.ui.rename }, clock }, {
+    renamed: (which, to) => { placed.renamed(which, to); mixer.renamed(which, to); },
+    gave: (front, track) => placed.gave(front, track),
+  }, saw);
   /** For every tool that changes a track: the last lines of its answer. */
   const lookAt = eyesOn(wires.ui, session);
   // Logic never tells us the tempo, but its clock shows it while we play.

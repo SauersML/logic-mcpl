@@ -385,6 +385,11 @@ export class Mixer {
     this.taken = { theirs: now, ours: now.number, called: now.name, of: tracks.length, since: tracks.length, lying: regions };
   }
 
+  /** A tool has given this track another name. If it is the one that we had selected, it still is. */
+  renamed({ number, name }: { number: number; name: string }, to: string): void {
+    if (this.taken?.ours === number && this.taken.called === name) this.taken = { ...this.taken, called: to };
+  }
+
   /** What is selected now was asked for, and stays. */
   keeps(): void {
     this.taken = undefined;
@@ -1004,11 +1009,11 @@ interface Taken {
 /**
  * Whether the person has chosen this track since. Not if none is: then a bus is selected [measured]. If ours is gone, Logic takes a
  * neighbour [guess]. And ours can have another number by now, if somebody has moved it: then none of its name stands at the old one.
- * With more tracks than before and another name, the one at our number is a new one of theirs.
+ * The one at our number is a new one of theirs if there are more tracks than before, and ours stands further down.
  */
 function theirChoice({ ours, called, since }: Taken, now: Track | undefined, tracks: Track[]): boolean {
   if (now === undefined) return false;
-  if (now.number === ours) return tracks.length > since && called !== undefined && now.name !== called;
+  if (now.number === ours) return tracks.length > since && called !== undefined && now.name !== called && tracks.some(({ number, name }) => number > ours && name === called);
   if (tracks.length !== since && Math.abs(now.number - ours) === 1) return false;
   return called === undefined || now.name !== called || tracks.some(({ number, name }) => number === ours && name === called);
 }

@@ -75,7 +75,7 @@ test('what the person has chosen meanwhile stays, and the answer says so in one 
     logic.select(logic.tracks[2]!);
     return add(...what);
   };
-  assert.match(await ask('logic_effect', REVERB), /\nThe person has selected track 3 "Choir" meanwhile, and that stays\.$/);
+  assert.match(await ask('logic_effect', REVERB), / The person has selected track 3 "Choir" meanwhile, and that stays\.$/);
   assert.equal(logic.selected.name, 'Choir');
   await hangUp();
 });
@@ -115,6 +115,7 @@ test('after a new track, too, and several new ones stand below theirs in the ord
   assert.match(await ask('logic_add_track', { name: 'Kick' }), /^Track 3 "Kick" is new and empty\. /);
   assert.equal(logic.selected.name, 'Waltz', 'or their keyboard would play the new one');
   assert.match(await ask('logic_write_part', { part: '1 | C3 |', name: 'Snare' }), /^1 note is on track 4 "Snare"/);
+  assert.equal(logic.selected.name, 'Waltz', 'although it was given a name, and Logic had one track more for the notes meanwhile');
   assert.match(await ask('logic_add_track', { name: 'Hat' }), /^Track 5 "Hat" /);
   assert.deepEqual([names(), logic.selected.name], [['Drums', 'Waltz', 'Kick', 'Snare', 'Hat', 'Choir', 'Bass'], 'Waltz']);
 
