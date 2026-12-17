@@ -375,6 +375,16 @@ export class Mixer {
     };
   }
 
+  /**
+   * From a tool that is going to select regions, on whatever track: `regions` are all of them before that, and `tracks` the list. If the
+   * tool selects no other track, there would be nothing else that remembers which ones the person had selected.
+   */
+  minds(tracks: Track[], regions: Region[]): void {
+    const { taken } = this, now = theSelected(tracks);
+    if (!now || (taken && !theirChoice(taken, now, tracks))) return;
+    this.taken = { theirs: now, ours: now.number, called: now.name, of: tracks.length, since: tracks.length, lying: regions };
+  }
+
   /** What is selected now was asked for, and stays. */
   keeps(): void {
     this.taken = undefined;
@@ -433,6 +443,9 @@ export class Mixer {
     const { tracks, seen } = await this.list();
     const now = theSelected(tracks);
     if (!now && tracks.some(({ selected }) => selected)) return { theirs: 'several tracks' };
+    if (now && ours === theirs.number && now.number === ours && now.name === theirs.name) { // their own track all along: only their regions may be missing
+      return await this.theyPicked(taken, seen) ? 'as it is' : { moved: 0 };
+    }
     const places = [theirs.number, theirs.number + tracks.length - of]; // a track that came or went above it has moved it
     const isTheirs = (one: Track) => one.name === theirs.name && places.includes(one.number);
     if (now && now.number !== ours && isTheirs(now)) return 'as it is';

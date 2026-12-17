@@ -68,6 +68,7 @@ export async function replaceBars({ part: text, bars: asked, number, name, their
 
     await aside.hide();
     const all = await ui.regions(front), lying = await lyingOn(ui, front, number, time);
+    placing.mixer.minds(list.tracks, all);
     const [start, end] = [(from - 1) * bar, to * bar];
     const [old, ...more] = lying.filter((one) => one.from < end && one.to > start);
     if (!old) throw new Error(`Nothing lies on ${it} in ${barsOf({ from, bars })}, so there is nothing to replace. Without replace, the notes are simply written there`);

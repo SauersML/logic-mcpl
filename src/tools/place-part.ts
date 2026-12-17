@@ -283,6 +283,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   const itself = drag && (onTop || first.regions.some(({ track }) => track === number)) ? await dragInTheWay({ drag }, home, !onTop) : undefined;
   if (itself) throw new Error(`${itself}. Nothing was done.`);
   if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
+  mixer.minds(first.tracks, first.regions);
   const { file, hand } = await keep(`${load.name} ${bars}`, load.bytes).catch((error) => { throw new Error(`The MIDI file for Logic can't be written: ${reasonOf(error)}. Nothing was done.`); });
 
   /**

@@ -24,7 +24,7 @@ export type Added =
 export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ours: boolean, did?: Did) => void;
 
 /** Selects tracks, and can give the person theirs back when Logic has selected a new one. */
-export type Lender = Pick<Mixer, 'select' | 'theirs' | 'lends'>;
+export type Lender = Pick<Mixer, 'select' | 'theirs' | 'lends' | 'minds'>;
 
 /** Brings all tracks in sight before one more comes, if it can. Whether something was pressed for that. */
 export type Room = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>) => Promise<boolean>;

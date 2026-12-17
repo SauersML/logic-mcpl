@@ -56,6 +56,21 @@ test('what the person selects meanwhile stays', async () => {
   await hangUp();
 });
 
+test('a part onto the track that the person has selected gives them back, too', async () => {
+  for (const names of [[], ['Drums 2'], ['Drums 1', 'Choir 3']]) {
+    const { logic, ask, hangUp } = await studio(...names);
+    const said = await ask('logic_write_part', { track: 1, name: 'Drums', part: 'time 4/4\n20 | C3 . . . |' });
+    assert.match(said, /^1 note is on track 1 "Drums", bar 20: /);
+    assert.doesNotMatch(said, /The person/);
+    assert.deepEqual([logic.selected.name, picked(logic)], ['Drums', names]);
+    await hangUp();
+  }
+  const { logic, ask, hangUp } = await studio('Drums 2');
+  delete logic.wires.ui!.repick;
+  assert.match(await ask('logic_write_part', { track: 1, name: 'Drums', part: 'time 4/4\n20 | C3 . . . |' }), /The person had only the region "Drums 2" selected before this, and has .* selected now\. Tell them\.$/);
+  await hangUp();
+});
+
 test('reading notes in the Event List gives them back as well', async () => {
   const { logic, ask, hangUp } = await studio('Drums 2', 'Choir 1');
   logic.tracks[1]!.regions = verses('Bass').slice(0, 1);
