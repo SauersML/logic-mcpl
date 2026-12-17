@@ -195,7 +195,7 @@ test('in Logic: read, woven, laid down, read back, compared, and only then the o
   await logic.clock.pass(1000);
   const { clock } = logic, ui = logic.wires.ui! as Listing & Taking & Placing['ui'];
   const never = new AbortController().signal, busy = () => undefined;
-  const mixer = { select: async ({ number, name }: { number: number; name?: string }) => { logic.select(logic.tracks[number - 1]!); await new Promise<void>((resolve) => clock.after(300, resolve)); return { after: { number, name }, confirmed: true }; } } as unknown as Pick<Mixer, 'select'>;
+  const mixer = { minds: () => {}, select: async ({ number, name }: { number: number; name?: string }) => { logic.select(logic.tracks[number - 1]!); await new Promise<void>((resolve) => clock.after(300, resolve)); return { after: { number, name }, confirmed: true }; } } as unknown as Pick<Mixer, 'select'>;
   const placing = { ui, desk, mixer, clock, keep: logic.imports.keep, read: async () => new Uint8Array(), lookAt: async () => '' } as unknown as Placing;
 
   const work = async () => {
