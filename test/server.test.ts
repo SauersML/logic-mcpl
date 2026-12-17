@@ -91,7 +91,8 @@ test('a look between edits: not during one, and none starts before it is over', 
   const look = (end: Promise<void>) => server.between(async () => { log.push('look'); await end; log.push('look ends'); return 'seen'; }, () => 'busy');
 
   const slow = call('slow');
-  await call('session'); // by now the slow one has started
+  while (!log.length) await new Promise(setImmediate); // until the slow one has started
+  await call('session');
   assert.equal(await look(Promise.resolve()), 'busy');
   finish();
   await slow;

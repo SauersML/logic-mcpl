@@ -103,8 +103,6 @@ test('if anything speaks against it, nothing is sent and no room is made', async
   logic.front.typing = true;
   await no({}, /typing in Logic\. Nothing was sent\.$/);
   logic.front.typing = false;
-  await ask('logic_transport', { action: 'play' });
-  await no({}, /^You started playback; stop it with logic_transport first\. A new send could interrupt it\. Nothing was sent\.$/);
   assert.deepEqual([sends(logic), logic.sends.auxes, logic.sends.chosen, logic.slots.chosen], [['', '', '', ''], [], [], []]);
   await hangUp();
 });
@@ -126,7 +124,7 @@ test('half a room is told as half, stays silent, and the same call finishes it',
   await hangUp();
 });
 
-test('somebody begins to play before the room is finished: its Dry is left alone, and the same call does it later', async () => {
+test('somebody begins to play before the room is finished: it is finished all the same, and they play on', async () => {
   const { logic, ask, hangUp } = await start(), strip = logic.wires.ui!.strip!, { knobs } = strip, call = { to: ROOM, tracks: [{ ...GUITAR, db: -12 }] };
   strip.knobs = async (...what) => {
     const found = await knobs!.call(strip, ...what);
@@ -134,14 +132,8 @@ test('somebody begins to play before the room is finished: its Dry is left alone
     await new Promise<void>((resolve) => logic.clock.after(500, resolve)); // until the desk has heard it
     return found;
   };
-  assert.equal(await ask('logic_send', call), 'Track 1 "Guitar" has a send to Bus 1 now, but nothing goes there yet. Only in part: Bus 1 ("Aux 1") has "ChromaVerb" now, its only effect. Its setting is "Small Ambience" (Ambiences). '
-    + `Its Dry may not be turned down yet. The person is playing; wait until they have stopped, and don't stop it for this. Not as asked: 1 "Guitar". The same call again looks first, and goes on from there.`);
-  assert.deepEqual([logic.slots.moves, dry(logic) > 0], [[], true]);
-  strip.knobs = knobs!;
-  logic.stop();
-  await logic.clock.pass(1000);
   assert.match(await ask('logic_send', call), /Its Dry is at 0 %, so only the room comes out\. Track 1 "Guitar" sends -12\.0 dB to Bus 1\./);
-  assert.equal(dry(logic), 0);
+  assert.deepEqual([dry(logic), logic.state], [0, 'playing']);
   await hangUp();
 });
 

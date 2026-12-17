@@ -101,10 +101,8 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
   const { opened, choose, letGo } = fileWindow(ui, clock, (...what) => ui.dialog.file(...what));
   const aside = automationAside({ ui, clock });
 
-  /** Throws, with nothing pressed, if anything speaks against bringing in one more file now. */
+  /** Throws, with nothing pressed, if anything speaks against bringing in one more file now. Else Logic stands still from here on. */
   const mayGoOn = async ({ tempo }: Args, titles: string[]): Promise<Front> => {
-    const running = notAtRest(desk.transport);
-    if (running) throw new Error(running);
     const seen = await ui.front();
     const why = notNow(seen);
     if (why) throw new Error(why);
@@ -113,6 +111,9 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     const regions = await ui.regions(seen);
     const taken = titles.find((title) => regions.some(({ name }) => plain(name) === plain(title)));
     if (taken !== undefined) throw new Error(`The song has a region ${quoted(taken, 60)} already, so perhaps that file is in it. If so, leave it out`);
+    await desk.rest(); // last, so that a wrong tempo stops nothing
+    const running = notAtRest(desk.transport);
+    if (running) throw new Error(running);
     return seen;
   };
 
@@ -233,7 +234,6 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
       if (!pressed) return false;
       zoomed = pressed;
       if (!sameProject(await ui.front(), song)) throw new Error('Another project is in front now');
-      await desk.rest();
       await mayGoOn(args, rest);
       return true;
     };

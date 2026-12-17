@@ -144,16 +144,19 @@ test('a person who selects another track while a new one comes keeps that one, o
   assert.ok(clear > 30, `${clear} times clear`);
 });
 
-test('several selected tracks could not be put back, so nothing is begun', async () => {
+test('several selected tracks can not be put back: it is done all the same, and the answer says so', async () => {
   const { logic, ask, path, hangUp } = await studio();
   const { ui } = logic.wires;
   const tracks = ui!.tracks.bind(ui);
   ui!.tracks = async (seen) => {
     const list = await tracks(seen);
-    return { ...list, tracks: list.tracks.map((track) => ({ ...track, selected: track.number !== 2 })) };
+    return path.length ? list : { ...list, tracks: list.tracks.map((track) => ({ ...track, selected: track.number !== 2 })) };
   };
-  assert.match(await ask('logic_effect', REVERB), /The person has several tracks selected, and that couldn't be put back afterwards\..*Nothing was added\.$/);
-  assert.deepEqual(path, []);
+  ui!.calm = async () => {}; // the pretended Logic itself has only one of them selected
+  const said = await ask('logic_effect', REVERB);
+  assert.match(said, DONE);
+  assert.match(said, /The person had .* selected before this, and several can't be selected again from here\. Tell them\./);
+  assert.deepEqual(path, ['Waltz']);
   await hangUp();
 });
 

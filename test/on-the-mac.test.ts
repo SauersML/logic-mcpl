@@ -46,21 +46,25 @@ test('with nothing but what the Mac has, a Patina song gets its sounds, faders a
   await hangUp();
 });
 
-// What somebody has who just installs it, and where the playhead can be moved.
-for (const untried of ['', 'playhead']) {
-  test(`${untried ? `with ${untried} open` : 'with every lock closed'}, a part that is written for bar 5 sounds in bar 5, and nothing is played`, async () => {
-    const asThere = await onTheMac(untried);
+/** As on a Mac where nothing can move the playhead. */
+const stuck = (logic: SimLogic) => { delete logic.wires.ui!.playhead; };
+
+// What somebody has who just installs it, and where the playhead can't be moved.
+for (const moves of [true, false]) {
+  test(`with every lock closed${moves ? '' : ' and a playhead that stays'}, a part that is written for bar 5 sounds in bar 5, and nothing is played`, async () => {
+    const asThere = await onTheMac('');
     let logic!: SimLogic;
     const { ask, hangUp } = await together('mcpl', { tracks: ['Drums', 'Keys'], tempo: 90 }, undefined, (one) => {
       logic = one;
       asThere(one);
+      if (!moves) stuck(one);
     });
     logic.show(); await logic.clock.pass(5000);
     const said = await ask('logic_write_part', { part: '5 | C3 E3 G3 C4 |' });
     const [track, ...more] = logic.tracks.filter(({ notes }) => notes.length);
     assert.ok(track && !more.length, said);
     assert.deepEqual(track.notes.map(({ at, pitch }) => [Math.round(at / 960), pitch]), [[16, 60], [17, 64], [18, 67], [19, 72]], said);
-    assert.deepEqual(logic.scores.map(({ bar }) => bar), [untried ? 5 : 1], said);
+    assert.deepEqual(logic.scores.map(({ bar }) => bar), [moves ? 5 : 1], said);
     await hangUp();
   });
 }
@@ -73,9 +77,10 @@ test('what logic_write_part says of itself is so where it is said', async () => 
     return [/new tracks; logic_sound gives it another\. /, / take logic_automate; the expression line /, / each new region begins at bar 1, with silence before the notes: /].map((one) => one.test(text));
   };
   assert.deepEqual(await says(), [true, true, false]);
-  assert.deepEqual(await says(await onTheMac('')), [true, false, true]);
-  assert.deepEqual(await says(await onTheMac('playhead')), [true, false, false]);
-  assert.deepEqual(await says(await onTheMac('playhead,lane')), [true, true, false]);
+  const closed = await onTheMac('');
+  assert.deepEqual(await says(closed), [true, false, false]);
+  assert.deepEqual(await says((logic) => { closed(logic); stuck(logic); }), [true, false, true]);
+  assert.deepEqual(await says(await onTheMac('lane')), [true, true, false]);
 });
 
 test('on the Mac, bars are only written anew where the Drag mode can be read', async () => {

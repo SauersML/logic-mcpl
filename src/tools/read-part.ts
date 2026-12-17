@@ -68,7 +68,7 @@ export function readPartTool(ui: Listing, clock: Clock, session: () => Session, 
       // Also the region that ends where these bars begin: its last note may be meant for them, or ring on into them.
       const meantRegions = lying.filter(({ from, to }) => to >= (wanted.from - 1) * bar && from < wanted.to * bar);
       if (!meantRegions.length) return `${called} has no notes in ${barsOf(wanted.from, wanted.to)}. What lies on it is in ${barsOf(begins, ends)}.`;
-      const { track, left: unread, says } = await notesOn({ ui, clock }, front, meantRegions, time, running, cancelled).catch((error: Error) => nothing(new Error(`${called}: ${error.message}`)));
+      const { track, left: unread, says } = await notesOn({ ui, clock }, front, meantRegions, time, () => undefined, cancelled).catch((error: Error) => nothing(new Error(`${called}: ${error.message}`)));
       const whole = meantRegions.length === lying.length;
       const beside = [...unread.map(missing), ...says];
       if (!track.notes.length) return [`${called} has no notes${whole ? '' : ` in ${barsOf(wanted.from, wanted.to)}`}.`, ...beside].join('\n- ');
