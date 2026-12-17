@@ -10,7 +10,7 @@ import { readMidi } from '../midiread.js';
 import type { PatinaSong } from '../patina-folder.js';
 import { rubs, toldRubs } from '../rubs.js';
 import type { Tool } from '../server.js';
-import { makeWay, openFile, openNow, until } from '../songs.js';
+import { makeWay, neverSaved, openFile, openNow, until } from '../songs.js';
 import type { OurSongs, SongDisk } from '../songs.js';
 import { SURE, endsPlayback } from '../sure.js';
 import type { TimeLine } from '../timeline.js';
@@ -26,6 +26,8 @@ const WRITES_MS = 10_000;
 /** What we press. A script of ours has pressed all of it in Logic 13.0.1, except Cancel. */
 const LOGIC = {
   saveAs: ['File', 'Save As…'],
+  /** In a song without a name of its own it opens the same window, and it can be there when Save As… is grey [measured]. */
+  saveIt: ['File', 'Save'],
   cancel: { kind: 'Button', name: 'Cancel' },
   nameField: { id: 'saveAsNameTextField' },
   /** It shows only the last name of the folder, and it can be another one than last time [measured]. */
@@ -94,7 +96,12 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
   /** From File > Save As… to its last press. */
   const save = async (name: string, seen: Front, cancelled: AbortSignal): Promise<void> => {
     const on = { ui, dialog, clock, cancelled };
-    await ui.menu(LOGIC.saveAs, seen).catch((error) => { throw new YourTurn(reasonOf(error)); });
+    await ui.menu(LOGIC.saveAs, seen).catch((error) => {
+      const why = new YourTurn(reasonOf(error));
+      // Never with a song that has a name: Save would write over it.
+      if (!/ is greyed out/.test(why.message) || !neverSaved(seen)) throw why;
+      return ui.menu(LOGIC.saveIt, seen).catch(() => { throw why; });
+    });
     let list = await nameWindow(on);
     const home = basename(folder);
     const shows = (like: Partial<Control>) => list[one(list, like) ?? -1]?.value;
