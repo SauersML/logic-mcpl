@@ -64,7 +64,7 @@ test('the person chooses another track while the tool works: that one stays, wha
     if (logic.selected.name !== 'Choir') late.push(wait);
     await hangUp();
   }
-  // The last look comes right before our press, in the same step of the helper. In the real Logic some milliseconds are left between the two.
+  // The last look comes right before our press, in the same step of the helper. In the real Logic a few milliseconds are left between the two [estimated, not measured].
   assert.deepEqual(late, [], `lost if they click after ${late.join(', ')} ms`);
 });
 

@@ -63,7 +63,7 @@ BEHIND = "while Logic is in the background, and it isn't brought to the front fo
 CHOSE = 1.0
 # So many seconds we wait for a person to let go of the mouse or a key [guess]. Whoever drags a region longer than that is told so.
 HOLD = 10
-CHOICE = 0.5  # seconds after which Logic surely shows what somebody has chosen with a click or a key [guess]
+CHOICE = 0.5  # seconds after which Logic shows what somebody has chosen with a click or a key [estimated, not measured in the real Logic]
 CAPS_LOCK = 57  # it may count as held for as long as its light is on [guess]
 STILL = "Logic doesn't answer: it is busy, or it waits for a window of macOS"
 UNSEEN = f"It can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for {QUIET} seconds"
@@ -598,7 +598,7 @@ class Windows:
     def nobody_chose(self, pid, seen, before):
         """The last thing before something of ours selects a track, so that nobody's click gets lost. Waits until no button and no key is down and the last
         click is CHOICE seconds old, so that Logic shows what it chose. Then the tracks in `before`, [{"number": …, "name": …}, …], still have to be the
-        selected ones. What is left are the milliseconds from here to our press."""
+        selected ones. What is left are a few milliseconds from here to our press [estimated, not measured]."""
         end = self.now() + HOLD
         while True:
             self.wait_for_hands()
