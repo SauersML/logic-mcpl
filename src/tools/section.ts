@@ -49,7 +49,7 @@ interface Around {
 
 export function sectionTool({ ui, desk, clock, forget }: Around): Tool {
   const locators = locatorsTool(ui, desk);
-  const aside = automationAside({ ui, clock }, () => notAtRest(desk.transport));
+  const aside = automationAside({ ui, clock });
 
   /** What is in front, if nothing is in the way there. */
   const here = async (home?: Front): Promise<Front> => {
@@ -64,8 +64,9 @@ export function sectionTool({ ui, desk, clock, forget }: Around): Tool {
     name: 'logic_section',
     description: 'Cuts bars out of the whole song in Logic, on all tracks, and closes the gap; or repeats them right after themselves; or makes room for as many empty bars. What comes later moves along. '
       + 'Without "do" it only says which regions lie there, and changes nothing: ask that first. In a song that is not yours, do only what the person asked for. '
-      + 'It sets the locators to the section, and no region is selected afterwards. Logic must be stopped.',
+      + 'It sets the locators to the section, and no region is selected afterwards. If Logic plays, it stands still for this, and then plays on.',
     effect: 'edits',
+    still: true,
     args: {
       do: { enum: ['cut', 'repeat', 'insert'], description: '"cut" takes the section out, "repeat" puts it there once more, right behind itself, "insert" makes room: these bars are empty then, and what was there comes after them' },
       bars: { type: 'string', minLength: 1, description: 'The section: "9-16", or "9" for one bar' },

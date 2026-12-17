@@ -1,8 +1,6 @@
 import { EFFECTS } from '../effects.js';
 import { finished, isThere, letters, like, pathOf, parts, saysSo, settingInMenu, unitsThere, whatThere } from '../instruments.js';
 import type { Chosen, Instrument, Setting, There } from '../instruments.js';
-import { notAtRest } from '../logic.js';
-import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import type { LookAt } from '../picture.js';
@@ -124,7 +122,7 @@ export const tooLoud = ({ name }: Instrument): string | undefined => (name === L
 /** `settings`: which ones an effect has. `room`: whether logic_send is here for what several tracks share. */
 export function effectTool(
   { ui, clock }: { ui: Adding; clock: Clock }, settings: (effect: Instrument) => Setting[],
-  mixer: Pick<Mixer, 'select'>, session: () => Session, placed: Placed, lookAt: LookAt, room = false,
+  mixer: Pick<Mixer, 'select'>, placed: Placed, lookAt: LookAt, room = false,
 ): Tool {
   const canRemove = ui.strip.remove !== undefined, opens = opensWindows(ui);
   return {
@@ -135,7 +133,7 @@ export function effectTool(
         : 'Nothing that is there is replaced, and no tool here takes an effect out again: the person can, with No Plug-in in the menu of its slot. ')
       + 'The person\'s selected track is selected again afterwards. '
       + 'To see what there is, ask for something that is no effect: "reverb" lists the reverbs, "ChromaVerb > ?" its settings or the folders they are in, "ChromaVerb > Ambiences" what is in one. That adds nothing. '
-      + 'Only while Logic is stopped. Nobody has listened: whether it is too much or too little, the person hears.',
+      + 'Nobody has listened: whether it is too much or too little, the person hears.',
     effect: 'edits',
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
@@ -154,8 +152,6 @@ export function effectTool(
       if (path && !opens && !asked.remove) throw new Error(`${needsWindow(`Choosing the setting ${quoted(path.at(-1)!, 60)}`)}. ${quoted(wanted.name, 60)} alone goes without it, as Logic starts it. ${nothing}`);
       if (asked.remove && asked.another) throw new Error(`One more and one less at once: say either another or remove. ${nothing}`);
       if (tooLoud(wanted) && !asked.remove) throw new Error(`${tooLoud(wanted)} ${nothing}`);
-      const running = notAtRest(session().transport);
-      if (running) throw new Error(`${running}. ${asked.remove ? 'Taking an effect out' : 'A new effect'} could interrupt it. ${nothing}`);
       const none = (error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} ${nothing}`); };
       const { after: chosen, confirmed } = await mixer.select({ number: asked.track, name: asked.name, cancelled }).catch(none);
       if (!confirmed) throw new Error(`${notSelected(chosen)}. ${nothing}`);

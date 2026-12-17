@@ -30,7 +30,7 @@ interface Asked { song: string; as?: string; steps: Step[] }
 /** What it takes to close a song in Logic and open it again. */
 interface InLogic { stage: Stage; desk: Desk; ours: OurSongs; /** What is remembered of lines may be gone. */ forget(): void; /** Why the song has to stay open, if a person is in it. */ somebody(): Promise<string | undefined>;
   /** logic_set_track in this open song, with these arguments: what it can do beside a person, without a window, a text field or their playhead. */
-  beside: { args: string[]; /** Also while Logic plays. */ playing: boolean; run(front: Front, args: object, cancelled: AbortSignal): Promise<string> } }
+  beside: { args: string[]; run(front: Front, args: object, cancelled: AbortSignal): Promise<string> } }
 
 const calledAt = (path: string) => quoted(basename(path, '.logicx'), 100);
 const unknown = (message: string) => message.startsWith('Unknown: ');
@@ -46,10 +46,9 @@ export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong:
     name: 'logic_together',
     description: `Several changes to a copy of a song in one call: all of them or none. Each step is a call of ${names.join(' or ')}, as you would make it with song, but song is said only once. `
       + 'If the copy is open in Logic, it is closed, changed and opened again behind all other programs, with the playhead where it was. For that it must have nothing unsaved. '
-      + 'While the person is in it, it stays open: volume, pan, mute and input monitoring are then changed live beside them, one after the other. For anything else' + (logic?.beside.playing ? '' : ', or while it plays') + ', the changes go into a new copy, and theirs stays untouched. '
+      + 'While the person is in it, it stays open: volume, pan, mute and input monitoring are then changed live beside them, one after the other. For anything else the changes go into a new copy, and theirs stays untouched. '
       + 'With as, too, whatever is open in Logic stays open. The answer says what each step has done. If one of them can\'t be done, it says which and why, and the song stays as it was.',
     effect: 'edits',
-    beside: () => true, // it looks itself whether somebody is in the song, and leaves it open then
     busy: 'A song is being changed',
     checksItself: true,
     song: 'file',
@@ -88,7 +87,7 @@ export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong:
       if (cancelled.aborted) throw refused('Cancelled');
       theirs ??= await stays(); // that took a while
 
-      if (theirs !== undefined && front && logic && (!plays() || (logic.beside.playing && logic.desk.transport.state === 'playing'))) {
+      if (theirs !== undefined && front && logic) {
         const alone = steps.findIndex(({ tool, arguments: args }) => tool !== 'logic_set_track' || Object.keys(args).some((key) => !logic.beside.args.includes(key)));
         if (alone >= 0) theirs += `, and step ${alone + 1}, ${steps[alone]!.tool}, can't be done beside them in the open song`;
         // Only a copy that was made here is changed under its own name.

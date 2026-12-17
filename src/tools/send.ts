@@ -1,11 +1,8 @@
 import { isThere, letters, pathOf, saysSo, whatThere } from '../instruments.js';
 import type { Chosen, Instrument, Setting } from '../instruments.js';
-import { notAtRest } from '../logic.js';
-import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import { canReadKnobs, canTurnKnobs, needsWindow, opensWindows, says, withPlugIn } from '../plug-in.js';
-import type { Halt } from '../plug-in.js';
 import type { Tool } from '../server.js';
 import { decibels, quoted } from '../view.js';
 import type { Clock, Front, Send, SendSlot, SendsUi, UiWire } from '../wires.js';
@@ -29,7 +26,7 @@ type Asked = { to: string; tracks: Which[]; another?: true };
 interface Room { bus: string; /** All of it is there: the effect, its setting, and its Dry. */ ready?: true }
 
 /** `settings`: which ones an effect has. */
-export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings: (effect: Instrument) => Setting[], mixer: Pick<Mixer, 'select'>, session: () => Session): Tool {
+export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings: (effect: Instrument) => Setting[], mixer: Pick<Mixer, 'select'>): Tool {
   /** By song and effect. Forgotten when the server ends. */
   const rooms = new Map<string, Room>();
 
@@ -111,9 +108,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
     const put: InSlot = at < 0 ? await addEffect({ ui, clock }, { whose, seen, before: strip, cancelled, again: AGAIN }, instrument)
       : { now: seen, strip, at, label: strip.effects[at]!, said: `${whose} has ${quoted(instrument.name, 60)}.` };
     const how = path ? await loadSetting(ui, put, path, cancelled, AGAIN) : 'It is as Logic starts it.';
-    const halt = () => notAtRest(session().transport), dry = await onlyTheRoom(ui, put, halt, cancelled), plays = halt();
-    if (plays) throw new Error(`Only in part: ${put.said} ${how} Its Dry may not be turned down yet. ${plays}`); // so the room isn't ready, and the next call does it
-    return `${put.said} ${how} ${dry}`;
+    return `${put.said} ${how} ${await onlyTheRoom(ui, put, cancelled)}`;
   }
 
   const opens = opensWindows(ui);
@@ -124,7 +119,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
       + 'With an effect in `to`, a free bus gets it. The same call again, or `to` with its bus, finds it again: so you can add tracks, or change how much one sends. '
       + 'To see which effects there are, ask for `to: "reverb"`. The tracks keep their sound and volume. No tool here takes a send out again: the person can, with No Send in its menu. '
       + (opens ? '' : `${needsWindow("Choosing one of the effect's settings, or turning its Dry down,")}. Until the person has turned Dry down there, the tracks get louder, too. `)
-      + 'The person\'s selected track is selected again afterwards. Only while Logic is stopped. Nobody has listened: whether it is too much or too little, the person hears.',
+      + 'The person\'s selected track is selected again afterwards. Nobody has listened: whether it is too much or too little, the person hears.',
     effect: 'edits',
     args: {
       to: { type: 'string', maxLength: 200, description: `The room: an effect, ${opens ? 'best with one of its settings, "ChromaVerb > Ambiences > Small Ambience"' : '"ChromaVerb"'}. Or the bus of one that is there, "Bus 1"` },
@@ -153,8 +148,6 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
       if (another && !meant) no('For a new room, `to` has to be an effect');
       const twice = tracks.find(({ track }, i) => tracks.findIndex((one) => one.track === track) < i);
       if (twice) no(`Track ${twice.track} is in the list twice`);
-      const running = notAtRest(session().transport);
-      if (running) no(`${running}. A new send could interrupt it`);
       await allThere(tracks).catch((error: unknown) => no(whyOf(error)));
 
       let room: Room | undefined = number === undefined ? undefined : { bus: `Bus ${Number(number)}`, ready: true };
@@ -226,13 +219,13 @@ async function mustLead(sends: SendsUi, now: Front, track: string, bus: string):
 }
 
 /** The tracks are heard already. If their dry sound came out of the room once more, they would only get louder. It never rejects, for the room is there all the same. */
-async function onlyTheRoom(ui: Sending, { strip, at, label }: InSlot, halt: Halt, cancelled: AbortSignal): Promise<string> {
+async function onlyTheRoom(ui: Sending, { strip, at, label }: InSlot, cancelled: AbortSignal): Promise<string> {
   const unsure = (why: string) => `Whether the dry sound comes out of it, too, isn't known (${why.replace(/\.$/, '')}). If so, the tracks get louder, and the person can turn Dry down in its window.`;
   if (!canTurnKnobs(ui)) return unsure(opensWindows(ui) ? "its knobs can't be reached from here yet" : "that is in the effect's window, which stays shut");
   try {
     const seen = await ui.front(), asks = notNow(seen);
     if (asks) return unsure(asks);
-    return await withPlugIn(ui, seen, { track: strip.name, holds: label, effect: at }, halt, async ({ knobs, turn }) => {
+    return await withPlugIn(ui, seen, { track: strip.name, holds: label, effect: at }, () => undefined, async ({ knobs, turn }) => {
       const dry = knobs.filter(({ name }) => /^dry(?: level| signal)?$/i.test(name.trim()));
       if (dry.length !== 1) return unsure(`it has ${dry.length ? 'several knobs' : 'no knob'} called Dry`);
       const { done, after } = await turn(dry[0]!, '0 % of its range', cancelled);

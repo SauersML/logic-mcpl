@@ -85,7 +85,7 @@ export function automateElsewhere(): Tool {
 }
 
 export function automateTool(drawing: Drawing): Tool {
-  const aside = automationAside(drawing, () => notAtRest(drawing.desk.transport));
+  const aside = automationAside(drawing);
   const { ui, ours } = drawing;
   const look = async () => {
     const front = await ui.front();
@@ -105,10 +105,11 @@ export function automateTool(drawing: Drawing): Tool {
     name: 'logic_automate',
     description: `Make a track's volume${drawing.knobs ? ', its pan or a knob of its plug-ins' : ' or pan'} move during the song. It draws Logic's own track automation, which the person sees and can go on editing. `
       + 'For a level that stays, take logic_set_track; for a swell inside one part, its expression line in logic_write_part. '
-      + 'Afterwards it reads the line back from Logic. Logic must be stopped, nothing is played. About four seconds for each corner of the line. '
+      + 'Afterwards it reads the line back from Logic. Nothing is played: if Logic plays, it stands still for this, and then plays on. About four seconds for each corner of the line. '
       + "A line that it has drawn itself can be corrected as long as this server runs: write those bars anew, and the answer says how they were before. Bars where anything else moves already are refused.\n\n"
       + LINE_NOTATION,
     effect: 'edits',
+    still: true,
     busy: 'Logic is drawing an automation line',
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list. Needed if several have the same name" },

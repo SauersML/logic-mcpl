@@ -429,7 +429,7 @@ test('who cancels before Logic has asked gets no yes', async () => {
     deleteTrack.call(logic);
     cancel.abort();
   };
-  const tool = removeTrackTool(ui, logic.clock, desk, {} as Mixer, ours, (_, list, byUs, did) => ours.saw(list, byUs, did));
+  const tool = removeTrackTool(ui, logic.clock, {} as Mixer, ours, (_, list, byUs, did) => ours.saw(list, byUs, did));
   await assert.rejects(logic.clock.finish(Promise.resolve(tool.run({ track: 2, name: 'Hook' }, cancel.signal))), /^Error: Track 2 "Hook": Cancelled\. The track is still there\.$/);
   assert.deepEqual([logic.tracks.length, logic.front.dialog], [2, null]);
 });

@@ -1,5 +1,3 @@
-import type { Desk } from '../desk.js';
-import { notAtRest } from '../logic.js';
 import type { Track } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
@@ -37,12 +35,10 @@ export function canRemove(ui: UiWire | undefined): ui is Ready {
 
 interface Seen { front: Front; tracks: Track[]; mine: Mine; selected: boolean }
 
-export function removeTrackTool(ui: Ready, clock: Clock, desk: Desk, mixer: Pick<Mixer, 'select'>, ours: OurTracks, saw: Saw): Tool {
-  const aside = automationAside({ ui, clock }, () => (desk.transport.state === 'stopped' ? undefined : "Logic isn't stopped"));
+export function removeTrackTool(ui: Ready, clock: Clock, mixer: Pick<Mixer, 'select'>, ours: OurTracks, saw: Saw): Tool {
+  const aside = automationAside({ ui, clock });
   /** Everything that has to be so before a track may go. Throws with what isn't. */
   const look = async (which: { number: number; name: string }): Promise<Seen> => {
-    const running = notAtRest(desk.transport);
-    if (running) throw new Error(running);
     const front = await ui.front();
     const why = notNow(front);
     if (why) throw new Error(why);
@@ -147,8 +143,7 @@ export function removeTrackTool(ui: Ready, clock: Clock, desk: Desk, mixer: Pick
     description: 'Take back a track that you have made, with the part you have written on it. Everything below moves up by one. '
       + "Only for tracks that this server has made since it started, and only if they are as you left them; the person's own tracks always stay. "
       + 'The empty track that Logic puts into a new song of yours goes the same way, once there is another one. '
-      + "Single notes that somebody has changed, effects and another sound can't be seen from here, so if they may have worked on it, ask first. "
-      + 'Logic must be stopped.',
+      + "Single notes that somebody has changed, effects and another sound can't be seen from here, so if they may have worked on it, ask first. ",
     effect: 'edits',
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list now" },

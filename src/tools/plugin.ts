@@ -1,5 +1,3 @@
-import { notAtRest } from '../logic.js';
-import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import { alike, called, canReadKnobs, canTurnKnobs, isDoubtful, needsWindow, pick, placeOf, printed, same, says, slotsOf, withPlugIn } from '../plug-in.js';
@@ -15,14 +13,14 @@ interface Wish { knob: string; to: string }
 type Asked = { track: number; name: string; plugin?: string; slot?: number; set?: Wish[] };
 
 /** Where plug-in windows stay shut, it tells what is in the slots, and asks for no more. */
-export function pluginTool(ui: UiWire & { strip: StripUi }, mixer: Pick<Mixer, 'select'>, session: () => Session): Tool {
+export function pluginTool(ui: UiWire & { strip: StripUi }, mixer: Pick<Mixer, 'select'>): Tool {
   const turns = canTurnKnobs(ui), reads = canReadKnobs(ui);
   return {
     name: 'logic_plugin',
-    description: !reads ? `What is on a track already: its instrument, and its effects from the top. To choose another instrument, take logic_sound. The person's selected track is selected again afterwards. Only while Logic is stopped. ${needsWindow('Reading or turning a knob')}.`
+    description: !reads ? `What is on a track already: its instrument, and its effects from the top. To choose another instrument, take logic_sound. The person's selected track is selected again afterwards. ${needsWindow('Reading or turning a knob')}.`
       : "What is on a track already: its instrument and its effects. To choose another sound, take logic_sound. With `plugin`, all knobs of that one by name, and what each says now, in Logic's words, and where in its range a slider stands. "
       + (turns ? 'With `set` it turns knobs until Logic shows what you asked for, and answers with the old and the new value of each. ' : '')
-      + 'For the knobs it opens the plug-in\'s window and closes it again, and with it any other that was open under this track\'s name. The person\'s selected track is selected again afterwards. Only while Logic is stopped.'
+      + 'For the knobs it opens the plug-in\'s window and closes it again, and with it any other that was open under this track\'s name. The person\'s selected track is selected again afterwards.'
       + (turns ? " Logic's Undo doesn't bring a knob back: set it to its old value." : ' It changes no knob.'),
     effect: 'edits', // the selection, windows, and knobs
     args: {
@@ -48,8 +46,6 @@ export function pluginTool(ui: UiWire & { strip: StripUi }, mixer: Pick<Mixer, '
       const nothing = set ? 'Nothing was changed.' : 'Nothing was read.';
       if (!canReadKnobs(ui) && (set || plugin !== undefined || slot !== undefined)) throw new Error(`${needsWindow(set ? 'Turning a knob' : 'Reading its knobs')}. ${nothing} With only \`track\` and \`name\`, this tool tells what is in each slot.`);
       if (set && plugin === undefined && slot === undefined) throw new Error(`Say with \`plugin\` whose knobs these are. ${nothing}`);
-      const running = notAtRest(session().transport);
-      if (running) throw new Error(`${running}. ${nothing}`);
       const { after, confirmed } = await mixer.select({ number, name, cancelled }).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} ${nothing}`); });
       if (!confirmed) throw new Error(`${notSelected(after)}. ${nothing}`);
       const seen = await ui.front(), why = notNow(seen);
@@ -67,7 +63,7 @@ export function pluginTool(ui: UiWire & { strip: StripUi }, mixer: Pick<Mixer, '
       }
       if (!turns) throw new Error(`Knobs can't be turned here yet. ${nothing}`);
       let isListed = false;
-      const did = withPlugIn(ui, seen, where, () => notAtRest(session().transport), (open) => granted(whose, open, set, cancelled), undefined, () => { isListed = true; });
+      const did = withPlugIn(ui, seen, where, () => undefined, (open) => granted(whose, open, set, cancelled), undefined, () => { isListed = true; });
       return did.then((said) => (isListed ? `${said} ${LISTED}` : said), (error: unknown) => {
         throw isListed ? new Error(`${whyOf(error).replace(/\.?$/, '.')} ${LISTED}`) : error;
       });

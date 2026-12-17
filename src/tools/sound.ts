@@ -1,7 +1,5 @@
 import { GIVEN, instrumentCalled, isLogics, isThere, letters, pathOf, saysSo, soundCalled, whatThere } from '../instruments.js';
 import type { Instrument, Setting } from '../instruments.js';
-import { notAtRest } from '../logic.js';
-import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import type { OurTracks } from '../ours.js';
@@ -113,7 +111,7 @@ export function watch<T>({ ui, clock }: { ui: UiWire; clock: Clock }, read: (now
 /** `settings`: which ones an instrument has. `rename`: only where a name can be given. */
 export function soundTool(
   { ui, clock }: { ui: UiWire & { strip: StripUi }; clock: Clock }, settings: (instrument: Instrument) => Setting[],
-  mixer: Pick<Mixer, 'select'>, session: () => Session, placed: Placed, lookAt: LookAt, saw: Saw = () => {}, rename?: Rename,
+  mixer: Pick<Mixer, 'select'>, placed: Placed, lookAt: LookAt, saw: Saw = () => {}, rename?: Rename,
 ): Tool {
   const whenIt = stripWatch({ ui, clock }, ({ name, instrument }) => `the slot of ${quoted(name, 60)} says ${holding(instrument)}`);
 
@@ -145,7 +143,7 @@ export function soundTool(
       + (ui.strip.knobs ? 'To turn single knobs of it, logic_plugin. ' : '') + (ui.strip.add ? 'To put an effect behind it, logic_effect. ' : '')
       + 'The person\'s selected track is selected again afterwards. The notes and the effects stay as they are. '
       + (opens ? 'A setting gives its name to a track that still has its name from Logic. An instrument alone renames nothing' + (rename ? ', and a name that you gave stays. ' : '. ') : 'It renames nothing. ')
-      + `An Audio Unit works too: its name in Logic's menu, or "AU Instruments > maker > name${opens ? ' > preset' : ''}". Only while Logic is stopped. `
+      + `An Audio Unit works too: its name in Logic's menu, or "AU Instruments > maker > name${opens ? ' > preset' : ''}". `
       + 'Nobody has listened: whether it fits, the person hears.',
     effect: 'edits',
     args: {
@@ -161,8 +159,6 @@ export function soundTool(
       if (isThere(meant)) return `${whatThere(meant, canReadKnobs(ui))}${opens || meant.of === undefined ? '' : ` ${needsWindow('Choosing one of them')}.`} Nothing was done.`;
       const { instrument: wanted, path, nearest } = meant;
       if (path && !opens) throw new Error(`${needsWindow(`Choosing the setting ${quoted(path.at(-1)!, 60)}`)}. ${quoted(wanted.name, 60)} alone goes without it, and begins with its own first sound. Nothing was done.`);
-      const running = notAtRest(session().transport);
-      if (running) throw new Error(`${running}. A new instrument could interrupt it. Nothing was done.`);
       const which = { number: asked.track, name: asked.name, cancelled };
       const { after: chosen, confirmed } = await mixer.select(which).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} Nothing was done.`); });
       if (!confirmed) throw new Error(`${notSelected(chosen)}. No instrument was chosen.`);

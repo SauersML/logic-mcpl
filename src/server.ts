@@ -27,18 +27,12 @@ export type Answer = string | ContentBlock[];
 export interface Tool {
   name: string;
   description: string;
-  /**
-   * Reads may overlap. Edits run one after another, and are refused while the
-   * person records. That is checked once, as an edit starts: a slow one looks again itself.
-   */
+  /** Reads may overlap. Edits run one after another. */
   effect: 'reads' | 'edits';
-  /** For a tool that edits: the calls that are fine during a take all the same, such as "stop". They never wait. */
+  /** For a tool that edits: the calls that never wait for other edits, such as "stop". */
   duringTake?(args: any): boolean;
-  /**
-   * For a tool that edits: the calls that somebody at work in the same Logic doesn't notice, such as "mute". All others wait for a
-   * gap first, because they open something, or need the selection or the playhead.
-   */
-  beside?(args: any): boolean;
+  /** For an edit that needs the playhead: playback stands still for it, and then goes on from the beat it was in. In a take it can't be done: Logic has only one playhead. */
+  still?: true;
   /**
    * For an edit that makes sense with no song open, too. Logic's surface is
    * dark then, so it can't say that no take is running, and every other edit
@@ -96,6 +90,8 @@ export class Server {
     whyNoEdits(): string | undefined;
     /** Waits until nobody is in the middle of something in Logic. Rejects if that doesn't come. */
     gap?(cancelled: AbortSignal): Promise<void>;
+    /** Right before an edit does anything. `still`: it needs the playhead. Rejects if it can't have that now. */
+    begins?(still: boolean): Promise<void>;
     /**
      * Asked once a tool is done, however it went: what else there is to say in
      * its answer. Not asked after a tool that ran beside an edit.
@@ -241,7 +237,7 @@ export class Server {
       case method.INITIALIZE: return this.initialize(params);
       case method.FEATURE_SETS_UPDATE: return this.takePolicy(params);
       case 'ping': return {};
-      case 'tools/list': return { tools: [...this.tools.values()].map(listed) };
+      case 'tools/list': return { tools: [...this.tools.values()].map((tool) => listed(tool, this.schemaOf(tool))) };
       case 'tools/call': return this.call(conn, params, cancelled);
       default: throw new RpcError(-32601, `Method not found: ${name}`);
     }
@@ -297,7 +293,7 @@ export class Server {
     const call = clock && new Call(tool.name, () => clock.now());
     const quiet = clock && call ? this.giveSigns(conn, clock, call, meta?.progressToken, cancelled) : undefined;
     try {
-      refuseIf(validateJson(schemaOf(tool), args));
+      refuseIf(validateJson(this.schemaOf(tool), args));
       const work = () => (tool.effect === 'reads' ? this.read(tool, args, cancelled) : this.edit(tool, args, cancelled));
       const answer = await (call ? inCall(call, work) : work());
       if (typeof answer !== 'string') return { content: answer };
@@ -331,7 +327,13 @@ export class Server {
     return this.editing ? run() : this.toItsEnd(run());
   }
 
-  private edit(tool: Tool, args: unknown, cancelled: AbortSignal): Promise<Answer> {
+  /** What one tool takes, and for every edit when it is to happen. */
+  private schemaOf(tool: Tool): JsonSchema {
+    const schema = schemaOf(tool);
+    return tool.effect === 'edits' && this.about.gap ? { ...schema, properties: { ...tool.args, when: WHEN } } : schema;
+  }
+
+  private edit(tool: Tool, { when, ...args }: { when?: 'now' | 'next gap' }, cancelled: AbortSignal): Promise<Answer> {
     const { conn, edits } = this;
     const call = thisCall();
     const run = async () => tool.run(args, cancelled);
@@ -346,11 +348,14 @@ export class Server {
       done = free.then(async () => {
         mayBegin();
         this.running = call;
-        if (this.about.gap && !tool.beside?.(args)) {
-          await this.about.gap(cancelled);
+        if (when === 'next gap') {
+          await this.about.gap?.(cancelled);
           mayBegin(); // that can take a while
         }
-        return this.inItsSong(tool, run);
+        return this.inItsSong(tool, async () => {
+          await this.about.begins?.(tool.still === true);
+          return run();
+        });
       }).finally(() => {
         if (tool.busy) this.busy = undefined;
         if (this.running === call) this.running = undefined;
@@ -406,11 +411,13 @@ function schemaOf({ args = {}, required = [] }: Tool): JsonSchema {
   return { type: 'object', properties: args, required, additionalProperties: false };
 }
 
-function listed(tool: Tool): unknown {
+const WHEN: JsonSchema = { enum: ['now', 'next gap'], description: '"now" if left out, also while the person plays or works in Logic: they get back at once what it takes from them. "next gap" waits until they pause' };
+
+function listed(tool: Tool, inputSchema: JsonSchema): unknown {
   return {
     name: tool.name,
     description: tool.description,
-    inputSchema: schemaOf(tool),
+    inputSchema,
     annotations: { readOnlyHint: tool.effect === 'reads' },
   };
 }

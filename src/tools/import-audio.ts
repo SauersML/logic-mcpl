@@ -99,7 +99,7 @@ interface Placed { title: string; number: number; end: string; tookMs: number }
 export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw = () => {}, listen: Listen = measureAll, time: () => string | undefined = () => undefined, mixer?: Lender, ours?: OurTracks): Tool {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
   const { opened, choose, letGo } = fileWindow(ui, clock, (...what) => ui.dialog.file(...what));
-  const aside = automationAside({ ui, clock }, () => (desk.transport.state === 'stopped' ? undefined : "Logic isn't stopped"));
+  const aside = automationAside({ ui, clock });
 
   /** Throws, with nothing pressed, if anything speaks against bringing in one more file now. */
   const mayGoOn = async ({ tempo }: Args, titles: string[]): Promise<Front> => {
@@ -272,8 +272,9 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     name: 'logic_import_audio',
     description: 'Bring WAVE files into the open song, each on a new audio track of its own below the selected one and those you have put there before, all beginning at the same bar. For stems: files that begin together and add up to the song. '
       + 'Say at which tempo they were made: if the song has another, nothing happens. If nobody knows it, ask the person. '
-      + 'Logic must be stopped. The files stay as they are. With many files it may stop after half a minute and say which are still to come, and a big one alone can take a minute. With check: true it only looks at them: length, bars, and how loud they are together.',
+      + 'If Logic plays, it stands still for this, and then plays on. The files stay as they are. With many files it may stop after half a minute and say which are still to come, and a big one alone can take a minute. With check: true it only looks at them: length, bars, and how loud they are together.',
     effect: 'edits',
+    still: true,
     busy: 'Logic is bringing in audio files',
     args: {
       files: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 48, description: 'Whole paths, in the order of the tracks from the top' },

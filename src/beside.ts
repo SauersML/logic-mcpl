@@ -1,0 +1,67 @@
+/**
+ * An edit happens at once, also while the person plays, records or works in the same Logic. What it takes from them for a moment, it
+ * gives back right after: the selected track, the playhead, their playback. This remembers what they were at, stops playback for the
+ * few edits that can't do without the playhead, and says how long each thing was gone.
+ */
+import { refused } from './desk.js';
+import type { Desk } from './desk.js';
+import { unsaid } from './logic.js';
+import type { Mixer } from './mixer.js';
+import { playheadBack } from './tools/playhead.js';
+import type { Clock, UiWire } from './wires.js';
+
+/** Guess. Whoever has done nothing in Logic for so long isn't in the middle of something. */
+export const GAP_S = 3;
+
+const ONE_PLAYHEAD = 'A take is running, and this needs the playhead. Logic has only one, so it would end the take';
+
+export class Beside {
+  private person?: string | undefined;
+  /** Since when playback stands still for an edit, and whether the agent had started it. */
+  private held?: { at: number; ours: boolean } | undefined;
+
+  constructor(private readonly clock: Clock, private readonly desk: Desk, private readonly mixer: Mixer, private readonly ui: UiWire | undefined) {}
+
+  /** Right before an edit does anything. `still`: it needs the playhead, or Logic at rest. Rejects if it can't have that. */
+  async begins(still: boolean): Promise<void> {
+    const { state, ours } = this.desk.transport;
+    this.held = undefined;
+    this.person = state === 'recording' ? (this.desk.takeIsOurs ? undefined : 'was recording')
+      : state === 'playing' && !ours ? 'was playing'
+        : await this.ui?.person?.(GAP_S).catch(() => false) ? 'was at work in Logic' : undefined;
+    if (!still || state === 'stopped') return;
+    if (state === undefined) throw refused(unsaid('it is playing'));
+    if (state === 'recording') throw refused(ONE_PLAYHEAD);
+    const at = this.clock.now(), { confirmed } = await this.desk.stop();
+    if (!confirmed) throw new Error("Unknown: Logic was asked once to stand still for this, and it doesn't show that it does. Nothing else was done.");
+    this.held = { at, ours: ours === true };
+  }
+
+  /** Right after it, however it went. Returns what there is to say. */
+  async ends(): Promise<string | undefined> {
+    const { person, held, desk } = this;
+    [this.person, this.held] = [undefined, undefined];
+    const track = await this.mixer.giveBack(), trackMs = this.mixer.goneMs;
+    const since = desk.borrowedAt, playhead = await playheadBack(this.ui, desk, held !== undefined), playheadMs = since === undefined ? 0 : this.clock.now() - since;
+    const playback = held && await this.playsOn(held.ours, playhead === undefined);
+    const gone = [
+      ...(track === undefined && trackMs ? [`their selected track was another one for ${seconds(trackMs)}`] : []),
+      // While playback stands still, the playhead is no loss of its own.
+      ...(!held && playhead === undefined && playheadMs ? [`the playhead was elsewhere for ${seconds(playheadMs)}`] : []),
+      ...(held && playback === undefined ? [`playback stood still for ${seconds(this.clock.now() - held.at)}`] : []),
+    ];
+    const beside = person || (held && !held.ours) ? `The person ${person ?? 'was playing'}${gone.length ? `: ${gone.join(', and ')}` : ''}.` : held && gone.length ? `For this, ${gone.at(-1)}.` : undefined;
+    return [track, playhead, playback, beside].filter(Boolean).join(' ') || undefined;
+  }
+
+  /** Undefined if it plays again, or if somebody has started it themselves. */
+  private async playsOn(ours: boolean, isBack: boolean): Promise<string | undefined> {
+    if (this.desk.transport.state !== 'stopped') return undefined;
+    if (!isBack) return "Playback was stopped for this, and wasn't started again, because the playhead isn't where it was. Tell the person.";
+    const { confirmed } = await this.desk.play(ours).catch(() => ({ confirmed: false }));
+    return confirmed ? undefined : "Playback was stopped for this, and Logic doesn't show that it goes on. Tell the person.";
+  }
+}
+
+/** To a tenth: the person notices whether it was one second or two. */
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;

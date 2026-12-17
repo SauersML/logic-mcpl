@@ -23,12 +23,13 @@ export async function putPlayhead(ui: Going, desk: Desk, front: Front, place: Pl
 
 /**
  * After a tool: the playhead goes back to where the person had it, if a step of ours has moved it and nobody has since. Returns what
- * to say if that didn't work. While something plays, it is on its way for somebody, and stays with them.
+ * to say if that didn't work. While something plays, it is on its way for somebody, and stays with them. `toTheBeat`: playback goes on
+ * from there, and it is sooner at the beginning of that beat than at the very tick.
  */
-export async function playheadBack(ui: UiWire | undefined, desk: Desk): Promise<string | undefined> {
+export async function playheadBack(ui: UiWire | undefined, desk: Desk, toTheBeat = false): Promise<string | undefined> {
   const { theirs, ours } = desk.takesBack() ?? {}, { state, position } = desk.transport;
   if (theirs === undefined || position === theirs || position !== ours || state !== 'stopped') return undefined;
-  const why = await back(ui, desk, theirs).catch(whyOf);
+  const why = await back(ui, desk, toTheBeat ? theirs.split(' ').slice(0, 2).join(' ') : theirs).catch(whyOf);
   return why === undefined ? undefined : `The playhead was at ${theirs} before this, and it couldn't be put back: ${why.replace(/\.$/, '')}.`;
 }
 
@@ -49,8 +50,9 @@ async function back(ui: UiWire | undefined, desk: Desk, place: string): Promise<
 export function playheadTool(ui: Going, desk: Desk): Tool {
   return {
     name: 'logic_playhead',
-    description: 'Put the playhead at a bar and a beat. Logic plays from there, pastes there, and splits regions there. Only while Logic is stopped. The answer says where its display shows the playhead afterwards.',
+    description: 'Put the playhead at a bar and a beat. Logic plays from there, pastes there, and splits regions there. If it plays, it plays on from there. The answer says where its display shows the playhead afterwards.',
     effect: 'edits',
+    still: true,
     args: { at: { type: 'string', minLength: 1, description: PLACE_NOTATION } },
     required: ['at'],
     async run({ at }: { at: string }, cancelled) {

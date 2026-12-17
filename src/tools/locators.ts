@@ -39,8 +39,9 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
     name: 'logic_locators',
     description: "Where the cycle area begins and ends in Logic: its left and its right locator. Say both, or neither to hear where they are. "
       + 'Logic goes by them when a whole section is cut out, inserted or repeated (Edit > Cut/Insert Time), and when the cycle is on. '
-      + 'Only the locators change: the playhead goes to them and comes back. Cycle stays on or off as it was; logic_transport switches it. Logic must be stopped.',
+      + 'Only the locators change: the playhead goes to them and comes back. Cycle stays on or off as it was; logic_transport switches it. If Logic plays, it stands still for this, and then plays on.',
     effect: 'edits',
+    still: true,
     args: {
       left: { type: 'integer', minimum: 1, maximum: 998, description: 'The bar at whose beginning the section begins' },
       right: { type: 'integer', minimum: 1, maximum: 999, description: 'The bar at whose beginning it ends: 9 and 17 are the eight bars 9-16' },

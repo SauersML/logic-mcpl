@@ -42,7 +42,6 @@ export function transportTool(desk: Desk, list: TrackList, session: () => Sessio
     },
     required: ['action'],
     duringTake: ({ action }: Args) => action === 'stop', // doesn't wait for other edits; the desk refuses to end a take
-    beside: ({ action }: Args) => action === 'play' && desk.transport.state === 'playing', // it only says so
     async run({ action, endTake = false }: Args, cancelled) {
       const call = thisCall();
       if (action === 'stop') [stops, stop] = [stops + 1, call];

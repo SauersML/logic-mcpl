@@ -2,7 +2,6 @@ import { rangeOf } from '../bars.js';
 import { BEND } from '../curves.js';
 import { canList, lyingOn, notesOn } from '../event-list.js';
 import type { Listing } from '../event-list.js';
-import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import type { Message } from '../midiread.js';
 import { wheelIn } from '../midi-in.js';
@@ -25,12 +24,11 @@ interface Args { track: number; name: string; bars?: string; round?: number; dru
 export { canList as canRead };
 
 export function readPartTool(ui: Listing, clock: Clock, session: () => Session, saw: Saw): Tool {
-  const running = () => notAtRest(session().transport);
-  const aside = automationAside({ ui, clock }, running);
+  const aside = automationAside({ ui, clock });
   return {
     name: 'logic_read_part',
     description: "Read the notes on a track, as the text that logic_write_part takes: pitches, lengths, velocities, pedal, swells and bends. "
-      + "The answer names what doesn't come back, such as a vibrato too fine for text, or bends that Logic doesn't tell clearly. What is set for a whole region, like Transpose or Loop, isn't in the notes. Logic must be stopped. The regions on the track get selected one after the other, and Logic's Event List opens for that long. Nothing in the song changes.",
+      + "The answer names what doesn't come back, such as a vibrato too fine for text, or bends that Logic doesn't tell clearly. What is set for a whole region, like Transpose or Loop, isn't in the notes. The regions on the track get selected one after the other, and Logic's Event List opens for that long. Nothing in the song changes.",
     effect: 'edits', // it works Logic's windows, so it waits for its turn
     busy: "Logic's Event List is being read",
     args: {
@@ -48,8 +46,6 @@ export function readPartTool(ui: Listing, clock: Clock, session: () => Session, 
     required: ['track', 'name'],
     run: ({ track: number, name, bars, round = JITTER, drums, time: told }: Args, cancelled) => aside.during(async () => {
       const nothing = (error: unknown): never => { throw new Error(`${(error as Error).message.replace(/\.?( Nothing was \w+)?\.?$/, '')}. Nothing in the song was changed.`); };
-      const now = running();
-      if (now) nothing(new Error(now));
       const asked = bars === undefined ? undefined : rangeOf(bars);
       const front = await ui.front().catch(nothing);
       const why = notNow(front);

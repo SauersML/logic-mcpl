@@ -17,7 +17,7 @@ const KEYS: Command[] = [
 /** The tool alone at a simulated Logic. `state` is what the surface says. */
 function setUp(options: SimOptions = { tracks: ['Drums', { name: 'Bass', notes: structuredClone(notes) }] }, has = (_: string) => true, twist: (ui: UiWire) => Partial<UiWire> = () => ({})) {
   const logic = new SimLogic(options), song = { transport: { state: 'stopped' as 'stopped' | 'playing' }, tracks: [] };
-  const ui = logic.wires.ui!, tool = doTool({ ui: { ...ui, ...twist(ui) }, clock: logic.clock, session: () => song, saw: () => {}, server: { has }, texts: () => ({ commands: KEYS }) });
+  const ui = logic.wires.ui!, tool = doTool({ ui: { ...ui, ...twist(ui) }, clock: logic.clock, saw: () => {}, server: { has }, texts: () => ({ commands: KEYS }) });
   const ask = (args: object, left = new AbortController()) =>
     logic.clock.finish((async () => String(await tool.run(args as never, left.signal)))().catch((error: Error) => `ERROR ${error.message}`), 600_000) as Promise<string>;
   return { logic, song, ask, names: () => logic.tracks.map(({ name }) => name) };

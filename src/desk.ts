@@ -52,7 +52,7 @@ export class Desk {
   /** Switched on by us, and lit ever since. In doubt it is the person's. */
   private readonly ourOn = new Set<CycleOrClick>();
   /** Where the person had the playhead before a step of ours moved it, and where our last one has left it. */
-  private borrowed?: { theirs: string | undefined; ours: string | undefined };
+  private borrowed?: { theirs: string | undefined; ours: string | undefined; at: number };
   /** The selected strip and its letters, as `readyToRecord` last saw them. */
   private picked?: string;
   /** Stops the timer that waits for the clock's last digit. */
@@ -109,10 +109,10 @@ export class Desk {
     return () => void this.timers.delete(listener);
   }
 
-  /** Does nothing if it is playing: a second press would jump back to where playback started (seen in Logic 13). */
-  async play(): Promise<Change<Transport['state']>> {
+  /** Does nothing if it is playing: a second press would jump back to where playback started (seen in Logic 13). `ours: false`: it goes on for the person, who had it on before. */
+  async play(ours = true): Promise<Change<Transport['state']>> {
     const change = await this.change('play', () => this.state, 'playing');
-    if (change.before !== 'playing') this.ourPlay = change.confirmed;
+    if (change.before !== 'playing') this.ourPlay = ours && change.confirmed;
     return change;
   }
 
@@ -185,7 +185,7 @@ export class Desk {
    */
   async moves<T>(step: () => Promise<T>, to?: string): Promise<T> {
     const at = this.surface.position;
-    if (!this.borrowed || this.borrowed.ours !== at) this.borrowed = { theirs: at, ours: at }; // the person has moved it between two of our steps
+    if (!this.borrowed || this.borrowed.ours !== at) this.borrowed = { theirs: at, ours: at, at: this.clock.now() }; // the person has moved it between two of our steps
     try {
       const done = await step();
       this.leaves(to);
@@ -199,6 +199,11 @@ export class Desk {
   /** It is something of ours that has brought the playhead to where it is now, such as a stop at the end of our playback. */
   leaves(at = this.surface.position): void {
     if (this.borrowed) this.borrowed.ours = at;
+  }
+
+  /** Since when a step of ours has the playhead. Undefined if none has. */
+  get borrowedAt(): number | undefined {
+    return this.borrowed?.at;
   }
 
   /** The same once more, and it is forgotten with that. Undefined if no step of ours has moved it. */
@@ -236,7 +241,7 @@ export class Desk {
 
   /** `ours: false`: it is switched on again for the person, who had it on before. */
   async turn(which: CycleOrClick, on: boolean, ours = on): Promise<Change<boolean>> {
-    const change = await this.change(which, () => this.surface.isLit(which), on);
+    const change = await this.change(which, () => this.surface.isLit(which), on, () => this.ready(true));
     if (ours && change.before === false && change.confirmed) this.ourOn.add(which);
     return change;
   }

@@ -97,7 +97,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
   let zoomed = '';
 
   /** logic_automate shows automation, and the person is to see its lines at the end. Before each look at the regions it has to go. */
-  const aside = automationAside({ ui, clock }, () => (session().transport.state === 'stopped' ? undefined : "Logic isn't stopped"));
+  const aside = automationAside({ ui, clock });
 
   /** What is in front, if it is this song and Logic may be touched. */
   const calm = async (home: string, cancelled: AbortSignal): Promise<Front> => {

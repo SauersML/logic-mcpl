@@ -30,7 +30,7 @@ export function saveTool(stage: Stage, session: () => Session, ours: OurSongs, s
     name: 'logic_save',
     description: 'Save the open song where it already is. A song made with logic_new_song since this server started needs nothing more. '
       + "Any other is somebody's own, and this writes over what they saved last: only if they have asked for it, and with the song's name. "
-      + 'Logic must be stopped. While the person works in another program, Logic saves a song only when it closes: then the song is closed with "Save" and opened again, and the answer says so. '
+      + 'While the person works in another program, Logic saves a song only when it closes, and then it must be stopped: the song is closed with "Save" and opened again, and the answer says so. '
       + "A song that has never been saved can't be saved from here yet.",
     effect: 'edits',
     args: {
@@ -38,8 +38,6 @@ export function saveTool(stage: Stage, session: () => Session, ours: OurSongs, s
       ...(disk.picture && { picture: { type: 'boolean' as const, description: "Also a picture of Logic's window, which Logic puts into the song when it saves. It needs no permission of macOS. It costs far more than the words" } }),
     },
     run: async ({ name, picture }: { name?: string; picture?: boolean }, cancelled) => {
-      const running = notAtRest(session().transport);
-      if (running) throw new Error(`${running}. Nothing was done.`);
       const seen = await stage.ui.front().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
       const open = songIn(seen);
       if (open && !neverSaved(seen)) {
@@ -49,7 +47,8 @@ export function saveTool(stage: Stage, session: () => Session, ours: OurSongs, s
           throw new Error(`The open song is ${called}, and it wasn't made from here. If the person wants it saved, call again with name: ${called}. Nothing was done.`);
         }
       }
-      const behind = seen.background === true;
+      const behind = seen.background === true, plays = behind ? notAtRest(session().transport) : undefined;
+      if (plays) throw new Error(`Logic is behind another program, and there it saves a song only when it closes. ${plays}. Nothing was done.`);
       const { path, before, written, asked } = await (behind ? saveByClosing : saveSong)(stage, seen, cancelled);
       const list = behind ? await tracksOf(stage, path, saw, true, cancelled) : undefined;
       const ago = (at: number) => `${duration(Math.max(0, disk.now() - at))} ago`;

@@ -163,7 +163,7 @@ export interface Aside {
  * [measured]. That it does once automation is hidden is a [guess]. If nobody can
  * tell whether it is shown, nothing is pressed: then the regions say what is wrong.
  */
-export function automationAside({ ui, clock }: { ui: UiWire; clock: Clock }, busy: () => string | undefined): Aside {
+export function automationAside({ ui, clock }: { ui: UiWire; clock: Clock }): Aside {
   /** The song in which we have hidden it. */
   let hidden: Front | undefined;
 
@@ -177,7 +177,7 @@ export function automationAside({ ui, clock }: { ui: UiWire; clock: Clock }, bus
     const left = (why: string) => `Automation was hidden for this, and may still be: ${why.replace(/\.$/, '')}. logic_show can show it again.`;
     try {
       const now = await ui.front();
-      const why = busy() ?? notNow(now) ?? (sameProject(now, home) ? undefined : 'another project is in front now');
+      const why = notNow(now) ?? (sameProject(now, home) ? undefined : 'another project is in front now');
       if (why) return left(why);
       return await shows(now) || await turn(now, true) ? '' : left("Logic was asked once to show it, and it can't be seen that it did");
     } catch (error) {
@@ -189,7 +189,7 @@ export function automationAside({ ui, clock }: { ui: UiWire; clock: Clock }, bus
     hide: async () => {
       if (!ui.pane || !ui.views) return;
       const front = await ui.front();
-      if (busy() || notNow(front) || !await shows(front)) return; // whoever asked will find that out, too, and say it better
+      if (notNow(front) || !await shows(front)) return; // whoever asked will find that out, too, and say it better
       hidden = front;
       if (!await turn(front, false)) throw new Error("Automation is shown over the tracks, and then Logic doesn't tell what lies there. It was asked once to hide it, and it can't be seen that it did");
     },
