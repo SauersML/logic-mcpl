@@ -53,7 +53,7 @@ export interface Transport {
 }
 
 /** What logic_transport switches on and off. The person may have set either. */
-export type Switch = 'cycle' | 'click';
+export type CycleOrClick = 'cycle' | 'click';
 
 export interface Session {
   project?: string;

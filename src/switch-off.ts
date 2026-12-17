@@ -4,14 +4,14 @@
  */
 import type { Desk } from './desk.js';
 import { notAtRest } from './logic.js';
-import type { Switch } from './logic.js';
+import type { CycleOrClick } from './logic.js';
 import { whyOf } from './mixer.js';
 import type { Lent } from './panes.js';
 import { sameProject } from './tools/add-track.js';
 import { quoted } from './view.js';
 import type { Front, UiWire } from './wires.js';
 
-const CALLED: Record<Switch, string> = { cycle: 'Cycle', click: 'The click' };
+const CALLED: Record<CycleOrClick, string> = { cycle: 'Cycle', click: 'The click' };
 
 /** giveBack() switches on again what was on, and reads that it is. It says something only if that didn't work. */
 export interface SwitchedOff extends Lent {
@@ -26,8 +26,8 @@ export interface SwitchedOff extends Lent {
  * or saying which isn't. The caller has seen that Logic stands still and has
  * told us how they are.
  */
-export async function switchOff(desk: Desk, ui: Pick<UiWire, 'front'>, home: Front, which: readonly Switch[]): Promise<SwitchedOff> {
-  const off: { one: Switch; ours: boolean }[] = [];
+export async function switchOff(desk: Desk, ui: Pick<UiWire, 'front'>, home: Front, which: readonly CycleOrClick[]): Promise<SwitchedOff> {
+  const off: { one: CycleOrClick; ours: boolean }[] = [];
 
   const left = (why?: string): string => stillOff(off.map(({ one }) => one).filter((one) => desk.transport[one] !== true), why);
 
@@ -63,7 +63,7 @@ export async function switchOff(desk: Desk, ui: Pick<UiWire, 'front'>, home: Fro
   return { any: off.length > 0, left, giveBack };
 }
 
-function stillOff(which: Switch[], why?: string): string {
+function stillOff(which: CycleOrClick[], why?: string): string {
   const [first, ...more] = which;
   if (!first) return '';
   const [names, were, are, them] = more.length ? ['Cycle and the click', 'were', 'are', 'them'] : [CALLED[first], 'was', 'is', 'it'];
