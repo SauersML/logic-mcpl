@@ -165,7 +165,7 @@ test('without a word from the agent, and in a window that nobody knows, it is Ca
   const cases: [{ text: string; buttons: string[] }, object, RegExp][] = [
     [QUESTION, {}, /^Logic asked: "Do you want to move the Track Automation data\?"\. That was answered with "Cancel", so nothing was moved\. Say automation: "moves" or "stays", and call again\. The region is where it was\.$/],
     [{ ...QUESTION, buttons: ['Cancel', 'OK'] }, { automation: 'moves' }, /so nothing was moved: it has no button "Move", only "Cancel", "OK"\. The region is where it was\.$/],
-    [{ text: 'Shall the moon be moved?', buttons: ['Cancel', 'Move'] }, { automation: 'moves' }, /^Logic asked: "Shall the moon be moved\?"\. That was answered with "Cancel", so nothing was moved, because nobody has told us what it means\. The region is where it was\.$/],
+    [{ text: 'Shall the moon be moved?', buttons: ['Cancel', 'Move'] }, { automation: 'moves' }, /^Logic asked: "Shall the moon be moved\?"\. That was answered with "Cancel", so nothing was moved, because nobody has told us what it means\. Its buttons were "Cancel", "Move"\. The region is where it was\.$/],
   ];
   for (const [asks, args, why] of cases) {
     const { move, lie, logic, pressed, theirs, hangUp } = await asking(asks);

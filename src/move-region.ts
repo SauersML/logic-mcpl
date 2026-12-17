@@ -209,8 +209,9 @@ async function answer(ui: Moving, front: Front, automation: Wish['automation'], 
 /** It was answered with Cancel. */
 function whyNot({ asked, known, buttons }: Reply, automation: Wish['automation']): string {
   const said = `Logic asked: ${quoted(asked, 300)}. That was answered with "${LOGIC.no}", so nothing was moved`;
-  if (!known) return `${said}, because nobody has told us what it means`;
-  return automation ? `${said}: it has no button "${LOGIC[automation]}", only ${buttons.map((name) => quoted(name, 40)).join(', ')}` : `${said}. Say automation: "moves" or "stays", and call again`;
+  const its = buttons.map((name) => quoted(name, 40)).join(', ');
+  if (!known) return `${said}, because nobody has told us what it means. Its buttons were ${its}`;
+  return automation ? `${said}: it has no button "${LOGIC[automation]}", only ${its}` : `${said}. Say automation: "moves" or "stays", and call again`;
 }
 
 const toldOf = ({ asked, known, pressed }: Reply): string => (!known ? `Logic said: ${quoted(asked, 300)}. That was closed with ${quoted(pressed, 40)}.`
