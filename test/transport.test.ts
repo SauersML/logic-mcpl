@@ -41,7 +41,7 @@ test('to start: bar 1 from anywhere, and nothing is pressed where it would do so
   const { logic, clock, run } = await studio();
   assert.equal(await run('play'), 'Playing.');
   await clock.pass(5000);
-  await assert.rejects(run('to start'), /Logic is playing.*Nothing was done/);
+  await assert.rejects(run('to start'), /You started playback; stop it with logic_transport first\. Nothing was done/);
   await run('stop');
   assert.equal(await run('to start'), 'At bar 1.');
   assert.equal(await run('to start'), 'At bar 1 already. Nothing was pressed.');

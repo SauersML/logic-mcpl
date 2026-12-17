@@ -4,6 +4,7 @@
  * the result is unknown and nothing is pressed again.
  */
 
+import { notAtRest } from './logic.js';
 import type { Change, Transport } from './logic.js';
 import { STRIPS, type MackieSurface } from './mackie.js';
 import type { Clock } from './wires.js';
@@ -46,6 +47,8 @@ export class Desk {
   private lastTime?: string;
   /** Logic has shown nothing but the take that `record` began, or a dialog over it. */
   private ourTake = false;
+  /** Logic has played on since `play` began it, and nobody has recorded. */
+  private ourPlay = false;
   /** The selected strip and its letters, as `readyToRecord` last saw them. */
   private picked?: string;
   /** Stops the timer that waits for the clock's last digit. */
@@ -61,6 +64,7 @@ export class Desk {
     surface.onHeard((heard, _ours, at) => {
       if (heard.kind === 'digits') this.tellTime(at);
       if (this.state === 'stopped') this.ourTake = false;
+      if (this.state === 'stopped' || this.state === 'recording') this.ourPlay = false;
       for (const look of [...this.waiting]) look();
       this.follow();
     });
@@ -70,6 +74,7 @@ export class Desk {
     const { state } = this;
     return {
       state,
+      ...(state === 'playing' && this.ourPlay && { ours: true as const }),
       position: this.surface.position,
       // With no project open Logic puts all lights out, STOP too (seen in Logic 13). Then a dark one says nothing.
       cycle: state && this.surface.isLit('cycle'),
@@ -100,8 +105,10 @@ export class Desk {
   }
 
   /** Does nothing if it is playing: a second press would jump back to where playback started (seen in Logic 13). */
-  play(): Promise<Change<Transport['state']>> {
-    return this.change('play', () => this.state, 'playing');
+  async play(): Promise<Change<Transport['state']>> {
+    const change = await this.change('play', () => this.state, 'playing');
+    if (change.before !== 'playing') this.ourPlay = change.confirmed;
+    return change;
   }
 
   /**
@@ -171,7 +178,7 @@ export class Desk {
   toStart(): Promise<Change<Transport['position']>> {
     return this.alone(async () => {
       this.ready();
-      if (this.state !== 'stopped') throw refused('Logic is playing');
+      this.refuseUnlessAtRest();
       if (this.surface.isLit('cycle') !== false) throw refused("Cycle is on or may be, and then stop doesn't lead to bar 1. Switch it off first");
       if (this.surface.isLit('smpte')) throw refused("The desk's clock shows time, not bars, so it couldn't tell when it is at bar 1");
       this.refuseIfLate('stop');
@@ -197,7 +204,7 @@ export class Desk {
   setLocator(end: 'left' | 'right'): Promise<boolean> {
     return this.alone(async () => {
       this.ready();
-      if (this.state !== 'stopped') throw refused('Logic is playing'); // the playhead would be somewhere else by then
+      this.refuseUnlessAtRest(); // the playhead would be somewhere else by then
       this.refuseIfLate('cycle');
       this.asked.set('cycle', { value: true, until: this.clock.now() + OURS_MS });
       this.surface.hold('cycle', end === 'left' ? 'rewind' : 'forward');
@@ -224,10 +231,15 @@ export class Desk {
     if (this.state === 'recording' && !evenInTake) throw refused('A take is running');
   }
 
+  private refuseUnlessAtRest(reason = ''): void {
+    const running = notAtRest(this.transport);
+    if (running) throw refused(reason + running);
+  }
+
   /** Throws if no take can start now. `unclear` is what may still clear up by itself, `picked` the selected strip and its letters. */
   private lookBeforeTake(): { unclear: string | undefined; picked: string } {
     this.ready();
-    if (this.state !== 'stopped') throw refused('A take starts only from stopped, and Logic is playing');
+    this.refuseUnlessAtRest('A take starts only from stopped. ');
     this.refuseIfLate('record');
     if (this.surface.isLit('replace') !== false) throw refused('REPLACE may be on: then a take wipes what was there');
     const strips = Array.from({ length: STRIPS }, (_, strip) => this.surface.strip(strip));

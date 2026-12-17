@@ -199,7 +199,7 @@ test('a big file gets more time, but nobody waits on once a person is needed or 
 
   const comes: [string, (logic: Awaited<ReturnType<typeof studio>>['logic']) => void, RegExp][] = [
     ['someone types', (logic) => { logic.front.typing = true; }, /Someone is typing in Logic/],
-    ['someone plays', (logic) => logic.play(), /Logic is playing/],
+    ['someone plays', (logic) => logic.play(), /The person is playing/],
     ['Logic asks', (logic) => { logic.imports.open = 'question'; logic.front.dialog = 'Change Project Sample Rate?'; }, /A dialog is open in Logic, .*"Change Project Sample Rate\?"/],
   ];
   for (const [what, change, why] of comes) {
@@ -241,7 +241,7 @@ test('nothing is pressed if the files, the tempo or the moment is wrong', async 
   assert.equal(logic.position, 5 * BAR, 'the playhead stays, too');
   logic.front.dialog = null;
   logic.play(); await logic.clock.pass(1000);
-  await refused({}, /^Logic is playing; stop it with logic_transport first/);
+  await refused({}, /^The person is playing; wait until they have stopped, and don't stop it for this/);
   assert.deepEqual(names(), ['Keys', 'Bass']);
   await hangUp();
 });
@@ -316,7 +316,7 @@ test('a file that lands on another track is told, and nothing more is brought in
 
 test('it stops at once when someone plays, opens another song, or the tempo moves', async () => {
   const cases: [string, (logic: Awaited<ReturnType<typeof studio>>['logic']) => void, RegExp][] = [
-    ['plays', (logic) => logic.play(), /^Stopped (before|at) .*Logic is playing/],
+    ['plays', (logic) => logic.play(), /^Stopped (before|at) .*The person is playing/],
     ['another song', (logic) => { logic.front.title = 'Symphony - Tracks'; }, /^Stopped (before|at) .*[Aa]nother project is in front/],
     ['the tempo', (logic) => { logic.tempo = 139.8; }, /^Stopped at .*the song's tempo went from 140 to 139\.8\. Edit > Undo|^Stopped before .*The song is at 139\.8 bpm/],
   ];

@@ -8,7 +8,7 @@
 import { basename } from 'node:path';
 import { doing } from '../doing.js';
 import type { Desk } from '../desk.js';
-import { notAtRest } from '../logic.js';
+import type { Transport } from '../logic.js';
 import { placeFrom } from '../place.js';
 import type { Tool } from '../server.js';
 import { leftOut } from '../song-files.js';
@@ -34,8 +34,9 @@ interface InLogic { stage: Stage; desk: Desk; ours: OurSongs; /** What is rememb
 
 const calledAt = (path: string) => quoted(basename(path, '.logicx'), 100);
 const unknown = (message: string) => message.startsWith('Unknown: ');
-/** In the middle of a sentence. "Logic" keeps its capital. */
-const lowered = (why: string) => (why.startsWith('Logic') ? why : why.charAt(0).toLowerCase() + why.slice(1));
+/** For the middle of a sentence: why the song stays open, or undefined if it stands still. */
+const goesOn = ({ state }: Transport) => (state === 'stopped' ? undefined
+  : state === 'playing' ? 'Logic is playing' : state === 'recording' ? 'a take is running' : "Logic hasn't said whether it is playing");
 
 /** `plans` are the tools that work in a closed copy, by name, and `wrong` says what is wrong with the arguments for one of them. */
 export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong: (tool: string, args: object) => string | null | undefined, logic?: InLogic): Tool {
@@ -78,7 +79,7 @@ export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong:
       const blamed = (error: unknown): never => { try { return all.blame(error); } catch (why) { return nothing(why); } };
       const front = await inLogic(path, called, ui);
       if (front && !logic && as === undefined) throw refused(`${called} is open in Logic, and can't be closed from here`);
-      const plays = () => logic && notAtRest(logic.desk.transport)?.replace(/;.*/, '');
+      const plays = () => logic && goesOn(logic.desk.transport);
       const stays = async () => (front && logic && as === undefined ? plays() ?? await logic.somebody() : undefined);
       let theirs = await stays(); // why their song stays open, and a new copy is made
       // Before anything is closed or copied it is certain that all of it can be done.
@@ -112,7 +113,7 @@ export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong:
       ].join('\n');
       if (front && (as !== undefined || theirs !== undefined)) { // the copy is another file, so nothing has to be closed for it
         const done = await work().catch(blamed);
-        return `${done}\n${called} is open in Logic and was left alone${theirs === undefined ? '' : `: ${lowered(theirs)}`}. What isn't saved there isn't in the copy. logic_open_song opens ${calledAt(goal)}${theirs === undefined ? '' : ' once they have finished'}.`;
+        return `${done}\n${called} is open in Logic and was left alone${theirs === undefined ? '' : `: ${theirs}`}. What isn't saved there isn't in the copy. logic_open_song opens ${calledAt(goal)}${theirs === undefined ? '' : ' once they have finished'}.`;
       }
       if (!front || !logic) return work().catch(blamed);
 
@@ -156,7 +157,7 @@ async function live({ beside }: InLogic, front: Front, called: string, theirs: s
         + (i ? ` Done before that, live in ${called}:${done()}` : ''));
     }
   }
-  return `The person is in ${called} (${lowered(theirs)}), so it stayed open, and ${steps.length === 1 ? 'this was' : `all ${steps.length} steps were`} done live in it. They see and hear it. It isn't saved yet:${done()}`;
+  return `The person is in ${called} (${theirs}), so it stayed open, and ${steps.length === 1 ? 'this was' : `all ${steps.length} steps were`} done live in it. They see and hear it. It isn't saved yet:${done()}`;
 }
 
 /** The playhead goes back to where it was. It is sent there whatever the display shows, because that may still be from before. */

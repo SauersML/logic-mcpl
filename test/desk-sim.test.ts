@@ -236,6 +236,34 @@ test('we end the take we began, and never the one a person began after it', asyn
   assert.equal(logic.state, 'recording');
 });
 
+test('playback is ours only from our own press until it stops, and in doubt it is the person\'s', async () => {
+  type Studio = Awaited<ReturnType<typeof studio>>;
+  const stories: [string, true | undefined, (all: Studio) => Promise<unknown>][] = [
+    ['we begin it', true, ({ clock, desk }) => clock.finish(desk.play())],
+    ['and press once more', true, async ({ clock, desk }) => { await clock.finish(desk.play()); await clock.finish(desk.play()); }],
+    ['the person begins it', undefined, async ({ logic }) => logic.play()],
+    ['and we press as well', undefined, async ({ logic, clock, desk }) => { logic.play(); await clock.pass(1000); await clock.finish(desk.play()); }],
+    ['the person stops ours, and plays again', undefined, async ({ logic, clock, desk }) => { await clock.finish(desk.play()); logic.stop(); await clock.pass(60); logic.play(); }],
+    ['it comes so late that nobody knows', undefined, async ({ logic, clock, desk }) => {
+      const { surface } = logic.wires, { send } = surface;
+      surface.send = () => {};
+      assert.equal((await clock.finish(desk.play())).confirmed, false);
+      surface.send = send;
+      logic.play();
+    }],
+  ];
+  for (const [name, ours, happens] of stories) {
+    const all = await studio();
+    await happens(all);
+    await all.clock.pass(1000);
+    assert.deepEqual([all.desk.transport.state, all.desk.transport.ours], ['playing', ours], name);
+    await assert.rejects(all.clock.finish(all.desk.toStart()), ours ? /You started playback; stop it with logic_transport first\. Nothing was done/ : /The person is playing; wait until .*Nothing was done/, name);
+    all.logic.stop();
+    await all.clock.pass(1000);
+    assert.deepEqual([all.desk.transport.state, 'ours' in all.desk.transport], ['stopped', false], name);
+  }
+});
+
 test('the time as it runs gives the tempo, count-in included', async () => {
   const { clock, desk } = await studio({ tracks: ['Kick'], tempo: 93 });
   const heard: [number, number][] = [];

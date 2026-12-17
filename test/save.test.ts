@@ -59,7 +59,7 @@ test('nothing is saved while Logic is busy or somebody is, or if the song has no
   await refused(/^A dialog is open in Logic, and only the person can answer it: "Hello"\. Nothing was done\.$/);
   logic.front.dialog = null;
   await ask('logic_transport', { action: 'play' });
-  await refused(/^Logic is playing; stop it with logic_transport first\. Nothing was done\.$/);
+  await refused(/^You started playback; stop it with logic_transport first\. Nothing was done\.$/);
   logic.stop();
   logic.record();
   await logic.clock.pass(3000);

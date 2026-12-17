@@ -174,7 +174,7 @@ test('nothing is played if it can\'t work', async () => {
   const cases: [what: string, before: (logic: SimLogic) => void, why: RegExp, state?: string][] = [
     ['the Mixer is closed, and nothing here can open it', (logic) => { logic.panes.Mixer = false; delete logic.wires.ui!.panes; }, /^The levels can't be read: Logic's window shows no Mixer\. The person can open it with View > Show Mixer\. Nothing was played\.$/],
     ['cycle', (logic) => logic.setCycle(true), /^Cycle is on, and then it goes round and never gets there; turn it off with logic_transport first\. Nothing was played\.$/],
-    ['playing', (logic) => logic.play(), /^Logic is playing; stop it with logic_transport first\. Nothing was played\.$/, 'playing'],
+    ['playing', (logic) => logic.play(), /^The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was played\.$/, 'playing'],
     ['typing', (logic) => { logic.front.typing = true; }, /^Someone is typing in Logic\. Nothing was played\.$/],
     ['a dialog', (logic) => { logic.front.dialog = 'Save?'; }, /^A dialog is open in Logic, and only the person can answer it: "Save\?"\. Nothing was played\.$/],
   ];

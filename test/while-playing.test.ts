@@ -42,7 +42,7 @@ test('the selected track says by its own strip that nothing is written, and then
 test('any other track needs the Mixer or the automation to be open, and the desk finds it in another bank, too', async () => {
   for (const shows of ['Mixer', 'automation'] as const) {
     const { logic, set, unharmed } = await studio();
-    await assert.rejects(set(12, { volumeDb: -6 }), /^Error: While Logic plays, this can't be done on track 12 "Harp": Logic's window doesn't show what its automation is on, .*don't stop the person's for it\. Nothing was done\.$/);
+    await assert.rejects(set(12, { volumeDb: -6 }), /^Error: While Logic plays, this can't be done on track 12 "Harp": Logic's window doesn't show what its automation is on, .*The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/);
     if (shows === 'Mixer') logic.panes.Mixer = true;
     else logic.automation.shown = true;
     assert.match(await set(12, { volumeDb: -6, mute: true }), /^Track 12 "Harp": volume -6\.\d dB .*muted\. Logic plays, /, shows);
@@ -57,7 +57,7 @@ test('on Touch, Latch and Write, and in a group, nothing is touched', async () =
     Object.assign(logic.panes, { Mixer: true });
     for (const track of [1, 5]) logic.tracks[track - 1]!.mode = mode;
     for (const track of [1, 5]) for (const what of [{ volumeDb: -6 }, { pan: 5 }, { mute: true }, { solo: true }]) {
-      await assert.rejects(set(track, what), (error: Error) => error.message.includes(`its automation is on ${mode}, and what is changed now would be written into it. It works once playback has stopped`)
+      await assert.rejects(set(track, what), (error: Error) => error.message.includes(`its automation is on ${mode}, and what is changed now would be written into it. The person is playing; wait until they have stopped`)
         && error.message.endsWith('Nothing was done.'), `${mode}, ${JSON.stringify(what)}`);
     }
     assert.deepEqual(logic.tracks.map(({ volumeDb, pan, mute, solo }) => [volumeDb, pan, mute, solo]), BAND.map(() => [0, 0, false, false]));
@@ -94,7 +94,7 @@ test('in one call for all tracks, those that could be written are kept back and 
   logic.show();
   logic.panes.Mixer = true;
   logic.tracks[4]!.mode = 'Touch';
-  await assert.rejects(run({ all: true, mute: false }), /^Error: Only in part: Mute was not pressed on 1 track: 5 "Keys"\. While Logic plays: its automation is on Touch, .*Mute is off now on 2 tracks: 2 "Snare", 9 "Horn"\. It was off already on 9 tracks\. Logic plays, so this could be heard at once\./);
+  await assert.rejects(run({ all: true, mute: false }), /^Error: Only in part: Mute was not pressed on 1 track: 5 "Keys"\. While Logic plays: its automation is on Touch, .*The person is playing; wait until they have stopped, and don't stop it for this\. Mute is off now on 2 tracks: 2 "Snare", 9 "Horn"\. It was off already on 9 tracks\. Logic plays, so this could be heard at once\./);
   assert.deepEqual(logic.tracks.filter(({ mute }) => mute).map(({ name }) => name), ['Keys']);
   unharmed();
 });

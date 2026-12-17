@@ -177,13 +177,13 @@ test('when somebody begins to play, no knob is turned any more, and none is put 
   const again = async () => { logic.stop(); await logic.clock.pass(1000); logic.slots.moves.length = 0; };
   left = 1; // it takes more
   const said = await ask('logic_plugin', { ...SYNTH, ...set(['Output Volume', '-11 dB'], ['Cutoff', '0.9'], ['Mono', 'off']) }), stands = logic.slots.knobsOf.RetroSyn!.knobs[2]!.shows;
-  assert.equal(said, `Logic is playing; stop it with logic_transport first. "Output Volume" was on its way to "-11 dB" then, and stands at ${stands} (was -6.5 dB). Not tried: "Cutoff", "Mono".`);
+  assert.equal(said, `The person is playing; wait until they have stopped, and don't stop it for this. "Output Volume" was on its way to "-11 dB" then, and stands at ${stands} (was -6.5 dB). Not tried: "Cutoff", "Mono".`);
   assert.deepEqual([logic.slots.moves.length, logic.slots.window], [1, undefined]);
   for (const next of [['Filter State', 'bypass'], ['Cutoff', '0.9']] as [string, string][]) {
     await again();
     left = 1;
     const was = next[0] === 'Cutoff' ? 'on' : 'off';
-    assert.equal(await ask('logic_plugin', { ...SYNTH, ...set(['Mono', was], next) }), `"RetroSyn" on track 1 "Lead": "Mono" ${was} (was ${was === 'on' ? 'off' : 'on'}). Logic is playing; stop it with logic_transport first. Not tried: "${next[0]}".`);
+    assert.equal(await ask('logic_plugin', { ...SYNTH, ...set(['Mono', was], next) }), `"RetroSyn" on track 1 "Lead": "Mono" ${was} (was ${was === 'on' ? 'off' : 'on'}). The person is playing; wait until they have stopped, and don't stop it for this. Not tried: "${next[0]}".`);
     assert.deepEqual([logic.slots.moves.length, logic.slots.window], [1, undefined]);
   }
 

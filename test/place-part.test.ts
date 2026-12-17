@@ -326,8 +326,8 @@ test('nothing is pressed while Logic plays, without the right name, or without a
   assert.match(await write({ name: 'Violin' }), /^Track 2 is "Piano", not "Violin"\. Nothing was done\.$/);
   assert.equal(await write({ name: undefined }), 'Track 2 needs its name too, as a check. Nothing was done.');
   await ask('logic_transport', { action: 'play' });
-  assert.match(await write(), /^Logic is playing; stop it with logic_transport first\. Nothing was done\.$/);
-  assert.match(await ask('logic_write_part', { part: PART }), /^Logic is playing; stop it with logic_transport first\. Nothing was done\.$/);
+  assert.match(await write(), /^You started playback; stop it with logic_transport first\. Nothing was done\.$/);
+  assert.match(await ask('logic_write_part', { part: PART }), /^You started playback; stop it with logic_transport first\. Nothing was done\.$/);
   assert.equal(scores().length, 1);
   assert.equal(logic.imports.contents.size, 0);
   await hangUp();

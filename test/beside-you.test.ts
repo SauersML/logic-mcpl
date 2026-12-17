@@ -155,6 +155,22 @@ test('what Logic does not show in time, and what somebody has come in between, i
   only(logic, {});
 });
 
+test('tracks that Logic does not show come first, because a microphone may still be open there', async () => {
+  const { logic, clock, many } = await studio(['Kick', { name: 'Voice', noHeader: true }, 'Bass']);
+  for (const track of logic.tracks) Object.assign(track, { monitor: true, mute: true });
+  await assert.rejects(clock.finish(many({ all: true, monitor: false })),
+    /^Error: Only in part: Logic's window doesn't show these tracks: 2\. Nothing was pressed there, and a microphone may still be open\. They may be hidden or in a closed stack\. Input monitoring is off now on 2 tracks: 1 "Kick", 3 "Bass"\. The same call again looks first, /);
+  await assert.rejects(clock.finish(many({ all: true, mute: false })), /^Error: Only in part: Logic's window doesn't show these tracks: 2\. Nothing was pressed there\. They may be/);
+  assert.deepEqual(logic.tracks.map(({ monitor, mute }) => [monitor, mute]), [[false, false], [true, true], [false, false]]);
+  logic.tracks[1]!.noHeader = false;
+  assert.equal(await clock.finish(many({ all: true, monitor: false })), 'Input monitoring is off now on 1 track: 2 "Voice". It was off already on 2 tracks.');
+
+  const { tracks } = logic.wires.ui!;
+  logic.wires.ui!.tracks = async (seen) => ({ ...await tracks(seen), more: true });
+  await assert.rejects(clock.finish(many({ all: true, monitor: false })), /^Error: Only in part: There may be tracks below the last one that Logic's window shows\. Nothing was pressed there, and a microphone may still be open\. Someone can scroll down\. /);
+  assert.equal(await clock.finish(many({ tracks: [{ track: 3, name: 'Bass' }], monitor: false })), 'Input monitoring was off already on 1 track: 3 "Bass".', 'who names the tracks has asked for no others');
+});
+
 test('a switch that Logic does not show is no reason to press something else', async () => {
   const { logic, clock, set, sent } = await studio();
   logic.wires.ui!.flip = async (_, wanted) => ({ did: wanted.map(() => 'none' as const) });

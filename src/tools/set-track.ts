@@ -2,7 +2,6 @@ import type { Change, Track } from '../logic.js';
 import { CALLED, whyOf } from '../mixer.js';
 import type { Flipped, Mixer, Moved, Volume } from '../mixer.js';
 import type { Tool } from '../server.js';
-import { LATER } from '../modes.js';
 import { MAY_GO_ON, outOfSight } from '../tracklist.js';
 import { decibels, nameOf, panned, quoted } from '../view.js';
 import { listed } from './place-part.js';
@@ -29,7 +28,7 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
           type: 'array', minItems: 1, maxItems: 300, description: 'Instead of track and name: several at once, for mute, solo, arm and monitor',
           items: { type: 'object', properties: { track: { type: 'integer', minimum: 1 }, name: { type: 'string', minLength: 1 } }, required: ['track', 'name'], additionalProperties: false },
         },
-        all: { enum: [true], description: 'Instead of track and name: every track, to switch mute, solo, arm or monitor off. "No microphone is open any more" is all: true, monitor: false' },
+        all: { enum: [true], description: 'Instead of track and name: every track, to switch mute, solo, arm or monitor off. What the person has switched on goes off, too, so ask them first. "No microphone is open any more" is all: true, monitor: false' },
       },
       name: { type: 'string', minLength: 1, description: 'Its name, as a check: numbers change when tracks are moved' },
       select: { enum: [true], description: 'Makes it the one selected track, in place of the one the person had selected. Comes before the rest' },
@@ -112,13 +111,15 @@ async function setMany(tracks: One[] | undefined, { track, name, mute, solo, arm
     if (untold.length) said.push(`Logic doesn't show it for ${named(untold)}.`);
     if (waiting.length) trouble.push(`${called} was pressed once on ${named(waiting)}, and ${unseen === undefined ? `Logic doesn't show it as ${on}` : `what became of it can't be seen: ${unseen.replace(/\.$/, '')}`}.`);
     if (left.length) trouble.push(`${called} was not pressed on ${named(left)}: ${(why ?? 'something came between').replace(/\.$/, '')}.`);
-    if (kept.length) trouble.push(`${called} was not pressed on ${named(kept)}. While Logic plays: ${[...new Set(kept.map((one) => one.why))].join('; or ')}. ${LATER}.`);
+    if (kept.length) trouble.push(`${called} was not pressed on ${named(kept)}. While Logic plays: ${[...new Set(kept.map((one) => one.why))].join('; or ')}.${mixer.waits ? ` ${mixer.waits}.` : ''}`);
     if (done.length && mixer.plays && (what === 'mute' || what === 'solo')) said.push(HEARD);
     silent ||= waiting.length > 0;
   }
-  const hidden = tracks ? undefined : outOfSight(list);
-  if (hidden) said.push(`Not touched, because Logic's window doesn't show them: ${hidden}. They may be hidden or in a closed stack.`);
-  if (!tracks && list.more) said.push(`${MAY_GO_ON}, and those weren't touched. Someone can scroll down, and then the same call does the rest.`);
+  if (!tracks) { // or "every track" would be taken at its word
+    const hidden = outOfSight(list), untouched = `Nothing was pressed there${monitor === false ? ', and a microphone may still be open' : ''}.`;
+    if (hidden) trouble.push(`Logic's window doesn't show these tracks: ${hidden}. ${untouched} They may be hidden or in a closed stack.`);
+    if (list.more) trouble.push(`${MAY_GO_ON}. ${untouched} Someone can scroll down.`);
+  }
   if (!trouble.length) return said.join(' ');
   throw new Error([silent ? 'Unknown:' : 'Only in part:', ...trouble, ...said, 'The same call again looks first, and presses only what is still to be done.'].join(' '));
 }

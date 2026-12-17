@@ -579,7 +579,7 @@ test('what is selected in the end is what the list says once the light has come,
 });
 
 test('select waits for nobody: no take, no playback, no dialog', async () => {
-  for (const [spoil, why] of [[(logic: SimLogic) => logic.play(), /Logic is playing/], [(logic: SimLogic) => logic.record(), /A take is running/], [(logic: SimLogic) => logic.openDialog('Save?'), /dialog/]] as const) {
+  for (const [spoil, why] of [[(logic: SimLogic) => logic.play(), /The person is playing; wait/], [(logic: SimLogic) => logic.record(), /A take is running/], [(logic: SimLogic) => logic.openDialog('Save?'), /dialog/]] as const) {
     const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES]);
     spoil(logic);
     await clock.pass(100);

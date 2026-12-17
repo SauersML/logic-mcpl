@@ -75,7 +75,7 @@ test('nothing is touched if another track would record too, or Logic isn\'t at r
   const cases: [RegExp, SimOptions, (logic: SimLogic) => void][] = [
     [/^Error: Armed: 2 "Vocals"\. The notes would be recorded there too; disarm first\. Nothing was done\./, {}, (logic) => logic.arm(logic.tracks[1]!, true)],
     [/Cycle is on, and the take would go round; turn it off with logic_transport first\. Nothing was done\.$/, {}, (logic) => logic.setCycle(true)],
-    [/Logic is playing; stop it with logic_transport first\. Nothing was done\.$/, {}, (logic) => logic.play()],
+    [/The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/, {}, (logic) => logic.play()],
     [/hasn't said/, {}, (logic) => logic.openDialog('Save?')],
     [/typing/, {}, (logic) => void (logic.front.typing = true)],
     [/doesn't show these tracks: 2-3\. .*if one of them is armed/, { tracks: ['Drums', { name: 'Kick', noHeader: true }, { name: 'Snare', noHeader: true, armed: true }, 'Bass'] }, () => {}],

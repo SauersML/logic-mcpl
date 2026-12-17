@@ -10,8 +10,8 @@ const CROWDED = 4;
 const SHUT = `Plug-in windows: shut, because they would come up in front of whatever the person is doing. So from here nobody can choose a setting of an instrument or effect, or read and turn its knobs. The person can do that, or allow it by starting this server with ${ALLOWS}. Whether a setting can be chosen without that window isn't known yet.`;
 const SETUP = 'Logic Pro > Control Surfaces > Setup';
 
-/** `look` reads the list of tracks, and says what was in the way or is out of sight. `tracks`: what that has shown. `closed`: what this version can't do in the real Logic yet, a sentence for each. `shut`: plug-in windows aren't allowed. `atWork`: what an edit is at right now. `front`: what Logic's windows are called. */
-export function checkTool(check: () => Promise<Condition | string>, look: () => Promise<string | undefined> = async () => undefined, closed: string[] = [], shut = false, atWork: () => string | undefined = () => undefined, front?: () => Promise<Front>, tracks: () => Track[] = () => []): Tool {
+/** `look` reads the list of tracks, and says what was in the way or is out of sight. `inputs`: the tracks it has shown, and whether logic_set_track can switch what is on there. `closed`: what this version can't do in the real Logic yet, a sentence for each. `shut`: plug-in windows aren't allowed. `atWork`: what an edit is at right now. `front`: what Logic's windows are called. */
+export function checkTool(check: () => Promise<Condition | string>, look: () => Promise<string | undefined> = async () => undefined, closed: string[] = [], shut = false, atWork: () => string | undefined = () => undefined, front?: () => Promise<Front>, inputs: { tracks(): Track[]; canArm: boolean } = { tracks: () => [], canArm: false }): Tool {
   return {
     name: 'logic_check',
     description: 'Which ways into Logic are open, how the person can open the rest, which tools are still closed, and which windows on the screen are Logic\'s. For when something doesn\'t work, everything shows "?", or a window has come up and the person asks whose it is. While a call is at work, it says what that is at and for how long, also if your client has given it up. It changes nothing.',
@@ -29,7 +29,7 @@ export function checkTool(check: () => Promise<Condition | string>, look: () => 
           ? 'Play, record and faders: open. Logic has greeted our control surface.'
           : `Play, record and faders: closed. Logic hasn't greeted our control surface. In ${SETUP} there should be one Mackie Control, with "logic-mcpl" as its Output Port and Input Port.`);
         lines.push(`Track names and menus: ${await windows(locked, allowed)}`);
-        lines.push(...openInputs(tracks()));
+        lines.push(...openInputs(inputs.tracks(), inputs.canArm));
         if (screen) lines.push(await onScreen(screen, allowed));
       }
       if (running && greeted) {
@@ -66,13 +66,16 @@ export function checkTool(check: () => Promise<Condition | string>, look: () => 
   }
 }
 
-/** Nobody should find out by a whistle that a microphone is open, or by a take on the wrong track that one was armed. */
-function openInputs(tracks: Track[]): string[] {
+/** Nobody should find out by a whistle that a microphone is open, or by a take on the wrong track that one was armed. But somebody may be singing there. */
+function openInputs(tracks: Track[], canArm: boolean): string[] {
   const named = (some: Track[]) => list(some.map(({ number, name }) => `${number} ${quoted(name ?? '?', 60)}`));
   const [heard, armed] = [tracks.filter(({ monitor }) => monitor), tracks.filter((one) => one.armed)];
+  const off = (arg: string, button: string) => (canArm
+    ? `If it wasn't you who switched it on, ask the person first: they may need it now. logic_set_track with all: true and ${arg}: false switches it off everywhere.`
+    : `The person can switch it off, with the ${button} button in the track's header.`);
   return [
-    ...(heard.length ? [`Input monitoring is on at ${named(heard)}: what comes in there is heard at once. logic_set_track with all: true and monitor: false switches it off everywhere.`] : []),
-    ...(armed.length ? [`Record enable is on at ${named(armed)}: a take would go there, too. logic_set_track with all: true and arm: false switches it off everywhere.`] : []),
+    ...(heard.length ? [`Input monitoring is on at ${named(heard)}: what comes in there is heard at once. ${off('monitor', 'I')}`] : []),
+    ...(armed.length ? [`Record enable is on at ${named(armed)}: a take would go there, too. ${off('arm', 'R')}`] : []),
   ];
 }
 

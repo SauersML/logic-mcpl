@@ -333,7 +333,7 @@ test('somebody begins to play after the playhead has jumped, and nothing is move
       }
       return took;
     };
-    assert.match(await ask('logic_automate', { name: 'Pad', what, curve: what === 'volume' ? '1 -20 ~ 2 -10 ~ 3 -20 ~ 4 -10' : FOUR }), /^(?:Logic is playing; stop it with logic_transport first|While Logic plays, this can write over .*)\. 2 of 4 points were asked for, up to 2\.1, /);
+    assert.match(await ask('logic_automate', { name: 'Pad', what, curve: what === 'volume' ? '1 -20 ~ 2 -10 ~ 3 -20 ~ 4 -10' : FOUR }), /^(?:The person is playing; wait until they have stopped, and don't stop it for this|While Logic plays, this can write over .*)\. 2 of 4 points were asked for, up to 2\.1, /);
     assert.ok(then! > 0, what);
     assert.deepEqual([moves(), drawn], [then, 2], what);
     if (what !== 'volume') assert.equal(line().length, 2);
@@ -353,7 +353,7 @@ test('somebody begins to play while a knob is on its way, before anything is dra
     return now;
   };
   const said = await draw(FOUR);
-  assert.match(said, /^Logic is playing; stop it with logic_transport first\. The knob "Filter Cutoff" \("Patina Test"\) was on its way to 0\.42 kHz then, and stands at "[^"]+"\. Nothing was drawn\. .*The knob "Filter Cutoff" \("Patina Test"\) may not be back at 9 kHz\./);
+  assert.match(said, /^The person is playing; wait until they have stopped, and don't stop it for this\. The knob "Filter Cutoff" \("Patina Test"\) was on its way to 0\.42 kHz then, and stands at "[^"]+"\. Nothing was drawn\. .*The knob "Filter Cutoff" \("Patina Test"\) may not be back at 9 kHz\./);
   assert.ok(said.includes(`stands at "${stands}"`), stands);
   assert.deepEqual([turns, line(), logic.slots.window], [2, [], undefined]);
   await logic.clock.finish(hangUp());
