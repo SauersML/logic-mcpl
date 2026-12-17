@@ -177,7 +177,8 @@ class Changing(OnDisk):
 
     def test_several_at_once_and_one_after_the_other(self):
         song = self.copied()
-        self.change(song, {"set": "name", "track": 2, "to": "Tiefer Baß"}, {"set": "mute", "track": 2, "to": False}, {"set": "pan", "track": 3, "to": -64}, {"set": "fader", "track": 4, "to": None})
+        said = self.change(song, {"set": "name", "track": 2, "to": "Tiefer Baß"}, {"set": "mute", "track": 2, "to": False}, {"set": "pan", "track": 3, "to": -64}, {"set": "fader", "track": 4, "to": None})
+        self.assertEqual([one["called"] for one in said["changed"][:2]], ["Bass", "Tiefer Baß"])  # each under the name the track had before
         self.change(song, {"set": "fader", "track": 2, "called": "Tiefer Baß", "to": 6})
         t = song_copy.load(str(song)).song()["tracks"]
         self.assertEqual((t[1]["name"], t[1]["muted"], t[1]["faderDb"], t[2]["pan"], t[3]["faderDb"]), ("Tiefer Baß", False, 5.98, -64, None))
