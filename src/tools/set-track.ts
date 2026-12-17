@@ -56,6 +56,8 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
       const steps = stepsFor({ ...asked, ...newName !== undefined && { newName } }, mixer, cancelled, (fact) => tell({ number: asked.track, ...fact }), rename);
       if (steps.length === 0) throw new Error(`Give at least one of ${listed(['select', 'volumeDb', 'pan', 'mute', 'solo', ...(mixer.canArm ? ['arm', 'monitor'] : []), ...(rename ? ['newName'] : [])])}. Nothing was done.`);
       const said: string[] = [];
+      const audible = [asked.volumeDb, asked.pan, asked.mute, asked.solo].some((one) => one !== undefined);
+      const written = () => (audible ? mixer.wrote([{ number: asked.track, name: newName ?? asked.name }]) : Promise.resolve(''));
       for (const [i, [, set]] of steps.entries()) {
         try {
           const says = await set();
@@ -64,16 +66,15 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
           const done = said.length ? `${which}: ${said.join(', ')}. ` : '';
           if (error instanceof Unsure) {
             const left = steps.slice(i + 1).map(([what]) => what);
-            throw new Error(`${done}${error.message}${left.length ? ` Not tried: ${left.join(', ')}.` : ''}`);
+            throw new Error([`${done}${error.message}`, left.length && `Not tried: ${left.join(', ')}.`, await written()].filter(Boolean).join(' '));
           }
           const left = steps.slice(i).map(([what]) => what).join(', ');
-          throw new Error(`${done}${whyOf(error).replace(/\.?$/, '.')} ${done ? `Not set: ${left}.` : 'Nothing was done.'}`);
+          throw new Error([`${done}${whyOf(error).replace(/\.?$/, '.')}`, done ? `Not set: ${left}.` : 'Nothing was done.', done && await written()].filter(Boolean).join(' '));
         }
       }
       const { moves = [], mayMove = [] } = linesOn(asked.track);
       const [back, perhaps] = [moves, mayMove].map((some) => some.filter((what) => (what === 'volume' && asked.volumeDb !== undefined) || (what === 'pan' && asked.pan !== undefined)).join(' and '));
-      const heard = mixer.plays && [asked.volumeDb, asked.pan, asked.mute, asked.solo].some((one) => one !== undefined)
-        ? ` ${[HEARD, await mixer.wrote([{ number: asked.track, name: newName ?? asked.name }])].filter(Boolean).join(' ')}` : '';
+      const heard = mixer.plays && audible ? ` ${[HEARD, await written()].filter(Boolean).join(' ')}` : '';
       return `${which}: ${said.join(', ')}.${heard}${back ? ` But ${goesBack(back)}` : ''}${perhaps ? ` ${mayGoBack(perhaps)}` : ''}`;
     },
   };
@@ -112,7 +113,7 @@ async function setMany(tracks: One[] | undefined, { track, name, mute, solo, arm
     if (untold.length) said.push(`Logic doesn't show it for ${named(untold)}.`);
     if (waiting.length) trouble.push(`${called} was pressed once on ${named(waiting)}, and ${unseen === undefined ? `Logic doesn't show it as ${on}` : `what became of it can't be seen: ${unseen.replace(/\.$/, '')}`}.`);
     if (left.length) trouble.push(`${called} was not pressed on ${named(left)}: ${(why ?? 'something came between').replace(/\.$/, '')}.`);
-    if (done.length && mixer.plays && (what === 'mute' || what === 'solo')) said.push(HEARD, await mixer.wrote(done));
+    if (mixer.plays && (what === 'mute' || what === 'solo')) said.push(done.length ? HEARD : '', await mixer.wrote([...done, ...waiting]));
     silent ||= waiting.length > 0;
   }
   if (!tracks) { // or "every track" would be taken at its word
@@ -121,7 +122,7 @@ async function setMany(tracks: One[] | undefined, { track, name, mute, solo, arm
     if (list.more) trouble.push(`${MAY_GO_ON}. ${untouched} Someone can scroll down.`);
   }
   if (!trouble.length) return said.filter(Boolean).join(' ');
-  throw new Error([silent ? 'Unknown:' : 'Only in part:', ...trouble, ...said, 'The same call again looks first, and presses only what is still to be done.'].join(' '));
+  throw new Error([silent ? 'Unknown:' : 'Only in part:', ...trouble, ...said.filter(Boolean), 'The same call again looks first, and presses only what is still to be done.'].join(' '));
 }
 
 const count = (some: Flipped[]) => `${some.length} track${some.length === 1 ? '' : 's'}`;

@@ -103,7 +103,7 @@ export interface Moved<T> extends Change<T> {
   /** Why we stopped on the way. */
   why?: string;
 }
-/** What became of one switch. "untold": Logic doesn't show it now. "silent": pressed once, and it doesn't show that. "left": not pressed. "kept": not pressed, because Logic plays and it could be written down; `why` says more. */
+/** What became of one switch. "untold": Logic doesn't show it now. "silent": pressed once, and it doesn't show that. "left": not pressed. */
 export interface Flipped {
   number: number;
   name: string;
