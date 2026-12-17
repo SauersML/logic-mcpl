@@ -2,7 +2,7 @@ import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
 import { alike, called, canReadKnobs, canTurnKnobs, isDoubtful, needsWindow, pick, placeOf, printed, same, says, slotsOf, withPlugIn } from '../plug-in.js';
 import type { OpenPlugIn, Turned } from '../plug-in.js';
-import { likeThese, read } from '../readings.js';
+import { read } from '../readings.js';
 import type { Tool } from '../server.js';
 import { quoted } from '../view.js';
 import { NotThisKnob } from '../wishes.js';
@@ -113,9 +113,7 @@ const CLOSE = 0.01;
 
 function isClose(shows: string, wish: string): boolean {
   const [now, goal] = [read(shows), read(wish)];
-  if (!now || !goal || !['hz', 's'].includes(now.unit) || (goal.unit && goal.unit !== now.unit)) return false;
-  const wanted = goal.value * (goal.unit ? 1 : likeThese(shows).size);
-  return Math.abs(now.value - wanted) <= CLOSE * Math.abs(wanted);
+  return now !== undefined && goal !== undefined && ['hz', 's'].includes(now.unit) && goal.unit === now.unit && Math.abs(now.value - goal.value) <= CLOSE * Math.abs(goal.value);
 }
 
 async function granted(whose: string, { knobs, turn }: OpenPlugIn, set: Wish[], cancelled: AbortSignal): Promise<string> {
@@ -156,10 +154,11 @@ async function granted(whose: string, { knobs, turn }: OpenPlugIn, set: Wish[], 
   return all();
 }
 
-function notDone(name: string, to: string, { before, after, back, left, unknown, halted, saw, doubtful }: Turned): string {
+function notDone(name: string, to: string, { before, after, back, left, unknown, halted, saw, doubtful, unclear }: Turned): string {
   const was = doubtful ? '' : ` (was ${says(before)})`;
   if (unknown || !after) return `Unknown: ${name} was being turned, and Logic hasn't said where it is now. ${doubtful ? "What it had before can't be told either." : `Before, it was at ${says(before)}.`}`;
   if (halted) return `${halted}. ${name} was on its way to ${quoted(to, 40)} then, and stands at ${says(after)}${was}.`;
+  if (unclear) return `${name}: ${unclear}. That was only to be seen once it was turned, and it is back at ${says(after)}.`;
   if (doubtful && back) return `${name} wasn't turned.`;
   if (left) return `${name} never showed ${quoted(to, 40)}. It is at ${says(after)} now, and can't be put back: what it had before isn't known, because Logic's list shows such a knob wrongly until it is turned.`;
   const words = saw.filter(Boolean).slice(0, 24).map((text) => quoted(text, 40));

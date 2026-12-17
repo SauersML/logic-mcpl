@@ -113,7 +113,7 @@ export function automateTool(drawing: Drawing): Tool {
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list. Needed if several have the same name" },
       name: { type: 'string', minLength: 1, description: 'Its full name' },
-      what: { type: 'string', description: drawing.knobs ? 'volume, pan, or the name of a knob as its plug-in shows it, like Cutoff. Its values are written as it shows them, like 900 Hz or 45 %' : 'volume or pan' },
+      what: { type: 'string', description: drawing.knobs ? 'volume, pan, or the name of a knob as its plug-in shows it, like Cutoff. Its values are written with their unit, like 900 Hz or 45 %' : 'volume or pan' },
       ...(drawing.knobs && {
         plugin: { type: 'string', description: 'The plug-in, if several on the track have a knob of that name' },
         slot: { type: 'integer', minimum: 1, description: 'The place of the effect from the top, if the track has two of that name' },

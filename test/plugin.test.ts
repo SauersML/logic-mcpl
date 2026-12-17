@@ -102,6 +102,16 @@ test('a wish that is not granted says where the knob is, and the others are gran
   assert.equal(logic.slots.window, undefined);
 });
 
+test('a knob that shows Off tells its unit only once it is turned, and goes back if the wish has none', async () => {
+  const { ask, logic } = await together('mcp', { tracks: TRACKS });
+  logic.slots.wordsOf.Release = (value) => (value ? `${value} ms` : 'Off');
+  logic.slots.knobsOf.Chroma = { missing: 0, knobs: [{ name: 'Release', kind: 'Slider', value: 0, shows: 'Off', low: 0, high: 100, enabled: true }] };
+  const release = (to: string) => ask('logic_plugin', { ...LEAD, plugin: 'Chroma', ...set(['Release', to]) });
+  assert.equal(await release('40'), '"Release": "40" could be 40 ms or 40 s, so write the unit, too. That was only to be seen once it was turned, and it is back at Off.');
+  assert.equal(logic.slots.moves.at(-1), 0);
+  assert.match(await release('40 ms'), /"Release" 40 ms \(was Off\)\.$/);
+});
+
 test("a knob in Hz or seconds, which Logic's list shows wrongly until it is turned", async () => {
   const { ask, logic } = await together('mcp', { tracks: TRACKS }), chroma = { ...LEAD, plugin: 'Chroma' };
   const hertz = (part: number) => { const hz = 20 * 1000 ** part; return `${hz < 999.5 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(1)} kHz`} Hz`; };
@@ -155,13 +165,16 @@ test('what is asked for in Hz or seconds is what the plug-in gets, and not only 
   };
 
   assert.match(await ask('logic_plugin', chroma), /"Filter Cutoff": 446 Hz\?\n"Amp Attack": 0\.1 ms\?\n/);
-  for (const [knob, to, wanted] of [['Filter Cutoff', '9000 Hz', 9000], ['Amp Attack', '5 ms', 0.005], ['Filter Cutoff', '446 Hz', 446], ['Filter Cutoff', '900 Hz', 900], ['Amp Attack', '300 ms', 0.3], ['Amp Attack', '8', 0.008], ['Filter Cutoff', '16 kHz', 16_000]] as const) {
+  for (const [knob, to, wanted] of [['Filter Cutoff', '9000 Hz', 9000], ['Amp Attack', '5 ms', 0.005], ['Filter Cutoff', '446 Hz', 446], ['Filter Cutoff', '900 Hz', 900], ['Amp Attack', '300 ms', 0.3], ['Amp Attack', '8 ms', 0.008], ['Filter Cutoff', '16 kHz', 16_000]] as const) {
     logic.slots.moves.length = 0;
     const said = await ask('logic_plugin', { ...chroma, ...set([knob, to]) }), { has } = real[knob]!, turns = logic.slots.moves.length;
     assert.ok(said.startsWith(`"Chroma" in slot 2 on track 1 "Lead": "${knob}" `), `${to}: ${said}`);
     assert.ok(Math.abs(has - wanted) <= wanted / 50, `${to}: the plug-in has ${has}. ${said}`);
     assert.ok(turns >= 1 && turns <= 10, `${to} took ${turns} turns`);
   }
+  logic.slots.moves.length = 0;
+  assert.equal(await ask('logic_plugin', { ...chroma, ...set(['Amp Attack', '8']) }), '"Amp Attack": "8" could be 8 ms or 8 s, so write the unit, too. Nothing was turned.');
+  assert.deepEqual(logic.slots.moves, []);
 });
 
 test('when somebody begins to play, the knobs are turned all the same, and they play on', async () => {

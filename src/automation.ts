@@ -2,7 +2,7 @@
 import { pointsOf, type Scale, type ShapeCell } from './curves.js';
 import type { Point } from './logic.js';
 import { cellsOf, meter, NotationError, type Cell } from './notes.js';
-import { likeThese, read } from './readings.js';
+import { likeThese, read, unclear } from './readings.js';
 import { decibels, panned, quoted } from './view.js';
 
 export type Moving = 'volume' | 'pan';
@@ -81,20 +81,20 @@ export const ANY_KNOB: LineScale = {
   },
 };
 
-/** A knob's values in its plug-in's own words. If it shows "640 Hz" now, then "1.2 kHz" and "900" are fine, and "45 %" is a mistake. So is "0.5" for a percent: it may be meant as half of it all. */
+/** A knob's values in its plug-in's own words. If it shows "640 Hz" now, then "1.2 kHz" is fine, and "45 %" is a mistake. So is "20", which could be Hz or kHz, and "0.5" for a percent: it may be meant as half of it all. */
 export function knobScale(name: string, shows: string): LineScale {
   const now = read(shows);
   if (!now) throw new Error(`${quoted(name, 60)} shows ${quoted(shows, 60)}, and only a knob that shows a number can move with this tool yet`);
-  const { size, say } = likeThese(shows);
   const like = `a value of ${quoted(name, 60)} as it shows them itself: now it shows ${quoted(shows, 60)}`;
   return {
-    called: quoted(name, 60), unit: UNIT, say,
+    called: quoted(name, 60), unit: UNIT, say: likeThese(shows),
     read(text) {
       const reading = read(text);
       if (!reading) throw notNumber(text, like);
+      const why = unclear(shows, text);
+      if (why) throw new Error(why);
       if (!reading.unit && now.unit === '%' && (Math.abs(reading.value) === 1 || !Number.isInteger(reading.value))) throw new Error(`${quoted(name, 60)} shows percent, ${quoted(shows, 60)} now, so write the % too: 0.5 could be half a percent or 50 %`);
-      if (!reading.unit) return reading.value * size;
-      if (reading.unit !== now.unit) throw new Error(`"${text}" has another unit. Write ${like}`);
+      if (reading.unit && reading.unit !== now.unit) throw new Error(`"${text}" has another unit. Write ${like}`);
       return reading.value;
     },
   };

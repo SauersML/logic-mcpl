@@ -37,33 +37,33 @@ export function read(shows: string): Reading | undefined {
   return { value: Number(digits) * times, unit, within: 0.5 * 10 ** -decimals * times };
 }
 
-/** Whether these words are what was wished for, as far as words can tell. A wish without a unit fits any. */
+/** Whether these words are what was wished for, as far as words can tell. A number without a unit fits any unit, unless it could mean two things. */
 export function fits(shows: string, wish: string): boolean {
   if (plain(once(shows)) === plain(once(wish))) return true;
   const [now, then] = [read(shows), read(wish)];
-  if (!now || !then || (then.unit && now.unit && then.unit !== now.unit)) return false;
-  // Without a unit the wish is in the size that Logic writes.
-  const size = then.unit ? 1 : (SIZES[/[a-z%]+$/i.exec(once(shows).trim())?.[0].toLowerCase() ?? '']?.[1] ?? 1);
-  return now.value === then.value * size || Math.abs(now.value - then.value * size) <= now.within * 1.001;
+  if (!now || !then || (then.unit && now.unit && then.unit !== now.unit) || unclear(shows, wish)) return false;
+  return now.value === then.value || Math.abs(now.value - then.value) <= now.within * 1.001;
 }
 
 const plain = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
 
-/** Units that go by the value. A knob that has a line follows the playhead, so the unit it shows only tells where that stands: "420 Hz" in bar 1, "2.0 kHz" in bar 4. */
-const SUITS: Record<string, (value: number) => [unit: string, times: number]> = {
-  hz: (value) => (Math.abs(value) < 1000 ? ['Hz', 1] : ['kHz', 1000]),
-  s: (value) => (Math.abs(value) < 1 ? ['ms', 0.001] : ['s', 1]),
-};
+/** Units in two sizes, and the value from which on the larger one is written. A knob that has a line follows the playhead, so the one it shows only tells where that stands: "420 Hz" in bar 1, "2.0 kHz" in bar 4. */
+const TWO_SIZES: Record<string, [small: string, large: string, from: number]> = { hz: ['Hz', 'kHz', 1000], s: ['ms', 's', 1] };
 
-/** How values of a knob that shows these words are written, and how big a number without a unit is: after "1.2 kHz", 900 is "900 Hz", and a bare 2 is 2000. */
-export function likeThese(shows: string): { size: number; say(value: number): string } {
+/** Why nobody can tell what this number means for a knob that shows these words: it has no unit, and there are two. 0 is the same in both. */
+export function unclear(shows: string, number: string): string | undefined {
+  const then = read(number), sizes = TWO_SIZES[read(shows)?.unit ?? ''];
+  if (!sizes || !then || then.unit || then.value === 0) return undefined;
+  const bare = number.trim();
+  return `"${bare}" could be ${bare} ${sizes[0]} or ${bare} ${sizes[1]}, so write the unit, too`;
+}
+
+/** How values of a knob that shows these words are written: after "1.2 kHz", 900 is "900 Hz". */
+export function likeThese(shows: string): (value: number) => string {
   const [, gap = '', label = ''] = /(\s*)([a-z%µ°][a-z%µ°/ ]*)$/i.exec(once(shows).trim()) ?? [];
-  const size = SIZES[label.toLowerCase()]?.[1] ?? 1, suits = SUITS[basic(label)];
-  return {
-    size,
-    say(value) {
-      const [unit, times] = suits?.(value) ?? [label, size];
-      return `${value === -Infinity ? '-∞' : Number((value / times).toFixed(4))}${gap}${unit}`;
-    },
+  const sizes = TWO_SIZES[basic(label)];
+  return (value) => {
+    const unit = sizes ? sizes[Math.abs(value) < sizes[2] ? 0 : 1] : label;
+    return `${value === -Infinity ? '-∞' : Number((value / (SIZES[unit.toLowerCase()]?.[1] ?? 1)).toFixed(4))}${gap}${unit}`;
   };
 }

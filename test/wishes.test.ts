@@ -45,7 +45,7 @@ test('a unit that Logic writes twice is still a number, and is found on the way 
   const time: Words = (place) => { const ms = 0.1 * 100000 ** place; return ms < 10 ? `${ms.toFixed(1)} ms sec` : ms < 1000 ? `${Math.round(ms)} ms sec` : `${(ms / 1000).toFixed(1)} s sec`; };
   const twice: Words = (place) => `${hertz(place)} Hz`, cents: Words = (place) => `${(place * 100).toFixed(1)} ct cent`;
   const wishes: [Words, from: number, wish: string, shows: string][] = [
-    [time, 0, '8.0 ms', '8.0 ms sec'], [time, 0.2, '300 ms', '300 ms sec'], [time, 0.5, '35', '35 ms sec'], [time, 0.7, '1.2 s', '1.2 s sec'],
+    [time, 0, '8.0 ms', '8.0 ms sec'], [time, 0.2, '300 ms', '300 ms sec'], [time, 0.5, '35 ms', '35 ms sec'], [time, 0.7, '1.2 s', '1.2 s sec'],
     [twice, 0.5, '900 Hz', '900 Hz Hz'], [twice, 0.5, '1.2 kHz', '1.20 kHz Hz'], [cents, 0, '12 ct', '12.0 ct cent'], [cents, 0, '12.0 ct cent', '12.0 ct cent'],
   ];
   for (const [words, from, wish, shows] of wishes) {
@@ -90,6 +90,21 @@ test('what a knob does not have', async () => {
   const unit = knob(hertz, 0.5);
   await assert.rejects(unit.wish('-6 dB'), /It shows "632 Hz", and "-6 dB" has another unit\. Nothing was turned/);
   assert.deepEqual(unit.turns, []);
+});
+
+test('a number that could have two units is refused, and after a word the knob goes back first', async () => {
+  const time: Words = (place) => (place < 0.004 ? 'Off' : `${Math.round(place * 100)} ms`), free = row('1/4', '1/8', '50 ms', '80 ms'), wide: Words = (place) => (place < 0.5 ? 'Off' : `${place.toFixed(1)} s`);
+  for (const [words, from, wish, why] of [[hertz, 0.5, '20', '"20" could be 20 Hz or 20 kHz'], [hertz, 0.5, '632', '"632" could be 632 Hz or 632 kHz'], [time, 0.4, '40', '"40" could be 40 ms or 40 s']] as const) {
+    const one = knob(words, from);
+    await assert.rejects(one.wish(wish), { message: `${why}, so write the unit, too. Nothing was turned.` });
+    assert.deepEqual(one.turns, []);
+  }
+  for (const [words, wish] of [[time, '40'], [free, '80'], [wide, '1']] as const) {
+    const one = knob(words, 0), { done, back, after, unclear } = await one.wish(wish);
+    assert.deepEqual([done, back, after?.shows, unclear], [false, true, words(0), `"${wish}" could be ${wish} ms or ${wish} s, so write the unit, too`]);
+    assert.deepEqual([one.turns.at(-1), one.turns.length <= 4], [0, true], `${one.turns}`);
+  }
+  assert.equal((await knob((place) => `${Math.round(place * 100)} ms`, 0.4).wish('0')).after?.shows, '0 ms', 'that is the same in both');
 });
 
 test('if Logic falls silent on the way, the wish is unknown; before the first move, nothing has happened', async () => {

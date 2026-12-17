@@ -3,7 +3,7 @@
  * how a knob's places and its words belong together, so we turn it and read,
  * as a person does: closer from both sides, until the words fit.
  */
-import { fits, likeThese, read } from './readings.js';
+import { fits, read, unclear } from './readings.js';
 import { quoted } from './view.js';
 
 /** How a knob stands: in Logic's words, and as a part of its way, 0 to 1. */
@@ -29,6 +29,8 @@ export interface Fulfilled<S> {
   done: boolean;
   /** It never did, so the knob was put back. */
   back?: true;
+  /** Why it was put back at once: only on the way did it show what unit it has, and the wish has none. */
+  unclear?: string;
   /** It never did, and is still at `after`, because nobody knows where it was before. */
   left?: true;
   /** Logic didn't answer a move, so where the knob is now is unknown. */
@@ -56,6 +58,8 @@ const DULL = 10;
  */
 export async function fulfil<S extends Stand>({ now: before, step: steps, turn, halt, doubtful }: Turning<S>, wish: string, cancelled?: AbortSignal): Promise<Fulfilled<S>> {
   const saw: string[] = [];
+  const unsure = unclear(before.shows, wish);
+  if (unsure) throw new NotThisKnob(`${unsure}. Nothing was turned.`);
   if (!doubtful && fits(before.shows, wish)) return { before, after: before, done: true, saw };
   let after: S | undefined = before;
   let begun = false;
@@ -79,6 +83,13 @@ export async function fulfil<S extends Stand>({ now: before, step: steps, turn, 
   const granted = (): Fulfilled<S> => ({ before, after, done: true, saw });
   const back = async (): Promise<Fulfilled<S>> => (doubtful ? { before, after, done: false, ...begun ? { left: true } : { back: true }, saw } : await move(before.place) && after?.shows === before.shows ? { before, after, done: false, back: true, saw } : lost());
   const done = () => after !== undefined && fits(after.shows, wish);
+  /** After a word such as "Off", the first number shows what unit there is. Then the wish may turn out to mean two things, and the knob goes back. */
+  const orUnclear = async (): Promise<Fulfilled<S> | undefined> => {
+    const why = after && unclear(after.shows, wish);
+    if (!why) return undefined;
+    const ended = await back();
+    return ended.back ? { ...ended, unclear: why } : ended;
+  };
 
   const percent = /^\s*(\d+(?:\.\d+)?)\s*%\s+of\s+(?:its|the)\s+(?:way|range)\s*$/i.exec(wish)?.[1];
   if (percent !== undefined) return await move(Math.min(1, Number(percent) / 100)) ? granted() : lost();
@@ -95,6 +106,8 @@ export async function fulfil<S extends Stand>({ now: before, step: steps, turn, 
       const beside = Math.max(steps ?? 0, 1 / 32);
       if (!await move(before.place > 0.5 ? before.place - beside : before.place + beside)) return lost();
       if (done()) return granted();
+      const ended = await orUnclear();
+      if (ended) return ended;
       if (after && read(after.shows)) start = after;
     }
     if (start === before) return throughTheList();
@@ -110,7 +123,7 @@ export async function fulfil<S extends Stand>({ now: before, step: steps, turn, 
       if (!await move(place)) return lost();
       if (done()) return granted();
       seen.push({ place, shows: after!.shows });
-      return undefined;
+      return orUnclear();
     };
     for (const end of [0, 1]) {
       const over = await look(end);
@@ -130,7 +143,7 @@ export async function fulfil<S extends Stand>({ now: before, step: steps, turn, 
 
   if (!goal) return back();
   const value = () => read(after?.shows ?? '')?.value;
-  const target = goal.value * (goal.unit ? 1 : likeThese(start.shows).size);
+  const target = goal.value;
 
   /** Of a knob that counts logarithmically the logarithms are even, and so a guess is right at once. */
   const even = (number: number) => (doubtful && number > 0 && target > 0 ? Math.log(number) : number);

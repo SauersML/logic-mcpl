@@ -7,7 +7,7 @@ import { onTheStrip, type Knobs } from '../src/movers.js';
 import { Lines } from '../src/lines.js';
 import { songName } from '../src/tracklist.js';
 import { eyesOn } from '../src/picture.js';
-import { fits, likeThese, once, read } from '../src/readings.js';
+import { fits, likeThese, once, read, unclear } from '../src/readings.js';
 import type { SimKnob } from '../src/sim/automation.js';
 import { SimLogic } from '../src/sim/logic.js';
 import { automateTool, drawLine, HalfALine } from '../src/tools/automate.js';
@@ -81,11 +81,14 @@ test('a filter that opens over four bars, in the words of its plug-in', async ()
   assert.match(JSON.stringify(tool.args), /name of a knob as its plug-in shows it/);
 });
 
-test('in bars, with units and without', async () => {
-  const { line, drawn } = await studio();
+test('in bars, and a number that could be Hz or kHz is asked about', async () => {
+  const { line, drawn, turned } = await studio();
   assert.match(await line({ what: 'Resonance', curve: '5-6 | 20 % ~ 60 % _ |' }), /^The knob "Resonance" .* The pattern of one bar comes 2 times in bars 5-6; /);
   assert.deepEqual(drawn('Resonance').slice(0, 5), [[5 - TICK, '20 %'], [5.25, '20 %'], [5.5, '60 %'], [6 - TICK, '60 %'], [6, '20 %']]);
-  assert.match(await line({ curve: '20 900 ~ 21 1200' }), /: 20\.1 900 Hz ~ 21\.1 1\.2 kHz, and stays there/);
+  turned.length = 0;
+  assert.equal(await line({ curve: '20 900 ~ 21 1200' }), '"900" could be 900 Hz or 900 kHz, so write the unit, too\n"1200" could be 1200 Hz or 1200 kHz, so write the unit, too. Nothing was drawn.');
+  assert.match(await line({ curve: '20-21 | 900 Hz ~ 2 _ |' }), /"2" could be 2 Hz or 2 kHz, so write the unit, too\. Nothing was drawn\.$/);
+  assert.deepEqual([turned, drawn()], [[], []]);
 });
 
 test('a knob that can not go there is found out before anything is drawn', async () => {
@@ -234,12 +237,14 @@ test('a plug-in\'s words and our numbers', () => {
   for (const text of ['Square', '1/8', '2:1 Soft', '', '3 Hz ms', 'LP 24dB Lush']) assert.equal(read(text), undefined, text);
   assert.deepEqual(['1.0 ms sec', '1.8 kHz Hz', '12.0 ct cent', '-0.5 oct oct', '2 s sec'].map((text) => read(text)?.value), [0.001, 1800, 12, -0.5, 2]);
   assert.deepEqual(['1.0 ms sec', '16 Hz Hz', '3 Hz ms', 'LP 24dB Lush', '0.0 st'].map(once), ['1.0 ms', '16 Hz', '3 Hz ms', 'LP 24dB Lush', '0.0 st']);
-  assert.deepEqual([likeThese('1.0 ms sec').say(0.008), fits('8.0 ms sec', '8'), fits('8.0 ms sec', '8.0 ms'), fits('16 Hz Hz', '16 ms')], ['8 ms', true, true, false]);
-  assert.deepEqual([likeThese('1.2 kHz').say(900), likeThese('640 Hz').say(1200.5), likeThese('45%').say(7), likeThese('-6.0 dB').say(-Infinity), likeThese('12').say(3)], ['900 Hz', '1.2005 kHz', '7%', '-∞ dB', '3']);
-  assert.deepEqual(['5 ms', '2.0 s', '1.5sec'].map((text) => [likeThese(text).say(0.3), likeThese(text).say(2)]), [['300 ms', '2 s'], ['300 ms', '2 s'], ['300ms', '2s']]);
-  assert.deepEqual([['1.2 kHz', '1200 Hz'], ['1.2 kHz', '1240'], ['1.2 kHz', '1.24'], ['45 %', '45'], ['45 %', '46 %'], ['Square', 'square'], ['640 Hz', '640 %']].map(([shows, wish]) => fits(shows!, wish!)), [true, false, true, true, false, true, false]);
+  assert.deepEqual([likeThese('1.0 ms sec')(0.008), fits('8.0 ms sec', '8'), fits('8.0 ms sec', '8.0 ms'), fits('16 Hz Hz', '16 ms')], ['8 ms', false, true, false]);
+  assert.deepEqual([likeThese('1.2 kHz')(900), likeThese('640 Hz')(1200.5), likeThese('45%')(7), likeThese('-6.0 dB')(-Infinity), likeThese('12')(3)], ['900 Hz', '1.2005 kHz', '7%', '-∞ dB', '3']);
+  assert.deepEqual(['5 ms', '2.0 s', '1.5sec'].map((text) => [likeThese(text)(0.3), likeThese(text)(2)]), [['300 ms', '2 s'], ['300 ms', '2 s'], ['300ms', '2s']]);
+  assert.deepEqual([['1.2 kHz', '1200 Hz'], ['1.2 kHz', '1.24 kHz'], ['1.2 kHz', '1.2'], ['2.0 s', '2'], ['0.0 ms', '0'], ['45 %', '45'], ['45 %', '46 %'], ['Square', 'square'], ['640 Hz', '640 %']].map(([shows, wish]) => fits(shows!, wish!)), [true, true, false, false, true, true, false, true, false]);
+  assert.deepEqual([unclear('5 ms', '20'), unclear('Off', '20'), unclear('5 ms', '20 ms'), unclear('5 ms', '0'), unclear('-6.0 dB', '20')], ['"20" could be 20 ms or 20 s, so write the unit, too', undefined, undefined, undefined, undefined]);
   const scale = knobScale('Attack', '12 ms');
-  assert.deepEqual(['12 ms', '0.5 s', '30'].map((text) => scale.read(text)), [0.012, 0.5, 0.03]);
+  assert.deepEqual(['12 ms', '0.5 s', '0'].map((text) => scale.read(text)), [0.012, 0.5, 0]);
+  assert.throws(() => scale.read('30'), /^Error: "30" could be 30 ms or 30 s, so write the unit, too$/);
   assert.equal(parseLine(scale, '9 | 12 ms ~ 0.5 s _ |').stretches[0]!.points.length, 3);
   assert.equal(scale.say(0.5), '500 ms');
 });
@@ -298,6 +303,19 @@ test('a line is told in the same words wherever the playhead stands, although it
   assert.deepEqual(shown, ['420 Hz', '2.0 kHz']);
   assert.match(said[0]!, /moves already where you want to draw: 420 Hz at 1\.1, /);
   assert.equal(said[1], said[0]);
+  await hangUp();
+});
+
+test('a number without a unit is refused wherever the playhead stands, and nothing moves', async () => {
+  const { logic, draw, line, hangUp } = await pad();
+  await draw(FOUR);
+  const [knob] = logic.tracks[1]!.knobs!, moves = logic.slots.moves.length;
+  for (const [bar, shows] of [[1, '420 Hz'], [4, '2.0 kHz']] as const) {
+    logic.locate((bar - 1) * BAR);
+    await logic.clock.pass(1000);
+    assert.equal(await draw('9 20 ~ 10 900 Hz'), '"20" could be 20 Hz or 20 kHz, so write the unit, too. Nothing was drawn.');
+    assert.deepEqual([knob!.shows(knob!.place), logic.slots.moves.length, line()], [shows, moves, DRAWN]);
+  }
   await hangUp();
 });
 
