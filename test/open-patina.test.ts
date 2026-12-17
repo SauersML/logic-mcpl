@@ -446,7 +446,7 @@ const offered = (said: string): object => JSON.parse(/logic_automate (\{.*?\})(?
 test("a knob's line that was not begun costs only the line, and the answer has all that logic_automate needs", async () => {
   const { ask, open, song, hangUp } = await visit(undefined, refuses(1, 2));
   const said = await open();
-  assert.match(said, /All 3 tracks[^]*Track 2 "Pad and Sub pad"[^]*  lines: none\n  not looked at: notes\n  12 notes[^\n]*\n  left out: [^\n]*"how 'Filter Cutoff' moves \(The menu item is greyed out\. Nothing was drawn\.[^"]*\)"\n  to draw it once that is mended: logic_automate [^\n]*\nTrack 3/);
+  assert.match(said, /All 3 tracks[^]*Track 2 "Pad and Sub pad"[^]*  lines: none\n  not looked at: notes\n  12 notes[^\n]*\n  left out: [^\n]*"how 'Filter Cutoff' moves \(The menu item is greyed out\. Nothing was drawn\)"\n  to draw it once that is mended: logic_automate [^\n]*\nTrack 3/);
   assert.deepEqual((await song())[1]!.lines, []);
   assert.deepEqual(offered(said), { track: 2, name: 'Pad and Sub pad', what: 'Filter Cutoff', plugin: 'Patina Test', curve: 'time 7/4\n1.1 640 Hz ~ 3.1 900 Hz ~ 5.1 480 Hz' });
   assert.match(await ask('logic_automate', offered(said)), /^The knob "Filter Cutoff" \("Patina Test"\) of track 2 "Pad and Sub pad" moves now/);
@@ -575,7 +575,7 @@ test('a song that takes long is only begun if the agent can wait, and can be sto
 test('a line for the fader that was not begun costs only the line, and the next call draws it', async () => {
   const { open, song, hangUp } = await visit(undefined, refuses(3 + 1));
   const said = await open();
-  assert.match(said, /All 3 tracks[^]*Track 3 "Pad and Sub sub": volume -6\.0 dB(?:(?!Track 4)[^])*  left out: [^\n]*"how its volume moves \(The menu item is greyed out\. Nothing was drawn\.[^"]*\)"\n/);
+  assert.match(said, /All 3 tracks[^]*Track 3 "Pad and Sub sub": volume -6\.0 dB(?:(?!Track 4)[^])*  left out: [^\n]*"how its volume moves \(The menu item is greyed out\. Nothing was drawn\)"\n/);
   assert.deepEqual((await song())[2]!.volume, undefined);
   assert.doesNotMatch(await open(), /how its volume moves/);
   assert.deepEqual((await song())[2]!.volume!.length, 3);

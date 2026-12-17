@@ -150,7 +150,7 @@ HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog"
 class Orders(unittest.TestCase):
     """Each order as src/mac/wires.ts sends it, with what the client takes for the answer if none comes. Only what may press something has that."""
     # These change nothing in the song: they read, close a plug-in's window, choose what a lane shows, bring a bus's strip into the inspector, bring another program back to the front, or put a sound beside Logic. Whoever adds an order puts it here, or into PRESSES.
-    HARMLESS = {"person", "offer", "output", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "still", "controls", "menus", "shut", "lane", "sends", "buses", "follow", "back", "modes"}
+    HARMLESS = {"calm", "person", "offer", "output", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "still", "controls", "menus", "shut", "lane", "sends", "buses", "follow", "back", "modes"}
     LOST = {"'unknown'": "unknown", "{ took: 'unknown' }": {"took": "unknown"}, "{ did: wanted.map(() => 'unknown' as const) }": {"did": ["unknown"]}, "{}": {}}
 
     def sent(self):
@@ -1628,6 +1628,7 @@ class Song(unittest.TestCase):
         inside = self.windows.group(self.mac.logic, "Tracks header", "no track headers")
         choose = lambda which: inside.update(AXSelectedChildren=[headers[which - 1]])
         choose(number)
+        self.windows.front()  # the first look at the windows takes a second
         return choose
 
     def test_a_click_that_logic_does_not_show_yet_is_waited_for_and_wins(self):
@@ -1648,7 +1649,8 @@ class Song(unittest.TestCase):
         clicked = self.time
         self.mac.chose = lambda keys: self.time - clicked
         self.assertEqual(self.windows.track(HOME, {"number": 2, "name": "Bass"}, [{"number": 1, "name": "Kick"}]), "pressed")
-        self.assertTrue(clicked + 0.5 <= self.time < clicked + 1)
+        self.assertGreaterEqual(self.time - clicked, 0.5)
+        self.assertLess(self.time - clicked, 1)
         self.assertEqual(self.mac.pressed, ["Has Focus"])
 
     def test_a_header_that_becomes_another_track_while_we_wait_is_not_pressed(self):
@@ -1672,7 +1674,7 @@ class Song(unittest.TestCase):
         self.mac.chose = lambda keys: asked.append(keys) or 60.0
         self.rail_with_a_choice(1)
         self.windows.calm(HOME, [{"number": 1, "name": "Kick"}])
-        self.assertEqual(asked, [self.mac.active() == self.mac.pids[0]])
+        self.assertEqual(set(asked), {self.mac.active() == self.mac.pids[0]})
 
     def test_a_track_that_moves_while_we_wait_is_not_taken_for_another(self):
         one = header(1, "Kick")

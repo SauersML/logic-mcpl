@@ -605,9 +605,11 @@ class Windows:
             self.must_be_in_front(pid, seen)  # all that took a while
             if self.leaving():
                 raise Refused("The client has left")
+            rested = lambda: self.mac.since_a_choice(self.mac.active() == pid) >= CHOICE
+            shown = rested()  # only then the selection that we read now has the last click in it
             if before is not None and self.choices(pid) != before:
                 raise Refused("Somebody has just selected another track")
-            if self.mac.since_a_choice(self.mac.active() == pid) >= CHOICE:
+            if shown and rested():
                 return
             if self.now() > end:
                 raise Refused(f"Somebody has clicked again and again for {HOLD} seconds, and one of those clicks could get lost")

@@ -579,8 +579,10 @@ test('what is selected in the end is what the list says once the light has come,
 
   // Two are selected all the time.
   const both = await studio(BAND);
-  const one = both.logic.wires.ui!.tracks.bind(both.logic.wires.ui);
-  both.logic.wires.ui!.tracks = async (seen) => {
+  const { ui } = both.logic.wires, one = ui!.tracks.bind(ui), track = ui!.track!.bind(ui);
+  ui!.track = (seen, which) => track(seen, which); // the pretended Logic doesn't know of the second one, and would take it for a click
+  ui!.calm = async () => {};
+  ui!.tracks = async (seen) => {
     const { tracks, all } = await one(seen);
     return { tracks: tracks.map((track) => ({ ...track, selected: track.selected || track.number === 4 })), all };
   };
