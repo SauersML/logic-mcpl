@@ -281,7 +281,8 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   server.add(inCopies ? inCopy(setTrack, inCopies, plans.logic_set_track, { more: ONLY_IN_COPY }) : setTrack);
   if (inCopies) {
     server.add(togetherTool(inCopies, plans, (tool, args) => server.wrong(tool, args), wires.ui?.dialog && wires.ui.open && songs.shelf
-      ? { stage: { ui: wires.ui, clock, disk: songs.shelf }, desk, ours, forget: () => lines.maybeGone(), somebody: () => somebody.here() } : undefined));
+      ? { stage: { ui: wires.ui, clock, disk: songs.shelf }, desk, ours, forget: () => lines.maybeGone(), somebody: () => somebody.here(),
+        beside: { args: ['track', 'name', 'volumeDb', 'pan', 'mute', ...(mixer.canArm ? ['monitor'] : [])], run: async (front, args, cancelled) => String(await same.during(front, async () => setTrack.run(args, cancelled))) } } : undefined));
   }
   if (canRemove(wires.ui)) server.add(removeTrackTool(wires.ui, clock, desk, mixer, tracks, saw));
   if (hasStrip(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));

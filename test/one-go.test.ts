@@ -111,6 +111,34 @@ test('a song that a person is in is never closed: the changes go into a new copy
   }
 });
 
+test('volume, pan and mute are changed live beside the person, and they keep everything else', async () => {
+  const { go, hangUp, logic, did, made, inFront, bar } = await studio();
+  logic.person = true;
+  const [first, second] = logic.tracks as [typeof logic.tracks[0], typeof logic.tracks[0]];
+  const live = [
+    { tool: 'logic_set_track', arguments: { track: 2, name: second!.name, mute: true } },
+    { tool: 'logic_set_track', arguments: { track: 1, name: first!.name, volumeDb: -4 } },
+  ];
+  const said = await go({ steps: live });
+  assert.match(said, /^The person is in "Try" \(somebody is at work in Logic\), so it stayed open, and all 2 steps were done live in it\. They see and hear it\. It isn't saved yet:\n1\. Track 2 .*muted.*\n2\. Track 1 .*-4\.\d dB/);
+  assert.deepEqual([second!.mute, first!.mute, logic.selected, bar(), inFront()], [true, false, first, 9, `${TRY}/`]);
+  assert.deepEqual([made.length, did.some((one) => /copy|closed/.test(one))], [0, false], 'no file was touched');
+
+  assert.match(await go({ steps: [live[1]!, { tool: 'logic_set_track', arguments: { track: 2, name: 'Organ', mute: false } }, live[0]!] }),
+    /^Only in part: Step 2: .*"Organ".* The step after it was not tried\. Done before that, live in "Try":\n1\. Track 1 /);
+  assert.match(await go({ steps: [{ tool: 'logic_set_track', arguments: { track: 2, name: 'Organ', mute: false } }, live[1]!] }), /^Step 1: .*"Organ".* Nothing was done\. Nor was any other step\. The person is in "Try", so it was to be changed live\.$/);
+  assert.equal(second!.mute, true);
+  await hangUp();
+});
+
+test('what can not be done beside the person is named, and goes into a new copy', async () => {
+  const { go, hangUp, logic, did } = await studio();
+  logic.person = true;
+  assert.match(await go(), /"Try" is open in Logic and was left alone: somebody is at work in Logic, and step 1, logic_set_track, can't be done beside them in the open song\. /);
+  assert.ok(did.includes('copy, open'));
+  await hangUp();
+});
+
 test('if the change fails after all, the song is opened again as it was', async () => {
   const { go, hangUp, did, now, inFront } = await studio();
   now.refuses = 'change';

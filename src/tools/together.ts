@@ -2,7 +2,8 @@
  * Several changes to a copy of a song in one call: all of them or none. If
  * the copy is open in Logic, it is closed for that and opened again, behind
  * everything, with the playhead where it was. But never while a person is in
- * it: then a new copy is made, and theirs stays open as it is.
+ * it: then it is changed live beside them, track by track, or if that can't be
+ * done, a new copy is made, and theirs stays open as it is.
  */
 import { basename } from 'node:path';
 import { doing } from '../doing.js';
@@ -27,7 +28,9 @@ const MOST_STEPS = 40;
 interface Step { tool: string; arguments: Record<string, unknown> }
 interface Asked { song: string; as?: string; steps: Step[] }
 /** What it takes to close a song in Logic and open it again. */
-interface InLogic { stage: Stage; desk: Desk; ours: OurSongs; /** What is remembered of lines may be gone. */ forget(): void; /** Why the song has to stay open, if a person is in it. */ somebody(): Promise<string | undefined> }
+interface InLogic { stage: Stage; desk: Desk; ours: OurSongs; /** What is remembered of lines may be gone. */ forget(): void; /** Why the song has to stay open, if a person is in it. */ somebody(): Promise<string | undefined>;
+  /** logic_set_track in this open song, with these arguments: what it can do beside a person, without a window, a text field or their playhead. */
+  beside: { args: string[]; run(front: Front, args: object, cancelled: AbortSignal): Promise<string> } }
 
 const calledAt = (path: string) => quoted(basename(path, '.logicx'), 100);
 const unknown = (message: string) => message.startsWith('Unknown: ');
@@ -42,7 +45,7 @@ export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong:
     name: 'logic_together',
     description: `Several changes to a copy of a song in one call: all of them or none. Each step is a call of ${names.join(' or ')}, as you would make it with song, but song is said only once. `
       + 'If the copy is open in Logic, it is closed, changed and opened again behind all other programs, with the playhead where it was. For that it must have nothing unsaved. '
-      + 'While the person is in it, or it plays, it stays open and untouched, and the changes go into a new copy. '
+      + 'While the person is in it, it stays open: volume, pan, mute and input monitoring are then changed live beside them, one after the other. If it plays, or for anything else, the changes go into a new copy, and theirs stays untouched. '
       + 'With as, too, whatever is open in Logic stays open. The answer says what each step has done. If one of them can\'t be done, it says which and why, and the song stays as it was.',
     effect: 'edits',
     busy: 'A song is being changed',
@@ -75,12 +78,20 @@ export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong:
       const blamed = (error: unknown): never => { try { return all.blame(error); } catch (why) { return nothing(why); } };
       const front = await inLogic(path, called, ui);
       if (front && !logic && as === undefined) throw refused(`${called} is open in Logic, and can't be closed from here`);
-      const stays = async () => (front && logic && as === undefined ? notAtRest(logic.desk.transport)?.replace(/;.*/, '') ?? await logic.somebody() : undefined);
+      const plays = () => logic && notAtRest(logic.desk.transport)?.replace(/;.*/, '');
+      const stays = async () => (front && logic && as === undefined ? plays() ?? await logic.somebody() : undefined);
       let theirs = await stays(); // why their song stays open, and a new copy is made
       // Before anything is closed or copied it is certain that all of it can be done.
       await files.rehearse(path, all.changes, all.file, as !== undefined || theirs !== undefined).catch(blamed);
       if (cancelled.aborted) throw refused('Cancelled');
       theirs ??= await stays(); // that took a while
+
+      if (theirs !== undefined && !plays() && front && logic) {
+        const alone = steps.findIndex(({ tool, arguments: args }) => tool !== 'logic_set_track' || Object.keys(args).some((key) => !logic.beside.args.includes(key)));
+        if (alone >= 0) theirs += `, and step ${alone + 1}, ${steps[alone]!.tool}, can't be done beside them in the open song`;
+        // Only a copy that was made here is changed under its own name.
+        else if (await files.rehearse(path, all.changes, all.file).then(() => true, () => false)) return live(logic, front, called, theirs, steps, cancelled);
+      }
 
       let goal = path, { file } = all, without = '';
       const work = async (): Promise<string> => {
@@ -127,6 +138,25 @@ export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong:
       ].join('\n');
     },
   };
+}
+
+/** One step after the other in the song that the person is in. They see and hear it, so it stops at the first that doesn't work. */
+async function live({ beside }: InLogic, front: Front, called: string, theirs: string, steps: Step[], cancelled: AbortSignal): Promise<string> {
+  const said: string[] = [];
+  const done = () => said.map((one, i) => `\n${i + 1}. ${one}`).join('');
+  for (const [i, { arguments: args }] of steps.entries()) {
+    const step = steps.length === 1 ? '' : `Step ${i + 1}: `;
+    try {
+      if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
+      said.push(await beside.run(front, args, cancelled));
+    } catch (error) {
+      const why = reasonOf(error), left = steps.length - i - 1;
+      if (!i && error instanceof Error && / Nothing was done\.$/.test(error.message)) throw new Error(`${step}${why}. Nothing was done.${left ? ' Nor was any other step.' : ''} The person is in ${called}, so it was to be changed live.`);
+      throw new Error(`${/\bUnknown: /.test(why) ? 'Unknown' : 'Only in part'}: ${step}${why.replace(/\bUnknown: /, '')}.${left ? ` The ${left === 1 ? 'step' : `${left} steps`} after it ${left === 1 ? 'was' : 'were'} not tried.` : ''}`
+        + (i ? ` Done before that, live in ${called}:${done()}` : ''));
+    }
+  }
+  return `The person is in ${called} (${lowered(theirs)}), so it stayed open, and ${steps.length === 1 ? 'this was' : `all ${steps.length} steps were`} done live in it. They see and hear it. It isn't saved yet:${done()}`;
 }
 
 /** The playhead goes back to where it was. It is sent there whatever the display shows, because that may still be from before. */

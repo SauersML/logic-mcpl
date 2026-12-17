@@ -37,6 +37,16 @@ export class SameSong {
     return `Another project is in front now, ${called(now, held)}`;
   }
 
+  /** For a tool that says itself which song it is for: as long as this runs, that is the one. */
+  async during<T>(front: Front, run: () => Promise<T>): Promise<T> {
+    this.held = front;
+    try {
+      return await run();
+    } finally {
+      this.held = undefined;
+    }
+  }
+
   /** `well`: it did what it was for. */
   async ends(song: Tool['song'], well: boolean): Promise<void> {
     this.held = undefined;
