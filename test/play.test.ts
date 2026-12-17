@@ -4,6 +4,7 @@ import { messagesOf } from '../src/curves.js';
 import { parsePart } from '../src/notes.js';
 import { playPart, type OnTime } from '../src/play.js';
 import { SimLogic, type SimOptions } from '../src/sim/logic.js';
+import type { Clock, MidiWire } from '../src/wires.js';
 import { atTheDesk } from './at-the-desk.js';
 
 async function record(text: string, options: SimOptions = {}, meanwhile: (logic: SimLogic, cancel: AbortController) => void = () => {}) {
@@ -171,4 +172,28 @@ test('a display that comes up to 15 ms early or late is still followed, and that
     const off = Math.max(...notes.map((note, n) => Math.abs(note.at - part.notes[n]!.start)));
     assert.ok(off <= played.furthest, `${tempo} bpm: ${off} ticks off, ${played.furthest} told`);
   }
+});
+
+test('when this computer is busy, each message still says when it was meant to come', async () => {
+  const logic = new SimLogic({ tracks: ['Ours'] });
+  const { desk } = atTheDesk(logic);
+  await logic.clock.pass(300);
+  logic.record();
+  const barOne = logic.clock.now() + 2000; // after a bar of count-in at 120 bpm
+  let i = 0;
+  const busy: Clock = { now: () => logic.clock.now(), after: (ms, run) => logic.clock.after(ms + (i++ % 3) * 20, run) };
+  const sent: { at: number; meant?: number }[] = [];
+  const keys: MidiWire = { ...logic.wires.keys, send: (_, meant) => sent.push({ at: logic.clock.now(), meant }) };
+  const part = parsePart('1-2 | C3 C3 C3 C3 C3 C3 C3 C3 |\n1-2 pedal | down |'); // each ends where the next begins
+  const trembling: OnTime = (listener) => desk.onTime((shown, at) => listener(shown, at + Math.sin(7 * i++)));
+  const { latestMs } = await logic.clock.finish(playPart(part, { keys, clock: busy }, trembling, () => undefined));
+  assert.ok(latestMs > 15, `${latestMs}`);
+  const all = [...part.notes.flatMap(({ start, length }) => [start, start + length]), ...messagesOf(part).map(({ at }) => at)];
+  const times = all.map((at) => at || 10).sort((a, b) => a - b); // the first beat is 5 ms late on purpose
+  assert.equal(sent.length, times.length);
+  sent.forEach(({ at, meant }, n) => {
+    assert.ok(Math.abs(meant! - barOne - times[n]! / 1.92) < 4, `message ${n}: meant for ${meant! - barOne} ms`);
+    assert.ok(meant! <= at, 'never a time in the future');
+    assert.ok(n === 0 || meant! >= sent[n - 1]!.meant!, `message ${n} is meant for before the last one`);
+  });
 });

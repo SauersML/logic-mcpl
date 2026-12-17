@@ -14,7 +14,7 @@ import type { Tool } from '../server.js';
 import { switchOff } from '../switch-off.js';
 import { MAY_GO_ON, outOfSight } from '../tracklist.js';
 import { quoted } from '../view.js';
-import type { Front, UiWire, Wires } from '../wires.js';
+import type { Front, MidiWire, UiWire, Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Lender, Saw } from './add-track.js';
 import { canDraw } from './automate.js';
@@ -105,7 +105,7 @@ async function ontoNewTrack(seen: Front, part: Part, wires: Wires, ui: UiWire, d
   let played: Played | undefined;
   let trouble = '';
   let begun = false;
-  const keys = { ...wires.keys, send: (message: Uint8Array) => { begun = true; wires.keys.send(message); } };
+  const keys: MidiWire = { ...wires.keys, send: (message, at) => { begun = true; wires.keys.send(message, at); } };
   try {
     played = await playPart(part, { keys, clock: wires.clock }, (listener) => desk.onTime(listener), over);
   } catch (error) {

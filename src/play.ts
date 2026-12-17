@@ -157,7 +157,7 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
     if (shown.beat > beats || !follower.saw(ticks, at)) jumped ??= shown;
   });
 
-  /** Waits until Logic is at `ticks`, and `more` ms after that. Returns how late we are. */
+  /** Waits until Logic is at `ticks`, and `more` ms after that. Returns when that was: it may be a little while ago. */
   const until = async (ticks: number, more = 0): Promise<number> => {
     for (;;) {
       const reason = over();
@@ -173,8 +173,9 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
       }
       const when = follower.when(ticks);
       if (when === undefined && clock.now() - began > 3000) throw new Error("Logic's time display can't be followed");
-      const left = (when ?? Infinity) + more - clock.now();
-      if (left <= 0) return -left;
+      const meant = (when ?? Infinity) + more;
+      const left = meant - clock.now();
+      if (left <= 0) return meant;
       // In short steps, because the line gets better on the way and something may happen.
       await new Promise<void>((resolve) => clock.after(left > 40 ? Math.min(left - 20, 50) : left, resolve));
     }
@@ -183,7 +184,8 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
   let latestMs = 0;
   try {
     for (const { at, bytes } of events) {
-      const late = await until(at, at === 0 ? NOT_EARLY : 0);
+      const meant = await until(at, at === 0 ? NOT_EARLY : 0);
+      const late = clock.now() - meant;
       if (readings) { // before the first note: in another division, every one would be in the wrong place
         const { sixteenths, instead } = countsIn(readings, beat, bar);
         if (instead) throw wrongDivision(`counts in ${instead}`);
@@ -193,7 +195,7 @@ export async function playPart(part: Part, { keys, clock }: Pick<Wires, 'keys' |
         follower.furthest = 0; // the line has only just been found
       }
       latestMs = Math.max(latestMs, late);
-      keys.send(Uint8Array.from(bytes));
+      keys.send(Uint8Array.from(bytes), meant); // if we are late, Logic can still know where it belongs
       if (bytes[0] === 0x90) held.add(bytes[1]!);
       else if (bytes[0] === 0x80) held.delete(bytes[1]!);
       else if (bytes[0] === PEDAL_UP[0] && bytes[1] === PEDAL_UP[1]) pedal = bytes[2]! > 0;
