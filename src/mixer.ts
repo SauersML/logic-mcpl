@@ -358,7 +358,7 @@ export class Mixer {
 
   /**
    * Right before a tool asks Logic for a new track, which Logic then selects by itself. Rejects if somebody has just selected another
-   * one. Returns what to call once the new one is there: from then on `giveBack` leads to what the person had. `tracks`: the list from
+   * one, or if the person plays: whoever plays a keyboard to that would be heard on the new track for a moment. Returns what to call once the new one is there: from then on `giveBack` leads to what the person had. `tracks`: the list from
    * before, and `seen` what was in front then.
    */
   async lends(seen: Front, tracks: Track[]): Promise<(made: Track) => void> {
@@ -366,6 +366,7 @@ export class Mixer {
     const earlier = taken && !theirChoice(taken, now, tracks) ? taken : undefined;
     const { theirs, of, lying } = earlier ?? { theirs: now, of: tracks.length, lying: await this.ui?.regions?.(seen).catch(() => undefined) };
     if (now) await this.ui?.calm?.(seen, chosen(tracks)); // with none selected there is nothing to lose
+    if (this.plays && !this.desk.transport.ours) throw refused(this.waits!);
     return ({ number, name }) => {
       const moved = (track: number) => (track >= number ? track + 1 : track);
       this.taken = {

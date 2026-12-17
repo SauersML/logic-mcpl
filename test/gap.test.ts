@@ -60,6 +60,7 @@ test('after they have played it comes three seconds later, and if they play on, 
   await logic.clock.pass(1000);
   const before = names();
   assert.match(await ask('logic_write_part', { part: '1 | C3 |' }), /^The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/);
+  assert.match(await ask('logic_add_track'), /^The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/, 'what they play on their keyboard would go to the new one');
   assert.deepEqual([logic.state, names()], ['playing', before]);
   await hangUp();
 });
