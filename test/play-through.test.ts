@@ -170,10 +170,26 @@ test('who moves it or records is right, and it is left alone', async () => {
   }
 });
 
+test('cycle is off only while it plays', async () => {
+  const cases: [what: string, during: (logic: SimLogic) => void, answer: RegExp, after: boolean][] = [
+    ['to the end', () => {}, /^Played bars 1-2 and stopped\.(?![^]*Cycle)/, true],
+    ['stopped by them', (logic) => logic.stop(), /^Only in part: it was stopped in bar 2, not by this call\.(?![^]*Cycle)/, true],
+    ['played on elsewhere', (logic) => logic.locate(40 * 3840), /^Only in part: .* Cycle was on before this, and is off now: You started playback; stop it with logic_transport first\. Once that is over, switch it on again with logic_transport\.$/, false],
+  ];
+  for (const [what, during, answer, after] of cases) {
+    const then: boolean[] = [];
+    const { logic, play, hangUp } = await setUp({ during: [[3500, (now) => { then.push(now.cycle.on); during(now); }]] });
+    logic.setCycle(true);
+    await logic.clock.pass(500);
+    assert.match(await play(2), answer, what);
+    assert.deepEqual([then, logic.cycle.on], [[false], after], what);
+    await hangUp();
+  }
+});
+
 test('nothing is played if it can\'t work', async () => {
   const cases: [what: string, before: (logic: SimLogic) => void, why: RegExp, state?: string][] = [
     ['the Mixer is closed, and nothing here can open it', (logic) => { logic.panes.Mixer = false; delete logic.wires.ui!.panes; }, /^The levels can't be read: Logic's window shows no Mixer\. The person can open it with View > Show Mixer\. Nothing was played\.$/],
-    ['cycle', (logic) => logic.setCycle(true), /^Cycle is on, and then it goes round and never gets there; turn it off with logic_transport first\. Nothing was played\.$/],
     ['playing', (logic) => logic.play(), /^The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was played\.$/, 'playing'],
     ['typing', (logic) => { logic.front.typing = true; }, /^Someone is typing in Logic\. Nothing was played\.$/],
     ['a dialog', (logic) => { logic.front.dialog = 'Save?'; }, /^A dialog is open in Logic, and only the person can answer it: "Save\?"\. Nothing was played\.$/],

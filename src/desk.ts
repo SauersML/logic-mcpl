@@ -4,8 +4,8 @@
  * the result is unknown and nothing is pressed again.
  */
 
-import { notAtRest } from './logic.js';
-import type { Change, Transport } from './logic.js';
+import { notAtRest, offFirst, unsaid } from './logic.js';
+import type { Change, Switch, Transport } from './logic.js';
 import { STRIPS, type MackieSurface } from './mackie.js';
 import type { Clock } from './wires.js';
 
@@ -24,7 +24,7 @@ const LOOK_AGAIN_MS = 100;
 /** Guess. After this long, what we pressed for may as well be somebody else's doing. */
 const OURS_MS = 5000;
 
-type Button = 'play' | 'stop' | 'record' | 'cycle' | 'click';
+type Button = 'play' | 'stop' | 'record' | Switch;
 /** These undo each other, so while one is unanswered the other can't be trusted either. */
 const MOVES: Button[] = ['play', 'stop', 'record'];
 
@@ -49,6 +49,8 @@ export class Desk {
   private ourTake = false;
   /** Logic has played on since `play` began it, and nobody has recorded. */
   private ourPlay = false;
+  /** Switched on by us, and lit ever since. In doubt it is the person's. */
+  private readonly ourOn = new Set<Switch>();
   /** The selected strip and its letters, as `readyToRecord` last saw them. */
   private picked?: string;
   /** Stops the timer that waits for the clock's last digit. */
@@ -65,6 +67,7 @@ export class Desk {
       if (heard.kind === 'digits') this.tellTime(at);
       if (this.state === 'stopped') this.ourTake = false;
       if (this.state === 'stopped' || this.state === 'recording') this.ourPlay = false;
+      for (const one of this.ourOn) if (!surface.isLit(one)) this.ourOn.delete(one);
       for (const look of [...this.waiting]) look();
       this.follow();
     });
@@ -179,7 +182,8 @@ export class Desk {
     return this.alone(async () => {
       this.ready();
       this.refuseUnlessAtRest();
-      if (this.surface.isLit('cycle') !== false) throw refused("Cycle is on or may be, and then stop doesn't lead to bar 1. Switch it off first");
+      const cycle = this.surface.isLit('cycle');
+      if (cycle !== false) throw refused(cycle ? `Cycle is on, and then stop doesn't lead to bar 1; ${offFirst(this.isOurs('cycle'))}` : unsaid('cycle is on'));
       if (this.surface.isLit('smpte')) throw refused("The desk's clock shows time, not bars, so it couldn't tell when it is at bar 1");
       this.refuseIfLate('stop');
       const before = this.surface.position;
@@ -194,7 +198,19 @@ export class Desk {
   }
 
   setCycle(on: boolean): Promise<Change<boolean>> {
-    return this.change('cycle', () => this.surface.isLit('cycle'), on);
+    return this.turn('cycle', on);
+  }
+
+  /** `ours: false`: it is switched on again for the person, who had it on before. */
+  async turn(which: Switch, on: boolean, ours = on): Promise<Change<boolean>> {
+    const change = await this.change(which, () => this.surface.isLit(which), on);
+    if (ours && change.before === false && change.confirmed) this.ourOn.add(which);
+    return change;
+  }
+
+  /** Whether it is on because we switched it on. */
+  isOurs(which: Switch): boolean {
+    return this.ourOn.has(which);
   }
 
   /**
@@ -213,7 +229,7 @@ export class Desk {
   }
 
   setClick(on: boolean): Promise<Change<boolean>> {
-    return this.change('click', () => this.surface.isLit('click'), on);
+    return this.turn('click', on);
   }
 
   private get state(): Transport['state'] {

@@ -12,9 +12,10 @@ import { automationAside, makeRoom } from '../panes.js';
 import { playPart, type Played } from '../play.js';
 import { Written } from '../rubs.js';
 import type { Tool } from '../server.js';
+import { switchOff } from '../switch-off.js';
 import { MAY_GO_ON, outOfSight } from '../tracklist.js';
 import { quoted } from '../view.js';
-import type { Wires } from '../wires.js';
+import type { Front, UiWire, Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Saw } from './add-track.js';
 import { canDraw } from './automate.js';
@@ -50,6 +51,18 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   const listening = othersListening(before.tracks) ?? withoutHeader(before);
   if (listening) throw new Error(`${listening}. Nothing was done.`);
 
+  const off = await switchOff(desk, ui, seen, ['cycle']).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); }); // or the take would go round
+  let answer: string;
+  try {
+    answer = await ontoNewTrack(seen, part, wires, ui, desk, cancelled, saw, timed, mixer, ours);
+  } catch (error) {
+    throw new Error([(error as Error).message, await off.giveBack()].filter(Boolean).join(' '));
+  }
+  return [answer, await off.giveBack()].filter(Boolean).join(' ');
+}
+
+/** All of it that changes something in the song `seen`. Cycle is off by now. */
+async function ontoNewTrack(seen: Front, part: Part, wires: Wires, ui: UiWire, desk: Desk, cancelled: AbortSignal, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>, ours?: OurTracks): Promise<string> {
   const added = await addTrack(wires, cancelled, saw, mixer);
   if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No note was played. Look with logic_session before you try again, or there may be two.`);
   const { track } = added;
@@ -70,7 +83,8 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
   if (!list.all) throw empty("The track list couldn't be read to its end"); // without "try again": that would make a second track
   const [selected, ...more] = list.tracks.filter((one) => one.selected);
   if (!selected || more.length || selected.number !== track.number || selected.name !== track.name) throw empty("It isn't the one selected track, so the notes would go elsewhere");
-  const other = othersListening(list.tracks.filter((one) => one !== selected)) ?? withoutHeader(list) ?? notReady(desk.transport);
+  const other = othersListening(list.tracks.filter((one) => one !== selected)) ?? withoutHeader(list) ?? notReady(desk.transport)
+    ?? (desk.transport.cycle ? 'Somebody has just switched cycle on, and the take would go round' : undefined);
   if (other) throw empty(other);
   if (cancelled.aborted) throw empty('Cancelled');
   ours?.taking(track.number);
@@ -148,10 +162,7 @@ function reasonOf(error: unknown): string {
 }
 
 function notReady(transport: Transport): string | undefined {
-  const { cycle } = transport, running = notAtRest(transport);
-  if (running) return running;
-  if (cycle !== false) return cycle ? 'Cycle is on, and the take would go round; turn it off with logic_transport first' : unsaid('cycle is on');
-  return undefined;
+  return notAtRest(transport) ?? (transport.cycle === undefined ? unsaid('cycle is on') : undefined);
 }
 
 /** Notes go to every armed track, not only to the selected one. */

@@ -52,6 +52,9 @@ export interface Transport {
   click?: boolean;
 }
 
+/** What logic_transport switches on and off. The person may have set either. */
+export type Switch = 'cycle' | 'click';
+
 export interface Session {
   project?: string;
   tempo?: number;
@@ -91,6 +94,10 @@ export function notAtRest({ state, ours }: Transport): string | undefined {
   if (state === 'recording') return TAKE;
   return ours ? 'You started playback; stop it with logic_transport first' : "The person is playing; wait until they have stopped, and don't stop it for this";
 }
+
+/** What to do about cycle or the click where a tool needs it off and can't switch it on again itself. `ours`: you switched it on, not the person. */
+export const offFirst = (ours: boolean): string => (ours ? 'turn it off with logic_transport first'
+  : 'ask the person first if they set it, turn it off with logic_transport, and switch it on again afterwards');
 
 /** A note in a part. Time is in Logic's ticks, 960 to a quarter note: a triplet has no exact length in beats. */
 export interface Note {
