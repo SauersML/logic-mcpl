@@ -144,7 +144,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const tracks = new OurTracks();
   const list = new TrackList(wires.ui, state, desk, clock, tracks);
   state.onForget((track) => { if (track === undefined) tracks.forget(); });
-  const same = new SameSong(wires.ui, () => server.has('logic_open_song'));
+  const same: SameSong = new SameSong(wires.ui, () => server.has('logic_open_song'));
   const mixer = new Mixer(surface, desk, wires.ui, clock, (now) => same.elsewhere(now), () => tracks.chosen());
   const lines = new Lines();
   state.onForget((track) => { if (track === undefined) lines.maybeGone(); });
@@ -163,7 +163,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
 
   const { ui } = wires;
   const gap = new Gap(clock, desk, ui), beside = new Beside(clock, desk, mixer, ui);
-  const server = new Server({ ...about, sameSong: same, gap: (cancelled) => gap.comes(cancelled), begins: () => beside.begins(), givesBack: async () => (gone ? undefined : beside.ends()), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
+  const server: Server = new Server({ ...about, sameSong: same, gap: (cancelled) => gap.comes(cancelled), begins: () => beside.begins(), givesBack: async () => (gone ? undefined : beside.ends()), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
   const news = new NewsStand((event) => server.push(event), clock, listening);
   const clips = canHearClips(wires.ui) ? new Clips(wires.ui, clock, desk, state, (look) => server.between(look, () => undefined)) : undefined;
   const flush = gather(state, clock, (item) => news.tell(item), (where) => void clips?.ended(where).then((item) => item && news.tell(item)));
