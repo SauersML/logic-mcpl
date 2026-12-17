@@ -53,7 +53,7 @@ MIXER, TRACKS, FOLDER, LISTS = 0x24, 4, 8, 23
 BEGIN, LAST = 38400, 0x3FFFFFFF  # the first tick of a list, and that of the row that ends it
 START = 34560  # the first tick of the arrangement
 NOTES, RECORDING, INSTRUMENT = 0x20, 0x24, 0x43  # what a region is, and at 4 of a strip what plays there
-LINES = {"volume": (0x50, 7)}  # what can move along a line so far. Nobody has read yet which numbers pan, sends and plug-ins have
+LINES = {"volume": (0x50, 7), "pan": (0x50, 10)}  # what can move along a line so far. Pan is 64 in the middle [measured to the left of it; to the right it is a guess]
 MONITORING, FADER, PAN, MUTE, FINE, NAMED, NAME = 84, 85, 89, 90, 116, 45, 158
 
 
@@ -261,7 +261,7 @@ class SongFile:
 
     def line(self, channel, to):
         """Draws a line anew between two places, both included; None is as far as it goes. The points that were there go, all others stay.
-        Places are ticks from bar 1, and values the fader's own, from 0 to 127. Without new points the old ones are only taken out."""
+        Places are ticks from bar 1, and values the file's own, from 0 to 127. Without new points the old ones are only taken out."""
         if to.get("of") not in LINES:
             raise Refused(f"Only the {' and the '.join(LINES)} can move along a line yet")
         part, knob = LINES[to["of"]]
@@ -270,7 +270,7 @@ class SongFile:
         if any(type(at) is not int or at < 0 or not first <= at <= last for at in places) or places != sorted(set(places)):
             raise Refused("The points of a line come one after the other, and none is outside of it")
         if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 127 for _, value in to["points"]):
-            raise Refused("A value on the line is outside of what the fader has")
+            raise Refused("A value on the line is outside of what it can have")
         records, bar_1 = [bytearray(r) for r in self.events(FOLDER)], self.bar_1()
         mine = [r for r in records if len(r) == 80 and u32(r, 16) == channel.number]
         if len(mine) != 1:

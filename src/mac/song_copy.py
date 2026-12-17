@@ -221,7 +221,7 @@ def beside(done, reading):
         mine = tracks[one["track"] - 1]
         also = [t["track"] for t in tracks if t["channel"] == mine["channel"] and t is not mine]
         moves = {(line["of"], line["knob"]) for line in mine.get("lines", [])}
-        one.update({"also": also} if also else {}, **({"automated": True} if one["set"] == "fader" and ("volume", 7) in moves or one["set"] == "pan" and ("strip", 10) in moves else {}))  # that 10 is pan, as in MIDI, is a [guess]
+        one.update({"also": also} if also else {}, **({"automated": True} if one["set"] == "fader" and ("volume", 7) in moves or one["set"] == "pan" and ("pan", 10) in moves else {}))
 
 
 def put(path, data):

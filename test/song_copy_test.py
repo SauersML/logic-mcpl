@@ -239,12 +239,24 @@ class Changing(OnDisk):
         said = self.change(song, line(None, None))["changed"][0]
         self.assertEqual((len(said["was"]), said["now"], self.line(song, 1)), (3, [], []))
 
+    def test_a_line_for_pan_leaves_the_one_for_volume_alone(self):
+        song = self.copied()
+        def lines(): return {one["of"]: (one["knob"], one["points"]) for one in song_copy.load(str(song)).song()["tracks"][1]["lines"]}
+        def pan(*points): return {"set": "line", "track": 2, "called": "Bass", "to": {"of": "pan", "from": None, "to": None, "points": [list(p) for p in points]}}
+        volume = {"volume": (7, [[0, 90], [BAR, 45.25]])}
+        self.assertEqual(lines(), volume)
+        said = self.change(song, pan((0, 34), (BAR, 64), (2 * BAR, 94)), {"set": "pan", "track": 2, "to": 0})["changed"]
+        self.assertEqual(lines(), {**volume, "pan": (10, [[0, 34], [BAR, 64], [2 * BAR, 94]])})
+        self.assertEqual((said[0]["was"], said[1].get("automated")), ([], True))
+        self.assertEqual(len(self.change(song, pan())["changed"][0]["was"]), 3)
+        self.assertEqual(lines(), volume)
+
     def test_what_is_no_line(self):
         song = self.copied()
         before = everything(self.songs)
         good = {"of": "volume", "from": 0, "to": 100, "points": [[0, 90]]}
-        for word, bad in (("Only the volume", {"of": "pan"}), ("outside of it", {"points": [[101, 90]]}), ("one after the other", {"points": [[5, 90], [5, 80]]}), ("one after the other", {"points": [[5.5, 90]]}),
-                          ("what the fader has", {"points": [[0, 127.5]]}), ("what the fader has", {"points": [[0, True]]}), ("outside of it", {"from": None, "points": [[-1, 90]]})):
+        for word, bad in (("Only the volume and the pan", {"of": "Cutoff"}), ("outside of it", {"points": [[101, 90]]}), ("one after the other", {"points": [[5, 90], [5, 80]]}), ("one after the other", {"points": [[5.5, 90]]}),
+                          ("what it can have", {"points": [[0, 127.5]]}), ("what it can have", {"points": [[0, True]]}), ("outside of it", {"from": None, "points": [[-1, 90]]})):
             self.refused(word, self.change, song, {"set": "line", "track": 1, "to": {**good, **bad}})
         self.assertEqual(everything(self.songs), before)
 
@@ -419,6 +431,7 @@ class TheCheck(unittest.TestCase):
         line = {"set": "line", "track": 2, "to": {"of": "volume", "from": BAR, "to": None, "points": [[BAR, 10], [2 * BAR, 20]]}}
         self.assertIsNone(self.why(lambda f: None, line))
         self.assertIsNone(self.why(lambda f: None, {**line, "track": 1}))  # the first one there
+        self.assertIsNone(self.why(lambda f: None, {**line, "to": {**line["to"], "of": "pan"}}))
         old, new = range(16), [16 + i for i in (0, *range(4, 14))] + [32 + i for i in (0, *range(4, 14))]
         for at in (*old, *new):
             def spoil(file): file.part("EvSq", 0x104).body[at] ^= 1

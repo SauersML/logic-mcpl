@@ -29,6 +29,7 @@ from math import inf, isfinite, log10
 from windows import Unread
 
 BAR_1, START, LAST = 38400, 34560, 0x3FFFFFFF
+MOVES = {(0, 7): "volume", (0, 10): "pan"}  # which knobs of a strip a line moves. song_file.py has them, too: this here checks what that has written
 STRIPS = {0x40: "audio", 0x41: "input", 0x42: "aux", 0x43: "instrument", 0x44: "output", 0x45: "bus", 0x46: "master", 0x49: "input", 0x4C: "output"}
 # By the file's version: who saved it, how the body of a channel with a strip and of an effect begins, how long a track's row and a send are.
 VERSIONS = {2502: ("an older Logic", 0x6A0, 0x100, 56, 44), 2514: ("Logic 13", 0x520, 0x1A8, 58, 76)}
@@ -172,7 +173,7 @@ class Reading:
             if 0x50 <= r[0] < 0x60:
                 lines[r[0] - 0x50, number(r, 12, 2)].append([number(r, 4) - self.zero, number(r, 8) / 2 ** 24])
         first = 1 if out["kind"] == "instrument" else 0
-        def moves(part, knob): return "volume" if (part, knob) == (0, 7) else "strip" if part == 0 else "instrument" if part == first else f"effect {part - first}"
+        def moves(part, knob): return MOVES.get((part, knob), "strip") if part == 0 else "instrument" if part == first else f"effect {part - first}"
         out["lines"] = [{"of": moves(*key), "knob": key[1], "points": all_} for key, all_ in sorted(lines.items())]
         return out
 
@@ -329,11 +330,12 @@ def span(change):
 def beside_the_line(old, change):
     """All other points stay. What a point has at 1 to 3, 14 and 15 nobody has read yet, and it isn't looked at in the new ones."""
     channel, (first, last) = old.tracks[change["track"] - 1], span(change)
+    knob = next(knob for (_, knob), of in MOVES.items() if of == change["to"]["of"])
     which = next(number(r, 32) for r in old.rows(8) if len(r) == 80 and number(r, 16) == channel)
 
     def points(body):
         rows = old.grouped(body)
-        return b"".join(r for r in rows if r[0] != 0x50 or number(r, 12, 2) != 7 or not first <= number(r, 4) - old.zero <= last) + body[sum(map(len, rows)):]
+        return b"".join(r for r in rows if r[0] != 0x50 or number(r, 12, 2) != knob or not first <= number(r, 4) - old.zero <= last) + body[sum(map(len, rows)):]
 
     def flags(body):
         return b"".join(r[:15] + bytes([r[15] | 1]) + r[16:] if change["to"]["points"] and number(r, 16) == channel else r for r in old.grouped(body)) + body[-16:]
@@ -347,11 +349,12 @@ def beside_the_line(old, change):
 
 def new_line(song, change):
     """Point by point as it was asked for, and not as song_file.py says that it is."""
-    first, last = span(change)
+    (first, last), of = span(change), change["to"]["of"]
+    knob = next(knob for (_, knob), called in MOVES.items() if called == of)
     for track in playing(song, change):
-        volume = next((one["points"] for one in track["lines"] if one["of"] == "volume"), [])
-        points = sorted([p for p in volume if not first <= p[0] <= last] + [[at, round(value * 2 ** 24) / 2 ** 24] for at, value in change["to"]["points"]], key=lambda p: p[0])
-        track["lines"] = [one for one in track["lines"] if one["of"] != "volume"] + ([{"of": "volume", "knob": 7, "points": points}] if points else [])
+        had = next((one["points"] for one in track["lines"] if one["of"] == of), [])
+        points = sorted([p for p in had if not first <= p[0] <= last] + [[at, round(value * 2 ** 24) / 2 ** 24] for at, value in change["to"]["points"]], key=lambda p: p[0])
+        track["lines"] = [one for one in track["lines"] if one["of"] != of] + ([{"of": of, "knob": knob, "points": points}] if points else [])
 
 
 def where_it_lies(old, change):
