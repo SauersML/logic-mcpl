@@ -177,6 +177,7 @@ test('that track stays as soon as anything about it is different from how it cam
       logic.front.project = '/Songs/Other.logicx';
       await ask('logic_session');
       logic.front.project = project;
+      await ask('logic_session'); // or the call would be for the other one
     }, /You may have made it, but another project was in front since then/],
   ];
   for (const [what, name, before, why] of cases) {
@@ -235,6 +236,7 @@ test('whatever may be somebody else\'s stays, and nothing is pressed', async () 
       logic.front.project = '/Songs/Other.logicx';
       await ask('logic_session');
       logic.front.project = null;
+      await ask('logic_session'); // or the call would be for the other one
     }, /You may have made it, but another project was in front since then/],
     ['twins that somebody has moved', 3, 'Deluxe Classic', ({ logic }) => { logic.tracks.unshift(...logic.tracks.splice(2, 1)); }, /more than one has this name/, true],
   ];

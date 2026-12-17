@@ -42,7 +42,7 @@ test('the piano roll comes with its notes', async () => {
 });
 
 test('all that these calls have changed can be put back at once, and what the person did stays', async () => {
-  const { logic, show, hangUp } = await studio();
+  const { logic, ask, show, hangUp } = await studio();
   assert.equal(await show('as it was'), 'There is nothing to put back.');
   logic.pane('Mixer', true);
   await show('piano roll');
@@ -65,6 +65,7 @@ test('all that these calls have changed can be put back at once, and what the pe
 
   await show('automation');
   Object.assign(logic.front, { title: 'Other - Tracks', project: '/Music/Logic/Other.logicx/' });
+  assert.match(await ask('logic_session'), /^"Other"/); // from here on, calls are for this one
   assert.equal(await show('as it was'), 'There is nothing to put back.');
   assert.equal(logic.automation.shown, true);
   await hangUp();

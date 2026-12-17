@@ -70,7 +70,9 @@ test('nothing is saved while Logic is busy or somebody is, or if the song has no
   songs.put('/Music/Logic/Untitled.logicx', { song: OLD });
   songs.show(OLD, '/Music/Logic/Untitled.logicx');
   await logic.clock.pass(1000);
+  assert.match(await ask('logic_session'), /^"Untitled"/); // from here on, calls are for this one
   assert.match(await ask('logic_save'), /^"Untitled" has never been saved under a name of its own, so the person has to do that first, with File > Save As… in Logic\. Nothing was done\.$/);
+  assert.deepEqual(songs.pressed, []);
   await hangUp();
 });
 
