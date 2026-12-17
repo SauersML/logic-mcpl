@@ -74,7 +74,15 @@ const signature = (at: number, beats: number, power: number) => u32(0x30, at, po
 const TIME = piece('EvSq', { kind: 1 }, signature(0, 4, 2), signature(38_400 + 2 * 3840, 3, 2), END);
 const tempos = (...all: Buffer[]) => piece('EvSq', { kind: 3 }, ...all, END);
 const STEADY = tempos(tempo(0, 120));
-const song = (...pieces: Buffer[]) => Buffer.concat([Buffer.alloc(24), ...pieces]);
+/** What says where bar 1 is: the end of the song and the length of its arrangement. It begins so many ticks before bar 1. */
+function frame(before = 0): Buffer[] {
+  const [whole, head, long] = [Buffer.alloc(400), named(100, 16, 'Choir'), 40 * 3840];
+  whole.writeUInt32LE(38_400 + long, 384);
+  head.writeUInt32LE(long + before, 78 + 6);
+  return [piece('Song', {}, whole), piece('MSeq', { kind: 0x17, number: 4 }, head)];
+}
+const file = (...pieces: Buffer[]) => Buffer.concat([Buffer.alloc(24), ...pieces]);
+const song = (...pieces: Buffer[]) => file(...frame(), ...pieces);
 
 const DESK = [channel(80, 'Nobody'), channel(84, 'Heron'), channel(88, 'Kazoo'), track(0, 80), track(1, 84), track(2, 88)];
 const TAKES = [recording(4, 0, 'Heron at dusk', 8), recording(4, 1, 'Heron at dusk.2', 2), recording(0, 1, 'Kazoo at noon', 5), recording(0, 0, 'Kazoo at noon', 5)];
@@ -163,6 +171,14 @@ test('an agent reads what was sung, where, and what somebody has moved', async (
     '',
     REST,
   ].join('\n'));
+});
+
+test('bars count from bar 1, even if the song begins before it', async () => {
+  const early = (...start: Buffer[]) => reader(file(...start, TIME, STEADY, ...DESK, ...TAKES, arrangement(4, region(2, 960 + 3840, 4), note(0.5, 1, 60))))({});
+  assert.match(await early(...frame(960)), /\nRegion "Heron at dusk", from bar 2, beat 1\.00:\n2 \| 2\.00 \| C3\n/);
+  assert.match(await early(...frame()), /, from bar 2, beat 2\.00:\n2 \| 3\.00 \| C3\n/);
+  await assert.rejects(early(), /song's file, and it doesn't say where bar 1 is\. Nothing was done\.$/);
+  await assert.rejects(early(...frame(-960)), /it says that bar 1 is before its beginning/);
 });
 
 test('bars choose, and a track without such notes says so', async () => {
