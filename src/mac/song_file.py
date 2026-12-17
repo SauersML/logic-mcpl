@@ -53,7 +53,9 @@ MIXER, TRACKS, FOLDER, LISTS = 0x24, 4, 8, 23
 BEGIN, LAST = 38400, 0x3FFFFFFF  # the first tick of a list, and that of the row that ends it
 START = 34560  # the first tick of the arrangement
 NOTES, RECORDING, INSTRUMENT = 0x20, 0x24, 0x43  # what a region is, and at 4 of a strip what plays there
-LINES = {"volume": (0x50, 7), "pan": (0x50, 10)}  # what can move along a line so far. Pan is 64 in the middle [measured to the left of it; to the right it is a guess]
+# What can move along a line so far. Pan is 64 in the middle [measured to the left of it; to the right it is a guess]. A send has the values of a fader
+# [measured for the first one of a strip; which knob the second one is, nobody has seen].
+LINES = {"volume": (0x50, 7), "pan": (0x50, 10), "send 1": (0x50, 28)}
 MONITORING, FADER, PAN, MUTE, FINE, NAMED, NAME = 84, 85, 89, 90, 116, 45, 158
 
 
@@ -263,7 +265,7 @@ class SongFile:
         """Draws a line anew between two places, both included; None is as far as it goes. The points that were there go, all others stay.
         Places are ticks from bar 1, and values the file's own, from 0 to 127. Without new points the old ones are only taken out."""
         if to.get("of") not in LINES:
-            raise Refused(f"Only the {' and the '.join(LINES)} can move along a line yet")
+            raise Refused(f"Only {', '.join(LINES)} can move along a line yet")
         part, knob = LINES[to["of"]]
         first, last = -inf if to["from"] is None else to["from"], inf if to["to"] is None else to["to"]
         places = [at for at, _ in to["points"]]

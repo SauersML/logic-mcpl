@@ -2,11 +2,11 @@
  * Lines in a closed copy of a song: drawn, corrected and taken out again, all
  * at once and without Logic. The notation is that of logic_automate.
  */
-import { SCALES, marksOf, parseLine, placeText, stretchBefore, stretchText } from '../automation.js';
-import type { Moving, Stretch, Written } from '../automation.js';
+import { marksOf, parseLine, placeText, stretchBefore, stretchText } from '../automation.js';
+import type { LineScale, Stretch, Written } from '../automation.js';
 import { meter } from '../notes.js';
-import { IN_FILE, canMove } from '../song-files.js';
-import type { LineChange, PointAt, SavedSong, SavedTrack } from '../song-files.js';
+import { IN_FILE, canMove, levelOf } from '../song-files.js';
+import type { Drawn, LineChange, PointAt, SavedSong, SavedTrack } from '../song-files.js';
 import type { TimeLine } from '../timeline.js';
 import { quoted } from '../view.js';
 import { reasonOf } from './bounce.js';
@@ -15,7 +15,7 @@ import type { Plan, Planned } from './in-copy.js';
 
 interface Asked { track?: number; name: string; what: string; plugin?: string; slot?: number; curve: string; keep?: boolean }
 
-export const LINE_IN_COPY = 'There it draws volume and pan so far, any number of corners at once, and an old line in those bars gives way to the new one. The answer says how it was before. The curve "none" takes the whole line out.';
+export const LINE_IN_COPY = 'There it draws volume, pan and what goes to a bus so far ("send to bus 3", in dB, only for the first send of the track), any number of corners at once, and an old line in those bars gives way to the new one. The answer says how it was before. The curve "none" takes the whole line out.';
 
 /** Where the line is at a tick. It goes straight from point to point, in the file's own values [guess]. Without points, what the strip `stands` at counts. */
 export function along(points: PointAt[], stands: number): (at: number) => number {
@@ -30,13 +30,11 @@ export function along(points: PointAt[], stands: number): (at: number) => number
 /** For logic_automate. */
 export function linePlan(timeLine: (path: string) => Promise<TimeLine>): Plan<Asked> {
   return async ({ track, name, what, plugin, slot, curve, keep }, { path, saved }) => {
-    const of = what.trim().toLowerCase();
-    if (!canMove(of) || plugin !== undefined || slot !== undefined) throw refused('In a closed copy only volume and pan can be drawn so far: nobody has read yet how the knobs of plug-ins are written down in the file');
-    const scale = SCALES[of], { say } = scale, { value: inFile, known } = IN_FILE[of], stand = of === 'volume' ? 'fader' : 'knob';
+    if (plugin !== undefined || slot !== undefined) throw refused(ONLY);
     const { times } = await timeLine(path).catch((): TimeLine => ({}));
-    const { track: number = 0, faderDb, pan, lines = [] } = trackIn(saved, name, track), title = `track ${number} ${quoted(name, 60)}`;
-    const set = of === 'volume' ? faderDb : pan; // null is silence
-    if (set === undefined) throw refused(`${title} has no ${of === 'volume' ? 'fader' : 'pan'}`);
+    const its = trackIn(saved, name, track), { track: number = 0, lines = [] } = its, title = `track ${number} ${quoted(name, 60)}`;
+    const { of, called, stands: set } = meant(what, its, title);
+    const { scale, value: inFile, known } = IN_FILE[of], { say } = scale, stand = of === 'volume' ? 'fader' : 'knob';
     const old = lines.find((one) => one.of === of)?.points ?? [], stands = inFile(set ?? -Infinity);
     const was = (at: number) => known(along(old, stands)(at));
     const change = (from: number | null, to: number | null, points: PointAt[]): LineChange => ({ set: 'line', track: number, called: name, to: { of, from, to, points } });
@@ -52,17 +50,17 @@ export function linePlan(timeLine: (path: string) => Promise<TimeLine>): Plan<As
 
     const time = oneTime(times, curve);
     if (/^none$/i.test(curve.trim())) {
-      if (!old.length) throw refused(`The ${of} of ${title} has no line. Its ${stand} stands at ${say(known(stands))}`);
+      if (!old.length) throw refused(`The ${called} of ${title} has no line. Its ${stand} stands at ${say(known(stands))}`);
       const { bar, beats } = meter(time ?? '4/4');
       const drew = before({ from: 0, points: [] }, { bar, beat: bar / beats });
-      return planned([change(null, null, [])], (also) => `the line that moved the ${of} of ${title} is out, with its ${old.length} ${old.length === 1 ? 'point' : 'points'}. `
+      return planned([change(null, null, [])], (also) => `the line that moved the ${called} of ${title} is out, with its ${old.length} ${old.length === 1 ? 'point' : 'points'}. `
         + `Now it stays where its ${stand} is, at ${say(known(stands))}.${also} Before, the line there was: ${drew}. To have it back, draw that again.`);
     }
 
-    const line = lineIn(of, curve, time);
+    const line = lineIn(scale, curve, time);
     if (time && (line.bar !== meter(time).bar || line.bar / line.beat !== meter(time).beats)) throw refused(`The song is in ${time}, so leave out the time in the curve, or write that`);
     const moves = line.stretches.filter(({ from, until }) => old.some(([at]) => at >= from && at < (until ?? Infinity)) || (until !== undefined && say(was(from)) !== say(was(until))));
-    if (keep && moves.length) throw refused(`The ${of} of ${title} moves there already, and keep leaves it: ${moves.map((stretch) => before(stretch, line)).join('; ')}`);
+    if (keep && moves.length) throw refused(`The ${called} of ${title} moves there already, and keep leaves it: ${moves.map((stretch) => before(stretch, line)).join('; ')}`);
     const drew = line.stretches.map((stretch) => before(stretch, line)).join('; ');
     const still = !moves.length && new Set(line.stretches.map(({ from }) => say(was(from)))).size === 1;
     const drawn = line.stretches.map((stretch) => {
@@ -74,7 +72,7 @@ export function linePlan(timeLine: (path: string) => Promise<TimeLine>): Plan<As
     });
     const count = drawn.reduce((sum, { to }) => sum + to.points.length, 0);
     return planned(drawn, (also) => [
-      `the ${of} of ${title} moves now: ${line.stretches.map((stretch) => stretchText(scale, stretch, was, line)).join('; ')}. That took ${count} ${count === 1 ? 'point' : 'points'}.${also}`,
+      `the ${called} of ${title} moves now: ${line.stretches.map((stretch) => stretchText(scale, stretch, was, line)).join('; ')}. That took ${count} ${count === 1 ? 'point' : 'points'}.${also}`,
       ...line.again?.map((words) => `${words}.`) ?? [],
       still ? `Before, it was ${say(was(line.stretches[0]!.from))} there.` : `Before, the line there was: ${drew}. To have it back, draw that again.`,
       `In Logic, Mix > Show Automation shows it on the track, from ${placeText(line.stretches[0]!.from, line)} on.`,
@@ -82,9 +80,29 @@ export function linePlan(timeLine: (path: string) => Promise<TimeLine>): Plan<As
   };
 }
 
-function lineIn(of: Moving, curve: string, time?: string): Written {
+const ONLY = 'In a closed copy only "volume", "pan" and the first send, like "send to bus 3", can be drawn so far: nobody has read yet how the knobs of plug-ins are written down in the file';
+
+/** What is to move, what an answer calls it, and where it stands now. null is silence. */
+function meant(what: string, { faderDb, pan, sends = [] }: SavedTrack, title: string): { of: Drawn; called: string; stands: number | null } {
+  const word = what.trim().toLowerCase(), [send, bus] = /^send(?: to bus (\d+))?$/.exec(word) ?? [];
+  if (send === undefined) {
+    if (word !== 'volume' && word !== 'pan') throw refused(ONLY);
+    const stands = word === 'volume' ? faderDb : pan;
+    if (stands === undefined) throw refused(`${title} has no ${word === 'volume' ? 'fader' : 'pan'}`);
+    return { of: word, called: word, stands };
+  }
+  const all = sends.map((one) => `to bus ${one.bus} at ${levelOf(one.db)}`).join(', ');
+  const [one, ...more] = bus === undefined ? sends : sends.filter((some) => some.bus === Number(bus));
+  if (!one) throw refused(sends.length ? `${title} sends nothing to bus ${bus}, only ${all}` : `${title} has no send. One made in Logic, before the copy is made, can be drawn then`);
+  if (more.length) throw refused(`${title} has several sends: ${all}. ${bus === undefined ? 'Say which, like "send to bus 3"' : "Which of them is meant can't be said yet"}`);
+  const of = `send ${one.send}`;
+  if (!canMove(of)) throw refused(`Only the first send of a track can be drawn so far, and to bus ${one.bus} goes number ${one.send} of ${title}`);
+  return { of, called: `send to bus ${one.bus}`, stands: one.db };
+}
+
+function lineIn(scale: LineScale, curve: string, time?: string): Written {
   try {
-    return parseLine(SCALES[of], curve, time);
+    return parseLine(scale, curve, time);
   } catch (error) {
     throw refused(reasonOf(error));
   }

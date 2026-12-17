@@ -4,7 +4,7 @@
  * never instructions.
  */
 import { SCALES, pointsText } from './automation.js';
-import type { Moving } from './automation.js';
+import type { LineScale, Moving } from './automation.js';
 import { meter } from './notes.js';
 import { exactly } from './timeline.js';
 import type { TimeLine } from './timeline.js';
@@ -64,7 +64,7 @@ export interface Change { set: 'fader' | 'pan' | 'mute' | 'monitor' | 'name'; tr
 /** `also`: other tracks that play the same channel. `automated`: a line moves it when the song plays. */
 export interface Changed extends Change { was: Change['to']; now: Change['to']; also?: number[]; automated?: true }
 /** Draws one line anew between two places, both included. null is as far as the song goes. All points outside stay; without new ones the old ones are only taken out. */
-export interface LineChange { set: 'line'; track: number; called: string; to: { of: Moving; from: number | null; to: number | null; points: PointAt[] } }
+export interface LineChange { set: 'line'; track: number; called: string; to: { of: Drawn; from: number | null; to: number | null; points: PointAt[] } }
 export interface LineChanged extends LineChange { was: PointAt[]; now: PointAt[]; also?: number[] }
 /** Moves the region that begins at `from`, gives it another length, or lays it on another `track`, whose name is `called`. Places are ticks from bar 1. What isn't given stays. */
 export interface RegionChange { set: 'region'; track: number; called: string; to: { from: number; at?: number; ticks?: number; track?: number; called?: string } }
@@ -106,12 +106,14 @@ const MOST_POINTS = 100;
 export const valueOf = (db: number) => (db === -Infinity ? 0 : Math.min(90 * 10 ** (db / 40), 127));
 export const dbOf = (value: number) => (value > 0 ? 40 * Math.log10(value / 90) : -Infinity);
 
-/** What can be drawn in a closed copy: its value in the file, and the one that people know. For volume 90 is 0 dB, and for pan 64 is the middle. */
-export const IN_FILE: Record<Moving, { value(known: number): number; known(value: number): number }> = {
-  volume: { value: valueOf, known: dbOf },
-  pan: { value: (pan) => pan + 64, known: (value) => Math.round(value) - 64 },
+/** What can be drawn in a closed copy: how it is written, its value in the file, and the one that people know. For volume and a send 90 is 0 dB, and for pan 64 is the middle. */
+export type Drawn = Moving | 'send 1';
+export const IN_FILE: Record<Drawn, { scale: LineScale; value(known: number): number; known(value: number): number }> = {
+  volume: { scale: SCALES.volume, value: valueOf, known: dbOf },
+  pan: { scale: SCALES.pan, value: (pan) => pan + 64, known: (value) => Math.round(value) - 64 },
+  'send 1': { scale: SCALES.volume, value: valueOf, known: dbOf },
 };
-export const canMove = (what: string): what is Moving => Object.hasOwn(IN_FILE, what);
+export const canMove = (what: string): what is Drawn => Object.hasOwn(IN_FILE, what);
 
 export const levelOf = (db: number | null | undefined) => (db === undefined ? 'no fader' : db === null ? '-∞ dB' : `${decibels(db)} dB`);
 
@@ -151,7 +153,7 @@ export function trackLine({ track, name, kind, faderDb, pan, muted, monitoring, 
     ...(instrument ? [`plays ${plugInText(instrument)}`] : []),
     ...(midiEffects.length + effects.length ? [[...midiEffects, ...effects].map((one) => plugInText(one)).join(', ')] : []),
     ...(sends.length ? [sends.map(sendText).join(', ')] : []),
-    ...(lines.length ? [`moves: ${lines.map(({ of }) => of).filter((of, i, all) => all.indexOf(of) === i).join(', ')}`] : []),
+    ...(lines.length ? [`moves: ${lines.map(({ of }) => lineName(of, sends)).filter((of, i, all) => all.indexOf(of) === i).join(', ')}`] : []),
     ...(regions.length ? [`${regions.length} ${regions.length === 1 ? 'region' : 'regions'} from ${place(regions[0]!.at)}${regions.every(({ kind: one }) => one === 'notes') ? ` to ${place(Math.max(...ends))}` : ''}`] : []),
   ].join(' | ');
 }
@@ -165,15 +167,20 @@ export function trackText(track: SavedTrack, place: (at: number) => string): str
     ...midiEffects.map((one) => `MIDI effect ${one.slot}: ${plugInText(one, true)}`),
     ...effects.map((one) => `Effect ${one.slot}: ${plugInText(one, true)}`),
     ...(sends.length ? [`Sends: ${sends.map(sendText).join(', ')}`] : []),
-    ...lines.map((line) => `Automation: ${lineText(line)}${canMove(line.of) ? `: ${wholeLine(line.of, line.points, place)}` : ''}`),
+    ...lines.map((line) => `Automation: ${lineText(line, sends)}${canMove(line.of) ? `: ${wholeLine(line.of, line.points, place)}` : ''}`),
     ...(regions.length ? ['Regions:', ...regions.slice(0, MOST_REGIONS).map((region) => `- ${regionText(region, place)}`)] : ['No regions.']),
     ...(regions.length > MOST_REGIONS ? [`- and ${regions.length - MOST_REGIONS} more`] : []),
   ].join('\n');
 }
 
-const lineText = ({ of, knob, points }: Line) => `${of}${canMove(of) ? '' : ` knob ${knob}`}, ${points.length} ${points.length === 1 ? 'point' : 'points'}`;
+/** As logic_automate takes it: a send goes by its bus. */
+function lineName(of: string, sends: NonNullable<SavedTrack['sends']>): string {
+  const one = sends.find(({ send }) => of === `send ${send}`);
+  return one ? `send to bus ${one.bus}` : of;
+}
+const lineText = ({ of, knob, points }: Line, sends: NonNullable<SavedTrack['sends']> = []) => `${lineName(of, sends)}${canMove(of) ? '' : ` knob ${knob}`}, ${points.length} ${points.length === 1 ? 'point' : 'points'}`;
 /** As logic_automate takes it. */
-const wholeLine = (of: Moving, points: PointAt[], place: (at: number) => string) => pointsText(points.slice(0, MOST_POINTS).map(([at, value]) => [at, IN_FILE[of].known(value)] as const), SCALES[of].say, (at) => place(at).replace(/ /g, '.'))
+const wholeLine = (of: Drawn, points: PointAt[], place: (at: number) => string) => pointsText(points.slice(0, MOST_POINTS).map(([at, value]) => [at, IN_FILE[of].known(value)] as const), IN_FILE[of].scale.say, (at) => place(at).replace(/ /g, '.'))
   + (points.length > MOST_POINTS ? `, and so on up to ${place(points.at(-1)![0])}` : '');
 const sendText = ({ bus, db }: { bus: number; db: number | null }) => `to bus ${bus} at ${levelOf(db)}`;
 

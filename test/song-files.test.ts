@@ -160,7 +160,7 @@ test('logic_automate draws in a closed copy, and says what was there', async (t)
   assert.match(await draw({ name: 'Bass', curve: 'none' }) as string, /: the line that moved the volume of track 2 "Bass" is out, with its \d points\. Now it stays where its fader is, at -4\.4 dB\. Before, the line there was: 1\.1 0\.0 dB ~ 2\.1 -11\.9 dB/);
   assert.deepEqual(await points(2), []);
   await assert.rejects(draw({ name: 'Bass', curve: 'none' }), /has no line\. Its fader stands at -4\.4 dB\. Nothing was changed\.$/);
-  await assert.rejects(draw({ name: 'Bass', what: 'Cutoff', curve: '1 50 %' }), /only volume and pan can be drawn so far/);
+  await assert.rejects(draw({ name: 'Bass', what: 'Cutoff', curve: '1 50 %' }), /only "volume", "pan" and the first send, like "send to bus 3", can be drawn so far/);
 
   // Pan has a line of its own, beside the one for volume.
   const volume = (await points(1)).length;
@@ -168,6 +168,15 @@ test('logic_automate draws in a closed copy, and says what was there', async (t)
   assert.deepEqual((await points(1)).slice(volume), [[7679, 54], [7680, 0], [15360, 127]]);
   assert.match(await ask('logic_read_song', { song: 'Try', track: 1 }), /\nAutomation: volume, 5 points: .*\nAutomation: pan, 3 points: 2\.4\.4\.240 L10 ~ 3 L64 ~ 5 R63\n/);
   assert.match(await draw({ name: 'Keys', what: 'pan', curve: 'none' }) as string, /: the line that moved the pan of track 1 "Keys" is out, with its 3 points\. Now it stays where its knob is, at L10\./);
+  assert.equal((await points(1)).length, volume);
+
+  // A send goes by its bus, also when the song is read.
+  assert.match(await draw({ name: 'Keys', what: 'send to bus 2', curve: '3 -inf ~ 4 0, 5 as before' }) as string, /: the send to bus 2 of track 1 "Keys" moves now: 3\.1 -∞ dB ~ 4\.1 0\.0 dB, 5\.1 as before \(-6\.9 dB\)\. .*Before, it was -6\.9 dB there\./);
+  assert.match(await ask('logic_read_song', { song: 'Try' }), /\n1 "Keys" .*moves: volume, send to bus 2 /);
+  assert.match(await ask('logic_read_song', { song: 'Try', track: 1 }), /\nAutomation: send to bus 2, \d points: /);
+  assert.match(await draw({ name: 'Keys', what: 'send', curve: 'none' }) as string, /: the line that moved the send to bus 2 of track 1 "Keys" is out, .*where its knob is, at -6\.9 dB\./);
+  await assert.rejects(draw({ name: 'Keys', what: 'send to bus 5', curve: '1 0' }), /track 1 "Keys" sends nothing to bus 5, only to bus 2 at -6\.9 dB\. Nothing was changed\.$/);
+  await assert.rejects(draw({ name: 'Bass', what: 'send', curve: '1 0' }), /track 2 "Bass" has no send\./);
   assert.equal((await points(1)).length, volume);
   await assert.rejects(draw({ name: 'Bas', curve: '1 0' }), /There is no track "Bas"\. There are 1 "Keys", 2 "Bass", 3 "Voice", 4 "Main"\. Nothing/);
   await assert.rejects(draw({ name: 'Bass', track: 1, curve: '1 0' }), /Track 1 is called "Keys", not "Bass"/);

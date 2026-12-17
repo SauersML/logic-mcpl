@@ -29,7 +29,7 @@ from math import inf, isfinite, log10
 from windows import Unread
 
 BAR_1, START, LAST = 38400, 34560, 0x3FFFFFFF
-MOVES = {(0, 7): "volume", (0, 10): "pan"}  # which knobs of a strip a line moves. song_file.py has them, too: this here checks what that has written
+MOVES = {(0, 7): "volume", (0, 10): "pan", (0, 28): "send 1"}  # which knobs of a strip a line moves. song_file.py has them, too: this here checks what that has written
 STRIPS = {0x40: "audio", 0x41: "input", 0x42: "aux", 0x43: "instrument", 0x44: "output", 0x45: "bus", 0x46: "master", 0x49: "input", 0x4C: "output"}
 # By the file's version: who saved it, how the body of a channel with a strip and of an effect begins, how long a track's row and a send are.
 VERSIONS = {2502: ("an older Logic", 0x6A0, 0x100, 56, 44), 2514: ("Logic 13", 0x520, 0x1A8, 58, 76)}
