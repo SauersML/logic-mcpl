@@ -1234,6 +1234,11 @@ class Song(unittest.TestCase):
     def window(self, *inside):
         self.mac.logic["AXWindows"] = [{"AXRole": "AXWindow", "AXModal": False, "AXMain": False}, {**song(), "AXChildren": list(inside)}]
 
+    def headers(self):
+        """What holds the track headers, read as the helper has to read it."""
+        with self.mac.asking():
+            return self.windows.group(self.mac.app(77), "Tracks header", "no track headers")
+
     def fails(self, look, why):
         with self.assertRaisesRegex((Unread, Refused), why):
             look(HOME)
@@ -1518,7 +1523,7 @@ class Song(unittest.TestCase):
     def test_a_track_is_selected_by_its_header_and_the_number_tells_twins_apart(self):
         headers = [header(1, "GM Device 1"), *[header(number, "Deluxe Classic") for number in (2, 3, 4)], header(5, "GM Device 1")]
         self.window(rail(*headers))
-        inside = self.windows.group(self.mac.logic, "Tracks header", "no track headers")
+        inside = self.headers()
         for one in headers:
             one["AXChildren"][0]["does"] = lambda one=one: inside.update(AXSelectedChildren=[one])
         for number, name in ((3, "Deluxe Classic"), (5, "GM Device 1")):
@@ -1640,7 +1645,7 @@ class Song(unittest.TestCase):
         """Three tracks of which this one is selected, and what selects another one."""
         headers = [header(at, name) for at, name in ((1, "Kick"), (2, "Bass"), (3, "Choir"))]
         self.window(rail(*headers))
-        inside = self.windows.group(self.mac.logic, "Tracks header", "no track headers")
+        inside = self.headers()
         choose = lambda which: inside.update(AXSelectedChildren=[headers[which - 1]])
         choose(number)
         self.windows.front()  # the first look at the windows takes a second
@@ -1670,7 +1675,7 @@ class Song(unittest.TestCase):
 
     def test_a_header_that_becomes_another_track_while_we_wait_is_not_pressed(self):
         self.rail_with_a_choice(1)
-        bass = self.windows.group(self.mac.logic, "Tracks header", "no track headers")["AXChildren"][1]
+        bass = self.headers()["AXChildren"][1]
         def chose(keys):
             bass["AXDescription"] = "Track 2 “Snare”"
             return 60.0
@@ -1704,7 +1709,7 @@ class Song(unittest.TestCase):
     def test_the_track_headers_are_found_behind_regions_that_cannot_be_read(self):
         deeper = lambda *inside: {"AXRole": "AXGroup", "AXChildren": list(inside)}
         self.lines(1.0, deeper(deeper(deeper({"AXRole": "AXGroup", "AXDescription": "Tracks header", "AXChildren": []}))))
-        self.assertEqual(self.windows.group(self.mac.logic, "Tracks header", "no track headers")["AXChildren"], [])
+        self.assertEqual(self.headers()["AXChildren"], [])
 
     def test_the_tracks_automation_is_told_from_the_piano_rolls(self):
         self.lines(0.0)
