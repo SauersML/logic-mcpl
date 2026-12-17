@@ -36,7 +36,7 @@ test('while somebody is at work in Logic nothing begins, and it comes right afte
 test('if there is none, nothing is done, the answer says so, and what they don\'t notice goes through at once', async () => {
   const { logic, ask, pressed, names, hangUp } = await studio(), before = names();
   works(logic, 60);
-  assert.match(await ask('logic_add_track'), /^The person is at work in Logic, and this would get in their way\. It waits for 3 s without a key or the mouse, and in 2\d s there were none\. They need not leave Logic for this: try it again later\. Nothing was done\. logic_set_track changes volume, pan, mute and solo here without waiting for that\.$/);
+  assert.match(await ask('logic_add_track'), /^The person is at work in Logic, and this would get in their way\. It waits for 3 s without playback, a key or the mouse, and in 2\d s there were none\. They need not leave Logic for this: try it again later\. Nothing was done\. logic_set_track changes volume, pan, mute and solo here without waiting for that\.$/);
   assert.deepEqual([pressed, names()], [[], before]);
 
   const asked = logic.clock.now();
@@ -65,6 +65,32 @@ test('after they have played it comes three seconds later, and if they play on, 
   await hangUp();
 });
 
+test('waiting for long never turns into doing it all the same, whatever was asked for', async () => {
+  for (const [tool, args] of [
+    ['logic_add_track', {}], ['logic_set_track', { track: 3, name: 'Bass', select: true }], ['logic_set_track', { track: 3, name: 'Bass', newName: 'Low' }],
+    ['logic_show', { what: 'mixer' }], ['logic_transport', { action: 'cycle on' }], ['logic_transport', { action: 'click on' }],
+  ] as const) {
+    const { logic, ask, pressed, names, hangUp } = await studio();
+    logic.play();
+    await logic.clock.pass(1000);
+    const all = () => [logic.state, names(), logic.selected.name, { ...logic.panes }, logic.cycle.on, logic.click, pressed.length], before = all();
+    assert.match(await ask(tool, args), /^The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/, JSON.stringify(args));
+    assert.deepEqual(all(), before, JSON.stringify(args));
+    await hangUp();
+  }
+
+  // They play two seconds, stop for two, and so on: when the time is up they have only just stopped.
+  const { logic, ask, pressed, names, hangUp } = await studio(), before = names();
+  for (let i = 0; i < 10; i++) {
+    logic.clock.after(i * 4000, () => logic.play());
+    logic.clock.after(i * 4000 + 2000, () => logic.stop());
+  }
+  await logic.clock.pass(3000);
+  assert.match(await ask('logic_add_track'), /^The person is at work in Logic, .* Nothing was done\./);
+  assert.deepEqual([logic.state, pressed, names()], ['stopped', [], before]);
+  await hangUp();
+});
+
 test('whoever is told to wait hears what works meanwhile: a new copy of the song', async () => {
   const more: NonNullable<Parameters<typeof together>[4]> = {};
   const { logic, ask, hangUp } = await together('mcp', { tracks: ['Drums', 'Waltz', 'Bass'] }, undefined, ({ songs }) => {
@@ -77,7 +103,7 @@ test('whoever is told to wait hears what works meanwhile: a new copy of the song
   await logic.clock.pass(40_000);
   logic.play();
   await logic.clock.pass(1000);
-  assert.match(await ask('logic_write_part', { part: '1 | C3 |' }), new RegExp(`^The person is playing; .* Nothing was done\\. logic_set_track changes .* without waiting for that\\. ${copy.source} Go on there, and don't keep asking here\\.$`));
+  assert.match(await ask('logic_add_track'), new RegExp(`^The person is playing; .* Nothing was done\\. logic_set_track changes .* without waiting for that\\. ${copy.source} Go on there, and try this again later\\.$`));
   await hangUp();
 });
 

@@ -82,7 +82,7 @@ test('if that can\'t be done, or the menu item is grey all the same, the answer 
   busy.logic.select(busy.logic.stereoOut);
   busy.logic.play();
   await busy.logic.clock.pass(1000);
-  assert.match(await busy.ask('logic_add_track'), /^None of the tracks that Logic shows is selected, so we tried to select track 2 "Bass": The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/);
+  assert.match(await busy.ask('logic_add_track'), /^The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/);
   await busy.hangUp();
 
   const grey = setUp(['Drums', 'Bass']);

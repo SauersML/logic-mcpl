@@ -14,7 +14,6 @@ import type {
 import { validateJson } from '@animalabs/mcpl-core/toolsets';
 import type { JsonSchema } from '@animalabs/mcpl-core/toolsets';
 import { Call, doing, inCall, thisCall } from './doing.js';
-import { PLAYING } from './logic.js';
 import type { SameSong } from './same-song.js';
 import { ontology } from './tags.js';
 import type { LogicTag } from './tags.js';
@@ -95,11 +94,8 @@ export class Server {
      * running"). Not knowing whether Logic records is a reason too.
      */
     whyNoEdits(): string | undefined;
-    /**
-     * Waits until nobody is in the middle of something in Logic. Rejects if that doesn't come. If the person still plays by then, it
-     * returns what an agent can do meanwhile, for a tool that refuses because of that.
-     */
-    gap?(cancelled: AbortSignal): Promise<string | undefined>;
+    /** Waits until nobody is in the middle of something in Logic. Rejects if that doesn't come. */
+    gap?(cancelled: AbortSignal): Promise<void>;
     /**
      * Asked once a tool is done, however it went: what else there is to say in
      * its answer. Not asked after a tool that ran beside an edit.
@@ -350,14 +346,11 @@ export class Server {
       done = free.then(async () => {
         mayBegin();
         this.running = call;
-        let instead: string | undefined;
         if (this.about.gap && !tool.beside?.(args)) {
-          instead = await this.about.gap(cancelled);
+          await this.about.gap(cancelled);
           mayBegin(); // that can take a while
         }
-        return this.inItsSong(tool, run).catch((error: unknown) => {
-          throw instead && messageOf(error).includes(PLAYING) ? new Error(`${messageOf(error)} ${instead}`) : error;
-        });
+        return this.inItsSong(tool, run);
       }).finally(() => {
         if (tool.busy) this.busy = undefined;
         if (this.running === call) this.running = undefined;

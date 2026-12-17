@@ -5,6 +5,7 @@
  */
 import type { Desk } from './desk.js';
 import { doing } from './doing.js';
+import { notAtRest } from './logic.js';
 import { duration } from './view.js';
 import type { Clock, UiWire } from './wires.js';
 
@@ -13,8 +14,6 @@ const GAP_S = 3;
 /** Guess. Some clients give up after 30 s, and the step itself has to fit in, too. */
 const PATIENCE_MS = 20_000;
 const LOOK_AGAIN_MS = 500;
-
-const HANDS = 'somebody is at work in Logic';
 
 /** What an agent can do right now, if no gap comes: while somebody is at work there, and while they play. Empty if there is nothing. */
 export interface Instead { hands: string; playing: string }
@@ -33,12 +32,11 @@ export class Gap {
   }
 
   /**
-   * Waits for a gap, and says meanwhile what for. Rejects if somebody has been at work all the time. If the person still plays by
-   * then, it is over, too: a tool that can't work beside that says so itself, and what this returns belongs behind its words.
+   * Waits for a gap, and says meanwhile what for. Rejects if none has come: having waited for long is no reason to do it all the same.
    */
-  async comes(cancelled: AbortSignal): Promise<string | undefined> {
+  async comes(cancelled: AbortSignal): Promise<void> {
     let why = await this.against();
-    if (!why) return undefined;
+    if (!why) return;
     const began = this.clock.now();
     await doing(() => `waiting for a gap of ${GAP_S} s, because ${why}`, async () => {
       while (why && !cancelled.aborted && this.clock.now() - began < PATIENCE_MS) {
@@ -46,12 +44,14 @@ export class Gap {
         why = await this.against();
       }
     });
-    if (cancelled.aborted) return undefined;
-    if (why !== HANDS) return this.playsForThem() ? this.instead().playing || undefined : undefined;
-    throw new Error(`The person is at work in Logic, and this would get in their way. It waits for ${GAP_S} s without a key or the mouse, and in ${duration(this.clock.now() - began)} there were none. `
-      + ['They need not leave Logic for this: try it again later. Nothing was done.', this.instead().hands].filter(Boolean).join(' '));
+    if (!why || cancelled.aborted) return;
+    const { hands, playing } = this.instead();
+    if (this.playsForThem()) throw new Error([`${notAtRest(this.desk.transport)}. Nothing was done.`, playing].filter(Boolean).join(' '));
+    throw new Error([`The person is at work in Logic, and this would get in their way. It waits for ${GAP_S} s without playback, a key or the mouse, and in ${duration(this.clock.now() - began)} there were none. `
+      + 'They need not leave Logic for this: try it again later. Nothing was done.', hands].filter(Boolean).join(' '));
   }
 
+  /** Not a take: the server and the tools refuse by themselves while one runs. */
   private playsForThem(): boolean {
     const { state, ours } = this.desk.transport;
     return state === 'playing' && !ours;
@@ -61,6 +61,6 @@ export class Gap {
   private async against(): Promise<string | undefined> {
     if (this.playsForThem()) return 'the person is playing';
     if (this.clock.now() - this.stoppedAt < GAP_S * 1000) return 'the person has only just stopped';
-    return await this.ui?.person?.(GAP_S).catch(() => false) ? HANDS : undefined; // if nobody can tell, each step still looks for itself
+    return await this.ui?.person?.(GAP_S).catch(() => false) ? 'somebody is at work in Logic' : undefined; // if nobody can tell, each step still looks for itself
   }
 }

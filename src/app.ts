@@ -165,7 +165,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
     const copy = server.has('logic_together') ? 'logic_together with "as" puts changes into a new copy of the song as it was last saved, without disturbing anybody.' : '';
     const live = 'logic_set_track changes volume, pan, mute and solo here without waiting for that.';
     // While they play, volume alone doesn't lead on from what was asked for: only the copy does.
-    return { hands: [live, copy].filter(Boolean).join(' '), playing: copy && [ui?.modes && live, copy, "Go on there, and don't keep asking here."].filter(Boolean).join(' ') };
+    return { hands: [live, copy].filter(Boolean).join(' '), playing: copy && [ui?.modes && live, copy, 'Go on there, and try this again later.'].filter(Boolean).join(' ') };
   });
   const givesBack = async () => (gone ? undefined : [await mixer.giveBack(), await playheadBack(ui, desk)].filter(Boolean).join(' ') || undefined);
   const server = new Server({ ...about(session), sameSong: same, gap: (cancelled) => gap.comes(cancelled), givesBack, ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
