@@ -312,11 +312,13 @@ export class Mixer {
       this.ready('select'); // reading all of it took a while
       if (which.cancelled?.aborted) throw refused('Cancelled');
       const { number, name } = wanted;
+      const { taken } = this, earlier = !stays && taken && !theirChoice(taken, before, tracks) ? taken : undefined; // a tool can select one track after the other
       if (!stays) {
-        const { taken } = this; // a tool can select one track after the other
-        this.taken = taken && !theirChoice(taken, before, tracks) ? { ...taken, ours: number, called: name, since: tracks.length }
+        this.taken = earlier ? { ...earlier, ours: number, called: name, since: tracks.length }
           : { theirs: before, several: severalOf(tracks), ours: number, called: name, of: tracks.length, since: tracks.length, at: this.clock.now(), lying };
       }
+      /** The one that we had selected before is still selected. Otherwise that would look like a choice of the person's. */
+      const inVain = () => { if (earlier) this.taken = earlier; };
       const pressed = name === undefined ? undefined : await this.ui?.track?.(seen, { number, name }, chosen(tracks)).catch(() => undefined);
       if (pressed) {
         this.headerAt = this.clock.now();
@@ -325,8 +327,10 @@ export class Mixer {
       }
       const after = await this.byDesk(which, wanted, tracks).catch((error) => {
         if (pressed) return this.onceSelected(before);
+        inVain();
         throw error;
       });
+      if (after && after.number === before?.number) inVain();
       return this.selected(wanted, before, after);
     });
   }

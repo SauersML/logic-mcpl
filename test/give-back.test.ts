@@ -88,6 +88,17 @@ test('while Logic is hidden its headers select nothing, and the desk does it, th
   await hangUp();
 });
 
+test('while Logic is hidden, of two tracks with one name the desk finds neither: then the answer says that the person\'s isn\'t back, and not that they have chosen the last one we had', async () => {
+  const { logic, ask, hangUp } = await studio(3, ['GM Device 1', 'Waltz', 'Choir', 'Bass']);
+  logic.deaf.add('Has Focus');
+  const said = await ask('logic_write_part', { ...WALTZ, part: '1 | C3 |' });
+  assert.match(said, /^Track 5 "GM Device 1" was selected once, and Logic doesn't show that it is\. /);
+  assert.match(said, / The person had track 3 "Choir" selected before this, and it couldn't be selected again: /);
+  assert.doesNotMatch(said, /The person has selected/);
+  assert.equal(logic.selected.name, 'Waltz');
+  await hangUp();
+});
+
 test('it comes back although a tool has failed, or was called off', async () => {
   const { logic, ask, giveUp, hangUp } = await studio();
   assert.match(await ask('logic_sound', { ...WALTZ, sound: 'ES2' }), /it didn't get that from you\. Nothing was changed\./);
