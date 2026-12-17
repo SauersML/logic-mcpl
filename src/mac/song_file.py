@@ -95,13 +95,14 @@ class SongFile:
         return self.front[:16] + struct.pack("<I", len(rest)) + self.front[20:] + rest
 
     def change(self, change):
-        """Makes one change, a dictionary with `set`, the number of a `track` and perhaps its name, `called`. Returns what it was and what it is now."""
+        """Makes one change, a dictionary with `set`, the number of a `track` and perhaps its name, `called`. Returns what it was and what it is now, under the name the track had before."""
         ways = {"fader": self.fader, "pan": self.pan, "mute": self.mute, "monitor": self.monitor, "name": self.name, "line": self.line, "region": lambda _, to: self.region(change["track"], to)}
         if change.get("set") not in ways:
             raise Refused(f"There is no change called {change.get('set')!r}")
         channel = self.channel(change["track"], change.get("called"))
+        called = text(channel.body, NAME)
         was, now = ways[change["set"]](channel, change["to"])
-        return {**change, "called": text(channel.body, NAME), "was": was, "now": now}
+        return {**change, "called": called, "was": was, "now": now}
 
     # Finding
 
