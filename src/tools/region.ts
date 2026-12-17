@@ -17,7 +17,7 @@ import { refused } from './in-copy.js';
 import type { Plan } from './in-copy.js';
 import { trackIn } from './line-in-copy.js';
 
-interface Asked { track?: number; name: string; region: string; to?: string; end?: string; toName?: string; toTrack?: number }
+interface Asked { track?: number; name: string; region: string; to?: string; end?: string; toName?: string; toTrack?: number; automation?: 'moves' | 'stays' }
 
 /** So many regions of a track are named if the one asked for isn't there. */
 const MOST = 12;
@@ -40,6 +40,7 @@ export function regionTool(movers?: Movers): Tool {
       end: { type: 'string', minLength: 1, description: 'Where it is to end: "13" if bar 12 is the last one in it. Notes behind that stay in the region, but are not played' },
       toName: { type: 'string', minLength: 1, description: 'The full name of another track that it is to lie on. Notes need one with an instrument, and a recording needs an audio track' },
       toTrack: { type: 'integer', minimum: 1, description: 'The number of that track. Needed if several have the same name' },
+      ...movers && { automation: { enum: ['moves', 'stays'], description: 'In the open song, what to answer if Logic asks whether the automation on its track should move along. Needed if you have drawn a line there. In a closed copy it always stays' } },
     },
     required: ['name', 'region'],
     run: ({ end, ...wish }: Asked, cancelled) => {
@@ -58,7 +59,8 @@ export function regionTool(movers?: Movers): Tool {
 
 /** For logic_region. */
 export function regionPlan(timeLine: (path: string) => Promise<TimeLine>): Plan<Asked> {
-  return async ({ track, name, region, to, end, toName, toTrack }, { path, saved }) => {
+  return async ({ track, name, region, to, end, toName, toTrack, automation }, { path, saved }) => {
+    if (automation === 'moves') throw refused('In a closed copy the automation of the track stays where it is so far. Leave automation out, or draw the line anew with logic_automate');
     if (to === undefined && end === undefined && toName === undefined) throw refused(toTrack === undefined ? 'Give at least one of to, end and toName' : 'toTrack needs toName, too, as a check');
     const { times, tempos } = await timeLine(path).catch((): TimeLine => ({}));
     if (!times?.length) throw refused("Which time signature the song has can't be read from its file, so its bars can't be counted");

@@ -131,6 +131,83 @@ test('if a step fails, the answer says where the region is, and nothing is tried
   }
 });
 
+const QUESTION = { text: 'Do you want to move the Track Automation data?', buttons: ['Cancel', 'Don\u2019t Move', 'Move'] };
+
+/** Logic asks this before it moves a region. Also what was pressed then, and how long the window was open at most, in ms. */
+async function asking(asks: { text: string; buttons: string[] }) {
+  const song = await studio(), { logic, ui } = song, { press } = ui.dialog!, pressed: string[] = [];
+  let open = 0;
+  logic.asks = asks;
+  ui.dialog!.press = (seen, which) => { pressed.push(seen[which]!.name!); return press(seen, which); };
+  for (let i = 1; i < 1200; i++) logic.clock.after(i * 50, () => { if (logic.front.dialog) open += 50; });
+  return { ...song, pressed, open: () => open };
+}
+
+test('if Logic asks about the automation, it is answered at once with what the agent has said', async () => {
+  for (const [automation, button, told] of [['moves', 'Move', 'to move it along'], ['stays', 'Don\u2019t Move', 'to leave it where it was']] as const) {
+    const { move, lie, logic, pressed, open, theirs, hangUp } = await asking(QUESTION);
+    assert.equal(await move({ name: 'Keys', region: '1', to: '9', automation }),
+      `The region "Verse" lies on track 1 "Keys" from 9 to 11 now. Before, it lay on track 1 "Keys" from 1 to 3. Logic asked about the automation on its track, and was told ${told}. Edit > Undo in Logic takes it back.`);
+    assert.deepEqual([pressed, logic.front.dialog ?? null, lie()[1], theirs()], [[button], null, '1 Verse: 9 bars to 11 bars', THEIRS]);
+    assert.ok(open() <= 600, `it was open for ${open()} ms`);
+    await hangUp();
+  }
+});
+
+test('both steps can ask, and each is answered', async () => {
+  const { move, pressed, hangUp } = await asking(QUESTION);
+  assert.match(await move({ name: 'Keys', region: '1', to: '9', toName: 'Bass', automation: 'stays' }), /^The region "Verse" lies on track 2 "Bass" from 9 to 11 now\./);
+  assert.deepEqual(pressed, ['Don\u2019t Move', 'Don\u2019t Move']);
+  await hangUp();
+});
+
+test('without a word from the agent, and in a window that nobody knows, it is Cancel, and nothing is moved', async () => {
+  const cases: [{ text: string; buttons: string[] }, object, RegExp][] = [
+    [QUESTION, {}, /^Logic asked: "Do you want to move the Track Automation data\?"\. That was answered with "Cancel", so nothing was moved\. Say automation: "moves" or "stays", and call again\. The region is where it was\.$/],
+    [{ ...QUESTION, buttons: ['Cancel', 'OK'] }, { automation: 'moves' }, /so nothing was moved: it has no button "Move", only "Cancel", "OK"\. The region is where it was\.$/],
+    [{ text: 'Shall the moon be moved?', buttons: ['Cancel', 'Move'] }, { automation: 'moves' }, /^Logic asked: "Shall the moon be moved\?"\. That was answered with "Cancel", so nothing was moved, because nobody has told us what it means\. The region is where it was\.$/],
+  ];
+  for (const [asks, args, why] of cases) {
+    const { move, lie, logic, pressed, theirs, hangUp } = await asking(asks);
+    assert.match(await move({ name: 'Keys', region: '1', to: '9', ...args }), why);
+    assert.deepEqual([pressed, logic.front.dialog ?? null, lie(), theirs()], [['Cancel'], null, WAS, THEIRS]);
+    await hangUp();
+  }
+});
+
+test('a window without a Cancel is closed too, if there is a way that takes nothing away', async () => {
+  const both = await asking({ ...QUESTION, buttons: ['Don\u2019t Move', 'Move'] });
+  assert.match(await both.move({ name: 'Keys', region: '1', to: '9' }), / was told to leave it where it was\. /);
+  assert.deepEqual([both.pressed, both.logic.front.dialog ?? null], [['Don\u2019t Move'], null]);
+  await both.hangUp();
+  const only = await asking({ text: 'Something is so.', buttons: ['OK'] });
+  assert.match(await only.move({ name: 'Keys', region: '1', to: '9' }), / Logic said: "Something is so\."\. That was closed with "OK"\. /);
+  assert.deepEqual([only.pressed, only.logic.front.dialog ?? null], [['OK'], null]);
+  await only.hangUp();
+});
+
+test('what may be the person\'s own window is left to them, and so is one that nobody can answer', async () => {
+  const theirs = await asking({ text: 'Save the song as:', buttons: ['Cancel', 'Save'] });
+  theirs.logic.clock.after(100, () => { for (let i = 0; i < 100; i++) theirs.logic.clock.after(i * 100, theirs.logic.touch); });
+  assert.match(await theirs.move({ name: 'Keys', region: '1', to: '9' }), /^Logic asks: "Save the song as:"\. That is still open, because somebody was at work in Logic just then, and it may be their own window\. /);
+  assert.deepEqual(theirs.pressed, []);
+  await theirs.hangUp();
+  const strange = await asking({ text: 'Which one?', buttons: ['This', 'That'] });
+  assert.match(await strange.move({ name: 'Keys', region: '1', to: '9' }), /^Logic asks: "Which one\?"\. That is still open, because it has no button "Cancel", only "This", "That"\. /);
+  assert.deepEqual(strange.pressed, []);
+  await strange.hangUp();
+});
+
+test('where we have drawn a line, that is said before anything is chosen', async () => {
+  const { move, ask, lie, chosen, hangUp } = await studio();
+  assert.match(await ask('logic_automate', { track: 1, name: 'Keys', what: 'volume', curve: '1 0 ~ 3 -6' }), /^The volume of track 1 "Keys" moves now/);
+  chosen.length = 0;
+  assert.equal(await move({ name: 'Keys', region: '1', to: '9' }), 'You have drawn automation on track 1 "Keys" (volume), and Logic may ask whether it should move along. Say automation: "moves" or "stays", and call again. Nothing was done.');
+  assert.deepEqual([lie(), chosen.filter((one) => one.startsWith('To '))], [WAS, []]);
+  assert.match(await move({ name: 'Keys', region: '1', to: '9', automation: 'stays' }), / Logic didn't ask about automation\. If there is any on the track, Logic's own setting has decided whether it moved along, and that can't be seen from here\. /);
+  await hangUp();
+});
+
 test('in a take it isn\'t moved to another bar, and the take runs on', async () => {
   const { move, lie, logic, hangUp } = await studio();
   logic.record();

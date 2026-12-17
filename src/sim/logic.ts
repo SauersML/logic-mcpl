@@ -164,6 +164,8 @@ export class SimLogic {
   private cutOut: Score[] = [];
   /** Regions that stay selected beside the new one after an import. */
   alsoPicked: Score[] = [];
+  /** What Logic asks before it moves a region, as it does if there is automation on its track and its setting for that is "Ask". The buttons are a [guess]. */
+  asks?: { text: string; buttons: string[] };
   /** The Drag mode above the tracks. What the others than Overlap do to regions with notes, Apple's guide says of dragging and deleting; that Paste counts as dragging is a [guess]. */
   drag = 'Overlap';
   /** Where a MIDI file goes: onto a track that Logic makes for it [measured], or onto the selected one, which nobody has seen. */
@@ -1260,7 +1262,7 @@ export class SimLogic {
     this.mustBeInFront(seen);
     const moving = this.regions.isolate().filter(({ on, it }) => on !== goal && 'bars' in it && !this.audio.some((one) => one === it));
     if (!moving.length) throw new Error(`The menu item Edit > Move > ${item} is greyed out. Nothing was pressed.`);
-    this.clock.after(200, () => {
+    const go = () => {
       const undo = this.content();
       const moved = moving.map(({ on, it, notes, controls }): Score => {
         const was = it as Score, to = goal ?? on, by = goal ? 0 : this.place - Math.round((was.bar - 1) * this.bar);
@@ -1274,6 +1276,10 @@ export class SimLogic {
       this.scores = [...this.scores.filter((one) => !moving.some(({ it }) => it === one)), ...moved];
       this.regions.pickOnly(moved);
       this.did(`Move ${item}`, undo); // its name is a [guess]
+    };
+    this.clock.after(200, () => {
+      if (!this.asks) go();
+      else this.openDialog(this.asks.text, this.asks.buttons, 'Alert', (button) => { if (button !== 'Cancel') go(); });
     });
     return 'pressed';
   }

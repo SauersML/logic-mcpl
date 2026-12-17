@@ -11,7 +11,7 @@ import { gather } from './events.js';
 import type { Listening } from './events.js';
 import { Lines } from './lines.js';
 import { notAtRest } from './logic.js';
-import type { Session } from './logic.js';
+import type { Session, Track } from './logic.js';
 import type { Instrument, Setting } from './instruments.js';
 import { withPacks } from './mac/packs.js';
 import { readSounds } from './mac/patches.js';
@@ -274,7 +274,8 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const plans = { logic_set_track: trackPlan, ...(timeLine && { logic_automate: linePlan(timeLine), logic_region: regionPlan(timeLine) }) };
   if (inCopies && plans.logic_automate) server.add(inCopy(inTheSong ?? automateElsewhere(), inCopies, plans.logic_automate, { about: LINE_IN_COPY }));
   else if (inTheSong) server.add(inTheSong);
-  const movers = canMove(wires.ui) ? { ui: wires.ui, desk, mixer, clock, ours: tracks, forget: () => lines.maybeGone() } : undefined;
+  const movers = canMove(wires.ui) ? { ui: wires.ui, desk, mixer, clock, ours: tracks, forget: () => lines.maybeGone(),
+    drawn: (track: Track) => [...new Set([false, true].flatMap((unsure) => lines.of(track, state.session, unsure)))] } : undefined;
   if (inCopies && plans.logic_region) server.add(inCopy(regionTool(movers), inCopies, plans.logic_region));
   else if (movers) server.add(regionTool(movers));
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, saw, server, texts, undone: () => lines.maybeGone(), copied: () => desk.takesClipboard() }));

@@ -413,7 +413,7 @@ export async function question({ dialog }: UiWire, front: Front): Promise<Contro
 const isButton = ({ kind, name }: Control) => kind === 'Button' && !!name;
 
 /** Where the one button of this name is. Undefined if there is none, or more than one. */
-function theButton(list: Control[], name: string): number | undefined {
+export function theButton(list: Control[], name: string): number | undefined {
   const [one, ...more] = list.flatMap((control, i) => (isButton(control) && control.name === name ? [i] : []));
   return more.length ? undefined : one;
 }
