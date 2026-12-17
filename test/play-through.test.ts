@@ -252,7 +252,7 @@ test('if it may still be playing, the answer says so', async () => {
 
 test('with a locked screen it is stopped all the same', async () => {
   const locked = await setUp({ during: [[3000, ({ wires }) => { wires.ui!.front = async () => { throw new Error('The screen is locked'); }; }]] });
-  assert.match(await locked.play(2), /^Played bars 1-2 and stopped\. .* The levels can't be read: The screen is locked\.$/);
+  assert.match(await locked.play(2), /^Played bars 1-2 and stopped\. .* The levels can't be read: The screen is locked\. The playhead was at 1 1 1 1 before this, and it couldn't be put back: The screen is locked\.$/);
   assert.equal(locked.logic.state, 'stopped');
   await locked.hangUp();
 });

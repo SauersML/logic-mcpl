@@ -394,7 +394,7 @@ test('bars of rest at the end belong to the part', async () => {
 test('a question we don\'t know stays open, and the answer has its words', async () => {
   const { write, hangUp, logic, scores } = await studio();
   logic.imports.asksAbout = ['logic-mcpl part.mid'];
-  assert.match(await write(), /^A dialog is open in Logic, and only the person can answer it: "Change Project Sample Rate\?"\. It isn't clear whether anything has changed in the song\. The person had track 1 "Strings" selected before this, and it couldn't be selected again while the dialog is open\. Tell them, or select it with logic_set_track\.$/);
+  assert.match(await write(), /^A dialog is open in Logic, and only the person can answer it: "Change Project Sample Rate\?"\. It isn't clear whether anything has changed in the song\. The person had track 1 "Strings" selected before this, and it couldn't be selected again while the dialog is open\. Tell them, or select it with logic_set_track\. The playhead was at 1 1 1 1 before this, and it couldn't be put back: A dialog is open in Logic, and only the person can answer it: "Change Project Sample Rate\?"\.$/);
   assert.deepEqual([logic.imports.tempo, scores().length], [[], 1]);
   await hangUp();
 });
@@ -699,7 +699,7 @@ test('if Logic\'s last step is another one by then, nothing is undone, and the p
 test('for a track with something on it Logic asks first, and nobody here says yes', async () => {
   const { write, hangUp, logic, names, scores } = await studio();
   atThatMoment(logic, 'Delete Track', () => logic.select(logic.tracks[1]!));
-  assert.match(await write(), /^A dialog is open in Logic, and only the person can answer it: "Delete Track and Regions\?.*If Logic asks whether a track and its regions should go, that is another track, and Cancel keeps it\. The person had track 1 "Strings" selected before this, and it couldn't be selected again while the dialog is open\. Tell them, or select it with logic_set_track\.$/s);
+  assert.match(await write(), /^A dialog is open in Logic, and only the person can answer it: "Delete Track and Regions\?.*If Logic asks whether a track and its regions should go, that is another track, and Cancel keeps it\. The person had track 1 "Strings" selected before this, and it couldn't be selected again while the dialog is open\. Tell them, or select it with logic_set_track\. The playhead was at 1 1 1 1 before this, and it couldn't be put back: Logic doesn't say now what it does\. A window of its own may be open\.$/s);
   assert.deepEqual([names(), scores().length, logic.front.dialog === null], [['Strings', 'Piano', 'Bass', 'GM Device 1'], 1, false]);
   await hangUp();
 });

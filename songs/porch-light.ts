@@ -298,7 +298,7 @@ export function* mix(voices: Voice[], numbers: number[]): Generator<Call, void, 
     if (name === undefined) throw new Error(`Track ${number} isn't in the session, or has no name there.`);
     yield { tool: 'logic_set_track', args: { track: number, name, volumeDb, pan }, fine: SET };
   }
-  yield { tool: 'logic_transport', args: { action: 'to start' }, fine: /^At bar 1\.$/ };
+  yield { tool: 'logic_transport', args: { action: 'to start' }, fine: /^At bar 1(?:\.$| already\.)/ };
 }
 
 /** Logic's own new song may come with cycle on and more tracks. Better to notice before the first note than after the seventh part. */
