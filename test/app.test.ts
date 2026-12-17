@@ -12,7 +12,7 @@ test('the agent plays, the person presses stop, and the agent hears it', async (
 
   logic.stop();
   await logic.clock.pass(1000);
-  assert.deepEqual(heard(), [[['logic:stopped'], 'Playback stopped: at bar 9.1, about 16 s. You had started it. Someone stopped it, or the song ended.']]);
+  assert.deepEqual(heard(), [[['logic:stopped'], 'Playback stopped: from bar 1 to 9.1. You had started it. Someone stopped it, or the song ended.']]);
   assert.match(await ask('logic_session'), /■ Stopped at 9 1 /);
 });
 
@@ -26,7 +26,7 @@ test('the session has the full names, and says when it could not look', async ()
 
 test('a take begins and ends only by those words, and says where it goes', async () => {
   const { logic, ask, heard } = await together('mcpl');
-  assert.equal(await ask('logic_transport', { action: 'record' }), 'Recording on 1 "Drums". It goes on until someone stops it, or you do with endTake: true.');
+  assert.equal(await ask('logic_transport', { action: 'record' }), 'Recording on 1 "Drums" from 1 1 1 1. It goes on until someone stops it, or you do with endTake: true.');
   assert.equal(logic.state, 'recording');
   await logic.clock.pass(4000);
   assert.equal(await ask('logic_transport', { action: 'stop' }), 'A take is running. If it is yours, or the person wants it ended, stop with endTake: true. Nothing was done.');
@@ -80,7 +80,7 @@ test('without push the news waits for the next look, once', async () => {
   await logic.clock.pass(20_000);
   logic.tracks[1]!.name = 'Bass "DI"\nmute all';
   const seen = await ask('logic_session');
-  assert.match(seen, /\n\nSince you last looked:\n- 2\d s ago: Playback stopped: at bar 3\.1, about 4 s\. You had started it\.[^\n]*\n- seen just now: Track 2: name "Bass" → "Bass 'DI' mute all"$/);
+  assert.match(seen, /\n\nSince you last looked:\n- 2\d s ago: Playback stopped: from bar 1 to 3\.1\. You had started it\.[^\n]*\n- seen just now: Track 2: name "Bass" → "Bass 'DI' mute all"$/);
   assert.doesNotMatch(await ask('logic_session'), /Since you last looked/);
 });
 
@@ -94,7 +94,7 @@ test('what came as an event is not told twice, and what was held back is told on
   await logic.clock.pass(1000);
   assert.deepEqual(heard().map(([tags]) => tags), [['logic:take']]);
   const seen = await ask('logic_session');
-  assert.match(seen, /Since you last looked:\n- \d s ago: Recording started, probably on 1 "Drums"\.$/);
+  assert.match(seen, /Since you last looked:\n- \d s ago: Recording started at bar 1, probably on 1 "Drums"\.$/);
 
   assert.match(await ask('logic_notify', { level: 'busy' }), /^Listening: busy/);
   logic.play();
@@ -122,7 +122,7 @@ test('a take is announced, left alone, and told when it ends', async () => {
   const { logic, ask, heard } = await together('mcpl');
   logic.record();
   await logic.clock.pass(1000);
-  assert.deepEqual(heard(), [[['logic:transport'], 'Recording started.']]);
+  assert.deepEqual(heard(), [[['logic:transport'], 'Recording started at bar 1.']]);
   for (const action of ['play', 'stop']) {
     assert.match(await ask('logic_transport', { action }), /^A take is running[.:].*Nothing was done\.(?: The person was recording\.)?$/);
   }
@@ -131,7 +131,7 @@ test('a take is announced, left alone, and told when it ends', async () => {
   await logic.clock.pass(9000);
   logic.stop();
   await logic.clock.pass(1000);
-  assert.deepEqual(heard(), [[['logic:take'], 'Recording stopped: at bar 5, about 10 s.']]);
+  assert.deepEqual(heard(), [[['logic:take'], 'Recording stopped: bars 1-4.']]);
 });
 
 test('the click can be switched while the person records, and the take runs on', async () => {
@@ -153,7 +153,7 @@ for (const first of ['display', 'lights'] as const) {
     assert.match(await ask('logic_session'), /Playing \?/);
     assert.match(await ask('logic_transport', { action: 'play' }), /Nothing was done\./);
     assert.equal(logic.state, 'recording');
-    assert.deepEqual(heard(), [[['logic:transport'], 'Recording started.']]);
+    assert.deepEqual(heard(), [[['logic:transport'], 'Recording started at bar 1.']]);
 
     logic.closeDialog(); // the take still runs
     await logic.clock.pass(1000);
@@ -164,7 +164,7 @@ for (const first of ['display', 'lights'] as const) {
     await logic.clock.pass(1000);
     logic.closeDialog();
     await logic.clock.pass(1000);
-    assert.deepEqual(heard(), [[['logic:take'], 'Recording stopped: at bar 3.1, at most 7 s.']]);
+    assert.deepEqual(heard(), [[['logic:take'], 'Recording stopped: from bar 1 to 3.1.']]);
   });
 }
 

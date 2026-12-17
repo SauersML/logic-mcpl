@@ -26,9 +26,9 @@ const take = (desk: Desk) => desk.readyToRecord().then(() => desk.record());
 
 test('the greeting tells the desk what it needs', async () => {
   const { surface, desk, told } = await studio();
-  assert.deepEqual(desk.transport, { state: 'stopped', position: undefined, cycle: false, click: false });
-  assert.deepEqual(Object.assign({}, ...told.map(([seen]) => seen)), { state: 'stopped', cycle: false, click: false });
-  assert.equal(told.length, 3);
+  assert.deepEqual(desk.transport, { state: 'stopped', position: '1 1 1 1', cycle: false, click: false });
+  assert.deepEqual(Object.assign({}, ...told.map(([seen]) => seen)), { state: 'stopped', position: '1 1 1 1', cycle: false, click: false });
+  assert.equal(told.length, 4);
   assert.equal(surface.mode, 'PN');
   assert.equal(surface.isLit('flip'), false);
   assert.deepEqual([0, 1, 2, 3].map((n) => surface.strip(n).label), ['Kick', 'DelCls', 'DelCls', 'St Out']);

@@ -53,7 +53,7 @@ test('it greets a surface exactly as Logic 12.3 was recorded doing', async () =>
   // The recording begins at the ninth track, with the selected one out of sight,
   // and goes on with a search for other models, which the simulator leaves out.
   const recorded = readFileSync(new URL('./recordings/logic-12.3-start.txt', import.meta.url), 'utf8').split('\n').filter((line) => line && !line.startsWith('#'));
-  const { all } = await connect({ tracks: SONG, firstStrip: 8 });
+  const { all } = await connect({ tracks: SONG, firstStrip: 8, showsPlace: false });
   assert.equal(all.length, 135);
   assert.deepEqual(all, recorded.slice(0, 135));
 });
@@ -135,7 +135,7 @@ test('knobs turn the pan and the row below says where it is', async () => {
 
 test('play, and the person stops it: the lights tell, the time moves', async () => {
   const { logic, press, lit, time } = await connect({ tracks: ['Drums'], tempo: 120 });
-  assert.equal(time().trim().replaceAll('\0', ''), ''); // unknown until it moves
+  assert.equal(time(), '  1.01.01.001');
   await press(0x5e, 4030); // two bars and what the answer takes
   assert.deepEqual(lit(0x5d, 0x5f), [0x5e]);
   assert.match(time(), /^ {2}3\.01\.01\./);

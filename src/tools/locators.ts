@@ -76,7 +76,6 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
         const before = desk.transport.position;
         return desk.moves(async () => {
           await ui.locator(await front(), end); // it rejects only if nothing was pressed
-          sent = true;
           const moved = () => desk.transport.position !== undefined && desk.transport.position !== before;
           if (await desk.until(moved, MOVES_MS)) return still();
           if (before === undefined) throw new Error("The desk's clock doesn't say in which bar the playhead is. Perhaps it shows time instead of bars");
@@ -95,10 +94,7 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
         throw new Error('The playhead was sent to both locators, and it stays where it is');
       };
 
-      let did = 'Neither locator was moved', sent = false;
-      const began = desk.transport.position;
-      /** For a call that stops early: only to look at a locator the playhead has to go there already. It comes back if it is known from where. */
-      const strayed = () => (sent && began === undefined ? "The playhead was sent to them, and where it was before couldn't be read." : '');
+      let did = 'Neither locator was moved';
       const moved: End[] = [];
       let asked = false;
       /** Cycle as it was before. Says so if it isn't. */
@@ -134,13 +130,13 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
         const are = await look(other(moved.at(-1)!)); // the playhead is still at the last one
         const cycleSays = await giveBack();
         if (are.left !== wanted.left || are.right !== wanted.right) {
-          throw new Error(`Only in part: they should be at ${placeText(wanted.left)} and ${placeText(wanted.right)}. ${told(are)} Before, they were at ${placeText(were.left)} and ${placeText(were.right)}. ${[strayed(), cycleSays].filter(Boolean).join(' ')}`.trim());
+          throw new Error(`Only in part: they should be at ${placeText(wanted.left)} and ${placeText(wanted.right)}. ${told(are)} Before, they were at ${placeText(were.left)} and ${placeText(were.right)}. ${cycleSays}`.trim());
         }
         return `${told(are)} Before, they were at ${placeText(were.left)} and ${placeText(were.right)}. ${cycleSays || `Cycle is ${cycle ? 'on' : 'off'}, as before.`}`;
       } catch (error) {
         const { message } = error as Error;
         if (message.startsWith('Only in part')) throw error;
-        throw new Error([`${whyOf(error).replace(/\.$/, '')}. ${did}.`, strayed(), await giveBack()].filter(Boolean).join(' '));
+        throw new Error([`${whyOf(error).replace(/\.$/, '')}. ${did}.`, await giveBack()].filter(Boolean).join(' '));
       }
     },
   };

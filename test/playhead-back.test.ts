@@ -16,8 +16,6 @@ async function studio() {
   const song = await together('mcp', { tracks: ['Drums', 'Bass'], tempo: 120 });
   const { logic } = song;
   logic.locate(THEIRS);
-  logic.show();
-  await logic.wires.ui!.playhead?.(await logic.wires.ui!.front(), 17, 3); // the desk shows no place before something has moved
   await logic.clock.pass(3000);
   return song;
 }
@@ -96,6 +94,27 @@ test('if it can not be put back, the answer says where it was', async () => {
   delete logic.wires.ui!.playhead;
   assert.match(await ask('logic_write_part', { ...PART, part: '1 | C3 . . . |' }), /The playhead was at 17 3 1 1 before this, and it couldn't be put back: nothing here can move it there yet\.$/);
   assert.equal(logic.position, 0);
+  await hangUp();
+});
+
+test('if nobody knows where it was, the answer says so, and where it is now', async () => {
+  const { ask, hangUp } = await together('mcp', { tracks: ['Drums', 'Bass'], tempo: 120, showsPlace: false });
+  const said = await ask('logic_write_part', PART);
+  assert.match(said, DONE);
+  assert.match(said, /The playhead is at \d+ 1 1 1 now, and where it was before this couldn't be read\.$/);
+  assert.doesNotMatch(await ask('logic_write_part', { ...PART, part: '9 | C3 . . . |' }), /playhead/, 'from then on the clock shows it');
+  await hangUp();
+});
+
+test('if a window of Logic\'s is open in the end, it can\'t go back, and the answer says so', async () => {
+  const { logic, ask, hangUp } = await studio();
+  const { menu } = logic.wires.ui!;
+  logic.wires.ui!.menu = async (path, seen) => {
+    const done = await menu(path, seen);
+    if (path.at(-1) === 'Paste') logic.clock.after(200, () => logic.openDialog('The disk is too slow.')); // right after the notes are there
+    return done;
+  };
+  assert.match(await ask('logic_write_part', PART), /The playhead was at 17 3 1 1 before this, and it couldn't be put back: Logic doesn't say now what it does\. A window of its own may be open\./);
   await hangUp();
 });
 

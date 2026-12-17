@@ -263,7 +263,7 @@ test('logic_session has the tempo where the playhead stands, and no other one', 
   const { logic, ask, hangUp } = await studio('Before');
   await ask('logic_new_song', { name: 'Quiet Waltz', tempo: 88, time: '3/4', tempoChanges: [{ bar: 9, tempo: 80 }, { bar: 17, tempo: 62 }] });
   const song = async () => (await ask('logic_session')).split('\n').slice(0, 2).join(' | ').replace(/ +cycle.*/, '');
-  assert.equal(await song(), '"Quiet Waltz"  88 bpm at the playhead  3/4  key ? | ■ Stopped at ?');
+  assert.equal(await song(), '"Quiet Waltz"  88 bpm at the playhead  3/4  key ? | ■ Stopped at 1 1 1 1');
   for (const [bar, bpm] of [[9, 80], [18, 62], [8, 88]]) {
     await logic.wires.ui!.playhead!(await logic.wires.ui!.front(), bar!);
     await logic.clock.pass(1000);

@@ -68,7 +68,7 @@ test('a stop calls off a take that has not begun, at any moment while the list i
       const stopped = await stopping;
       if (answer === 'Error: Stopped before it began. Nothing was done.') {
         counts.calledOff++;
-        assert.equal(stopped, 'Stopped already. Nothing was pressed.');
+        assert.equal(stopped, 'Stopped already at 1 1 1 1. Nothing was pressed.');
         assert.equal(logic.state, 'stopped', `${at} ms`);
       } else {
         counts.begun++;

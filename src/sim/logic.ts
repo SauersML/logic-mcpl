@@ -98,7 +98,7 @@ export interface SimOptions {
   countIn?: number;
   /** The strip under the first fader when the surface is greeted, from 0. The recorded greeting began at the ninth strip, not the first [measured]. */
   firstStrip?: number;
-  /** Its clock shows the place from the start: Logic 13.0.1 does with a song open [measured three times]. The recorded greeting of 12.3 was blank. */
+  /** False: its clock is blank until something moves, as in the recorded greeting of 12.3. With a song open 13.0.1 shows the place from the start [measured three times]. */
   showsPlace?: boolean;
   /** How long Logic takes to answer, and how much later the second half of the answer comes. [guess] */
   answerMs?: number;
@@ -274,7 +274,7 @@ export class SimLogic {
     this.answerMs = options.answerMs ?? 30;
     this.apartMs = options.apartMs ?? 20;
     this.first = options.firstStrip ?? 0;
-    this.timeShown = options.showsPlace ?? false;
+    this.timeShown = options.showsPlace ?? true;
     this.bounce = new SimBounce(this.clock, () => this.front.title?.replace(/ - Tracks$/, '') ?? '', () => {
       const { open } = this.bounce;
       this.front.dialog = open ? { settings: 'Destination Start: End:', save: 'Save As:', working: 'Bouncing…' }[open] : null;
@@ -742,7 +742,7 @@ export class SimLogic {
       faders,
       rings: cells.map((one) => (one && one.kind !== 'master' ? ring(one.pan) : 0)), // no pan on the master [guess]
       text: message ? over(upper, message.from, message.upper) + over(lower, message.from, message.lower) : upper + lower,
-      // Blank, with neither time light on, until something moves: the greeting is so [measured], the rest is a [guess].
+      // While it is blank, neither time light is on [measured in 12.3]. That it lasts until something moves is a [guess].
       digits: [...(this.timeShown ? this.time() : new Array<number>(10).fill(0)), 0x0e, 0x10], // "Pn"
     };
   }

@@ -7,8 +7,8 @@ import { together } from './together.js';
 const BAR = 3840;
 
 /** `during` happens so many ms after the call. */
-async function setUp({ from = 1, to = 5, cycle = false, prepare }: { from?: number; to?: number; cycle?: boolean; prepare?: (logic: SimLogic) => void } = {}) {
-  const song = await together('mcpl', { tracks: ['Drums'], tempo: 120 }, undefined, (logic) => {
+async function setUp({ from = 1, to = 5, cycle = false, showsPlace = true, prepare }: { from?: number; to?: number; cycle?: boolean; showsPlace?: boolean; prepare?: (logic: SimLogic) => void } = {}) {
+  const song = await together('mcpl', { tracks: ['Drums'], tempo: 120, showsPlace }, undefined, (logic) => {
     logic.cycle = { on: cycle, from: (from - 1) * BAR, to: (to - 1) * BAR };
     prepare?.(logic);
   });
@@ -70,7 +70,6 @@ test('one that is right already is left alone, and both together, too', async ()
 test('without a wish it only says where they are, also if the playhead stands on one of them', async () => {
   for (const at of [1, 5, 30]) {
     const { logic, set, there, hangUp } = await setUp();
-    await set(); // from now on the desk's clock shows where the playhead is
     logic.locate((at - 1) * BAR);
     await logic.clock.pass(1000);
     assert.equal(await set(), 'The left locator is at bar 1, the right one at bar 5.', `playhead at ${at}`);
@@ -122,10 +121,10 @@ test('nothing is done if it makes no sense, or if Logic is busy with something e
 });
 
 test("if the desk's buttons do something else in Logic, that is seen, and cycle is as before", async () => {
-  const dark = "were pressed once\\. Cycle should be on then, and Logic doesn't show that it is\\.", before = "The playhead was sent to them, and where it was before couldn't be read\\.$";
-  const look = `may have been moved; logic_locators without bars says where they are\\. ${before}`;
+  const dark = "were pressed once\\. Cycle should be on then, and Logic doesn't show that it is\\.";
+  const look = 'may have been moved; logic_locators without bars says where they are\\.$';
   for (const [from, to, cycle, why] of [
-    [9, 12, false, new RegExp(`^Only in part: they should be at bar 9 and bar 17\\. The left locator is at bar 9, the right one at bar 12\\. Before, they were at bar 9 and bar 12\\. ${before}`)],
+    [9, 12, false, new RegExp(`^Only in part: they should be at bar 9 and bar 17\\. The left locator is at bar 9, the right one at bar 12\\. Before, they were at bar 9 and bar 12\\.$`)],
     [1, 5, false, new RegExp(`^The desk's buttons for the left locator ${dark} Both ${look}`)],
     [1, 5, true, new RegExp(`^The desk's buttons for the right locator ${dark} The right one ${look}`)],
   ] as const) {
@@ -159,7 +158,6 @@ test('if somebody plays in between, it stops, and says what may have changed', a
 
 test('if it stops after the first look, the playhead is back all the same', async () => {
   const { logic, set, there, hangUp } = await setUp();
-  await set(); // from now on the desk's clock shows where the playhead is
   logic.locate(30 * BAR + 2 * 960);
   await logic.clock.pass(1000);
   const ui = logic.wires.ui!, { locator } = ui;
@@ -173,9 +171,9 @@ test('if it stops after the first look, the playhead is back all the same', asyn
 });
 
 test('a clock that shows no bars ends it early', async () => {
-  const { logic, set, there, hangUp } = await setUp();
+  const { logic, set, there, hangUp } = await setUp({ showsPlace: false });
   logic.wires.ui!.locator = async () => 'unknown';
-  assert.match(await set(9, 17), /^The desk's clock doesn't say in which bar the playhead is\. .* Neither locator was moved\. The playhead was sent to them, and where it was before couldn't be read\.$/);
+  assert.match(await set(9, 17), /^The desk's clock doesn't say in which bar the playhead is\. .* Neither locator was moved\. The playhead may have moved, and where it was before this couldn't be read\.$/);
   assert.deepEqual(there(), [1, 5, false]);
   await hangUp();
 });

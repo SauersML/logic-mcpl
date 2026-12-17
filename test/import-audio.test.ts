@@ -133,7 +133,7 @@ test('automation steps aside for the files, too', async () => {
 
 test('the files go to the playhead: it is brought to their bar, and then back to where the person had it', async () => {
   const { add, hangUp, logic, audio } = await studio();
-  logic.stop(); logic.locate(5 * BAR); await logic.clock.pass(1000); // the desk shows no bar before something has moved
+  logic.locate(5 * BAR); await logic.clock.pass(1000);
   assert.match(await add({ files: paths(['1 Drums']) }), /^Added the file: "1 Drums" on track 3, from bar 1\./);
   assert.equal(logic.position, 5 * BAR);
   assert.match(await add({ files: paths(['2 Sub', '3 Growl']), bar: 4 }), /^Added all 2 files: /);

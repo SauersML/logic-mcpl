@@ -23,13 +23,18 @@ export async function putPlayhead(ui: Going, desk: Desk, front: Front, place: Pl
 
 /**
  * After a tool: the playhead goes back to where the person had it, if a step of ours has moved it and nobody has since. Returns what
- * to say if that didn't work. While something plays, it is on its way for somebody, and stays with them. `toTheBeat`: playback goes on
+ * to say if it isn't there. While something plays, it is on its way for somebody, and stays with them. `toTheBeat`: playback goes on
  * from there, and it is sooner at the beginning of that beat than at the very tick.
  */
 export async function playheadBack(ui: UiWire | undefined, desk: Desk, toTheBeat = false): Promise<string | undefined> {
-  const { theirs, ours } = desk.takesBack() ?? {}, { state, position } = desk.transport;
-  if (theirs === undefined || position === theirs || position !== ours || state !== 'stopped') return undefined;
-  const why = await back(ui, desk, toTheBeat ? theirs.split(' ').slice(0, 2).join(' ') : theirs).catch(whyOf);
+  const lent = desk.takesBack(), { state, position } = desk.transport;
+  if (!lent || state === 'playing' || state === 'recording') return undefined;
+  const { theirs, ours } = lent;
+  if (state && position !== ours) return undefined;
+  if (theirs === undefined) return `The playhead ${position === undefined ? 'may have moved' : `is at ${position} now`}, and where it was before this couldn't be read.`;
+  if (theirs === ours) return undefined;
+  const why = state ? await back(ui, desk, toTheBeat ? theirs.split(' ').slice(0, 2).join(' ') : theirs).catch(whyOf)
+    : "Logic doesn't say now what it does. A window of its own may be open";
   return why === undefined ? undefined : `The playhead was at ${theirs} before this, and it couldn't be put back: ${why.replace(/\.$/, '')}.`;
 }
 
