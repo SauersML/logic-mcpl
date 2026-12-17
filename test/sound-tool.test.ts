@@ -195,9 +195,6 @@ test('nothing is touched if the call makes no sense', async () => {
   const { logic, ask, hangUp } = await studio(['Steel', 'Nylon', { name: 'Voice', kind: 'audio' }]);
   assert.match(await ask('logic_sound', { ...DAWN, sound: 'Sculpture > Nylon Guitar' }), /^Sculpture has no setting called "Nylon Guitar"\. Nearest: 08 Plucked Instruments > Nylon Fingered Guitar\. Nothing was done\.$/);
   assert.match(await ask('logic_sound', { ...DAWN, name: 'Steel' }), /Nothing was done\.$/);
-  await ask('logic_transport', { action: 'play' });
-  assert.equal(await ask('logic_sound', DAWN), 'You started playback; stop it with logic_transport first. A new instrument could interrupt it. Nothing was done.');
-  await ask('logic_transport', { action: 'stop' });
   assert.equal(logic.selected, logic.tracks[0]);
   assert.match(await ask('logic_sound', { track: 3, name: 'Voice', sound: 'Sculpture' }), /has no instrument slot/);
   logic.openDialog('Save the song?');

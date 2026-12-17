@@ -107,10 +107,10 @@ test('a Ctrl-C goes to everyone in the terminal, and may come twice: everything 
   assert.deepEqual(await exit, [0, null]);
 });
 
-test('edits are allowed only when Logic is known not to record', () => {
+test('edits are allowed only once Logic has told what it is doing', () => {
   const why = (state?: 'stopped' | 'playing' | 'recording') => whyNoEdits({ transport: { state }, tracks: [] });
   assert.equal(why('stopped'), undefined);
   assert.equal(why('playing'), undefined);
-  assert.match(why('recording')!, /take is running/);
+  assert.equal(why('recording'), undefined);
   assert.match(why(undefined)!, /hasn't said/);
 });

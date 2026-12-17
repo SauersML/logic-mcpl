@@ -121,7 +121,7 @@ test('nothing is touched if the wish can\'t be granted, or Logic is busy', async
   await ask('logic_transport', { action: 'play' });
   await refused({}, /^You started playback; stop it with logic_transport first\. Nothing was done\.$/);
   logic.stop(); logic.record(); await logic.clock.pass(1000);
-  await refused({}, /^A take is running: somebody is recording, so wait until that has ended\. Nothing was done\.$/);
+  await refused({}, /^A take is running: somebody is recording, so wait until that has ended\. Nothing was done\. The person was recording\.$/);
   assert.equal(logic.state, 'recording');
   await hangUp();
 });

@@ -152,6 +152,7 @@ test('several selected tracks can not be put back: it is done all the same, and 
     const list = await tracks(seen);
     return path.length ? list : { ...list, tracks: list.tracks.map((track) => ({ ...track, selected: track.number !== 2 })) };
   };
+  ui!.calm = async () => {}; // the pretended Logic itself has only one of them selected
   const said = await ask('logic_effect', REVERB);
   assert.match(said, DONE);
   assert.match(said, /The person had .* selected before this, and several can't be selected again from here\. Tell them\./);
