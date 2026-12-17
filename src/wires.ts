@@ -182,6 +182,8 @@ export interface UiWire {
   tab?(seen: Front, list: string): Promise<'pressed' | 'unknown'>;
   /** Selects this region, as regions() told it, on the terms of menu(). Others may stay selected: look at regions() afterwards. */
   choose?(seen: Front, region: Region): Promise<'pressed' | 'unknown'>;
+  /** Selects these regions and no others, on the terms of menu(), for giving a person's selection back. Rejects before anything is selected if one of them isn't there just once. Look at regions() afterwards. */
+  repick?(seen: Front, regions: Region[]): Promise<'pressed' | 'unknown'>;
   /**
    * Which parts of the window in front are open, on the same terms. One that
    * has no switch in Logic's control bar is left out.

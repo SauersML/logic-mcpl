@@ -181,6 +181,7 @@ test('the person wins: a switch that they press at the same moment is not presse
     const { logic, clock, set } = await studio();
     clock.after(wait, () => { logic.tracks[4]!.mute = !logic.tracks[4]!.mute; logic.show(); });
     const done = await clock.finish(set(5, { mute: true })).then(() => true, () => false);
+    await clock.pass(500); // until they have pressed, too
     const now = logic.tracks[4]!.mute;
     await clock.pass(5000);
     assert.equal(logic.tracks[4]!.mute, now, 'nothing comes afterwards');
@@ -227,7 +228,7 @@ test('two tracks on one strip shift the banks: then nobody counts', async () => 
 test('whatever the person selects, and whenever: it stays selected, and no other track than the one we name is moved', async () => {
   let sure = 0;
   for (const to of [2, 12, 20, 26]) {
-    for (let wait = 0; wait <= 3000; wait += 75) {
+    for (let wait = 0; wait <= 4500; wait += 75) { // on its way there and back, it takes about three seconds
       const { logic, clock, set } = await studio();
       clock.after(wait, () => logic.select(logic.tracks[to - 1]!));
       const done = await clock.finish(set(19, { volumeDb: -12 })).then(() => true, () => false);

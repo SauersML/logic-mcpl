@@ -115,7 +115,7 @@ test('what nobody has seen is unknown, and half of it is told as half', async ()
   logic.slots.stubborn = undefined;
   assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Space Designer > Church' }), /^Only in part: .*"Space Designer" now, number 2 of its 2 effects\. It is as Logic starts it: the setting was not loaded\. The settings menu offers no 'Church'\.$/);
   logic.slots.asksAfterSetting = 'Additional content is available. Download?';
-  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Tape Delay > 1/8 Note Dotted' }), /Its setting is "1\/8 Note Dotted"\. But now a dialog is open in Logic, and only the person can answer it: "Additional content is available\. Download\?"\. Leave that to the person\.$/);
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'Tape Delay > 1/8 Note Dotted' }), /Its setting is "1\/8 Note Dotted"\. But now a dialog is open in Logic, and only the person can answer it: "Additional content is available\. Download\?"\. Leave that to the person\. The person had track 1 "Drums" selected before this, and it couldn't be selected again while the dialog is open\. Tell them, or select it with logic_set_track\.$/);
   await hangUp();
 });
 

@@ -40,7 +40,7 @@ export function linePlan(timeLine: (path: string) => Promise<TimeLine>): Plan<As
     const change = (from: number | null, to: number | null, points: PointAt[]): LineChange => ({ set: 'line', track: number, called: name, to: { of: 'volume', from, to, points } });
     const planned = (changes: LineChange[], says: (also: string) => string): Planned => ({
       changes,
-      says: ([first]) => says(first?.also?.length ? ` The same channel plays on track ${first.also.join(' and ')}, so the line is there, too.` : ''),
+      says: ([first]) => says(first && 'also' in first && first.also?.length ? ` The same channel plays on track ${first.also.join(' and ')}, so the line is there, too.` : ''),
     });
     /** How it was in this stretch, so that it can be written again. */
     const before = (stretch: Stretch, song: { bar: number; beat: number }) => {

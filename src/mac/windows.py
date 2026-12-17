@@ -275,9 +275,9 @@ class Mac:
         these = self.own(self.cf.CFArrayCreate(None, (c_void_p * len(rows))(*rows), len(rows), keeping))
         return self.ax.AXUIElementSetAttributeValue(table, self.name(attribute), these)
 
-    def mark(self, element):
-        """Selects one thing. The error, 0 for none; whether it is so has to be read."""
-        return self.ax.AXUIElementSetAttributeValue(element, self.name("AXSelected"), c_void_p.in_dll(self.cf, "kCFBooleanTrue"))
+    def mark(self, element, on=True):
+        """Selects one thing, or lets it go. The error, 0 for none; whether it is so has to be read."""
+        return self.ax.AXUIElementSetAttributeValue(element, self.name("AXSelected"), c_void_p.in_dll(self.cf, "kCFBooleanTrue" if on else "kCFBooleanFalse"))
 
     def allowed(self):
         """Whether the person allows Accessibility for the app that started us. This never makes macOS ask them."""
@@ -877,6 +877,33 @@ class Windows:
             if error in NOT_PRESSED:
                 raise Refused(f"macOS would not select the region (error {error})")
             return "unknown" if error else "pressed"
+
+    def repick(self, seen, wanted):
+        """Selects these regions and no others, without the mouse, on the terms of menu(). Lets go first, so that at no moment more is
+        selected than before or after. That Logic lets a region go this way is a [guess]: regions() tells."""
+        get, there = self.mac.get, []
+        key = lambda one: (one.get("track"), one["name"], one["start"], one["end"])
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            for lane in get(self.group(self.mac.app(pid), AREA, "no tracks area"), "AXChildren") or []:
+                track = HEADER.fullmatch(self.row(lane) or "")
+                for item in get(lane, "AXChildren") or []:
+                    place = get(item, "AXRole") == "AXLayoutItem" and REGION.match(get(item, "AXHelp") or "")
+                    if place:
+                        there.append((item, (int(track[1]) if track else None, get(item, "AXDescription"), place[1], place[2]), get(item, "AXSelected")))
+            keys, theirs = [one for _, one, _ in there], [key(one) for one in wanted]
+            if any(keys.count(one) != 1 for one in theirs):
+                raise Refused("A region that was selected isn't where it was, or there are two of it")
+            turns = sorted(((one in theirs, item) for item, one, on in there if on is not (one in theirs)), key=lambda turn: turn[0])
+            self.wait_for_hands()
+            self.must_be_in_front(pid, seen)  # finding them took a while
+            if self.leaving():
+                raise Refused("The client has left")
+            errors = [self.mac.mark(item, on) for on, item in turns]
+            if turns and all(error in NOT_PRESSED for error in errors):
+                raise Refused(f"macOS would not select the regions (error {errors[0]})")
+            return "unknown" if any(errors) else "pressed"
 
     def tab(self, seen, name):
         """Brings one of the four lists of the List Editors to the front. The same answers as menu(), on the same terms."""

@@ -28,6 +28,7 @@ One JSON object on each line.
           {"id": 16, "do": "events", "seen": {what front answered}, "piece": {"from": 0, "most": 100}}; without a piece, all rows
           {"id": 17, "do": "tab", "name": "Event", "seen": {what front answered}}
           {"id": 18, "do": "choose", "region": {one that regions answered}, "seen": {what front answered}}
+          {"id": 25, "do": "repick", "regions": [some that regions answered], "seen": {what front answered}}
           {"id": 11, "do": "pane", "name": "Mixer", "shown": true, "seen": {what front answered}}
           {"id": 20, "do": "lane", "seen": {...}, "parameter": "Cutoff", "plugin": "Retro Synth"}; without a plug-in it is one of the channel strip, like "Volume"
           {"id": 14, "do": "strip", "seen": {what front answered}}
@@ -233,7 +234,7 @@ def condition(mac, greeters):
         return now
 
 
-PRESSES = ("menu", "bounce", "track", "flip", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
+PRESSES = ("menu", "bounce", "track", "flip", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "repick", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
 
 
 NOT_LOGIC = ("check", "offer")  # these never ask Logic
@@ -316,6 +317,8 @@ def done(windows, order, greeters):
             return {"result": windows.pane(order["seen"], order["name"], order["shown"])}
         if order["do"] == "tab":
             return {"result": windows.tab(order["seen"], order["name"])}
+        if order["do"] == "repick":
+            return {"result": windows.repick(order["seen"], order["regions"])}
         if order["do"] == "choose":
             return {"result": windows.choose(order["seen"], order["region"])}
         if order["do"] == "open":
@@ -361,7 +364,7 @@ def done(windows, order, greeters):
         return refusal(order, why)
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()
-        unknown = {"load": {"took": "unknown"}, "turn": {}, "level": {}}.get(order["do"], "unknown")
+        unknown = {"load": {"took": "unknown"}, "turn": {}, "level": {}, "flip": {"did": ["unknown"] * len(order.get("wanted", []))}}.get(order["do"], "unknown")
         return {"result": unknown} if order["do"] in PRESSES else {"error": "the helper program made a mistake"}
 
 

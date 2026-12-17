@@ -216,9 +216,9 @@ class CardboardMac:
         table.get("does", lambda: None)()
         return self.error
 
-    def mark(self, element):
-        self.pressed.append(f"{element.get('AXDescription')} selected")
-        element["AXSelected"] = True
+    def mark(self, element, on=True):
+        self.pressed.append(f"{element.get('AXDescription')} {'selected' if on else 'let go'}")
+        element["AXSelected"] = on
         return self.error
 
     def allowed(self):

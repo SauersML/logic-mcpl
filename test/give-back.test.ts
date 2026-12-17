@@ -60,12 +60,13 @@ test('the person chooses another track while the tool works: that one stays, wha
     const { logic, ask, hangUp } = await studio();
     logic.clock.after(wait, () => logic.select(logic.tracks[2]!));
     await ask('logic_effect', REVERB);
-    await logic.clock.pass(7000 - Math.min(wait, 6000));
+    await logic.clock.pass(7000); // the call is over long before the last of these clicks
     if (logic.selected.name !== 'Choir') late.push(wait);
     await hangUp();
   }
-  // Between the last look and our press nobody can see them click. Here a press takes 200 ms, in the real Logic nobody has measured it.
-  assert.ok(late.length <= 3 && (late.at(-1) ?? 0) - (late[0] ?? 0) <= 200, `lost if they click after ${late.join(', ')} ms`);
+  // Between a last look and our press nobody can see them click, and there are two of ours: there and back. Here a press takes 200 ms, in the real Logic nobody has measured it.
+  const times = late.filter((wait, i) => i === 0 || wait - late[i - 1]! > 100);
+  assert.ok(times.length <= 2 && late.length <= 6, `lost if they click after ${late.join(', ')} ms`);
 });
 
 test('it comes back although a tool has failed, or was called off', async () => {
@@ -122,4 +123,12 @@ test('if it can not come back, the answer says so, and what the tool has done st
   assert.match(said, DONE);
   assert.match(said, /The person had track 1 "Drums" selected before this, and it couldn't be selected again: Someone is typing in Logic\..* Tell them, or select it with logic_set_track\.$/);
   assert.match(await spoiled((logic) => logic.record()), /couldn't be selected again: /, 'nothing is selected in the middle of a take');
+});
+
+test('what Logic selects by itself while a tool works is not taken for the person\'s choice', async () => {
+  const { logic, ask, hangUp } = await studio();
+  // The notes come in on a track of their own. When that goes, Logic takes its neighbour.
+  assert.match(await ask('logic_write_part', { track: 2, name: 'Waltz', part: '1 | C3 |' }), /^1 note is on track 2 "Waltz"/);
+  assert.deepEqual([logic.tracks.map(({ name }) => name), logic.selected.name], [BAND, 'Drums']);
+  await hangUp();
 });

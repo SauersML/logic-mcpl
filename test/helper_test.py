@@ -150,8 +150,8 @@ HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog"
 class Orders(unittest.TestCase):
     """Each order as src/mac/wires.ts sends it, with what the client takes for the answer if none comes. Only what may press something has that."""
     # These change nothing in the song: they read, close a plug-in's window, choose what a lane shows, bring a bus's strip into the inspector, bring another program back to the front, or put a sound beside Logic. Whoever adds an order puts it here, or into PRESSES.
-    HARMLESS = {"person", "offer", "output", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "still", "controls", "menus", "shut", "lane", "sends", "buses", "follow", "back"}
-    LOST = {"'unknown'": "unknown", "{ took: 'unknown' }": {"took": "unknown"}, "{}": {}}
+    HARMLESS = {"person", "offer", "output", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "still", "controls", "menus", "shut", "lane", "sends", "buses", "follow", "back", "modes"}
+    LOST = {"'unknown'": "unknown", "{ took: 'unknown' }": {"took": "unknown"}, "{ did: wanted.map(() => 'unknown' as const) }": {"did": ["unknown"]}, "{}": {}}
 
     def sent(self):
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "mac", "wires.ts")) as file:
@@ -170,7 +170,8 @@ class Orders(unittest.TestCase):
             def __getattr__(self, name):
                 raise ValueError("a mistake of ours")
         more = {"seen": {}, "path": ["File", "New"], "slot": {"track": "Bass", "holds": None, "effects": []}, "item": ["ES2"], "track": "Bass", "knob": {"name": "Cutoff", "row": 1}, "to": 1,
-                "drawn": True, "switch": "mute", "on": True, "which": 0, "name": "Mixer", "shown": True, "parameter": "Volume", "place": [5, 1, 1, 1], "bus": "Bus 1", "db": -6}
+                "drawn": True, "switch": "mute", "on": True, "which": 0, "name": "Mixer", "shown": True, "parameter": "Volume", "place": [5, 1, 1, 1], "bus": "Bus 1", "db": -6,
+                "wanted": [{"track": {"number": 1, "name": "Bass"}, "switch": "mute", "on": True}], "regions": []}
         for do, lost in self.sent().items():
             if do in ("back", "person"):  # they don't ask the windows, see front_test.py
                 continue
@@ -1480,6 +1481,22 @@ class Song(unittest.TestCase):
         self.gone = True
         self.window(area(("Keys", [region("Verse", "1 bar", "5 bars", "MIDI")])))
         self.fails(lambda seen: self.windows.choose(seen, {"name": "Verse", "start": "1 bar", "end": "5 bars", "track": 1}), "client has left")
+
+    def test_a_selection_of_regions_is_given_back_as_it_was(self):
+        marked = lambda name, on: {**region(name), "AXSelected": on}
+        self.window(area(("Bass", [marked("one", True), marked("two", True)]), ("Keys", [marked("three", False), marked("four", False)])))
+        two, three = [one for one in self.windows.regions(HOME) if one["name"] in ("two", "three")]
+        self.assertEqual(self.windows.repick(HOME, [two, three]), "pressed")
+        self.assertEqual([one["selected"] for one in self.windows.regions(HOME)], [False, True, True, False])
+        self.assertEqual(self.mac.pressed, ["one let go", "three selected"])
+        self.mac.pressed.clear()
+        self.assertEqual(self.windows.repick(HOME, [two, three]), "pressed")
+        self.assertEqual(self.mac.pressed, [], "what stands right isn't touched")
+        self.fails(lambda seen: self.windows.repick(seen, [two, {**three, "track": 1}]), "isn't where it was")
+        self.assertEqual(self.windows.repick(HOME, []), "pressed")
+        self.assertEqual([one["selected"] for one in self.windows.regions(HOME)], [False] * 4)
+        self.window(area(("Bass", [marked("one", True), marked("one", False)])))
+        self.fails(lambda seen: self.windows.repick(seen, [{"name": "one", "start": "1 bar", "end": "71 bars", "track": 1}]), "two of it")
 
     def test_a_track_is_selected_by_its_header_and_the_number_tells_twins_apart(self):
         headers = [header(1, "GM Device 1"), *[header(number, "Deluxe Classic") for number in (2, 3, 4)], header(5, "GM Device 1")]

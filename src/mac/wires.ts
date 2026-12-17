@@ -165,6 +165,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       tab: (seen: Front, name: string) => ask<'pressed' | 'unknown'>({ do: 'tab', seen, name }, 'unknown'),
       choose: (seen: Front, region: Region) => ask<'pressed' | 'unknown'>({ do: 'choose', seen, region }, 'unknown'),
     }),
+    // After any tool that has selected another track. That Logic lets a region go this way is a guess. Without it, the answer says what is selected now.
+    ...(untried.has('repick') && { repick: (seen: Front, regions: Region[]) => ask<'pressed' | 'unknown'>({ do: 'repick', seen, regions }, 'unknown') }),
     panes: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['panes']>>>>({ do: 'panes', seen }),
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
     // For replace and onTop. Whoever believes a wrong "Overlap" could lose a region, so this opens only once somebody has compared it with the screen in two modes.

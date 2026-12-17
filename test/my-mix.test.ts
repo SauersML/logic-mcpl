@@ -32,7 +32,7 @@ test('a track that follows our line says so, and turning it up doesn\'t pretend 
   await logic.wires.ui!.playhead!(logic.front, 6);
   await logic.clock.pass(3000);
   const look = await ask('logic_session');
-  assert.deepEqual(rows(look), ['1  "Drums"  0.0  C', '2  "Bass"  -∞  C  selected (volume follows a line)']);
+  assert.deepEqual(rows(look), ['1  "Drums"  0.0  C  selected', '2  "Bass"  -∞  C  (volume follows a line)']);
   assert.match(look, /\nWhat follows a line \(logic_automate\) stands where the line is at the playhead, and moves when the song plays\. A line that the person has taken back can't be told from here\./);
 
   assert.match(await ask('logic_set_track', { track: 2, name: 'Bass', volumeDb: -3 }), /^Track 2 "Bass": volume -3\.0 dB .*\. But logic_automate has drawn a line for its volume: when the song plays, that counts, and not what was set now\./);
