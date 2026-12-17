@@ -51,10 +51,10 @@ export function sectionTool({ ui, desk, clock, forget }: Around): Tool {
   const locators = locatorsTool(ui, desk);
   const aside = automationAside({ ui, clock });
 
-  /** What is in front, if nothing is in the way there. */
-  const here = async (home?: Front): Promise<Front> => {
+  /** What is in front, if nothing is in the way there. `looks`: nothing will be changed, so it may play. */
+  const here = async (home?: Front, looks = false): Promise<Front> => {
     const front = await ui.front();
-    const why = notNowFor(front) ?? notAtRest(desk.transport) ?? (home && !sameProject(front, home) ? 'Another project is in front now' : undefined)
+    const why = notNowFor(front) ?? (looks ? undefined : notAtRest(desk.transport)) ?? (home && !sameProject(front, home) ? 'Another project is in front now' : undefined)
       ?? await editorInTheWay(ui, front, 'Cut/Insert Time');
     if (why) throw new Error(why);
     return front;
@@ -66,7 +66,6 @@ export function sectionTool({ ui, desk, clock, forget }: Around): Tool {
       + 'Without "do" it only says which regions lie there, and changes nothing: ask that first. In a song that is not yours, do only what the person asked for. '
       + 'It sets the locators to the section, and no region is selected afterwards. If Logic plays, it stands still for this, and then plays on.',
     effect: 'edits',
-    still: true,
     args: {
       do: { enum: ['cut', 'repeat', 'insert'], description: '"cut" takes the section out, "repeat" puts it there once more, right behind itself, "insert" makes room: these bars are empty then, and what was there comes after them' },
       bars: { type: 'string', minLength: 1, description: 'The section: "9-16", or "9" for one bar' },
@@ -79,9 +78,10 @@ export function sectionTool({ ui, desk, clock, forget }: Around): Tool {
       const lying = async (front: Front): Promise<Lying[]> => (await ui.regions(front)).map((one) => ({ ...one, from: numberOf(placeOf(one.start)), to: numberOf(placeOf(one.end)) }));
 
       const prepare = async () => {
-        const home = await here();
+        if (what) await desk.rest();
+        const home = await here(undefined, !what);
         await aside.hide();
-        return { home, before: await lying(await here(home)) };
+        return { home, before: await lying(await here(home, !what)) };
       };
       const { home, before } = await prepare().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
       const name = songName(home), song = name ? quoted(name, 80) : 'the song';

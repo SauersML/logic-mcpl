@@ -228,7 +228,6 @@ export function placePartTool(means: Placing): Tool {
       + 'Write the notes yourself, or take them from a MIDI file with `from`: its tempo and markers stay out of the song.\n\n'
       + NOTATION,
     effect: 'edits',
-    still: true,
     busy: 'Logic is taking in a part',
     args: {
       part: { type: 'string', description: 'The notes, in the notation above. With `from`: what the track is called in that file' },
@@ -275,6 +274,7 @@ export function placePartTool(means: Placing): Tool {
           throw new Error(`${error.message.replace(/ Nothing was done\.$/, '')} Track ${number} ${quoted(called, 60)} is new.${says ? ` ${says}` : ''}`);
         });
       };
+      await placing.desk.rest();
       return aside.during(async () => {
         await aside.hide().catch((error) => { throw new Error(`${reasonOf(error)}. No notes were written.`); });
         // The track that Logic makes for the notes comes at the very end, and out of sight it isn't even listed.

@@ -20,16 +20,23 @@ export class Beside {
   /** Since when playback stands still for an edit, and whether the agent had started it. */
   private held?: { at: number; ours: boolean } | undefined;
 
-  constructor(private readonly clock: Clock, private readonly desk: Desk, private readonly mixer: Mixer, private readonly ui: UiWire | undefined) {}
+  constructor(private readonly clock: Clock, private readonly desk: Desk, private readonly mixer: Mixer, private readonly ui: UiWire | undefined) {
+    desk.rest = () => this.rest();
+  }
 
-  /** Right before an edit does anything. `still`: it needs the playhead, or Logic at rest. Rejects if it can't have that. */
-  async begins(still: boolean): Promise<void> {
+  /** Right before an edit does anything. */
+  async begins(): Promise<void> {
     const { state, ours } = this.desk.transport;
     this.held = undefined;
     this.person = state === 'recording' ? (this.desk.takeIsOurs ? undefined : 'was recording')
       : state === 'playing' && !ours ? 'was playing'
         : await this.ui?.person?.(GAP_S).catch(() => false) ? 'was at work in Logic' : undefined;
-    if (!still || state === 'stopped') return;
+  }
+
+  /** Only the first time in an edit: if somebody starts playback after that, they want to hear it. */
+  private async rest(): Promise<void> {
+    const { state, ours } = this.desk.transport;
+    if (this.held || state === 'stopped') return;
     if (state === undefined) throw refused(unsaid('it is playing'));
     if (state === 'recording') throw refused(ONE_PLAYHEAD);
     const at = this.clock.now(), { confirmed } = await this.desk.stop();

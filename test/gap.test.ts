@@ -44,6 +44,19 @@ test('what needs the playhead lets playback stand still, and it goes on from the
   await hangUp();
 });
 
+test('what is wrong with the notes is said before anything stands still, and to look at a section nothing has to', async () => {
+  const { logic, ask, hangUp } = await studio();
+  logic.play();
+  await logic.clock.pass(3000);
+  let stood = 0;
+  for (let i = 1; i < 600; i++) logic.clock.after(i * 50, () => { if (logic.state !== 'playing') stood++; });
+  const wrong = await ask('logic_write_part', { part: '1 | H9 |' });
+  assert.match(wrong, /Nothing was done\. The person was playing\.$/);
+  assert.match(await ask('logic_section', { bars: '1-2' }), /Nothing was changed\.\s+The person was playing\.$/);
+  assert.deepEqual([logic.state, stood], ['playing', 0]);
+  await hangUp();
+});
+
 test('in a take, what needs the playhead is refused with the reason, all else is done, and the take runs on', async () => {
   const { logic, ask, names, hangUp } = await studio();
   logic.record();

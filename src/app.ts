@@ -163,7 +163,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
 
   const { ui } = wires;
   const gap = new Gap(clock, desk, ui), beside = new Beside(clock, desk, mixer, ui);
-  const server = new Server({ ...about(session), sameSong: same, gap: (cancelled) => gap.comes(cancelled), begins: (still) => beside.begins(still), givesBack: async () => (gone ? undefined : beside.ends()), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
+  const server = new Server({ ...about(session), sameSong: same, gap: (cancelled) => gap.comes(cancelled), begins: () => beside.begins(), givesBack: async () => (gone ? undefined : beside.ends()), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
   const news = new NewsStand((event) => server.push(event), clock, listening);
   const clips = canHearClips(wires.ui) ? new Clips(wires.ui, clock, desk, state, (look) => server.between(look, () => undefined)) : undefined;
   const flush = gather(state, clock, (item) => news.tell(item), (where) => void clips?.ended(where).then((item) => item && news.tell(item)));

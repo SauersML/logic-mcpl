@@ -109,7 +109,6 @@ export function automateTool(drawing: Drawing): Tool {
       + "A line that it has drawn itself can be corrected as long as this server runs: write those bars anew, and the answer says how they were before. Bars where anything else moves already are refused.\n\n"
       + LINE_NOTATION,
     effect: 'edits',
-    still: true,
     busy: 'Logic is drawing an automation line',
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list. Needed if several have the same name" },
@@ -156,6 +155,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
   let mover = strip && onTheStrip(strip, mixer, ui);
   const song = time();
   let line = parseLine(mover?.scale ?? ANY_KNOB, curve, song);
+  await desk.rest();
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
 
   let tidying = false;

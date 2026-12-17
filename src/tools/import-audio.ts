@@ -233,6 +233,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
       if (!pressed) return false;
       zoomed = pressed;
       if (!sameProject(await ui.front(), song)) throw new Error('Another project is in front now');
+      await desk.rest();
       await mayGoOn(args, rest);
       return true;
     };
@@ -274,7 +275,6 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
       + 'Say at which tempo they were made: if the song has another, nothing happens. If nobody knows it, ask the person. '
       + 'If Logic plays, it stands still for this, and then plays on. The files stay as they are. With many files it may stop after half a minute and say which are still to come, and a big one alone can take a minute. With check: true it only looks at them: length, bars, and how loud they are together.',
     effect: 'edits',
-    still: true,
     busy: 'Logic is bringing in audio files',
     args: {
       files: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 48, description: 'Whole paths, in the order of the tracks from the top' },

@@ -53,6 +53,7 @@ export async function replaceBars({ part: text, bars: asked, number, name, their
     if (part.from < from - 1 || part.from + part.bars > to + 1) throw new Error(`Only ${barsOf({ from, bars })} should change, and the part goes over ${barsOf(part)}`);
     const { time } = part, { bar } = meter(time);
 
+    await placing.desk.rest();
     const why = busy() ?? await notYet(ui);
     if (why) throw new Error(why);
     const front = await ui.front();

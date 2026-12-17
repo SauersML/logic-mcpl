@@ -31,8 +31,6 @@ export interface Tool {
   effect: 'reads' | 'edits';
   /** For a tool that edits: the calls that never wait for other edits, such as "stop". */
   duringTake?(args: any): boolean;
-  /** For an edit that needs the playhead: playback stands still for it, and then goes on from the beat it was in. In a take it can't be done: Logic has only one playhead. */
-  still?: true;
   /**
    * For an edit that makes sense with no song open, too. Logic's surface is
    * dark then, so it can't say that no take is running, and every other edit
@@ -90,8 +88,8 @@ export class Server {
     whyNoEdits(): string | undefined;
     /** Waits until nobody is in the middle of something in Logic. Rejects if that doesn't come. */
     gap?(cancelled: AbortSignal): Promise<void>;
-    /** Right before an edit does anything. `still`: it needs the playhead. Rejects if it can't have that now. */
-    begins?(still: boolean): Promise<void>;
+    /** Right before an edit does anything. */
+    begins?(): Promise<void>;
     /**
      * Asked once a tool is done, however it went: what else there is to say in
      * its answer. Not asked after a tool that ran beside an edit.
@@ -353,7 +351,7 @@ export class Server {
           mayBegin(); // that can take a while
         }
         return this.inItsSong(tool, async () => {
-          await this.about.begins?.(tool.still === true);
+          await this.about.begins?.();
           return run();
         });
       }).finally(() => {

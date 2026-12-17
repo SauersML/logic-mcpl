@@ -41,7 +41,6 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
       + 'Logic goes by them when a whole section is cut out, inserted or repeated (Edit > Cut/Insert Time), and when the cycle is on. '
       + 'Only the locators change: the playhead goes to them and comes back. Cycle stays on or off as it was; logic_transport switches it. If Logic plays, it stands still for this, and then plays on.',
     effect: 'edits',
-    still: true,
     args: {
       left: { type: 'integer', minimum: 1, maximum: 998, description: 'The bar at whose beginning the section begins' },
       right: { type: 'integer', minimum: 1, maximum: 999, description: 'The bar at whose beginning it ends: 9 and 17 are the eight bars 9-16' },
@@ -51,6 +50,7 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
       if ((left === undefined) !== (right === undefined) || (left === undefined && (leftBeat ?? rightBeat) !== undefined)) throw new Error('Say both, left and right, or neither to hear where they are. Nothing was done.');
       const wanted: Ends | undefined = left === undefined || right === undefined ? undefined : { left: startOf(left, leftBeat), right: startOf(right, rightBeat) };
       if (wanted && !isBefore(wanted.left, wanted.right)) throw new Error(`The left locator has to come before the right one, and ${placeText(wanted.left)} doesn't come before ${placeText(wanted.right)}. Nothing was done.`);
+      await desk.rest();
       const home = await ui.front();
       const { cycle } = desk.transport;
       const why = notNow(home) ?? notAtRest(desk.transport) ?? (cycle === undefined ? unsaid('cycle is on') : undefined);

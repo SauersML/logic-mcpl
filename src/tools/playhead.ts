@@ -52,11 +52,11 @@ export function playheadTool(ui: Going, desk: Desk): Tool {
     name: 'logic_playhead',
     description: 'Put the playhead at a bar and a beat. Logic plays from there, pastes there, and splits regions there. If it plays, it plays on from there. The answer says where its display shows the playhead afterwards.',
     effect: 'edits',
-    still: true,
     args: { at: { type: 'string', minLength: 1, description: PLACE_NOTATION } },
     required: ['at'],
     async run({ at }: { at: string }, cancelled) {
       const place = placeFrom(at), there = place.join(' ');
+      await desk.rest();
       const running = notAtRest(desk.transport);
       if (running) throw new Error(`${running}. Nothing was done.`);
       if (desk.transport.position === there) return `The playhead is at ${there} already. Nothing was pressed.`;

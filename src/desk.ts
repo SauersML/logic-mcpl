@@ -64,6 +64,13 @@ export class Desk {
   /** What we last pressed for. */
   private readonly asked = new Map<Field, { value: unknown; until: number }>();
 
+  /**
+   * For an edit that can't do without the playhead, once it knows all else: if something plays, it stands still from here on, and goes
+   * on when the edit is over. Rejects in a take, because Logic has only one playhead. Whoever gives playback back again sets this;
+   * without them nothing is stopped.
+   */
+  rest: () => Promise<void> = async () => {};
+
   constructor(private readonly surface: MackieSurface, private readonly clock: Clock) {
     surface.onHeard((heard, _ours, at) => {
       if (heard.kind === 'digits') this.tellTime(at);
