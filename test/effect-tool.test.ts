@@ -100,9 +100,10 @@ test('if anything speaks against it, nothing is added', async () => {
   logic.front.typing = true;
   assert.match(await ask('logic_effect', { ...WALTZ, effect: 'EnVerb' }), /typing in Logic.*Nothing was added\.$/);
   logic.front.typing = false;
-  await ask('logic_transport', { action: 'play' });
-  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'EnVerb' }), /^You started playback; stop it with logic_transport first\. A new effect could interrupt it\. Nothing was added\.$/);
   assert.deepEqual([logic.tracks.map(({ effects }) => effects), logic.slots.chosen], [[[], []], []]);
+  await ask('logic_transport', { action: 'play' });
+  assert.match(await ask('logic_effect', { ...WALTZ, effect: 'EnVerb' }), /^Track 2 "Waltz" has "EnVerb" now, /, 'what plays is no reason');
+  assert.equal(logic.state, 'playing');
   await hangUp();
 });
 
@@ -209,9 +210,6 @@ test('if anything speaks against taking it out, it stays, and what nobody has se
   logic.front.typing = true;
   assert.match(await ask('logic_effect', GONE), /typing in Logic.*Nothing was taken out\.$/);
   logic.front.typing = false;
-  await ask('logic_transport', { action: 'play' });
-  assert.match(await ask('logic_effect', GONE), /^You started playback; stop it with logic_transport first\. Taking an effect out could interrupt it\. Nothing was taken out\.$/);
-  await ask('logic_transport', { action: 'stop' });
   assert.ok(!logic.slots.chosen.includes('No Plug-in'));
   logic.slots.stubborn = 'insert';
   assert.match(await ask('logic_effect', GONE), /^Unknown: No Plug-in was chosen once for "AutoFilter" on Track 2 "Waltz", but the strip of "Waltz" shows "AutoFilter"\. It may still go\. The same call again looks first\.$/);

@@ -180,8 +180,8 @@ test('a clock that shows no bars ends it early', async () => {
   await hangUp();
 });
 
-test('it is offered on the Mac once both ways of the playhead are open', async () => {
-  for (const [untried, there] of [['', false], ['playhead', false], ['locators', false], ['playhead,locators', true]] as const) {
+test('it is offered on the Mac once the way to them is open', async () => {
+  for (const [untried, there] of [['', false], ['locators', true]] as const) {
     const { offered, hangUp } = await together('mcpl', undefined, undefined, await onTheMac(untried));
     assert.equal((await offered()).includes('logic_locators'), there, untried);
     await hangUp();

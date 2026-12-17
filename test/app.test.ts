@@ -30,7 +30,7 @@ test('a take begins and ends only by those words, and says where it goes', async
   assert.equal(logic.state, 'recording');
   await logic.clock.pass(4000);
   assert.equal(await ask('logic_transport', { action: 'stop' }), 'A take is running. If it is yours, or the person wants it ended, stop with endTake: true. Nothing was done.');
-  assert.equal(await ask('logic_transport', { action: 'play', endTake: true }), 'A take is running: somebody is recording, so wait until that has ended. Nothing was done.');
+  assert.equal(await ask('logic_transport', { action: 'play', endTake: true }), 'A take is running. Nothing was done.');
   assert.equal(logic.state, 'recording');
   assert.equal(await ask('logic_transport', { action: 'stop', endTake: true }), 'Stopped at 2 1 2 145. The take has ended.');
   assert.equal(logic.state, 'stopped');
@@ -123,10 +123,11 @@ test('a take is announced, left alone, and told when it ends', async () => {
   logic.record();
   await logic.clock.pass(1000);
   assert.deepEqual(heard(), [[['logic:transport'], 'Recording started.']]);
-  for (const action of ['play', 'stop', 'click on']) {
-    assert.match(await ask('logic_transport', { action }), /^A take is running[.:].*Nothing was done\.$/);
+  for (const action of ['play', 'stop']) {
+    assert.match(await ask('logic_transport', { action }), /^A take is running[.:].*Nothing was done\.(?: The person was recording\.)?$/);
   }
-  assert.equal(logic.state, 'recording');
+  assert.doesNotMatch(await ask('logic_transport', { action: 'click on' }), /Nothing was done/);
+  assert.deepEqual([logic.state, logic.click], ['recording', true], 'the click is no reason to end it');
   assert.match(await ask('logic_session'), /● RECORDING/);
   await logic.clock.pass(9000);
   logic.stop();

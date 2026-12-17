@@ -60,7 +60,7 @@ test('on Touch, Latch and Write, and in a group, the change is made, and the ans
       one.mode = mode;
       const said = await set(track, what);
       assert.ok(said.endsWith(` Logic plays, so this could be heard at once. Track ${track}: its automation is on ${mode}, so Logic may have written this change into it.`), said);
-      assert.deepEqual({ volumeDb: Math.round(one.volumeDb), pan: one.pan, mute: one.mute, solo: one.solo }, { volumeDb: 0, pan: 0, mute: false, solo: false, ...what });
+      assert.deepEqual({ volumeDb: Math.round(one.volumeDb), pan: one.pan, mute: one.mute, solo: one.solo }, Object.assign({ volumeDb: 0, pan: 0, mute: false, solo: false }, what));
       unharmed(said, [`${one.name}: ${key}`]);
     }
   }

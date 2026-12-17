@@ -322,15 +322,15 @@ test('without a track the notes get a new one', async () => {
   await hangUp();
 });
 
-test('nothing is pressed while Logic plays, without the right name, or without a name', async () => {
+test('nothing is pressed without the right name, or without a name; what plays stands still for notes, and plays on', async () => {
   const { write, ask, hangUp, scores, logic } = await studio();
   assert.match(await write({ name: 'Violin' }), /^Track 2 is "Piano", not "Violin"\. Nothing was done\.$/);
   assert.equal(await write({ name: undefined }), 'Track 2 needs its name too, as a check. Nothing was done.');
-  await ask('logic_transport', { action: 'play' });
-  assert.match(await write(), /^You started playback; stop it with logic_transport first\. Nothing was done\.$/);
-  assert.match(await ask('logic_write_part', { part: PART }), /^You started playback; stop it with logic_transport first\. Nothing was done\.$/);
   assert.equal(scores().length, 1);
   assert.equal(logic.imports.contents.size, 0);
+  await ask('logic_transport', { action: 'play' });
+  assert.match(await write(), /^6 notes, with pedal, are on track 2 "Piano", bars 5-6[^]*\nFor this, playback stood still for \d+\.\d s\.$/);
+  assert.deepEqual([logic.state, scores().length], ['playing', 2]);
   await hangUp();
 });
 

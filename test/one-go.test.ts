@@ -88,19 +88,20 @@ test('what can\'t be done is known before anything is closed', async () => {
 
 test('a song that a person is in is never closed: the changes go into a new copy', async () => {
   type Logic = Awaited<ReturnType<typeof studio>>['logic'];
-  const there: [string, (logic: Logic) => void, RegExp][] = [
-    ['at the Mac, with Logic in front', (logic) => { logic.person = true; }, /somebody is at work in Logic/],
+  const there: [string, (logic: Logic) => void, RegExp, string?][] = [
+    ['at the Mac, with Logic in front', (logic) => { logic.person = true; }, /somebody is at work in Logic/, '\nThe person was at work in Logic.'],
     ['selected another track a while ago', (logic) => logic.select(logic.tracks[1]!), /somebody did something in it \d+ s ago/],
-    ['listens', (logic) => logic.play(), /Logic is playing/],
+    ['listens', (logic) => logic.play(), /Logic is playing/, '\nThe person was playing.'],
   ];
-  for (const [what, does, why] of there) {
+  for (const [what, does, why, beside = ''] of there) {
     const { go, hangUp, logic, did, made, inFront } = await studio();
     does(logic);
     await logic.clock.pass(20_000);
     const before = [logic.state, logic.selected];
     const said = await go();
     assert.match(said, /^"Try copy" is a new copy of "Try"\. In "Try copy", all 2 steps are done:\n1\. /, what);
-    assert.match(said, /\n"Try" is open in Logic and was left alone: .*\. What isn't saved there isn't in the copy\. logic_open_song opens "Try copy" once they have finished\.$/, what);
+    assert.match(said, /\n"Try" is open in Logic and was left alone: .*\. What isn't saved there isn't in the copy\. logic_open_song opens "Try copy" once they have finished\.(?:\nThe person was .*)?$/, what);
+    assert.ok(said.endsWith(`finished.${beside}`), `${what}: ${said}`);
     assert.match(said, why, what);
     assert.deepEqual(did, ['rehearse, open', 'copy, open', 'change, open'], what);
     assert.deepEqual([logic.state, logic.selected], before, what);
@@ -126,7 +127,7 @@ test('volume, pan and mute are changed live beside the person, and they keep eve
 
   assert.match(await go({ steps: [live[1]!, { tool: 'logic_set_track', arguments: { track: 2, name: 'Organ', mute: false } }, live[0]!] }),
     /^Only in part: Step 2: .*"Organ".* The step after it was not tried\. Done before that, live in "Try":\n1\. Track 1 /);
-  assert.match(await go({ steps: [{ tool: 'logic_set_track', arguments: { track: 2, name: 'Organ', mute: false } }, live[1]!] }), /^Step 1: .*"Organ".* Nothing was done\. Nor was any other step\. The person is in "Try", so it was to be changed live\. With as, all of it goes into a new copy instead\.$/);
+  assert.match(await go({ steps: [{ tool: 'logic_set_track', arguments: { track: 2, name: 'Organ', mute: false } }, live[1]!] }), /^Step 1: .*"Organ".* Nothing was done\. Nor was any other step\. The person is in "Try", so it was to be changed live\. With as, all of it goes into a new copy instead\. The person was at work in Logic\.$/);
   assert.equal(second!.mute, true);
   await hangUp();
 });

@@ -64,7 +64,7 @@ test('nothing is saved while Logic is busy or somebody is, or if the song has no
   logic.stop();
   logic.record();
   await logic.clock.pass(3000);
-  await refused(/^Logic is behind another program, and there it saves a song only when it closes\. A take is running: somebody is recording, so wait until that has ended\. Nothing was done\.$/);
+  await refused(/^Logic is behind another program, and there it saves a song only when it closes\. A take is running: somebody is recording, so wait until that has ended\. Nothing was done\. The person was recording\.$/);
   logic.stop();
   logic.behind = false;
   await logic.clock.pass(1000);
