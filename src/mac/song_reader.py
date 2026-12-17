@@ -14,9 +14,12 @@ is described there and below [measured, if nothing else is said]. What isn't cer
           the list's rows.
           A region can begin inside its content. 4 behind the text, in the MSeq, stands how many ticks lie before its beginning, so
           that a note is heard that much earlier than its place in the list says. If Logic quantises the region, 0x8A3D is at 2 and
-          0x4AF3 more at 4. The places in the list are then those that were played, and Logic sounds the notes on its grid. Which
-          grid that is nobody has read yet. In a region that plays as written and from its beginning all of this is 0, and so it has
-          to be in a new one that is made after the model of another.
+          0x4AF3 more at 4. The places in the list are then those that were played, and Logic sounds the notes on its grid. In the one
+          song where that was measured, it was sixteenths, counted from the song's bars and not from the content. No other mark was ever
+          seen, so that this one always means sixteenths, and that other grids have others, is a [guess]. A note that the grid puts
+          before the region's beginning is mostly silent. Swing, strength and the lengths of notes nobody has read yet. In a region
+          that plays as written and from its beginning all of this is 0, and so it has to be in a new one that is made after the
+          model of another.
     List 23/4 is the arrangement: a region has 80 bytes, 0x20 for notes and 0x24 for a recording, its place at 4, its track
           at 20, and at 32 the list with its notes, or at 44 its file and at 40 which part of it (AuRg, with first sample and length).
     List 23/8 holds, for each channel, at 16, the list with its automation, at 32. A point has at 0 what it moves, 0x50 the

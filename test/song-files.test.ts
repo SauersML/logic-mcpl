@@ -71,7 +71,7 @@ test('notes of a region that begins inside its content, or that Logic quantises'
   lay({ title: 'Grid', quantised: true });
   const grid = await ask('logic_read_song', { song: 'Grid', track: 1, bars: '1-2' });
   assert.match(grid, /\n- 1 to 2: "part 1", 2 notes, quantised\n/);
-  assert.match(grid, /\n- 2 of these notes are in a region that Logic quantises\. They stand here as they were played\. .* can't be read yet\.$/);
+  assert.match(grid, /\n- 2 of these notes are in a region that Logic quantises\. They stand here as they were played\. .*, probably sixteenths, and that can't be read for certain yet\.$/);
   assert.doesNotMatch(await ask('logic_read_song', { song: 'Grid', track: 1, bars: '2' }), /of these notes/);
 });
 

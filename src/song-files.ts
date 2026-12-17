@@ -20,7 +20,7 @@ export interface SavedRegion {
   ticks?: number;
   /** From the region's beginning. */
   notes?: [at: number, key: number, velocity: number, length: number][];
-  /** Logic sounds the notes on its grid. Their places are those that were played, and which grid it is nobody can read yet. */
+  /** Logic sounds the notes on its grid, probably sixteenths. Their places here are those that were played. */
   quantised?: true;
   messages?: [at: number, status: number, first: number, second: number][];
   /** What else is in it, only counted. */

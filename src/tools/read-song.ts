@@ -94,7 +94,7 @@ function notesOf({ regions = [] }: SavedTrack, line: TimeLine, { from, to }: { f
     said.push(...left.map((what) => `- Not in the text: ${what}.`));
     if (near) said.push(`- ${near} ${near === 1 ? 'note is' : 'notes are'} shown on the beat and a little off it. round: 0 shows how much.`);
   }
-  if (moved) said.push(`- ${moved} of these notes ${moved === 1 ? 'is' : 'are'} in a region that Logic quantises. They stand here as they were played. Logic sounds them on its grid, and which grid that is can't be read yet.`);
+  if (moved) said.push(`- ${moved} of these notes ${moved === 1 ? 'is' : 'are'} in a region that Logic quantises. They stand here as they were played. Logic sounds them on its grid, probably sixteenths, and that can't be read for certain yet.`);
   if (outside) said.push(`- ${outside} ${outside === 1 ? 'note lies' : 'notes lie'} outside the borders of a region, where Logic doesn't play ${outside === 1 ? 'it' : 'them'}, and ${outside === 1 ? "isn't" : "aren't"} in the text.`);
   return said;
 }
