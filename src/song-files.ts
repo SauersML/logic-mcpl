@@ -20,6 +20,8 @@ export interface SavedRegion {
   ticks?: number;
   /** From the region's beginning. */
   notes?: [at: number, key: number, velocity: number, length: number][];
+  /** Logic sounds the notes on its grid. Their places are those that were played, and which grid it is nobody can read yet. */
+  quantised?: true;
   messages?: [at: number, status: number, first: number, second: number][];
   /** What else is in it, only counted. */
   others?: Record<string, number>;
@@ -169,10 +171,10 @@ const wholeLine = (points: PointAt[], place: (at: number) => string) => pointsTe
   + (points.length > MOST_POINTS ? `, and so on up to ${place(points.at(-1)![0])}` : '');
 const sendText = ({ bus, db }: { bus: number; db: number | null }) => `to bus ${bus} at ${levelOf(db)}`;
 
-export function regionText({ kind, at, name, ticks = 0, notes = [], messages = [], others = {}, from = 0, samples = 0, marks = 0 }: SavedRegion, place: (at: number) => string): string {
+export function regionText({ kind, at, name, ticks = 0, notes = [], quantised, messages = [], others = {}, from = 0, samples = 0, marks = 0 }: SavedRegion, place: (at: number) => string): string {
   if (kind === 'audio') return `${place(at)}: recording ${quoted(name, 60)}, ${samples} samples from ${from}${marks ? `, ${marks} Flex markers` : ''}`;
   const beside = [...(messages.length ? [`${messages.length} controllers or bends`] : []), ...Object.entries(others).map(([what, n]) => `${n} x ${what}`)];
-  return `${place(at)} to ${place(at + ticks)}: ${quoted(name, 60)}, ${notes.length} ${notes.length === 1 ? 'note' : 'notes'}${beside.length ? `, ${beside.join(', ')}` : ''}`;
+  return `${place(at)} to ${place(at + ticks)}: ${quoted(name, 60)}, ${notes.length} ${notes.length === 1 ? 'note' : 'notes'}${quantised ? ', quantised' : ''}${beside.length ? `, ${beside.join(', ')}` : ''}`;
 }
 
 /** One line. */

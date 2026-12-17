@@ -12,6 +12,11 @@ is described there and below [measured, if nothing else is said]. What isn't cer
           An event has its MIDI status at 0, its tick at 4, its second number at 11 and its first one at 12. A note's length is
           at 28; many have one to three rows more, and nobody has read yet what those say. The Trak pieces that have a body are
           the list's rows.
+          A region can begin inside its content. 4 behind the text, in the MSeq, stands how many ticks lie before its beginning, so
+          that a note is heard that much earlier than its place in the list says. If Logic quantises the region, 0x8A3D is at 2 and
+          0x4AF3 more at 4. The places in the list are then those that were played, and Logic sounds the notes on its grid. Which
+          grid that is nobody has read yet. In a region that plays as written and from its beginning all of this is 0, and so it has
+          to be in a new one that is made after the model of another.
     List 23/4 is the arrangement: a region has 80 bytes, 0x20 for notes and 0x24 for a recording, its place at 4, its track
           at 20, and at 32 the list with its notes, or at 44 its file and at 40 which part of it (AuRg, with first sample and length).
     List 23/8 holds, for each channel, at 16, the list with its automation, at 32. A point has at 0 what it moves, 0x50 the
@@ -29,6 +34,7 @@ from math import inf, isfinite, log10
 from windows import Unread
 
 BAR_1, START, LAST = 38400, 34560, 0x3FFFFFFF
+ON_GRID = 0x8A3D, 0x4AF3
 STRIPS = {0x40: "audio", 0x41: "input", 0x42: "aux", 0x43: "instrument", 0x44: "output", 0x45: "bus", 0x46: "master", 0x49: "input", 0x4C: "output"}
 # By the file's version: who saved it, how the body of a channel with a strip and of an effect begins, how long a track's row and a send are.
 VERSIONS = {2502: ("an older Logic", 0x6A0, 0x100, 56, 44), 2514: ("Logic 13", 0x520, 0x1A8, 58, 76)}
@@ -223,16 +229,24 @@ class Reading:
                 yield {**one, "kind": "notes", "name": said(self.names[23, number(r, 32)], 16), "ticks": self.length(number(r, 32)), **self.notes(number(r, 32))}
 
     def notes(self, which):
-        """A note as [tick, key, velocity, length], a controller or bend as [tick, status, first number, second number]. All else is only counted."""
+        """A note as [tick, key, velocity, length], a controller or bend as [tick, status, first number, second number]. All else is only counted.
+        Ticks from the region's beginning."""
         notes, messages, others = [], [], Counter()
+        head = self.names[23, which]
+        mark, inside = number(head, behind(head, 16) + 2, 2), int.from_bytes(head[behind(head, 16) + 4:][:4], "little", signed=True)
+        quantised = mark == ON_GRID[0]
+        first = BAR_1 + inside - quantised * ON_GRID[1]
+        if mark not in (0, ON_GRID[0]) or first < BAR_1:
+            self.unknown.add("where the notes of a region lie")
+            return {"notes": [], "others": {"event whose place nobody can read yet": len(self.rows(which))}}
         for r in self.rows(which):
             if r[0] & 0xF0 == 0x90 and len(r) >= 32:
-                notes.append([number(r, 4) - BAR_1, r[12], r[11], number(r, 28)])
+                notes.append([number(r, 4) - first, r[12], r[11], number(r, 28)])
             elif r[0] & 0xF0 in (0xB0, 0xE0):
-                messages.append([number(r, 4) - BAR_1, r[0] & 0xF0, r[12], r[11]])
+                messages.append([number(r, 4) - first, r[0] & 0xF0, r[12], r[11]])
             else:
                 others[{0xD0: "pressure", 0xA0: "pressure of a key", 0xC0: "change of program", 0x50: "point of automation in the region"}.get(r[0] & 0xF0, "event that nobody has read yet")] += 1
-        return {"notes": notes, **({"messages": messages} if messages else {}), **({"others": dict(others)} if others else {})}
+        return {"notes": notes, **({"quantised": True} if quantised else {}), **({"messages": messages} if messages else {}), **({"others": dict(others)} if others else {})}
 
 
 # Two songs, or one before and after

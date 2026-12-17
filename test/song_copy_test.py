@@ -634,6 +634,35 @@ class ANewKind(unittest.TestCase):
 class Reading(unittest.TestCase):
     def song(self, *args, **more): return song_reader.Reading(paper(*args, **more)).song()
 
+    def test_a_region_that_begins_inside_its_content_and_one_on_the_grid(self):
+        plain, notes = [[0, 60, 100, 480], [960, 64, 90, 480]], lambda song: song["tracks"][0]["regions"][0]["notes"]
+        for version in (OLDER, LOGIC_13):
+            for inside in (0, 960, 20 * BAR):
+                for quantised in (False, True):
+                    with self.subTest(version=version, inside=inside, quantised=quantised):
+                        song = self.song(version, [BAND[0]._replace(inside=inside, quantised=quantised), *BAND[1:]])
+                        self.assertEqual(notes(song), [[at - inside, *rest] for at, *rest in plain])
+                        self.assertEqual([r.get("quantised") for t in song["tracks"] for r in t["regions"]], [quantised or None] * 2 + [None] * 2)
+                        self.assertEqual(song["unknown"], self.song(version)["unknown"])
+
+    def test_places_that_nobody_can_read_are_not_guessed(self):
+        for at, value in ((2, 0x1234), (4, -960)):
+            file = song_file.SongFile(paper())
+            head = file.part("MSeq", 0x200).body
+            struct.pack_into("<H" if at == 2 else "<i", head, song_file.after(head, 16) + at, value)
+            song = song_reader.Reading(file.data()).song()
+            one = song["tracks"][0]["regions"][0]
+            self.assertEqual((one["notes"], one["others"]), ([], {"event whose place nobody can read yet": 2}))
+            self.assertIn("where the notes of a region lie", song["unknown"])
+
+    def test_a_region_that_is_moved_still_begins_where_it_did_inside(self):
+        file = song_file.SongFile(paper(band=[BAND[0]._replace(inside=960, quantised=True), *BAND[1:]]))
+        old = file.data()
+        done = file.change({"set": "region", "track": 1, "to": {"from": 0, "at": BAR, "ticks": 480}})
+        self.assertIsNone(song_reader.why_not(old, file.data(), [done]))
+        one = song_reader.Reading(file.data()).song()["tracks"][0]["regions"][0]
+        self.assertEqual((one["at"], one["ticks"], one["quantised"], one["notes"]), (BAR, 480, True, [[-960, 60, 100, 480], [0, 64, 90, 480]]))
+
     def test_all_that_is_in_it_whoever_saved_it(self):
         old, new = self.song(OLDER), self.song(LOGIC_13)
         self.assertEqual((old.pop("savedBy"), new.pop("savedBy")), ("an older Logic", "Logic 13"))

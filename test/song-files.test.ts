@@ -60,6 +60,21 @@ test('a saved song is read without Logic: all of it, one track, and its notes', 
   assert.match(await ask('logic_read_song', { song: 'Day Bus' }), /There is no saved song at /);
 });
 
+test('notes of a region that begins inside its content, or that Logic quantises', async (t) => {
+  const { ask, lay } = await desk(t);
+  lay({ title: 'Inside', inside: 960 });
+  const inside = await ask('logic_read_song', { song: 'Inside', track: 1, bars: '1-2' });
+  assert.match(inside, /\n- 1 to 2: "part 1", 2 notes\n/);
+  assert.match(inside, /\n1 \|[^\n]*E3/);
+  assert.match(inside, /\n- 2 notes lie outside the borders of a region/);
+  assert.doesNotMatch(inside, /C3|quantise/);
+  lay({ title: 'Grid', quantised: true });
+  const grid = await ask('logic_read_song', { song: 'Grid', track: 1, bars: '1-2' });
+  assert.match(grid, /\n- 1 to 2: "part 1", 2 notes, quantised\n/);
+  assert.match(grid, /\n- 2 of these notes are in a region that Logic quantises\. They stand here as they were played\. .* can't be read yet\.$/);
+  assert.doesNotMatch(await ask('logic_read_song', { song: 'Grid', track: 1, bars: '2' }), /of these notes/);
+});
+
 test('what is wrong with a saved song, and what this Mac lacks for it, is told before Logic opens it', async (t) => {
   const { ask, lay } = await desk(t);
   lay({ title: 'Far', unit: ['aufx', 'Far1', 'Some'] });
