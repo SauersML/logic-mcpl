@@ -24,6 +24,7 @@ async function studio() {
   ui.toPlayhead = (seen) => { chosen.push('To Playhead'); return logic.toPlayhead(seen); };
   ui.toFocused = (seen) => { chosen.push('To Focused Track'); return logic.toFocused(seen); };
   logic.select(logic.tracks[2]!);
+  logic.stop(); // the desk shows no place before something has moved
   logic.locate(2 * BAR);
   await logic.clock.pass(5000);
   const lie = () => logic.regions.regions().map(({ name, start, end, track }) => `${track} ${name}: ${start} to ${end}`).sort();
