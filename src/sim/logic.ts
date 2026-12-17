@@ -98,6 +98,8 @@ export interface SimOptions {
   countIn?: number;
   /** The strip under the first fader when the surface is greeted, from 0. The recorded greeting began at the ninth strip, not the first [measured]. */
   firstStrip?: number;
+  /** Its clock shows the place from the start: Logic 13.0.1 does with a song open [measured three times]. The recorded greeting of 12.3 was blank. */
+  showsPlace?: boolean;
   /** How long Logic takes to answer, and how much later the second half of the answer comes. [guess] */
   answerMs?: number;
   apartMs?: number;
@@ -255,7 +257,7 @@ export class SimLogic {
   private touched = new Set<number>();
   private blinkOn = false;
   private blinking = false;
-  private timeShown = false;
+  private timeShown: boolean;
   private beats = true;
   private message?: { from: number; upper: string; lower: string; forget: () => void };
 
@@ -272,6 +274,7 @@ export class SimLogic {
     this.answerMs = options.answerMs ?? 30;
     this.apartMs = options.apartMs ?? 20;
     this.first = options.firstStrip ?? 0;
+    this.timeShown = options.showsPlace ?? false;
     this.bounce = new SimBounce(this.clock, () => this.front.title?.replace(/ - Tracks$/, '') ?? '', () => {
       const { open } = this.bounce;
       this.front.dialog = open ? { settings: 'Destination Start: End:', save: 'Save As:', working: 'Bouncing…' }[open] : null;

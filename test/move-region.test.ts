@@ -14,7 +14,7 @@ const notes = (pitch: number, ...bars: number[]) => bars.map((bar) => ({ at: (ba
 
 /** The person has the last track selected, with the region on it, and the playhead at bar 3. */
 async function studio() {
-  const song = await together('mcp', { tempo: 120, tracks: [
+  const song = await together('mcp', { tempo: 120, showsPlace: true, tracks: [
     { name: 'Keys', notes: notes(60, 1, 2, 5), regions: [{ name: 'Verse', bar: 1, bars: 2 }, { name: 'Chorus', bar: 5, bars: 4 }] },
     { name: 'Bass', notes: notes(36, 1), regions: [{ name: 'Low', bar: 1, bars: 2 }] },
     { name: 'Choir', notes: notes(72, 7), regions: [{ name: 'Ah', bar: 7, bars: 1 }] },

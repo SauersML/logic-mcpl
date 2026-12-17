@@ -146,7 +146,7 @@ test('a tempo change on the way is told', async () => {
   for (const [to, off] of [[120, 0], [115, 47], [110, 94], [100, 192]] as const) {
     const { result } = await record('1-8 | C3 C3 C3 C3 C3 C3 C3 C3 |', {}, (logic) => logic.clock.after(10_000, () => logic.changeTempo(to)));
     assert.ok(!(result instanceof Error), String(result));
-    assert.ok(Math.abs(result.furthest - off) <= 8, `${to} bpm: ${result.furthest}`); // measured from outside, by fader-ferret
+    assert.ok(Math.abs(result.furthest - off) <= 8, `${to} bpm: ${result.furthest}`); // measured from outside
   }
 });
 

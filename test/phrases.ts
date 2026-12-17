@@ -6,7 +6,7 @@ const CURVE = ['a curve', 'Show Automation', 'Show/Hide Automation', 'Show Track
  * right. One of them has to be among the first three. The names are Logic's.
  */
 export const PHRASES: [said: string, ...right: string[]][] = [
-  // octo-organist
+  // From one agent.
   ['export stems', 'All Tracks as Audio Files…', 'Export All Tracks as Audio Files…'],
   ['loop this region', 'Loop Regions/Folders On/Off'],
   ['insert a reverb', 'an effect'],
@@ -52,7 +52,7 @@ export const PHRASES: [said: string, ...right: string[]][] = [
   ['play the song', 'logic_transport'],
   ['which tracks are there', 'logic_session'],
   ['tune the vocals', 'Show/Hide Flex Pitch/Time', 'Flex Pitch/Time'],
-  // piccolo-parrot, who had seen neither the search nor these. At first 13 of them passed.
+  // From another one, who had seen neither the search nor these. At first 13 of them passed.
   ['list tracks and regions', 'logic_session'],
   ["what's in this song", 'logic_session'],
   ['choose a warm pad sound', 'a sound'],
@@ -90,7 +90,7 @@ export const PHRASES: [said: string, ...right: string[]][] = [
   ['put all the drums in one folder', 'Create Track Stack…', 'Create Folder Stack', 'Create Summing Stack'],
   ['make some space at the beginning', 'logic_section', 'Insert Silence Between Locators (Global)', 'Insert Silence Between Locators (Selection)', 'Insert Silence at Locators'],
   ['change the key of the whole song', 'Create Key Signature Change'],
-  // A helper of piccolo-parrot's, who had seen nothing of all this. At first 10 of these 30 passed.
+  // From a helper, who had seen nothing of all this. At first 10 of these 30 passed.
   ['mic not picking anything up', 'Auto Input Monitoring', 'Toggle Channel Strip Input Monitoring', 'Channel Strip Input Monitoring', 'Open Audio Settings…'],
   ['sing over a backing track i downloaded', 'Import Audio File…'],
   ['get rid of the hum behind my voice', 'an effect'],
@@ -121,7 +121,7 @@ export const PHRASES: [said: string, ...right: string[]][] = [
   ['humanize hihats', 'Open Transform…', 'Show/Hide Transform'],
   ['computer cant keep up it crackles', 'Toggle Track Freeze', 'Bounce Track in Place', 'Bounce Tracks in Place', 'Open Audio Settings…'],
   ['list all plugins used on selected channel', 'an effect', 'Show/Hide All Plug-in Windows'],
-  // region-raccoon
+  // Came with logic_region.
   ['move this region to bar 9', 'logic_region'],
   ['put this region on another track', 'logic_region'],
   ['shorten this region', 'logic_region'],
