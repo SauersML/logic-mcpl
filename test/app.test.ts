@@ -126,13 +126,20 @@ test('a take is announced, left alone, and told when it ends', async () => {
   for (const action of ['play', 'stop']) {
     assert.match(await ask('logic_transport', { action }), /^A take is running[.:].*Nothing was done\.(?: The person was recording\.)?$/);
   }
-  assert.doesNotMatch(await ask('logic_transport', { action: 'click on' }), /Nothing was done/);
-  assert.deepEqual([logic.state, logic.click], ['recording', true], 'the click is no reason to end it');
+  assert.equal(logic.state, 'recording');
   assert.match(await ask('logic_session'), /● RECORDING/);
   await logic.clock.pass(9000);
   logic.stop();
   await logic.clock.pass(1000);
   assert.deepEqual(heard(), [[['logic:take'], 'Recording stopped: at bar 5, about 10 s.']]);
+});
+
+test('the click can be switched while the person records, and the take runs on', async () => {
+  const { logic, ask } = await together('mcpl');
+  logic.record();
+  await logic.clock.pass(1000);
+  assert.doesNotMatch(await ask('logic_transport', { action: 'click on' }), /Nothing was done/);
+  assert.deepEqual([logic.state, logic.click], ['recording', true]);
 });
 
 for (const first of ['display', 'lights'] as const) {
