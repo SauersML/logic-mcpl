@@ -28,7 +28,7 @@ async function studio(open: string | undefined) {
 test('from no song at all to a saved one: tempo, time signature and markers are read back from the disk', async () => {
   const { ask, hangUp, logic, songs, song } = await studio(undefined);
   // Logic's surface is dark, and there is no song that anything else could go into.
-  assert.match(await ask('logic_add_track'), /Nothing was done\.$/);
+  assert.equal(await ask('logic_add_track'), 'Logic shows no window of a song, so there is nothing to do this in. logic_open_song opens a song, and logic_new_song makes one. Nothing was done.');
 
   assert.equal(await ask('logic_new_song', HARD), [
     `Made "Goes Hard": an empty song at 140 bpm in 4/4, with 3 markers. It is open in Logic and saved as "${PATH}", and that file says the same.`,

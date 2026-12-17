@@ -630,9 +630,9 @@ export class SimLogic {
 
   // --- The surface --------------------------------------------------------
 
-  /** Logic's strips are the tracks and then the outputs, so they are not the same as tracks [measured]. That those of the buses come between them is a [guess]. */
+  /** Logic's strips are the tracks and then the outputs, so they are not the same as tracks [measured]. That those of the buses come between them is a [guess], and that an output with a track of its own has one strip and not two. */
   private get strips(): Strip[] {
-    return [...new Set(this.tracks.map((one) => this.stripOf(one))), ...this.sends.auxes, this.stereoOut, this.master];
+    return [...new Set([...this.tracks.map((one) => this.stripOf(one)), ...this.sends.auxes, this.stereoOut, this.master])];
   }
 
   private stripOf(track: Strip): Strip {

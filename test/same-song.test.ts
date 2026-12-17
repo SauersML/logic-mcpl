@@ -52,14 +52,22 @@ test('the same song in another window is the same, and one that was opened from 
   assert.match(String(await same.begins(undefined)), /"\/Elsewhere\/B\.logicx", and this call was for "\/Songs\/B\.logicx"/, 'the same name in another folder');
 });
 
-test('if nothing can be read, or no song is open, the tool finds out itself', async () => {
+test('if nothing can be read, the tool finds out itself', async () => {
   let front: Front | Error = A;
   const same = new SameSong({ front: async () => { if (front instanceof Error) throw front; return front; } });
   same.knows(front);
-  for (const now of [new Error('The screen is locked'), { typing: true }, at(null, ''), at(null, 'Control Surface Setup')]) {
+  for (const now of [new Error('The screen is locked'), { typing: true }, { ...at(null, ''), dialog: 'Hello' }, at(null, 'Control Surface Setup')]) {
     front = now;
     assert.equal(await same.begins(undefined), undefined);
     assert.equal(same.elsewhere(B), 'Another project is in front now, "B"');
   }
   assert.equal(await new SameSong().begins(undefined), undefined);
+});
+
+test('with no song open an edit does nothing and says what brings one, except where none is needed', async () => {
+  const none = { front: async () => at(null, '') };
+  assert.equal(await new SameSong(none).begins(undefined), 'Logic shows no window of a song, so there is nothing to do this in');
+  assert.match(String(await new SameSong(none, () => true).begins(undefined)), /in\. logic_open_song opens a song, and logic_new_song makes one$/);
+  assert.equal(await new SameSong(none).begins(undefined, true), undefined);
+  for (const song of ['opens', 'file'] as const) assert.equal(await new SameSong(none).begins(song), undefined);
 });

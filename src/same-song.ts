@@ -12,18 +12,22 @@ export class SameSong {
   /** What the edit under way is for. */
   private held?: Front | undefined;
 
-  constructor(private readonly ui?: Pick<UiWire, 'front'>) {}
+  /** `canOpen`: whether there are tools that bring a song. */
+  constructor(private readonly ui?: Pick<UiWire, 'front'>, private readonly canOpen: () => boolean = () => false) {}
 
   /** The agent is being told about this one. */
   knows(front: Front | undefined): void {
     if (front && nameOf(front)) this.known = front;
   }
 
-  /** As an edit begins: why it can't be done in what is in front now. If that can't be read, the tool finds out why, and says it better. */
-  async begins(song: Tool['song']): Promise<string | undefined> {
+  /** As an edit begins: why it can't be done in what is in front now. If that can't be read, the tool finds out why, and says it better. `needsNone`: it makes sense with no song, too. */
+  async begins(song: Tool['song'], needsNone = false): Promise<string | undefined> {
     if (song) return undefined;
     this.held = this.known;
     const now = await this.ui?.front().catch(() => undefined);
+    if (now && !needsNone && now.project === null && now.title === '' && now.dialog === null) {
+      return `Logic shows no window of a song, so there is nothing to do this in${this.canOpen() ? '. logic_open_song opens a song, and logic_new_song makes one' : ''}`;
+    }
     if (!now || !nameOf(now)) return undefined;
     this.held = this.known ??= now; // the first call of all: nobody has said anything about a song yet
     const why = this.elsewhere(now);

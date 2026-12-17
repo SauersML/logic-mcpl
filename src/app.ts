@@ -144,7 +144,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const tracks = new OurTracks();
   const list = new TrackList(wires.ui, state, desk, clock, tracks);
   state.onForget((track) => { if (track === undefined) tracks.forget(); });
-  const same = new SameSong(wires.ui);
+  const same = new SameSong(wires.ui, () => server.has('logic_open_song'));
   const mixer = new Mixer(surface, desk, wires.ui, clock, (now) => same.elsewhere(now), () => tracks.chosen());
   const lines = new Lines();
   state.onForget((track) => { if (track === undefined) lines.maybeGone(); });

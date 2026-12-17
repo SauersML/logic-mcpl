@@ -12,7 +12,7 @@ async function studio() {
   for (const path of [NIGHT_BUS, WALTZ]) songs.put(path, { song: OLD });
   songs.show(OLD, NIGHT_BUS);
   await clock.pass(1000);
-  return { ...all, songs, inFront: () => front.project };
+  return { ...all, songs, inFront: () => front.project?.replace(/\/$/, '') };
 }
 
 test('another song while the person plays: asked once with what ends, and then opened or made', async () => {

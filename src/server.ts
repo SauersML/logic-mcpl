@@ -32,9 +32,9 @@ export interface Tool {
   /** For a tool that edits: the calls that never wait for other edits, such as "stop". */
   duringTake?(args: any): boolean;
   /**
-   * For an edit that makes sense with no song open, too. Logic's surface is
-   * dark then, so it can't say that no take is running, and every other edit
-   * is refused. This one has to find that out itself, before anything else.
+   * For an edit that makes sense with no song open, too. Every other one is
+   * refused then. Logic's surface is dark without a song, so this one has to
+   * find out itself what it needs to know, before anything else.
    */
   checksItself?: true;
   /** For an edit that isn't for the song in front: it "opens" another one, or its arguments say which "file" it is for. */
@@ -82,8 +82,8 @@ export class Server {
     /** What an agent reads first. It is told which tools are offered. */
     instructions?(has: (tool: string, arg?: string) => boolean): string;
     /**
-     * Asked as each edit starts: why nothing may be edited now ("A take is
-     * running"). Not knowing whether Logic records is a reason too.
+     * Asked as each edit starts: why nothing can be edited now ("Logic Pro
+     * isn't running").
      */
     whyNoEdits(): string | undefined;
     /** Waits until nobody is in the middle of something in Logic. Rejects if that doesn't come. */
@@ -364,12 +364,12 @@ export class Server {
     return done;
   }
 
-  private async inItsSong({ song }: Tool, run: () => Promise<Answer>): Promise<Answer> {
+  private async inItsSong({ song, checksItself }: Tool, run: () => Promise<Answer>): Promise<Answer> {
     const { sameSong } = this.about;
     if (!sameSong) return this.toItsEnd(run(), true);
     let well = false;
     try {
-      refuseIf(await sameSong.begins(song));
+      refuseIf(await sameSong.begins(song, checksItself));
       const answer = await this.toItsEnd(run(), true);
       well = true;
       return answer;

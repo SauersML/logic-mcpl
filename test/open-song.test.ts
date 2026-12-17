@@ -123,7 +123,7 @@ test('nothing is closed for a song that isn\'t there, or while somebody or Logic
   const refused = async (why: RegExp, song = 'Waltz') => {
     const said = await open(song);
     assert.match(said, why);
-    assert.match(said, /Nothing was done\.$/);
+    assert.match(said, /Nothing was done\.(?: The person was playing\.)?$/);
     assert.equal(inFront(), `${NIGHT_BUS}/`);
   };
   await refused(/^There is no song at "\/Music\/Logic\/Walz\.logicx"\. The person knows/, 'Walz');
