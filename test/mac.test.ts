@@ -125,6 +125,11 @@ test('the helper reads the knobs of a plug-in', () => {
   assert.equal(status, 0, stderr);
 });
 
+test('a real hand ends whatever the stand-in for a person does, at any moment', () => {
+  const { status, stderr } = spawnSync('python3', [here('./stand_in_test.py')], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+});
+
 test('the playhead goes to its place by the numbers in the control bar', () => {
   const { status, stderr } = spawnSync('python3', [here('./playhead_test.py')], { encoding: 'utf8' });
   assert.equal(status, 0, stderr);
