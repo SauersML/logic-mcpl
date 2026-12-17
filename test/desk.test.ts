@@ -175,6 +175,26 @@ test('a refusal does not hold up the next call', async () => {
   assert.equal((await desk.stop()).confirmed, true);
 });
 
+test('the first word is waited for, but not longer than three seconds from the start', async () => {
+  const { desk, logic, pass } = studio({});
+  let over = false;
+  const first = desk.speaks().then(() => { over = true; });
+  await pass(400);
+  assert.equal(over, false);
+  logic.show(STOPPED);
+  await first;
+  assert.equal(desk.transport.state, 'stopped');
+
+  const dark = studio({});
+  let given = false;
+  void dark.desk.speaks().then(() => { given = true; });
+  await dark.pass(2900);
+  assert.equal(given, false);
+  await dark.pass(200);
+  assert.equal(given, true);
+  await dark.desk.speaks(); // at once: no clock runs here
+});
+
 test('while a dialog is open nothing is known and nothing is pressed', async () => {
   const { desk, logic, pressed } = studio();
   logic.clock('ALERT');

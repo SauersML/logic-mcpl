@@ -28,6 +28,7 @@ export class Gap {
 
   /** Waits for a gap, and says meanwhile what for. Rejects if none has come: whoever asked for a gap doesn't want it done without one. */
   async comes(cancelled: AbortSignal): Promise<void> {
+    await this.desk.speaks();
     let why = await this.against();
     if (!why) return;
     const began = this.clock.now();

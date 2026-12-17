@@ -35,6 +35,7 @@ export class Beside {
 
   /** Right before an edit does anything. */
   async begins(): Promise<void> {
+    await this.desk.speaks();
     const { state, ours } = this.desk.transport;
     [this.held, this.rested, this.copied] = [undefined, false, false];
     this.person = state === 'recording' ? (this.desk.takeIsOurs ? undefined : 'was recording')

@@ -59,6 +59,7 @@ export class Desk {
   private whole = () => {};
   private seen: Transport = {};
   private told: Transport = {};
+  private readonly began: number;
   /** Stops the timer that waits for a field to be still. */
   private readonly settling = new Map<Field, () => void>();
   /** What we last pressed for. */
@@ -76,6 +77,7 @@ export class Desk {
   takesClipboard: () => void = () => {};
 
   constructor(private readonly surface: MackieSurface, private readonly clock: Clock) {
+    this.began = clock.now();
     surface.onHeard((heard, _ours, at) => {
       if (heard.kind === 'digits') this.tellTime(at);
       if (this.state === 'stopped') this.ourTake = false;
@@ -84,6 +86,15 @@ export class Desk {
       for (const look of [...this.waiting]) look();
       this.follow();
     });
+  }
+
+  /**
+   * Waits for Logic's first word, which comes 0.3 to 0.5 s after the start [measured]: a call that is faster would find nothing known,
+   * and take that for something wrong. Later this never waits, because with no song open, or no control surface, no word comes at all.
+   */
+  async speaks(): Promise<void> {
+    const left = this.began + PATIENCE_MS - this.clock.now();
+    if (left > 0) await this.until(() => this.state !== undefined, left);
   }
 
   get transport(): Transport {

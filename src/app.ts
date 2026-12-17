@@ -191,7 +191,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
     const blank = state.session.tracks.some(({ volumeDb, pan }) => volumeDb === undefined && pan === undefined);
     return blank && await mixer.unclear() ? lookOnce() : problem;
   };
-  const look = () => server.between(lookNow, () => list.old('An edit is under way'));
+  const look = () => server.between(() => desk.speaks().then(lookNow), () => list.old('An edit is under way'));
   const refresh = async () => {
     if (gone) return [gone, news.collect(flush)];
     const problem = await look();
