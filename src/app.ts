@@ -55,7 +55,7 @@ import { notifyTool } from './tools/notify.js';
 import { canLay, openPatinaTool } from './tools/open-patina.js';
 import { openSongTool } from './tools/open-song.js';
 import { canPlayThrough, playThroughTool } from './tools/play-through.js';
-import { canGo, playheadTool } from './tools/playhead.js';
+import { canGo, playheadBack, playheadTool } from './tools/playhead.js';
 import { patinaTools } from './tools/patina.js';
 import { canReadPitches, pitchNotesTool } from './tools/pitch-notes.js';
 import { Changed } from './panes.js';
@@ -162,7 +162,8 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
 
   const { ui } = wires;
   const gap = new Gap(clock, desk, ui);
-  const server = new Server({ ...about(session), sameSong: same, gap: (cancelled) => gap.comes(cancelled), givesBack: async () => (gone ? undefined : mixer.giveBack()), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
+  const givesBack = async () => (gone ? undefined : [await mixer.giveBack(), await playheadBack(ui, desk)].filter(Boolean).join(' ') || undefined);
+  const server = new Server({ ...about(session), sameSong: same, gap: (cancelled) => gap.comes(cancelled), givesBack, ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
   const news = new NewsStand((event) => server.push(event), clock, listening);
   const clips = canHearClips(wires.ui) ? new Clips(wires.ui, clock, desk, state, (look) => server.between(look, () => undefined)) : undefined;
   const flush = gather(state, clock, (item) => news.tell(item), (where) => void clips?.ended(where).then((item) => item && news.tell(item)));
@@ -203,12 +204,13 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
     const fresh = did && 'added' in did && read.tracks.find(({ number }) => number === did.added);
     if (fresh) placed.note(front, fresh);
   };
-  /** For a tool that works in a new song of its own: there is no selection of a person's to give back. */
+  /** For a tool that works in a new song of its own: there is no selection and no playhead of a person's to give back. */
   const inItsOwn = (tool: Tool): Tool => ({ ...tool, run: async (args, cancelled) => {
     try {
       return await tool.run(args, cancelled);
     } finally {
       mixer.keeps();
+      desk.takesBack();
     }
   } });
   const rename = wires.ui?.rename && renamer({ ui: { ...wires.ui, rename: wires.ui.rename }, clock }, placed, saw);

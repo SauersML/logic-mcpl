@@ -131,11 +131,22 @@ test('automation steps aside for the files, too', async () => {
   await hangUp();
 });
 
-test('the files go to the playhead, so that is brought to bar 1, and has to stand at any other bar', async () => {
+test('the files go to the playhead: it is brought to their bar, and then back to where the person had it', async () => {
   const { add, hangUp, logic, audio } = await studio();
   logic.stop(); logic.locate(5 * BAR); await logic.clock.pass(1000); // the desk shows no bar before something has moved
+  assert.match(await add({ files: paths(['1 Drums']) }), /^Added the file: "1 Drums" on track 3, from bar 1\./);
+  assert.equal(logic.position, 5 * BAR);
+  assert.match(await add({ files: paths(['2 Sub', '3 Growl']), bar: 4 }), /^Added all 2 files: /);
+  assert.deepEqual([audio(), logic.position], [['1 Drums, bar 1, track 3', '2 Sub, bar 4, track 4', '3 Growl, bar 4, track 5'], 5 * BAR]);
+  await hangUp();
+});
+
+test('where nothing can move the playhead but to bar 1, it has to stand at any other bar', async () => {
+  const { add, hangUp, logic, audio } = await studio();
+  delete logic.wires.ui!.playhead;
+  logic.stop(); logic.locate(5 * BAR); await logic.clock.pass(1000);
   assert.match(await add({ files: paths(['6 Lead']), bar: 4 }), /^The files go to the playhead, and that is at .*6.*, not at the beginning of bar 4\. The person can put it there\. Nothing was done\.$/);
-  assert.match(await add({ files: paths(['6 Lead']) }), /^Added the file: "6 Lead" on track 3, from bar 1\..*\n1 file, 2 min 0 s, stereo, 48 kHz: 70 bars of 4\/4 at 140 bpm\. It reaches -1\.0 dB with its fader at 0 dB\.$/);
+  assert.match(await add({ files: paths(['6 Lead']) }), /^Added the file: "6 Lead" on track 3, from bar 1\..*\n1 file, 2 min 0 s, stereo, 48 kHz: 70 bars of 4\/4 at 140 bpm\. It reaches -1\.0 dB with its fader at 0 dB\.\nThe playhead was at 6 1 1 1 before this, and it couldn't be put back: nothing here can move it there yet\.$/);
   logic.locate(3 * BAR); await logic.clock.pass(1000);
   assert.match(await add({ files: paths(['7 Bells']), bar: 4 }), /^Added the file: "7 Bells" on track 4, from bar 4\./);
   assert.deepEqual(audio(), ['6 Lead, bar 1, track 3', '7 Bells, bar 4, track 4']);

@@ -1,5 +1,6 @@
 import type { Desk } from '../desk.js';
 import { notAtRest } from '../logic.js';
+import { whyOf } from '../mixer.js';
 import { MOVES_MS } from '../panes.js';
 import { PLACE_NOTATION, placeFrom } from '../place.js';
 import type { Place } from '../place.js';
@@ -18,6 +19,30 @@ export async function putPlayhead(ui: Going, desk: Desk, front: Front, place: Pl
   const { position } = desk.transport;
   return `Logic's display ${position === undefined ? "doesn't show a place that can be read. It has to show bars and beats"
     : `shows it at ${position}. Perhaps that bar has fewer beats, or somebody has moved it`}`;
+}
+
+/**
+ * After a tool: the playhead goes back to where the person had it, if a step of ours has moved it and nobody has since. Returns what
+ * to say if that didn't work. While something plays, it is on its way for somebody, and stays with them.
+ */
+export async function playheadBack(ui: UiWire | undefined, desk: Desk): Promise<string | undefined> {
+  const { theirs, ours } = desk.takesBack() ?? {}, { state, position } = desk.transport;
+  if (theirs === undefined || position === theirs || position !== ours || state !== 'stopped') return undefined;
+  const why = await back(ui, desk, theirs).catch(whyOf);
+  return why === undefined ? undefined : `The playhead was at ${theirs} before this, and it couldn't be put back: ${why.replace(/\.$/, '')}.`;
+}
+
+/** Undefined once it is there, or else why it isn't. */
+async function back(ui: UiWire | undefined, desk: Desk, place: string): Promise<string | undefined> {
+  const [bar, ...rest] = placeFrom(place);
+  if (canGo(ui)) {
+    const front = await ui.front();
+    return notNow(front) ?? putPlayhead(ui, desk, front, [bar, ...rest]);
+  }
+  if (bar !== 1 || rest.some((one) => one !== 1)) return 'nothing here can move it there yet';
+  const { confirmed } = await desk.toStart();
+  desk.takesBack(); // that was no loan
+  return confirmed ? undefined : "stop was pressed once for that, and Logic hasn't shown it at bar 1";
 }
 
 /** Puts the playhead somewhere, and believes only Logic's own display that it is there. */

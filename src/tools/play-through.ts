@@ -67,7 +67,9 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     const now = await ui.front().catch((): Front => ({}));
     if (now.project !== undefined && !sameProject(now, home)) return 'another project is in front now, so stop was not pressed';
     try {
-      return (await desk.stop()).confirmed ? undefined : "stop was pressed once, and Logic hasn't shown that it stopped";
+      if (!(await desk.stop()).confirmed) return "stop was pressed once, and Logic hasn't shown that it stopped";
+      desk.leaves();
+      return undefined;
     } catch (error) {
       return `it can't be stopped: ${reasonOf(error)}`;
     }
@@ -76,7 +78,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
   /** The playhead at the beginning of a bar. */
   const goTo = async (bar: number, home: Front): Promise<void> => {
     if (bar === 1) await desk.toStart();
-    else await ui.playhead!(home, bar);
+    else await desk.moves(() => ui.playhead!(home, bar), `${bar} 1 1 1`);
     if (!(await desk.shown(() => new RegExp(`^${bar} 1 1 1$`).test(desk.transport.position ?? '')))) throw new Error(`Logic didn't show that it went to bar ${bar}. Perhaps the song ends before that`);
   };
 
@@ -139,10 +141,9 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
 
     const { position, click } = desk.transport; // the click was off when it began
     // Stop comes a moment after the bar line, and a first note there may be the loudest of all.
-    const over = position?.startsWith(`${lastBar + 1} `) ? `, so the beginning of bar ${lastBar + 1} counts too` : '';
-    const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now${over}.`;
+    const over = position?.startsWith(`${lastBar + 1} `) ? ` It stopped at ${quoted(position)}, so the beginning of bar ${lastBar + 1} counts too.` : '';
     const part = why === 'stopped' ? `Only in part: it was stopped in bar ${bar}, not by this call.` : why === 'still' ? `Only in part: Logic's clock stood still in bar ${bar}, so we stopped it.` : '';
-    const played = `${part || `Played bar${lastBar === firstBar ? ` ${lastBar}` : `s ${firstBar}-${lastBar}`} and stopped.`}${playhead}`;
+    const played = `${part || `Played bar${lastBar === firstBar ? ` ${lastBar}` : `s ${firstBar}-${lastBar}`} and stopped.`}${over}`;
     const heard = await levels(home).catch(async (error) => { throw new Error(`${played} The levels can't be read: ${reasonOf(error)}.${await outputAlone(home)}`); });
     const answer = `${played} ${part ? 'Up to there: ' : ''}${report(heard, tracks)}${click ? " Somebody switched the click on meanwhile, so it may be part of the output's level." : ''}\n\n${table(heard, tracks)}`;
     if (part) throw new Error(answer);

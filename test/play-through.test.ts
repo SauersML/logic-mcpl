@@ -46,8 +46,8 @@ test('it plays to the end of the bar, stops, and says what clipped and what was 
   const { logic, play, heard, hangUp } = await setUp();
   const began = logic.clock.now();
   const answer = await play(4);
-  assert.match(answer, /^Played bars 1-4 and stopped\. The playhead is at "5 1 1 \d+" now, so the beginning of bar 5 counts too\. /);
-  assert.equal(answer.replace(/ The playhead is at "[\d ]+" now, so the beginning of bar 5 counts too\./, ''), [
+  assert.match(answer, /^Played bars 1-4 and stopped\. It stopped at "5 1 1 \d+", so the beginning of bar 5 counts too\. /);
+  assert.equal(answer.replace(/ It stopped at "[\d ]+", so the beginning of bar 5 counts too\./, ''), [
     'Played bars 1-4 and stopped. Clipped: 2 "Deluxe Classic" +0.4, "Stereo Out" +1.2. Silent: 3 "Deluxe Classic", 4 "Voice" (muted).',
     '',
     'Peaks in dB, as they stand in the Mixer:',
@@ -69,7 +69,7 @@ test('it can begin at any bar, and then tells only what was in those', async () 
   const { logic, play, hangUp } = await setUp();
   const began = logic.clock.now();
   const answer = await play(5, 4);
-  assert.match(answer, /^Played bars 4-5 and stopped\. The playhead is at "6 1 1 \d+" now, so the beginning of bar 6 counts too\. Clipped: "Stereo Out" \+1\.2\. .*\n {2}2 {2}"Deluxe Classic" {2}-20\.0\n/s);
+  assert.match(answer, /^Played bars 4-5 and stopped\. It stopped at "6 1 1 \d+", so the beginning of bar 6 counts too\. Clipped: "Stereo Out" \+1\.2\. .*\n {2}2 {2}"Deluxe Classic" {2}-20\.0\n/s);
   assert.ok(logic.clock.now() - began < 6000, 'two bars take four seconds');
   assert.match(await play(4, 4), /^Played bar 4 and stopped\./);
   assert.match(await play(3, 4), /^lastBar 3 comes before firstBar 4\. Nothing was played\.$/);

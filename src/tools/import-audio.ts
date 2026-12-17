@@ -5,6 +5,7 @@ import { notAtRest } from '../logic.js';
 import { meter } from '../notes.js';
 import type { OurTracks } from '../ours.js';
 import { automationAside, makeRoom } from '../panes.js';
+import { placeFrom } from '../place.js';
 import { question } from '../songs.js';
 import { measureAll } from '../sound.js';
 import type { Tool } from '../server.js';
@@ -14,6 +15,7 @@ import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Lender, Room, Saw } from './add-track.js';
 import { fileWindow, isFileWindow, plain } from './file-window.js';
 import type { FilesUi } from './file-window.js';
+import { canGo, putPlayhead } from './playhead.js';
 
 /**
  * Seen in Logic 13.0.1 on 16 Dec 2026, when eight stems went into a song this
@@ -119,9 +121,14 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     if (bar === 1) {
       const { confirmed } = await desk.toStart();
       if (!confirmed) throw new Error("The files go to the playhead, and it isn't clear that it is at bar 1: stop was pressed once for that, and Logic hasn't shown it. Look with logic_session before you try again");
-    } else if (!new RegExp(`^\\s*${bar}\\s+1\\s+1\\s+1\\s*$`).test(desk.transport.position ?? '')) {
-      throw new Error(`The files go to the playhead, and that is at ${desk.transport.position ?? "a place we can't read"}, not at the beginning of bar ${bar}. The person can put it there`);
+      return;
     }
+    const there = `${bar} 1 1 1`, isThere = () => desk.transport.position === there;
+    if (canGo(ui) && !isThere()) {
+      const front = await ui.front();
+      await desk.moves(() => putPlayhead(ui, desk, front, placeFrom(there)));
+    }
+    if (!isThere()) throw new Error(`The files go to the playhead, and that is at ${desk.transport.position ?? "a place we can't read"}, not at the beginning of bar ${bar}. The person can put it there`);
   };
 
   /** Whether Logic waits for an answer. It may also only show how far it is, or its file window is still on its way out. */
@@ -186,6 +193,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
       await pause(LOOK_EVERY_MS);
       try {
         const there = await find();
+        if (there && desk.transport.position === there.end.trim()) desk.leaves(); // Logic may take the playhead along [guess]
         if (there) return there;
       } catch (error) {
         if (error instanceof Left) throw error;
@@ -270,7 +278,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     args: {
       files: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 48, description: 'Whole paths, in the order of the tracks from the top' },
       tempo: { type: 'number', minimum: 5, maximum: 990, description: 'The tempo they were made at, in bpm' },
-      bar: { type: 'integer', minimum: 1, description: 'Where they begin; 1 if left out. For any other bar the person has to put the playhead there first' },
+      bar: { type: 'integer', minimum: 1, description: `Where they begin; 1 if left out${canGo(ui) ? '' : '. For any other bar the person has to put the playhead there first'}` },
       check: { type: 'boolean', description: 'Only look at the files' },
     },
     required: ['files', 'tempo'],

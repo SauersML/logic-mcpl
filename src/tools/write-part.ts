@@ -130,11 +130,9 @@ async function ontoNewTrack(seen: Front, part: Part, wires: Wires, ui: UiWire, d
   const uneven = played.furthest > UNEVEN
     ? ` Logic's time didn't run evenly meanwhile, so notes may be off by up to ${played.furthest} ticks (a quarter has 960). A tempo change in the song does that.` : '';
   const moved = list.tracks.at(-1)!.number > track.number ? ' Every track below it has moved down by one.' : '';
-  const { position } = desk.transport;
-  const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now.`;
   const moves = part.curves ? ` with ${part.curves.map(({ shape, called = shape }) => called).join(' and ')},` : '';
   const deaf = part.curves?.some(({ shape }) => shape === 'expression' || shape === 'mod') ? ' Not every instrument answers to expression or mod.' : '';
-  const answer = `Played ${count}, ${range},${moves} into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late}${playhead} `
+  const answer = `Played ${count}, ${range},${moves} into ${bars(part)} of the new ${called}, at ${played.bpm} bpm.${moved}${uneven}${late} `
     + (canList(ui) ? `Nobody has checked the notes in Logic: logic_read_part gives them back as text${canShow(ui) ? ', and logic_show with what: "piano roll" opens them for the person' : ''}.`
       : canShow(ui) ? `Nobody has checked the notes in Logic: logic_show with what: "piano roll" opens them for the person${ui.photo ? ', and then logic_look with picture: true shows them to you' : ''}.` : "Logic doesn't show us the notes, so listen to them.")
     + " Its instrument was not chosen by us" + (ui?.strip ? ': logic_sound does that.' : '.') + deaf;
@@ -146,7 +144,10 @@ async function ontoNewTrack(seen: Front, part: Part, wires: Wires, ui: UiWire, d
 async function endTake(desk: Desk): Promise<string> {
   let why = "it didn't show that it stopped";
   try {
-    if ((await desk.endOurTake()).confirmed) return '';
+    if ((await desk.endOurTake()).confirmed) {
+      desk.leaves();
+      return '';
+    }
   } catch (error) {
     why = reasonOf(error);
   }

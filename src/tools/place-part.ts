@@ -295,9 +295,12 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
       const forget = desk.onTransport(({ state }) => { played ||= state === 'playing' || state === 'recording'; });
       try {
         if (from === 1) await desk.toStart();
-        else if (!isAt(desk, from)) {
-          await ui.playhead?.((await look(home)).front, from);
-          await pause(LOOK_EVERY_MS);
+        else {
+          await desk.moves(async () => {
+            if (isAt(desk, from)) return;
+            await ui.playhead?.((await look(home)).front, from);
+            await pause(LOOK_EVERY_MS);
+          }, ui.playhead && `${from} 1 1 1`);
         }
         there = isAt(desk, from);
         await pick(mixer, number, name, cancelled);
@@ -314,6 +317,9 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
       }
     }
   };
+
+  /** Logic may take the playhead to the end of what has just come in [guess]. Then it was us, and nobody else. */
+  const goesAlong = () => { if (isAt(desk, until)) desk.leaves(); };
 
   /** Where the notes are, for whoever has to clean up after us. Changes with every step. */
   let left = 'Nothing has changed in the song';
@@ -334,6 +340,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
     });
     const came = await wait(home, (now) => arrival(first, now), keepTempo, ({ track }) => track && { added: track.number });
     let last = came.now;
+    goesAlong();
     if (came.track) {
       const own = came.track;
       left = `The notes are in the song, but on a new track, ${own.number} ${quoted(own.name ?? '?', 60)}, where they are silent`;
@@ -408,6 +415,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
         const more = newcomers(first.regions, now.regions);
         return more.length && sameNames(first.tracks, now.tracks) ? now : 'the notes can\'t be seen on any track';
       });
+      goesAlong();
     }
 
     // Is it there, all of it, and nothing else touched?

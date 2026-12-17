@@ -51,6 +51,8 @@ export class Desk {
   private ourPlay = false;
   /** Switched on by us, and lit ever since. In doubt it is the person's. */
   private readonly ourOn = new Set<CycleOrClick>();
+  /** Where the person had the playhead before a step of ours moved it, and where our last one has left it. */
+  private borrowed?: { theirs: string | undefined; ours: string | undefined };
   /** The selected strip and its letters, as `readyToRecord` last saw them. */
   private picked?: string;
   /** Stops the timer that waits for the clock's last digit. */
@@ -177,6 +179,35 @@ export class Desk {
     return change;
   }
 
+  /**
+   * For a step of ours that moves the playhead. Once the tool is done, the person gets it back, unless they have moved it since.
+   * `to`: where the step puts it. Without that, it is ours where it is when the step ends.
+   */
+  async moves<T>(step: () => Promise<T>, to?: string): Promise<T> {
+    const at = this.surface.position;
+    if (!this.borrowed || this.borrowed.ours !== at) this.borrowed = { theirs: at, ours: at }; // the person has moved it between two of our steps
+    try {
+      const done = await step();
+      this.leaves(to);
+      return done;
+    } catch (error) {
+      this.leaves();
+      throw error;
+    }
+  }
+
+  /** It is something of ours that has brought the playhead to where it is now, such as a stop at the end of our playback. */
+  leaves(at = this.surface.position): void {
+    if (this.borrowed) this.borrowed.ours = at;
+  }
+
+  /** The same once more, and it is forgotten with that. Undefined if no step of ours has moved it. */
+  takesBack(): { theirs: string | undefined; ours: string | undefined } | undefined {
+    const { borrowed } = this;
+    this.borrowed = undefined;
+    return borrowed;
+  }
+
   /** To bar 1, if stopped: a press of stop does that. With cycle on it could lead to the cycle instead (manual, "Stop"). */
   toStart(): Promise<Change<Transport['position']>> {
     return this.alone(async () => {
@@ -186,14 +217,16 @@ export class Desk {
       if (cycle !== false) throw refused(cycle ? `Cycle is on, and then stop doesn't lead to bar 1; ${offFirst(this.isOurs('cycle'))}` : unsaid('cycle is on'));
       if (this.surface.isLit('smpte')) throw refused("The desk's clock shows time, not bars, so it couldn't tell when it is at bar 1");
       this.refuseIfLate('stop');
-      const before = this.surface.position;
-      if (before === START) return { before, after: before, confirmed: true };
-      this.asked.set('position', { value: START, until: this.clock.now() + OURS_MS });
-      this.surface.press('stop');
-      // The stop light was on before, so only the clock can answer.
-      void this.bar('stop', this.until(() => this.surface.position === START, Infinity));
-      const confirmed = await this.shown(() => this.state === 'stopped' && this.surface.position === START);
-      return { before, after: this.surface.position, confirmed };
+      return this.moves(async () => {
+        const before = this.surface.position;
+        if (before === START) return { before, after: before, confirmed: true };
+        this.asked.set('position', { value: START, until: this.clock.now() + OURS_MS });
+        this.surface.press('stop');
+        // The stop light was on before, so only the clock can answer.
+        void this.bar('stop', this.until(() => this.surface.position === START, Infinity));
+        const confirmed = await this.shown(() => this.state === 'stopped' && this.surface.position === START);
+        return { before, after: this.surface.position, confirmed };
+      }, START);
     });
   }
 

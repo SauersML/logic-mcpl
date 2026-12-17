@@ -29,7 +29,7 @@ test('both ends go where they are wanted, are seen there, and cycle stays as it 
   for (const cycle of [false, true]) {
     const { logic, set, there, heard, hangUp } = await setUp({ cycle });
     const said = await set(9, 17);
-    assert.equal(said, `The left locator is at bar 9, the right one at bar 17. Before, they were at bar 1 and bar 5. Cycle is ${cycle ? 'on' : 'off'}, as before. The playhead is at bar 9 now.`);
+    assert.equal(said, `The left locator is at bar 9, the right one at bar 17. Before, they were at bar 1 and bar 5. Cycle is ${cycle ? 'on' : 'off'}, as before.`);
     assert.deepEqual(there(), [9, 17, cycle]);
     await logic.clock.pass(3000);
     assert.deepEqual(heard(), [], 'what we do ourselves is no news');
@@ -73,14 +73,14 @@ test('without a wish it only says where they are, also if the playhead stands on
     await set(); // from now on the desk's clock shows where the playhead is
     logic.locate((at - 1) * BAR);
     await logic.clock.pass(1000);
-    assert.match(await set(), /^The left locator is at bar 1, the right one at bar 5\. The playhead is at bar [15] now\.$/, `playhead at ${at}`);
-    assert.deepEqual(there(), [1, 5, false]);
+    assert.equal(await set(), 'The left locator is at bar 1, the right one at bar 5.', `playhead at ${at}`);
+    assert.deepEqual([there(), logic.position], [[1, 5, false], (at - 1) * BAR], 'and it is back there');
     await hangUp();
   }
   const { logic, set, hangUp } = await setUp({ from: 9, to: 5 });
   assert.match(await set(), /^The left locator is at bar 9, the right one at bar 5\. The left one comes after the right one: with cycle on, Logic skips what is between them\. /);
   logic.cycle.to = 9 * BAR + 960;
-  assert.match(await set(), /^The left locator is at bar 9, the right one at "10 2 1 1"\. The playhead/);
+  assert.match(await set(), /^The left locator is at bar 9, the right one at "10 2 1 1"\.$/);
   await hangUp();
 });
 
@@ -114,9 +114,10 @@ test('nothing is done if it makes no sense, or if Logic is busy with something e
 });
 
 test("if the desk's buttons do something else in Logic, that is seen, and cycle is as before", async () => {
-  const dark = "were pressed once\\. Cycle should be on then, and Logic doesn't show that it is\\.", look = 'may have been moved; logic_locators without bars says where they are\\. The playhead was moved for this\\. .* now it is at bar \\d+\\.$';
+  const dark = "were pressed once\\. Cycle should be on then, and Logic doesn't show that it is\\.", before = "The playhead was sent to them, and where it was before couldn't be read\\.$";
+  const look = `may have been moved; logic_locators without bars says where they are\\. ${before}`;
   for (const [from, to, cycle, why] of [
-    [9, 12, false, /^Only in part: they should be at bar 9 and bar 17\. The left locator is at bar 9, the right one at bar 12\. Before, they were at bar 9 and bar 12\. The playhead was moved for this\. .* now it is at bar \d+\.$/],
+    [9, 12, false, new RegExp(`^Only in part: they should be at bar 9 and bar 17\\. The left locator is at bar 9, the right one at bar 12\\. Before, they were at bar 9 and bar 12\\. ${before}`)],
     [1, 5, false, new RegExp(`^The desk's buttons for the left locator ${dark} Both ${look}`)],
     [1, 5, true, new RegExp(`^The desk's buttons for the right locator ${dark} The right one ${look}`)],
   ] as const) {
@@ -148,15 +149,15 @@ test('if somebody plays in between, it stops, and says what may have changed', a
   assert.ok(halves > 0);
 });
 
-test('if it stops after the first look, it says where the playhead was and is', async () => {
+test('if it stops after the first look, the playhead is back all the same', async () => {
   const { logic, set, there, hangUp } = await setUp();
   await set(); // from now on the desk's clock shows where the playhead is
   logic.locate(30 * BAR + 2 * 960);
   await logic.clock.pass(1000);
   const ui = logic.wires.ui!, { locator } = ui;
   ui.locator = async (seen, end) => (end === 'left' ? Promise.reject(new Error('Someone is typing in Logic. Nothing was pressed.')) : locator!(seen, end));
-  assert.match(await set(9, 17), /^Someone is typing in Logic\. .*Neither locator was moved\. The playhead was moved for this\. It was at "31 3 1 1", and now it is at bar 5\.$/);
-  assert.deepEqual(there(), [1, 5, false]);
+  assert.match(await set(9, 17), /^Someone is typing in Logic\. .*Neither locator was moved\.$/);
+  assert.deepEqual([there(), logic.position], [[1, 5, false], 30 * BAR + 2 * 960]);
 
   ui.locator = async () => { throw new Error('Someone is typing in Logic. Nothing was pressed.'); };
   assert.match(await set(9, 17), /Neither locator was moved\.$/); // so this time the playhead stayed, too
@@ -166,7 +167,7 @@ test('if it stops after the first look, it says where the playhead was and is', 
 test('a clock that shows no bars ends it early', async () => {
   const { logic, set, there, hangUp } = await setUp();
   logic.wires.ui!.locator = async () => 'unknown';
-  assert.match(await set(9, 17), /^The desk's clock doesn't say in which bar the playhead is\. .* Neither locator was moved\. The playhead was sent to them, and has probably moved\.$/);
+  assert.match(await set(9, 17), /^The desk's clock doesn't say in which bar the playhead is\. .* Neither locator was moved\. The playhead was sent to them, and where it was before couldn't be read\.$/);
   assert.deepEqual(there(), [1, 5, false]);
   await hangUp();
 });

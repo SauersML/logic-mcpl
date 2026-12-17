@@ -31,7 +31,7 @@ async function setUp(prepare?: (logic: SimLogic) => void) {
 const ALL = ['Keys: A 1-4, B 5-8, C 9-12; 1 5 9', 'Bass: Line 1-12; 2 6 10', 'Drums: Beat 9-12; 9'];
 
 test('a section goes, comes twice or makes room on all tracks, and every region is where it should be', async () => {
-  const back = /Read back: all \d regions that Logic shows lie where they should\. Whether tempo changes, markers and automation have moved along can't be seen from here\. .*Edit > Undo in Logic takes it back\. The left locator is at bar 5, the right one at bar 9\. Before, they were at bar 1 and bar 3\. Cycle is off, as before\. The playhead is at bar \d now\.$/;
+  const back = /Read back: all \d regions that Logic shows lie where they should\. Whether tempo changes, markers and automation have moved along can't be seen from here\. .*Edit > Undo in Logic takes it back\. The left locator is at bar 5, the right one at bar 9\. Before, they were at bar 1 and bar 3\. Cycle is off, as before\.$/;
   for (const [what, says, now] of [
     ['cut', /^Cut out of .*: bars 5-8, on all tracks\. What was at bar 9 is at bar 5 now\. Gone whole: "B" on track 1 \(5 bars to 9 bars\)\. Gone in part: "Line" on track 2 \(1 bar to 13 bars\)\. Read back: all 5 .* What was cut is in Logic's clipboard now/,
       ['Keys: A 1-4, C 5-8; 1 5', 'Bass: Line 1-4, Line 5-8; 2 6', 'Drums: Beat 5-8; 5']],

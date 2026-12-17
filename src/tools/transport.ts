@@ -13,7 +13,7 @@ const ACTIONS = {
   play: ['Playing', (desk) => desk.play()],
   stop: ['Stopped', (desk, endTake) => desk.stop({ endTake })],
   record: ['Recording', (desk) => desk.record()],
-  'to start': ['At bar 1', (desk) => desk.toStart()],
+  'to start': ['At bar 1', (desk) => desk.toStart().finally(() => desk.takesBack())], // it is meant to stay there
   'cycle on': ['Cycle on', (desk) => desk.setCycle(true)],
   'cycle off': ['Cycle off', (desk) => desk.setCycle(false)],
   'click on': ['Click on', (desk) => desk.setClick(true)],

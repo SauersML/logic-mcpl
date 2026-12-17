@@ -39,7 +39,7 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
     name: 'logic_locators',
     description: "Where the cycle area begins and ends in Logic: its left and its right locator. Say both, or neither to hear where they are. "
       + 'Logic goes by them when a whole section is cut out, inserted or repeated (Edit > Cut/Insert Time), and when the cycle is on. '
-      + 'Only the locators change, and the playhead ends at one of them. Cycle stays on or off as it was; logic_transport switches it. Logic must be stopped.',
+      + 'Only the locators change: the playhead goes to them and comes back. Cycle stays on or off as it was; logic_transport switches it. Logic must be stopped.',
     effect: 'edits',
     args: {
       left: { type: 'integer', minimum: 1, maximum: 998, description: 'The bar at whose beginning the section begins' },
@@ -73,12 +73,14 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
       /** Sends the playhead to a locator. Where it is then, or undefined if it didn't move. */
       const goTo = async (end: End): Promise<string | undefined> => {
         const before = desk.transport.position;
-        await ui.locator(await front(), end); // it rejects only if nothing was pressed
-        sent = true;
-        const moved = () => desk.transport.position !== undefined && desk.transport.position !== before;
-        if (await desk.until(moved, MOVES_MS)) return still();
-        if (before === undefined) throw new Error("The desk's clock doesn't say in which bar the playhead is. Perhaps it shows time instead of bars");
-        return undefined;
+        return desk.moves(async () => {
+          await ui.locator(await front(), end); // it rejects only if nothing was pressed
+          sent = true;
+          const moved = () => desk.transport.position !== undefined && desk.transport.position !== before;
+          if (await desk.until(moved, MOVES_MS)) return still();
+          if (before === undefined) throw new Error("The desk's clock doesn't say in which bar the playhead is. Perhaps it shows time instead of bars");
+          return undefined;
+        });
       };
       /** Where both are. If the playhead doesn't move, it may have been there, or Logic hasn't done it: then it comes back once more, from the other end. */
       const look = async (first: End): Promise<Ends> => {
@@ -91,17 +93,11 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
         }
         throw new Error('The playhead was sent to both locators, and it stays where it is');
       };
-      const playhead = () => `The playhead is at ${placeText(desk.transport.position)} now.`;
 
       let did = 'Neither locator was moved', sent = false;
       const began = desk.transport.position;
-      /** What became of the playhead, for a call that stops early: only to look at a locator it has to go there already. */
-      const strayed = (): string => {
-        const { position } = desk.transport;
-        if (!sent || (position !== undefined && position === began)) return '';
-        if (position === undefined) return 'The playhead was sent to them, and has probably moved.';
-        return `The playhead was moved for this. ${began === undefined ? "The desk's clock hadn't said where it was" : `It was at ${placeText(began)}`}${notAtRest(desk.transport) ? '' : `, and now it is at ${placeText(position)}`}.`;
-      };
+      /** For a call that stops early: only to look at a locator the playhead has to go there already. It comes back if it is known from where. */
+      const strayed = () => (sent && began === undefined ? "The playhead was sent to them, and where it was before couldn't be read." : '');
       const moved: End[] = [];
       let asked = false;
       /** Cycle as it was before. Says so if it isn't. */
@@ -112,15 +108,16 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
       };
       try {
         const were = await look('right');
-        if (!wanted) return `${told(were)} ${playhead()}`;
-        if (were.left === wanted.left && were.right === wanted.right) return `${told(were)} They were there already, and nothing was changed. ${playhead()}`;
+        if (!wanted) return told(were);
+        if (were.left === wanted.left && were.right === wanted.right) return `${told(were)} They were there already, and nothing was changed.`;
 
         // Never past each other on the way: a left locator behind the right one makes a cycle that skips [manual].
         const first: End = isBefore(wanted.left, were.right) ? 'left' : 'right';
         for (const end of [first, other(first)]) {
           if (were[end] === wanted[end]) continue;
           const [bar, beat] = numbers(wanted[end]);
-          await ui.playhead(await front(), bar!, beat);
+          const now = await front();
+          await desk.moves(() => ui.playhead(now, bar!, beat), wanted[end]);
           if (!(await desk.shown(() => desk.transport.position === wanted[end], MOVES_MS))) {
             throw new Error(`The playhead was sent to ${placeText(wanted[end])}, and Logic shows it at ${placeText(desk.transport.position)}`);
           }
@@ -138,7 +135,7 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
         if (are.left !== wanted.left || are.right !== wanted.right) {
           throw new Error(`Only in part: they should be at ${placeText(wanted.left)} and ${placeText(wanted.right)}. ${told(are)} Before, they were at ${placeText(were.left)} and ${placeText(were.right)}. ${[strayed(), cycleSays].filter(Boolean).join(' ')}`.trim());
         }
-        return `${told(are)} Before, they were at ${placeText(were.left)} and ${placeText(were.right)}. ${cycleSays || `Cycle is ${cycle ? 'on' : 'off'}, as before.`} ${playhead()}`;
+        return `${told(are)} Before, they were at ${placeText(were.left)} and ${placeText(were.right)}. ${cycleSays || `Cycle is ${cycle ? 'on' : 'off'}, as before.`}`;
       } catch (error) {
         const { message } = error as Error;
         if (message.startsWith('Only in part')) throw error;

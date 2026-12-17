@@ -23,7 +23,7 @@ async function setUp(options: SimOptions = {}) {
 test('eight bars go onto a new track, and the answer says what and where', async () => {
   const { logic, write, notes } = await setUp();
   const answer = await write(BASS);
-  assert.match(String(answer), /^Played 40 notes, E1 to A1, into bars 1-8 of the new track 2 "Inst 2", at 120 bpm\. Every track below it has moved down by one\. The playhead is at "9 1 1 \d+" now\. Nobody has checked the notes in Logic: /);
+  assert.match(String(answer), /^Played 40 notes, E1 to A1, into bars 1-8 of the new track 2 "Inst 2", at 120 bpm\. Every track below it has moved down by one\. Nobody has checked the notes in Logic: /);
   assert.deepEqual(notes(), [0, 40, 0]);
   assert.equal(logic.state, 'stopped');
   const first = logic.tracks[1]!.notes.slice(0, 5).map((note) => [note.pitch, Math.round(note.at / 10) * 10]);
