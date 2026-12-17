@@ -71,25 +71,55 @@ test('all that these calls have changed can be put back at once, and what the pe
   await hangUp();
 });
 
-test('a line that was drawn stays in sight, and that can be put back, too', async () => {
+test('after a line automation is as it was: hidden, or in sight if the person had it there', async () => {
   const { logic, ask, show, hangUp } = await studio();
   const draw = (curve: string) => ask('logic_automate', { name: 'nylon', what: 'volume', curve });
+  const { lane } = logic.wires.ui!, seen: boolean[] = [];
+  logic.wires.ui!.lane = async (...asked) => { const says = await lane!(...asked); seen.push(logic.automation.shown); return says; };
   assert.match(await draw('1 -12 ~ 3 -6'), /^The volume of track 1 "nylon" moves now/);
-  assert.equal(logic.automation.shown, true);
-  assert.equal(await show('as it was'), 'The window is as it was before.');
-  assert.deepEqual([logic.automation.shown, await show('as it was')], [false, 'There is nothing to put back.']);
-
-  assert.match(await draw('1 -12 ~ 3 -6'), /moves like that already/, 'nothing was drawn, and nothing shown');
+  assert.deepEqual([seen.length > 0 && seen.every(Boolean), logic.automation.shown], [true, false], 'in sight only while the points are made');
   assert.equal(await show('as it was'), 'There is nothing to put back.');
+  assert.match(await draw('1 -12 ~ 3 -6'), /moves like that already/);
+  assert.equal(logic.automation.shown, false);
 
-  await draw('9 -6 ~ 11 -12');
-  await show('mixer');
-  assert.equal(await show('as it was'), 'The window is as it was before.');
-  assert.deepEqual([logic.automation.shown, logic.panes], [false, SHUT]);
-
-  logic.automation.shown = true; // this time it was the person's before the line came
+  logic.automation.shown = true; // by the person
   assert.match(await draw('17 -12 ~ 19 -6'), /moves now/);
   assert.deepEqual([await show('as it was'), logic.automation.shown], ['There is nothing to put back.', true]);
+  assert.match(await draw('17 -12 ~ 19 -6'), /moves like that already/);
+  assert.equal(logic.automation.shown, true);
+  await hangUp();
+});
+
+test('after a line that broke off it is as it was, too', async () => {
+  const { logic, ask, hangUp } = await studio();
+  const { menu } = logic.wires.ui!;
+  let points = 0;
+  logic.wires.ui!.menu = async (path, seen) => {
+    if (path.at(-1)!.startsWith('Create 1 Automation Point') && ++points === 2) throw new Error('macOS would not press the menu item. Nothing was pressed.');
+    return menu(path, seen);
+  };
+  const half = await ask('logic_automate', { name: 'nylon', what: 'volume', curve: '1 -12 ~ 3 -6' });
+  assert.match(half, /1 of \d+ points were asked for/);
+  assert.doesNotMatch(half, /Automation was/);
+  assert.equal(logic.automation.shown, false);
+  await hangUp();
+});
+
+test('if automation can not be hidden again after a line, the answer says so', async () => {
+  const { logic, ask, show, hangUp } = await studio();
+  const draw = (curve: string) => ask('logic_automate', { name: 'nylon', what: 'volume', curve });
+  const { pane } = logic.wires.ui!;
+  logic.wires.ui!.pane = async () => 'unknown'; // the switch does nothing
+  const left = "Automation was shown for this, and may still be: Logic was asked once to hide it, and it can't be seen that it did. logic_show can hide it again.";
+  const said = await draw('9 -6 ~ 11 -12');
+  assert.match(said, /^The volume of track 1 "nylon" moves now/);
+  assert.ok(said.endsWith(`\n\n${left}`), said);
+  assert.equal(logic.automation.shown, true);
+  logic.wires.ui!.pane = pane;
+  assert.equal(await show('automation', false), 'Automation is hidden now.');
+
+  logic.front.typing = true; // it was never shown, so nothing is said about it
+  assert.doesNotMatch(await draw('17 -6 ~ 19 -12'), /Automation was/);
   await hangUp();
 });
 

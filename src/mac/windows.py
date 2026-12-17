@@ -57,7 +57,8 @@ BREATH = 0.15
 # In seconds. Who types, touches a key more often than this [guess].
 QUIET = 10
 # Logic stays behind the program that a person works in, so nothing here ever brings it to the front. Behind another program, Logic 13.0.1
-# greys out Save, Save As…, Close and much of Edit, whatever there is to save [measured].
+# shows Save, Save As… and much of Edit as grey, whatever there is to save [measured]. What Save and Save As… do if they are pressed all the same
+# isn't known. File > Close Project closes the song there [seen twice more on 2026-12-17].
 BEHIND = "while Logic is in the background, and it isn't brought to the front for that"
 # So many seconds after a click on it, or Command-Tab, it was the person who chose the program in front [guess].
 CHOSE = 1.0

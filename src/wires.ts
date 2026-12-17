@@ -34,7 +34,7 @@ export interface Front {
   dialog?: string | null;
   /** True if a plug-in's window is in front of the song's. Then the Edit menu is another one, without Select, and Undo is the plug-in's (seen in Logic 13). */
   plugIn?: boolean;
-  /** True if another program is in front. Then Logic greys out Save, Save As… and more, and it isn't brought to the front for them. */
+  /** True if another program is in front. Then Save, Save As… and more are grey, while Close Project works, and Logic isn't brought to the front for them. */
   background?: boolean;
 }
 

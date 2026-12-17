@@ -5,7 +5,7 @@ import type { Lines, OurLine } from '../lines.js';
 import { notAtRest } from '../logic.js';
 import type { Mixer } from '../mixer.js';
 import { near, onTheStrip, theKnob, type Knobs, type Mover, type Seen } from '../movers.js';
-import { automationAside, type Aside, type Changed } from '../panes.js';
+import { automationAside, type Aside } from '../panes.js';
 import type { Known, LookAt } from '../picture.js';
 import { hasStrip, needsWindow, opensWindows } from '../plug-in.js';
 import type { Tool } from '../server.js';
@@ -58,8 +58,6 @@ export interface Drawing {
   /** The song's time signature, if anyone has said it. */
   time(): string | undefined;
   lookAt: LookAt;
-  /** Hears whether automation is shown now and wasn't before. */
-  ours?: Changed;
   /** Hears how long it took. All our times are guesses until the real Logic has drawn some lines. */
   log?(line: string): void;
 }
@@ -86,24 +84,9 @@ export function automateElsewhere(): Tool {
 
 export function automateTool(drawing: Drawing): Tool {
   const aside = automationAside(drawing);
-  const { ui, ours } = drawing;
-  const look = async () => {
-    const front = await ui.front();
-    return { front, views: await ui.views?.(front) ?? {} };
-  };
-  /** The line stays in sight. That can be put back, however the call ends. */
-  const remembering = async (work: () => Promise<string>): Promise<string> => {
-    const before = await look().catch(() => undefined);
-    try {
-      return await work();
-    } finally {
-      const after = await look().catch(() => undefined);
-      if (before && after && sameProject(before.front, after.front)) ours?.saw(after.front, ['Automation'], before.views, after.views);
-    }
-  };
   return {
     name: 'logic_automate',
-    description: `Make a track's volume${drawing.knobs ? ', its pan or a knob of its plug-ins' : ' or pan'} move during the song. It draws Logic's own track automation, which the person sees and can go on editing. `
+    description: `Make a track's volume${drawing.knobs ? ', its pan or a knob of its plug-ins' : ' or pan'} move during the song. It draws Logic's own track automation, which the person can go on editing. Logic shows automation for that, and afterwards only if it did before: logic_show brings the line in sight. `
       + 'For a level that stays, take logic_set_track; for a swell inside one part, its expression line in logic_write_part. '
       + 'Afterwards it reads the line back from Logic. Nothing is played: if Logic plays, it stands still for this, and then plays on. About four seconds for each corner of the line. '
       + "A line that it has drawn itself can be corrected as long as this server runs: write those bars anew, and the answer says how they were before. Bars where anything else moves already are refused.\n\n"
@@ -123,10 +106,10 @@ export function automateTool(drawing: Drawing): Tool {
       keep: { type: 'boolean', description: 'true refuses if anything moves there already, also if it is a line that this tool has drawn' },
     },
     required: ['name', 'what', 'curve'],
-    run: (asked: Asked, cancelled) => remembering(() => aside.during(async () => {
+    run: (asked: Asked, cancelled) => aside.during(async () => {
       const { said, which, ...known } = await drawLine(asked, { ...drawing, aside }, cancelled);
       return `${said}\n\n${await drawing.lookAt(which, known)}`;
-    })),
+    }),
   };
 }
 
@@ -139,7 +122,7 @@ export class MovesAlready extends Error {
 }
 
 type Drawn = { said: string; which: { number: number; name: string }; lines: NonNullable<Known['lines']>; regions?: Region[] };
-type DrawnWith = Omit<Drawing, 'lookAt'> & { aside?: Pick<Aside, 'hide'> };
+type DrawnWith = Omit<Drawing, 'lookAt'> & { aside?: Pick<Aside, 'hide' | 'show'> };
 
 /**
  * Draws one line, for the tool above and for whoever puts a whole song together. If it rejects with a HalfALine, something
@@ -276,7 +259,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
     let span = 0; // from the line's lowest value to its highest, once we know them
     const move = async (value: number): Promise<Seen> => ours = await thing.put(which, value, span);
 
-    // An older line may be in sight, and then Logic doesn't tell where the song ends. Ours shows automation again.
+    // An older line may be in sight, and then Logic doesn't tell where the song ends.
     await aside?.hide().catch(() => {});
     const regions = await ui.regions?.(await front(home)).catch(() => undefined);
     const end = songEnd(regions ?? [], line);
@@ -383,6 +366,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
           const seen = await front(home);
           const now = await ui.tracks(seen);
           if (!isOurs(now.tracks.filter((one) => one.selected))) throw new Error('Someone has selected another track');
+          await aside?.show(seen); // the next line does
           const shows = await ui.lane(seen, thing.lane, thing.plugin, thing.slot);
           if (shows !== thing.lane) throw new Error(`The track's automation should show ${strip ? thing.lane : quoted(thing.lane, 60)}, and ${shows === undefined ? "we can't read what it shows" : `shows ${quoted(shows)}`}`);
           if (!isAt(at)) throw new Error('Someone has moved the playhead');

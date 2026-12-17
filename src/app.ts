@@ -267,7 +267,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   server.add(...onDisk);
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature, mixer, tracks));
   const inCopies = songs.files && { folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, ui: wires.ui };
-  const inTheSong = canDraw(wires.ui) ? automateTool({ ui: wires.ui, desk, mixer, knobs, clock, ours: changed, log, time: () => session().timeSignature,
+  const inTheSong = canDraw(wires.ui) ? automateTool({ ui: wires.ui, desk, mixer, knobs, clock, log, time: () => session().timeSignature,
     lines,
     lookAt: async (...track) => { await lookNow(); return lookAt(...track); } }) : undefined; // its fader stands where the line is now
   const timeLine = songs.shelf?.timeLine?.bind(songs.shelf);

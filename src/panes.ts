@@ -154,7 +154,9 @@ export class Changed {
 export interface Aside {
   /** Hides it if Logic shows it now. A tool calls this before it looks at the regions. Rejects if it can't be seen that it went. */
   hide(): Promise<void>;
-  /** Does the tool's work, and then shows automation again if `hide` has taken it away. If that fails, the answer says so. */
+  /** The tool is about to show it. */
+  show(front: Front): Promise<void>;
+  /** Does the tool's work, and then automation is as it was: shown again if `hide` has taken it away, and hidden again if only `show` has brought it. If that fails, the answer says so. */
   during(work: () => Promise<string>): Promise<string>;
 }
 
@@ -164,22 +166,24 @@ export interface Aside {
  * tell whether it is shown, nothing is pressed: then the regions say what is wrong.
  */
 export function automationAside({ ui, clock }: { ui: UiWire; clock: Clock }): Aside {
-  /** The song in which we have hidden it. */
-  let hidden: Front | undefined;
+  /** The song in which we have hidden it, or shown it. */
+  let hidden: Front | undefined, shown: Front | undefined;
 
   const shows = async (front: Front) => (await ui.views?.(front).catch(() => undefined))?.Automation;
   /** Presses once, and waits until it is so. */
-  const turn = async (front: Front, shown: boolean): Promise<boolean> => {
-    await ui.pane!(front, 'Automation', shown);
-    return await until(clock, MOVES_MS, undefined, async () => ((await shows(await ui.front())) === shown ? true : undefined)) ?? false;
+  const turn = async (front: Front, on: boolean): Promise<boolean> => {
+    await ui.pane!(front, 'Automation', on);
+    return await until(clock, MOVES_MS, undefined, async () => ((await shows(await ui.front())) === on ? true : undefined)) ?? false;
   };
-  const showAgain = async (home: Front): Promise<string> => {
-    const left = (why: string) => `Automation was hidden for this, and may still be: ${why.replace(/\.$/, '')}. logic_show can show it again.`;
+  /** `on`: whether it was shown before. */
+  const asBefore = async (home: Front, on: boolean): Promise<string> => {
+    const [now, back] = on ? ['hidden', 'show'] : ['shown', 'hide'];
+    const left = (why: string) => `Automation was ${now} for this, and may still be: ${why.replace(/\.$/, '')}. logic_show can ${back} it again.`;
     try {
-      const now = await ui.front();
-      const why = notNow(now) ?? (sameProject(now, home) ? undefined : 'another project is in front now');
+      const front = await ui.front();
+      const why = notNow(front) ?? (sameProject(front, home) ? undefined : 'another project is in front now');
       if (why) return left(why);
-      return await shows(now) || await turn(now, true) ? '' : left("Logic was asked once to show it, and it can't be seen that it did");
+      return await shows(front) === on || await turn(front, on) ? '' : left(`Logic was asked once to ${back} it, and it can't be seen that it did`);
     } catch (error) {
       return left(error instanceof Error ? error.message : String(error));
     }
@@ -193,10 +197,13 @@ export function automationAside({ ui, clock }: { ui: UiWire; clock: Clock }): As
       hidden = front;
       if (!await turn(front, false)) throw new Error("Automation is shown over the tracks, and then Logic doesn't tell what lies there. It was asked once to hide it, and it can't be seen that it did");
     },
+    show: async (front) => {
+      if (ui.pane && !hidden && !shown && await shows(front) === false) shown = front;
+    },
     during: async (work) => {
-      hidden = undefined;
+      hidden = shown = undefined;
       const [done] = await Promise.allSettled([work()]);
-      const problem = hidden ? await showAgain(hidden) : '';
+      const problem = hidden ? await asBefore(hidden, true) : shown ? await asBefore(shown, false) : '';
       if (done.status === 'fulfilled') return [done.value, problem].filter(Boolean).join('\n\n');
       if (problem && done.reason instanceof Error) done.reason.message += ` ${problem}`; // still the same error: its class says whether anything was done
       throw done.reason;

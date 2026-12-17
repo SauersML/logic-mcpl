@@ -99,7 +99,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, desk, sessio
   /** What to say about the button that keeps all tracks in sight, once this call has pressed it. */
   let zoomed = '';
 
-  /** logic_automate shows automation, and the person is to see its lines at the end. Before each look at the regions it has to go. */
+  /** While automation is in sight, Logic doesn't tell what lies on the tracks. If the person had it there, it comes back at the end. */
   const aside = automationAside({ ui, clock });
 
   /** What is in front, if it is this song and Logic may be touched. */

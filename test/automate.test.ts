@@ -34,7 +34,7 @@ test('a climb, and the line meets the old one at both ends', async () => {
   for (const track of [1, 3]) assert.deepEqual(drawn(track), []);
   assert.deepEqual(drawn(2, 'Pan'), [], 'only what was asked for gets points');
   assert.equal(logic.position, 2 * BAR, 'the playhead is back where the person had it');
-  assert.equal(logic.automation.shown, true, 'and the person sees the line');
+  assert.equal(logic.automation.shown, false, 'and automation is hidden, as it was');
   await hangUp();
 });
 
@@ -292,12 +292,13 @@ test('a second line knows where the song ends, too: the first one steps aside fo
   logic.wires.ui!.pane = async (seen, which, shown) => { pressed.push([which, shown]); return pane!(seen, which, shown); };
   const drums = { track: 1, name: 'Drums' };
   assert.match(await whole({ ...drums, curve: '13- | -6 ~ -12 _ |' }), /\n  regions: "Song" bars 1-48\n/);
-  assert.deepEqual(pressed, [], 'there was nothing to hide');
+  assert.deepEqual([pressed.splice(0), logic.automation.shown], [[['Automation', false]], false], 'only at the end, because the line has brought it');
 
+  logic.automation.shown = true; // now the person wants to see it
   const second = await whole({ ...drums, what: 'pan', curve: '13- | L30 _ R20 _ |' });
   assert.match(second, /\n  regions: "Song" bars 1-48\n/);
   assert.doesNotMatch(second, /can't see where the song ends|hide that/);
-  assert.deepEqual([pressed.splice(0), logic.automation.shown], [[['Automation', false]], true], 'the new line shows it again');
+  assert.deepEqual([pressed.splice(0), logic.automation.shown], [[['Automation', false]], true], 'the new line shows it again, and it stays');
 
   assert.match(await whole({ ...drums, curve: '13-14 | -3 |', keep: true }), /moves already .* It is our own line, and keep leaves it as it is\. Nothing was drawn/);
   assert.deepEqual([pressed.splice(0), logic.automation.shown], [[['Automation', false], ['Automation', true]], true], 'a refusal leaves the lines in sight, too');

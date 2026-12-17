@@ -110,7 +110,7 @@ export function showTool({ ui, clock, ours }: { ui: Looking; clock: Clock; ours:
     name: 'logic_show',
     description: "Open a part of Logic's window for the person, and read what is there: the piano roll with the notes of the selected track, the Mixer with all faders, the Smart Controls of its instrument, or the automation on the tracks. "
       + (ui.regions ? 'If only you want to look, take logic_look. ' : '')
-      + `It stays open, and nothing in the song changes. Logic may close one part to make room for another, and the answer says so. "${BACK}" puts back what these calls${ui.lane ? ' and logic_automate' : ''} have changed.`,
+      + `It stays open, and nothing in the song changes. Logic may close one part to make room for another, and the answer says so. "${BACK}" puts back what these calls have changed.`,
     effect: 'edits',
     args: {
       what: { enum: [...Object.keys(PARTS), BACK] },
