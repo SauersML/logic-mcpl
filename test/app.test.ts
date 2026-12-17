@@ -143,7 +143,8 @@ for (const first of ['display', 'lights'] as const) {
     logic.openDialog('The disk is too slow.', ['OK']);
     await logic.clock.pass(1000);
     assert.match(await ask('logic_session'), /Playing \?/);
-    assert.equal(await ask('logic_transport', { action: 'play' }), "Logic hasn't said whether it is recording; logic_session may tell why. Nothing was done.");
+    assert.match(await ask('logic_transport', { action: 'play' }), /Nothing was done\./);
+    assert.equal(logic.state, 'recording');
     assert.deepEqual(heard(), [[['logic:transport'], 'Recording started.']]);
 
     logic.closeDialog(); // the take still runs

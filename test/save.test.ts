@@ -45,7 +45,7 @@ test('somebody else\'s song is saved only with its name', async () => {
   await hangUp();
 });
 
-test('nothing is saved while Logic is busy or somebody is, or if the song has no name of its own', async () => {
+test('nothing is saved while somebody types or Logic asks something, behind other programs not before a yes if it plays, and not if the song has no name of its own', async () => {
   const { ask, hangUp, logic, songs, written } = await studio();
   const before = written(NIGHT_BUS);
   const refused = async (why: RegExp) => {
@@ -58,13 +58,16 @@ test('nothing is saved while Logic is busy or somebody is, or if the song has no
   logic.front.dialog = 'Hello';
   await refused(/^A dialog is open in Logic, and only the person can answer it: "Hello"\. Nothing was done\.$/);
   logic.front.dialog = null;
-  await ask('logic_transport', { action: 'play' });
-  await refused(/^You started playback; stop it with logic_transport first\. Nothing was done\.$/);
+  logic.behind = true;
+  logic.play();
+  await logic.clock.pass(1000);
+  await refused(/^The person is playing, and behind another program Logic saves a song only when it closes, .*call again with sure: true\. Nothing was done\./);
   logic.stop();
   logic.record();
   await logic.clock.pass(3000);
-  await refused(/^A take is running: somebody is recording, so wait until that has ended\. Nothing was done\.$/);
+  await refused(/^A take is running, and behind another program .* Nothing was done\./);
   logic.stop();
+  logic.behind = false;
   await logic.clock.pass(1000);
 
   songs.put('/Music/Logic/Untitled.logicx', { song: OLD });

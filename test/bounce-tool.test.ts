@@ -41,7 +41,7 @@ test('from the menu to the file: every setting is checked, and what was changed 
   await hangUp();
 });
 
-test('nothing is opened while Logic runs, with a solo on, over an old file, or beside a dialog', async () => {
+test('nothing is opened while the person plays and nobody has said yes, with a solo on, over an old file, or beside a dialog', async () => {
   const { ask, hangUp, logic, bounce, old } = await studio(['Porch Light.aif']);
   const refused = async (name: string, why: RegExp) => {
     assert.match(await ask('logic_bounce', { name }), why);
@@ -55,8 +55,9 @@ test('nothing is opened while Logic runs, with a solo on, over an old file, or b
   logic.front.dialog = 'Save the changes?';
   await refused('Porch Light', /^A dialog is open in Logic, and only the person can answer it: "Save the changes\?"\. Nothing was done\.$/);
   logic.front.dialog = null;
-  assert.equal(await ask('logic_transport', { action: 'play' }), 'Playing.');
-  await refused('Porch Light', /^You started playback; stop it with logic_transport first\. Nothing was done\.$/);
+  logic.play();
+  await logic.clock.pass(1000);
+  await refused('Porch Light', /^The person is playing, and nothing can play until the file is written, .*call again with sure: true\. Nothing was done\./);
   await hangUp();
 });
 

@@ -27,8 +27,8 @@ async function studio(open: string | undefined) {
 
 test('from no song at all to a saved one: tempo, time signature and markers are read back from the disk', async () => {
   const { ask, hangUp, logic, songs, song } = await studio(undefined);
-  // Logic's surface is dark, and any other edit is refused then.
-  assert.match(await ask('logic_add_track'), /^Logic hasn't said whether it is recording; logic_session may tell why\. Nothing was done\.$/);
+  // Logic's surface is dark, and there is no song that anything else could go into.
+  assert.match(await ask('logic_add_track'), /Nothing was done\.$/);
 
   assert.equal(await ask('logic_new_song', HARD), [
     `Made "Goes Hard": an empty song at 140 bpm in 4/4, with 3 markers. It is open in Logic and saved as "${PATH}", and that file says the same.`,
@@ -118,10 +118,11 @@ test('nothing is touched if the wish can\'t be granted, or Logic is busy', async
   Object.assign(logic.front, { project: '/Music/Logic/Night Bus.logicx/', title: 'Night Bus.logicx - Tracks', dialog: 'Hello' });
   assert.match(await ask('logic_new_song', { name: 'New' }), /^A dialog is open in Logic, and only the person can answer it: "Hello"\. Nothing was done\.$/);
   logic.front.dialog = null;
-  await ask('logic_transport', { action: 'play' });
-  await refused({}, /^You started playback; stop it with logic_transport first\. Nothing was done\.$/);
+  logic.play();
+  await logic.clock.pass(1000);
+  await refused({}, /^The person is playing, and this closes "Night Bus"\. If that is all right, call again with sure: true\. Nothing was done\. The person was playing\.$/);
   logic.stop(); logic.record(); await logic.clock.pass(1000);
-  await refused({}, /^A take is running: somebody is recording, so wait until that has ended\. Nothing was done\.$/);
+  await refused({ sure: true }, /^A take is running, and this closes "Night Bus"\. The take isn't saved yet, .* and call again\. Nothing was done\. The person was recording\.$/);
   assert.equal(logic.state, 'recording');
   await hangUp();
 });
