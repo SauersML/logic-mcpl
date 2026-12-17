@@ -47,6 +47,9 @@ export interface Modes { headers: { number: number; name: string; mode: string }
 /** One of them at one track, and how it should be. */
 export interface Flip { track: { number: number; name: string }; switch: Switch; on: boolean }
 
+/** A track that is selected. */
+export interface Chosen { number: number; name?: string }
+
 /** Logic's menus and windows, through macOS Accessibility. */
 export interface UiWire {
   /**
@@ -110,9 +113,15 @@ export interface UiWire {
    * "Has Focus" in its header. The header says its number, so it is the right
    * one of several with the same name, too [measured]. Its regions are selected
    * with it. Rejects if no header in the window says just this number and name.
-   * The track list tells afterwards which one is selected.
+   * The track list tells afterwards which one is selected: while Logic is
+   * hidden, the button gives no error and does nothing [measured].
+   * `before`: the tracks that were selected when we last looked. Right before
+   * the press, and once the last click is a moment old, they have to be so
+   * still. Otherwise somebody has chosen another one, and it rejects.
    */
-  track?(seen: Front, track: { number: number; name: string }): Promise<'pressed' | 'unknown'>;
+  track?(seen: Front, track: { number: number; name: string }, before?: Chosen[]): Promise<'pressed' | 'unknown'>;
+  /** The same care right before the desk selects a track. Rejects if somebody has just chosen another one. */
+  calm?(seen: Front, before: Chosen[]): Promise<void>;
   /**
    * Sets one switch in a track's own header, on the terms of menu(). The header says number and name, so the track needn't be
    * selected, and twins are told apart. It waits while somebody holds a button of the mouse or a key. "already": it stood so,

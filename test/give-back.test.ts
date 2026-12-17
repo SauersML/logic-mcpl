@@ -64,9 +64,16 @@ test('the person chooses another track while the tool works: that one stays, wha
     if (logic.selected.name !== 'Choir') late.push(wait);
     await hangUp();
   }
-  // Between a last look and our press nobody can see them click, and there are two of ours: there and back. Here a press takes 200 ms, in the real Logic nobody has measured it.
-  const times = late.filter((wait, i) => i === 0 || wait - late[i - 1]! > 100);
-  assert.ok(times.length <= 2 && late.length <= 6, `lost if they click after ${late.join(', ')} ms`);
+  // The last look comes right before our press, in the same step of the helper. In the real Logic some milliseconds are left between the two.
+  assert.deepEqual(late, [], `lost if they click after ${late.join(', ')} ms`);
+});
+
+test('while Logic is hidden its headers select nothing, and the desk does it, there and back', async () => {
+  const { logic, ask, path, hangUp } = await studio();
+  logic.deaf.add('Has Focus');
+  assert.match(await ask('logic_effect', REVERB), DONE);
+  assert.deepEqual([logic.selected.name, path], ['Drums', ['Waltz', 'Drums']]);
+  await hangUp();
 });
 
 test('it comes back although a tool has failed, or was called off', async () => {

@@ -23,7 +23,7 @@ import { regionsAgain, sameRegion } from './regions.js';
 import { likelyStrip, numbersOf, placeOf } from './strips.js';
 import { notNow } from './tools/add-track.js';
 import { findTrack, quoted } from './view.js';
-import type { Clock, Front, Region, Switch, UiWire } from './wires.js';
+import type { Chosen, Clock, Front, Region, Switch, UiWire } from './wires.js';
 
 /** Logic writes "Volume" over the names for 2 s (seen in Logic 13); how long is a setting (manual). */
 const SETTLE_MS = 5000;
@@ -44,6 +44,8 @@ const RESTING_MS = 500;
 const LATE_MS = 10_000;
 /** Guess. How often we look whether a track is selected now, after its header was pressed. */
 const SELECTED_MS = 300;
+/** Guess. How long the button in a header gets before the desk selects the same track. A late answer does no harm then. */
+const HEADER_MS = 2000;
 /** So long after that press the desk's letters may be another bank's: it follows the selection. The same time as after a press of its own. */
 const FOLLOWS_MS = 2000;
 /** How long a switch in a header gets to show what was pressed. Input monitoring showed it later than 0.6 s, and was right some seconds later [measured]. The most is a guess. */
@@ -310,25 +312,36 @@ export class Mixer {
         const { taken } = this; // a tool can select one track after the other
         this.taken = taken && !theirChoice(taken, before, tracks.length) ? { ...taken, ours: number, since: tracks.length } : { theirs: before, ours: number, of: tracks.length, since: tracks.length, lying };
       }
-      const pressed = name === undefined ? undefined : await this.ui?.track?.(seen, { number, name }).catch(() => undefined);
+      const pressed = name === undefined ? undefined : await this.ui?.track?.(seen, { number, name }, chosen(tracks)).catch(() => undefined);
       if (pressed) {
         this.headerAt = this.clock.now();
-        return this.selected(wanted, before, await this.onceSelected(before));
+        const after = await this.onceSelected(before, HEADER_MS);
+        if (after?.number !== before?.number) return this.selected(wanted, before, after);
       }
-
-      const others = (now: Track[]) => theSelected(now)?.number !== before?.number;
-      const { strip, tracks: now } = await this.seek(which, Math.ceil(tracks.at(-1)!.number / STRIPS) + 1, others);
-      if (others(now)) {
-        const theirs = theSelected(now);
-        if (theirs?.number === wanted.number && theirs.name === wanted.name) return { before, after: theirs, confirmed: true };
-        throw refused('Somebody has just selected another track');
-      }
-      this.ready('select');
-      if (which.cancelled?.aborted) throw refused('Cancelled');
-      this.surface.pressStrip('select', strip);
-      await this.settled(() => this.strips().every(({ selected }, i) => selected === (i === strip)));
-      return this.selected(wanted, before, await this.nowSelected());
+      const after = await this.byDesk(which, wanted, tracks).catch((error) => {
+        if (pressed) return this.onceSelected(before);
+        throw error;
+      });
+      return this.selected(wanted, before, after);
     });
+  }
+
+  /** Selects it with the desk's button, if the same track as in `tracks` is still selected. What is selected then. Rejects if nothing was pressed. */
+  private async byDesk(which: Which, wanted: Track, tracks: Track[]): Promise<Track | undefined> {
+    const before = theSelected(tracks);
+    const others = (now: Track[]) => theSelected(now)?.number !== before?.number;
+    const { strip, tracks: now, seen } = await this.seek(which, Math.ceil(tracks.at(-1)!.number / STRIPS) + 1, others);
+    if (others(now)) {
+      const theirs = theSelected(now);
+      if (theirs?.number === wanted.number && theirs.name === wanted.name) return theirs;
+      throw refused('Somebody has just selected another track');
+    }
+    await this.ui?.calm?.(seen, chosen(now)).catch((error) => { throw refused(whyOf(error).replace(/\.$/, '')); });
+    this.ready('select');
+    if (which.cancelled?.aborted) throw refused('Cancelled');
+    this.surface.pressStrip('select', strip);
+    await this.settled(() => this.strips().every(({ selected }, i) => selected === (i === strip)));
+    return this.nowSelected();
   }
 
   /** What is selected now was asked for, and stays. */
@@ -337,7 +350,8 @@ export class Mixer {
   }
 
   /**
-   * After a tool: selects again what the person had selected, by the track's header, unless they have chosen another one meanwhile.
+   * After a tool: selects again what the person had selected, by the track's header or, if that does nothing, by the desk, unless they
+   * have chosen another one meanwhile.
    * Returns what to say if that didn't work. Also while Logic plays: selecting changes no sound.
    */
   async giveBack(): Promise<string | undefined> {
@@ -388,10 +402,11 @@ export class Mixer {
     const [back, ...more] = tracks.filter((one) => one !== now && isTheirs(one));
     if (!back) return 'as it is'; // it is gone, or has another name: somebody wanted that
     if (more.length || back.name === undefined) throw refused("it can't be told from another track with the same name");
-    const pressed = await this.ui?.track?.(seen, { number: back.number, name: back.name });
+    const pressed = await this.ui?.track?.(seen, { number: back.number, name: back.name }, chosen(tracks));
     if (!pressed) throw refused("tracks can't be selected by their headers here");
     this.headerAt = this.clock.now();
-    const after = await this.onceSelected(now);
+    let after = await this.onceSelected(now, HEADER_MS);
+    if (after?.number === now?.number) after = await this.byDesk({ number: back.number, name: back.name }, back, tracks).catch(() => this.onceSelected(now));
     if (after === undefined || after.number === now?.number) return false;
     return after.number === back.number ? { moved: back.number - theirs.number } : 'as it is'; // the person has clicked another one just then
   }
@@ -407,9 +422,9 @@ export class Mixer {
     return this.list().then(({ tracks }) => theSelected(tracks), () => undefined);
   }
 
-  /** The same, once it is another track than before, or after a few seconds. */
-  private async onceSelected(before: Track | undefined): Promise<Track | undefined> {
-    for (const end = this.clock.now() + SETTLE_MS; ;) {
+  /** The same, once it is another track than before, or after `most` ms. */
+  private async onceSelected(before: Track | undefined, most = SETTLE_MS): Promise<Track | undefined> {
+    for (const end = this.clock.now() + most; ;) {
       await this.desk.until(() => false, SELECTED_MS);
       const now = await this.nowSelected();
       if ((now && now.number !== before?.number) || this.clock.now() >= end) return now;
@@ -733,7 +748,7 @@ export class Mixer {
         return strip >= 0 || choose !== proven ? { strip, first: undefined } : counted(strips, tracks, number);
       }) ?? NOWHERE;
       // What is left of a name under a message can look like another one, and what we saw there has changed as soon as the message goes.
-      if (((strip >= 0 || first !== undefined) && !this.surface.covered) || look === times) return { strip, tracks, first };
+      if (((strip >= 0 || first !== undefined) && !this.surface.covered) || look === times) return { strip, tracks, first, seen: list.seen };
       await this.desk.until(() => false, LOOK_AGAIN_MS);
     }
   }
@@ -884,7 +899,7 @@ const SEVERAL = "The person has several tracks selected, and that couldn't be pu
 /** `strip` is -1 if none is sure. `first`: the track isn't in view, and this one is under the first strip. */
 interface Found { strip: number; first: number | undefined }
 const NOWHERE: Found = { strip: -1, first: undefined };
-interface Look extends Found { tracks: Track[] }
+interface Look extends Found { tracks: Track[]; seen: Front }
 /** The desk can count its way to the track. */
 class Elsewhere extends Error {
   constructor(readonly first: number, readonly tracks: Track[]) {
@@ -924,6 +939,9 @@ interface Taken {
 
 /** Whether the person has chosen this track since. Not if none is: then a bus is selected [measured]. And if ours is gone, Logic takes a neighbour [guess]. */
 const theirChoice = ({ ours, since }: Taken, now: Track | undefined, tracks: number) => now !== undefined && now.number !== ours && !(tracks !== since && Math.abs(now.number - ours) === 1);
+
+/** Those that are selected, as the helper compares them right before a press. */
+const chosen = (tracks: Track[]): Chosen[] => tracks.filter(({ selected }) => selected).map(({ number, name }) => ({ number, name }));
 
 /** The one selected track, if it is one. */
 function theSelected(tracks: Track[]): Track | undefined {

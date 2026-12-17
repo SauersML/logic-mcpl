@@ -142,7 +142,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     person: (within) => ask<boolean>({ do: 'person', within }),
     tracks: (seen) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen }),
     // Tried by hand in the real Logic, there also for one of two tracks with the same name [measured].
-    track: (seen, track) => ask<'pressed' | 'unknown'>({ do: 'track', seen, track }, 'unknown'),
+    track: (seen, track, before) => ask<'pressed' | 'unknown'>({ do: 'track', seen, track, before }, 'unknown'),
+    calm: (seen, before) => ask<void>({ do: 'calm', seen, before }),
     // logic_set_track's arm and monitor, and its mute and solo without the desk. A script has switched input monitoring off at 18 tracks of the real Logic this way: the same tracks were selected before and after, and Logic stayed behind [measured]. This code itself hasn't been run there yet.
     ...(untried.has('flip') && { flip: (seen: Front, wanted: Flip[]) => ask<Awaited<ReturnType<NonNullable<UiWire['flip']>>>>({ do: 'flip', seen, wanted }, { did: wanted.map(() => 'unknown' as const) }) }),
     // Volume, pan, mute and solo while Logic plays. This only reads, but what follows from it could write automation into somebody's song:

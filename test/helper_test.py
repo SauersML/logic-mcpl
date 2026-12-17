@@ -1619,6 +1619,59 @@ class Song(unittest.TestCase):
         self.fails(lambda seen: self.flip(seen, {"number": 1, "name": "Kick"}, "solo", True), "held a button of the mouse or a key for 10 seconds")
         self.assertEqual(self.mac.pressed, [])
 
+    def rail_with_a_choice(self, number):
+        """Three tracks of which this one is selected, and what selects another one."""
+        headers = [header(at, name) for at, name in ((1, "Kick"), (2, "Bass"), (3, "Choir"))]
+        self.window(rail(*headers))
+        inside = self.windows.group(self.mac.logic, "Tracks header", "no track headers")
+        choose = lambda which: inside.update(AXSelectedChildren=[headers[which - 1]])
+        choose(number)
+        return choose
+
+    def test_a_click_that_logic_does_not_show_yet_is_waited_for_and_wins(self):
+        bass, kick = {"number": 2, "name": "Bass"}, [{"number": 1, "name": "Kick"}]
+        for select in (lambda seen: self.windows.track(seen, bass, kick), lambda seen: self.windows.calm(seen, kick)):
+            choose, clicked = self.rail_with_a_choice(1), self.time
+            def chose(keys):
+                if self.time >= clicked + 0.3:  # only now the window shows what was clicked
+                    choose(3)
+                return self.time - clicked
+            self.mac.chose = chose
+            self.fails(select, "Somebody has just selected another track")
+            self.assertGreaterEqual(self.time, clicked + 0.3)
+            self.assertEqual(self.mac.pressed, [])
+
+    def test_a_click_somewhere_else_only_costs_half_a_second(self):
+        self.rail_with_a_choice(1)
+        clicked = self.time
+        self.mac.chose = lambda keys: self.time - clicked
+        self.assertEqual(self.windows.track(HOME, {"number": 2, "name": "Bass"}, [{"number": 1, "name": "Kick"}]), "pressed")
+        self.assertTrue(clicked + 0.5 <= self.time < clicked + 1)
+        self.assertEqual(self.mac.pressed, ["Has Focus"])
+
+    def test_a_header_that_becomes_another_track_while_we_wait_is_not_pressed(self):
+        self.rail_with_a_choice(1)
+        bass = self.windows.group(self.mac.logic, "Tracks header", "no track headers")["AXChildren"][1]
+        def chose(keys):
+            bass["AXDescription"] = "Track 2 “Snare”"
+            return 60.0
+        self.mac.chose = chose
+        self.fails(lambda seen: self.windows.track(seen, {"number": 2, "name": "Bass"}, [{"number": 1, "name": "Kick"}]), "The tracks have just changed")
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_who_clicks_on_and_on_is_left_alone(self):
+        self.rail_with_a_choice(1)
+        self.mac.chose = 0.1
+        self.fails(lambda seen: self.windows.track(seen, {"number": 2, "name": "Bass"}, [{"number": 1, "name": "Kick"}]), "clicked again and again for 10 seconds")
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_keys_only_count_while_logic_has_the_keyboard(self):
+        asked = []
+        self.mac.chose = lambda keys: asked.append(keys) or 60.0
+        self.rail_with_a_choice(1)
+        self.windows.calm(HOME, [{"number": 1, "name": "Kick"}])
+        self.assertEqual(asked, [self.mac.active() == self.mac.pids[0]])
+
     def test_a_track_that_moves_while_we_wait_is_not_taken_for_another(self):
         one = header(1, "Kick")
         self.window(rail(one))

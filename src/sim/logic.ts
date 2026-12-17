@@ -15,7 +15,7 @@ import { basename } from 'node:path';
 import { GIVEN } from '../instruments.js';
 import type { Track } from '../logic.js';
 import { STILL } from '../still.js';
-import type { Control, DialogUi, Front, MenuBar, MenuItem, Pane, Peak, Send, Wires } from '../wires.js';
+import type { Chosen, Control, DialogUi, Front, MenuBar, MenuItem, Pane, Peak, Send, Wires } from '../wires.js';
 import { laneOf, SimAutomation, type SimKnob } from './automation.js';
 import { SimBounce } from './bounce.js';
 import { SimImport, TEMPO } from './import.js';
@@ -239,7 +239,7 @@ export class SimLogic {
    * own [measured]. That a cut is one, too, and what each of them brings back, are each a [guess]. New tracks and takes aren't in here yet.
    */
   private steps: { name: string; back(): void }[] = [];
-  /** Menu items that do nothing although they were pressed, by their path. With "rename", a new name doesn't come either. */
+  /** Menu items that do nothing although they were pressed, by their path. With "rename", a new name doesn't come either. With "Has Focus" the headers select no track, as while Logic is hidden [measured]. */
   readonly deaf = new Set<string>();
   /** How long a switch in a track's header takes to show what was pressed. Input monitoring took longer than 600 ms, and some seconds at most [measured]. */
   flipMs = 100;
@@ -328,12 +328,19 @@ export class SimLogic {
           return this.list(seen);
         },
         tracksBehind: async (seen) => this.list(seen),
-        track: async (seen, { number, name }) => {
+        track: async (seen, { number, name }, before) => {
           this.mustBeInFront(seen);
           const track = this.tracks[number - 1];
           if (track?.name !== name || track.noHeader || !this.inSight(track)) throw new Error(`Logic's window has no header of track ${number} "${name}". Nothing was pressed.`);
-          this.clock.after(200, () => this.select(track));
+          await new Promise<void>((found) => { this.clock.after(200, found); }); // finding the button takes a while
+          this.mustBeInFront(seen);
+          this.sameChoice(seen, before);
+          if (!this.deaf.has('Has Focus')) this.select(track);
           return 'pressed';
+        },
+        calm: async (seen, before) => {
+          this.mustBeInFront(seen);
+          this.sameChoice(seen, before);
         },
         flip: async (seen, wanted) => {
           this.mustBeInFront(seen);
@@ -544,6 +551,12 @@ export class SimLogic {
     this.picked = target;
     this.inspected = this.inspectorLate ? before : undefined;
     if (this.inspectorLate) this.clock.after(this.inspectorLate, () => { if (this.picked === target && this.inspected === before) this.inspected = undefined; });
+  }
+
+  /** What the helper looks at right before a press of ours. Here a click shows at once, so there is nothing to wait for. */
+  private sameChoice(seen: Front, before?: Chosen[]): void {
+    const now = this.list(seen).tracks.filter(({ selected }) => selected).map(({ number, name }) => ({ number, name }));
+    if (before && JSON.stringify(now) !== JSON.stringify(before)) throw new Error('Somebody has just selected another track. Nothing was pressed.');
   }
 
   /** The surface follows to the bank that has the track [measured]. The inspector stays as it is if the track was selected already [guess]. */

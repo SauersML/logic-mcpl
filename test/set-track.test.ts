@@ -425,13 +425,22 @@ test('select goes by the number in the header: twins, a second bank and a shared
   assert.deepEqual(logic.tracks.map(({ volumeDb }) => volumeDb), [0, 0, 0, 0, -9, 0, 0, 0, 0, 0, 0]);
 });
 
-test('a header that was pressed for nothing is not pressed again, and the desk doesn\'t press either', async () => {
+test('a header that was pressed for nothing is not pressed again: the desk selects the track', async () => {
+  const { logic, clock, set } = await studio(TWINS);
+  let presses = 0;
+  logic.wires.ui!.track = async () => { presses++; return 'unknown'; };
+  assert.equal(await clock.finish(set(3, { select: true })), 'Track 3 "Deluxe Classic": selected.');
+  assert.deepEqual([presses, logic.selected], [1, logic.tracks[2]]);
+});
+
+test('if neither the header nor the desk selects the track, nothing is pressed a second time', async () => {
   const { logic, clock, set, pushed } = await studio(TWINS);
   let presses = 0;
   logic.wires.ui!.track = async () => { presses++; return 'unknown'; };
+  logic.select = () => {};
   await assert.rejects(clock.finish(set(3, { select: true, mute: true })), /^Error: Track 1 "Kick" is the selected one now, not this one\..* Not tried: mute\.$/);
   await assert.rejects(clock.finish(set(3, { select: true })), /hasn't answered our last push on select.*Nothing was done/);
-  assert.deepEqual([presses, pushed, mutedOf(logic)], [1, [], []]);
+  assert.deepEqual([presses, pushed, mutedOf(logic)], [1, ['901a7f'], []]);
 });
 
 test('select finds a track three banks away, and does nothing if it is selected already', async () => {

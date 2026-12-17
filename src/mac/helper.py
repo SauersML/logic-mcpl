@@ -11,7 +11,8 @@ One JSON object on each line.
           {"id": 2, "do": "menu", "path": ["File", "New"], "seen": {what front answered}}
           {"id": 20, "do": "playhead", "place": [5, 1, 1, 1], "seen": {what front answered}}
           {"id": 3, "do": "tracks", "seen": {what front answered}}
-          {"id": 22, "do": "track", "track": {"number": 3, "name": "Bass"}, "seen": {what front answered}}
+          {"id": 22, "do": "track", "track": {"number": 3, "name": "Bass"}, "before": [{"number": 1, "name": "Kick"}], "seen": {what front answered}}; "before" are the tracks that were selected when we last looked
+          {"id": 26, "do": "calm", "before": [{"number": 1, "name": "Kick"}], "seen": {what front answered}}   before the desk selects a track
           {"id": 23, "do": "flip", "wanted": [{"track": {"number": 3, "name": "Bass"}, "switch": "armed", "on": true}, …], "seen": {what front answered}}
           {"id": 24, "do": "modes", "seen": {what front answered}}
           {"id": 4, "do": "check"}
@@ -290,7 +291,9 @@ def done(windows, order, greeters):
         if order["do"] == "tracks":
             return {"result": windows.tracks(order["seen"], order.get("behind", False))}
         if order["do"] == "track":
-            return {"result": windows.track(order["seen"], order["track"])}
+            return {"result": windows.track(order["seen"], order["track"], order.get("before"))}
+        if order["do"] == "calm":
+            return {"result": windows.calm(order["seen"], order["before"])}
         if order["do"] == "modes":
             return {"result": modes.look(windows, order["seen"])}
         if order["do"] == "flip":
