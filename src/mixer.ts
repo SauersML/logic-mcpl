@@ -152,6 +152,8 @@ export class Mixer {
     private readonly desk: Desk,
     private readonly ui: UiWire | undefined,
     private readonly clock: Clock,
+    /** Why this isn't the song that is meant. */
+    private readonly elsewhere?: (now: Front) => string | undefined,
   ) {
     surface.onHeard((heard, ours) => {
       const fader = heard.kind === 'fader' && !ours && heard.strip < STRIPS;
@@ -517,7 +519,7 @@ export class Mixer {
   }
 
   /** The same for several tracks, or for all that Logic lists. `why`: something came between, and those that are "left" weren't pressed. */
-  setSwitches(which: Which[] | 'all', wanted: Partial<Record<Switch, boolean>>, cancelled?: AbortSignal): Promise<{ all: Flipped[]; list: List; why?: string | undefined }> {
+  setSwitches(which: Which[] | 'all', wanted: Partial<Record<Switch, boolean>>, cancelled?: AbortSignal): Promise<{ all: Flipped[]; list: List; why?: string | undefined; unseen?: string | undefined }> {
     const whats = (Object.keys(CALLED) as Switch[]).filter((what) => wanted[what] !== undefined);
     return this.flips(whats, (tracks) => {
       const chosen = which === 'all' ? tracks : which.map((one) => findTrack({ transport: {}, tracks, allTracksSeen: true }, one));
@@ -531,7 +533,7 @@ export class Mixer {
    * second press would take the first one back, and Logic can be late to show it. Two tracks can play the same channel, and then one
    * press changes both. Those mostly have the same name, so of several with one name each waits until the one before shows it.
    */
-  private flips(whats: Switch[], choose: (tracks: Track[]) => { track: Track; what: Switch; on: boolean }[], cancelled?: AbortSignal): Promise<{ all: Flipped[]; list: List; why?: string | undefined }> {
+  private flips(whats: Switch[], choose: (tracks: Track[]) => { track: Track; what: Switch; on: boolean }[], cancelled?: AbortSignal): Promise<{ all: Flipped[]; list: List; why?: string | undefined; unseen?: string | undefined }> {
     return this.desk.alone(async () => {
       const may = () => whats.forEach((what) => this.mayFlip(what));
       may();
@@ -554,9 +556,9 @@ export class Mixer {
             if (did[i] === 'none') one.how = 'untold';
             if (did[i] === 'already') [one.how, one.after] = ['already', one.on];
           });
-          const now = await this.onceFlipped(sent);
+          const { tracks: now, unseen } = await this.onceFlipped(sent);
           for (const { how, what } of sent) if (how === 'silent') this.late.set(what, this.clock.now() + LATE_MS);
-          if (why !== undefined || did.length < next.length || sent.some(({ how }) => how === 'silent')) return { all, list, why: why ?? 'Logic has to show the ones before first' };
+          if (why !== undefined || did.length < next.length || sent.some(({ how }) => how === 'silent')) return { all, list, why: why ?? unseen ?? 'Logic has to show the ones before first', unseen };
           for (const one of left) if (one.how === 'left') this.sees(one, now?.find(({ number, name }) => number === one.number && name === one.name));
         } catch (error) {
           if (!pressed) throw error;
@@ -573,15 +575,15 @@ export class Mixer {
   }
 
   /** Until the headers say what was pressed, or for so long that they won't any more. Returns what they said last. */
-  private async onceFlipped(sent: Flipped[]): Promise<Track[] | undefined> {
+  private async onceFlipped(sent: Flipped[]): Promise<{ tracks?: Track[]; unseen?: string }> {
     for (const end = this.clock.now() + SHOWS_MS; ;) {
       if (sent.length) await this.desk.until(() => false, SELECTED_MS);
-      const tracks = await this.list().then((list) => list.tracks, () => undefined);
+      const now = await this.list().then(({ tracks }) => ({ tracks }), (error) => ({ unseen: whyOf(error) })), tracks = 'tracks' in now ? now.tracks : undefined;
       for (const one of sent) {
         one.after = tracks?.find(({ number, name }) => number === one.number && name === one.name)?.[one.what];
         one.how = one.after === one.on ? 'done' : 'silent';
       }
-      if (sent.every(({ how }) => how === 'done') || this.clock.now() >= end) return tracks;
+      if (sent.every(({ how }) => how === 'done') || this.clock.now() >= end) return now;
     }
   }
 
@@ -686,7 +688,7 @@ export class Mixer {
   private async list(): Promise<List & { seen: Front }> {
     if (!this.ui) throw refused("macOS Accessibility isn't allowed for this program, and without the track list the desk can't tell the tracks apart");
     const seen = await this.ui.front();
-    const why = notNow(seen);
+    const why = notNow(seen) ?? this.elsewhere?.(seen);
     if (why) throw refused(why);
     const list = await this.ui.tracks(seen);
     if (!list.all) throw refused("The track list couldn't be read to its end");

@@ -94,7 +94,7 @@ async function setMany(tracks: One[] | undefined, { track, name, mute, solo, arm
   const wanted = { mute, solo, armed: arm, monitor }, values = Object.values(wanted).filter((on) => on !== undefined);
   if (!values.length) throw nothing('Give at least one of mute, solo, arm and monitor');
   if (!tracks && values.includes(true)) throw nothing('all: true only switches off. To switch something on, say for which tracks: with all of them, every microphone could be open at once');
-  const { all, why, list } = await mixer.setSwitches(tracks?.map((one) => ({ number: one.track, name: one.name })) ?? 'all', wanted, cancelled);
+  const { all, why, unseen, list } = await mixer.setSwitches(tracks?.map((one) => ({ number: one.track, name: one.name })) ?? 'all', wanted, cancelled);
   for (const { number, what, after, how } of all) if (how === 'done') tell({ number, [what]: after });
 
   const said: string[] = [], trouble: string[] = [];
@@ -105,7 +105,7 @@ async function setMany(tracks: One[] | undefined, { track, name, mute, solo, arm
     if (done.length) said.push(`${called} is ${on} now on ${named(done)}.`);
     if (already.length) said.push(`${done.length ? 'It' : called} was ${on} already on ${already.length === those.length ? (those.length > 1 ? `all ${those.length} tracks` : named(those)) : count(already)}.`);
     if (untold.length) said.push(`Logic doesn't show it for ${named(untold)}.`);
-    if (waiting.length) trouble.push(`${called} was pressed once on ${named(waiting)}, and Logic doesn't show it as ${on}.`);
+    if (waiting.length) trouble.push(`${called} was pressed once on ${named(waiting)}, and ${unseen === undefined ? `Logic doesn't show it as ${on}` : `what became of it can't be seen: ${unseen.replace(/\.$/, '')}`}.`);
     if (left.length) trouble.push(`${called} was not pressed on ${named(left)}: ${(why ?? 'something came between').replace(/\.$/, '')}.`);
     silent ||= waiting.length > 0;
   }

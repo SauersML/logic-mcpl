@@ -14,6 +14,7 @@ import type {
 import { validateJson } from '@animalabs/mcpl-core/toolsets';
 import type { JsonSchema } from '@animalabs/mcpl-core/toolsets';
 import { Call, doing, inCall, thisCall } from './doing.js';
+import type { SameSong } from './same-song.js';
 import { ontology } from './tags.js';
 import type { LogicTag } from './tags.js';
 import type { Clock } from './wires.js';
@@ -39,6 +40,8 @@ export interface Tool {
    * is refused. This one has to find that out itself, before anything else.
    */
   checksItself?: true;
+  /** For an edit that isn't for the song in front: it "opens" another one, or its arguments say which "file" it is for. */
+  song?: 'opens' | 'file';
   /** For an edit that takes minutes: what to tell edits that arrive meanwhile ("Logic is bouncing"), instead of making them wait. */
   busy?: string;
   /** A JSON Schema for each argument. Any other argument is refused. */
@@ -93,6 +96,8 @@ export class Server {
     afterwards?(): Promise<string | undefined>;
     /** The same after each edit, before the next one begins: gives the person back what the tool has borrowed. */
     givesBack?(): Promise<string | undefined>;
+    /** Asked as each edit starts, and told how it ended: whether the song in front is still the one that the agent means. */
+    sameSong?: Pick<SameSong, 'begins' | 'ends'>;
     log?(line: string): void;
     /** With it, whoever waits for a long call can hear what it is at. */
     clock?: Clock;
@@ -333,7 +338,7 @@ export class Server {
       done = free.then(() => {
         refuseIf(cancelled.aborted ? 'Cancelled' : conn?.isClosed ? 'The client hung up' : tool.checksItself ? undefined : this.about.whyNoEdits());
         this.running = call;
-        return this.toItsEnd(run(), true);
+        return this.inItsSong(tool, run);
       }).finally(() => {
         if (tool.busy) this.busy = undefined;
         if (this.running === call) this.running = undefined;
@@ -342,6 +347,20 @@ export class Server {
     this.editing++;
     this.edits = Promise.allSettled([edits, done]).finally(() => { this.editing--; });
     return done;
+  }
+
+  private async inItsSong({ song }: Tool, run: () => Promise<Answer>): Promise<Answer> {
+    const { sameSong } = this.about;
+    if (!sameSong) return this.toItsEnd(run(), true);
+    let well = false;
+    try {
+      refuseIf(await sameSong.begins(song));
+      const answer = await this.toItsEnd(run(), true);
+      well = true;
+      return answer;
+    } finally {
+      await sameSong.ends(song, well);
+    }
   }
 
   private async toItsEnd(run: Promise<Answer>, edited = false): Promise<Answer> {

@@ -47,6 +47,7 @@ export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong:
     effect: 'edits',
     busy: 'A song is being changed',
     checksItself: true,
+    song: 'file',
     args: {
       song: { type: 'string', minLength: 1, description: `A copy that logic_copy has made: its name in ${folder}, or its whole path. With as it can be any song, and so it can while the person is in it` },
       as: { type: 'string', minLength: 1, maxLength: 100, description: 'Makes a new copy with this name first, changes that one, and leaves song as it is. A song that Logic itself has saved is changed only this way' },

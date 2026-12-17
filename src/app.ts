@@ -25,6 +25,7 @@ import type { Near } from './nearby.js';
 import { NewsStand } from './news.js';
 import { OurTracks } from './ours.js';
 import { eyesOn } from './picture.js';
+import { SameSong } from './same-song.js';
 import { Server, type Tool } from './server.js';
 import type { SongFiles } from './song-files.js';
 import { OurSongs } from './songs.js';
@@ -141,7 +142,8 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const tracks = new OurTracks();
   const list = new TrackList(wires.ui, state, desk, clock, tracks);
   state.onForget((track) => { if (track === undefined) tracks.forget(); });
-  const mixer = new Mixer(surface, desk, wires.ui, clock);
+  const same = new SameSong(wires.ui);
+  const mixer = new Mixer(surface, desk, wires.ui, clock, (now) => same.elsewhere(now));
   const lines = new Lines();
   state.onForget((track) => { if (track === undefined) lines.maybeGone(); });
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
@@ -158,7 +160,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   });
 
   const { ui } = wires;
-  const server = new Server({ ...about(session), givesBack: async () => (gone ? undefined : mixer.giveBack()), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
+  const server = new Server({ ...about(session), sameSong: same, givesBack: async () => (gone ? undefined : mixer.giveBack()), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
   const news = new NewsStand((event) => server.push(event), clock, listening);
   const clips = canHearClips(wires.ui) ? new Clips(wires.ui, clock, desk, state, (look) => server.between(look, () => undefined)) : undefined;
   const flush = gather(state, clock, (item) => news.tell(item), (where) => void clips?.ended(where).then((item) => item && news.tell(item)));
@@ -189,6 +191,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const refresh = async () => {
     if (gone) return [gone, news.collect(flush)];
     const problem = await look();
+    same.knows(list.front);
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
   const placed = new Placed(tracks);

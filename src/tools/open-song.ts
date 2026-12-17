@@ -40,6 +40,7 @@ export function openSongTool({ ui, clock }: { ui: UiWire; clock: Clock }, sessio
     effect: 'edits',
     busy: 'A song is being opened',
     checksItself: true,
+    song: 'opens',
     args: {
       song: { type: 'string', minLength: 1, description: `The name of a song in ${folder}, or the whole path of one that lies elsewhere` },
       again: { type: 'boolean', description: 'true closes the song and opens it anew, if it is the one that is open. So you see it as it was saved' },
