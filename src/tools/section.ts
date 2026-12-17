@@ -123,6 +123,7 @@ export function sectionTool({ ui, desk, clock, forget }: Around): Tool {
         forget();
         await ui.section(front, what); // it rejects only if nothing was pressed
         pressed = true;
+        if (what === 'cut') desk.takesClipboard();
         did = 'Look before you try again. Edit > Undo in Logic takes it back, if it was done';
         const done = await until(clock, MOVES_MS, undefined, async () => {
           const now = await lying(await here(home));

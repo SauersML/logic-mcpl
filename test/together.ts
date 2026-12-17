@@ -68,7 +68,8 @@ export async function together(client: 'mcp' | 'mcpl', options: SimOptions = { t
     offered: async (): Promise<string[]> => (await host.sendRequest('tools/list', {}) as { tools: { name: string }[] }).tools.map(({ name }) => name),
     /** What an agent reads about one of them before it calls it. */
     about: async (tool: string): Promise<string> => (await host.sendRequest('tools/list', {}) as { tools: { name: string; description: string }[] }).tools.find(({ name }) => name === tool)!.description,
-    ask: async (name: string, args: object = {}): Promise<string> => (await raw(name, args)).content[0]!.text!,
+    /** Without the sentence about the clipboard, which comes at the end of every answer after a Cut. test/gap.test.ts looks at that. */
+    ask: async (name: string, args: object = {}): Promise<string> => (await raw(name, args)).content[0]!.text!.replace(/[ \n]If the person had copied something in Logic, they have to copy it again\./, ''),
     /** The whole answer, with pictures. */
     raw,
   };

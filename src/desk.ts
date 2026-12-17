@@ -72,6 +72,8 @@ export class Desk {
   rest: () => Promise<void> = async () => {};
   /** After `rest`: playback must not go on when the edit is over, and why. */
   staysStill: (why: string) => void = () => {};
+  /** Cut or Copy was chosen in Logic: whatever somebody had copied there is gone. Nobody can give that back, so the answer says it. */
+  takesClipboard: () => void = () => {};
 
   constructor(private readonly surface: MackieSurface, private readonly clock: Clock) {
     surface.onHeard((heard, _ours, at) => {

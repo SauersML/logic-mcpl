@@ -367,6 +367,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
       await noEditor(last.front);
       if (await stopped()) last = await wait(home, (now) => (ours(now) ? asTheyCame(now) : 'other regions than ours are selected, or Logic doesn\'t say which'));
       await ui.menu(LOGIC.cut, last.front);
+      desk.takesClipboard();
       const it = `track ${own.number} ${quoted(own.name ?? '?', 60)}`;
       left = `It isn't clear where the notes are. Cut was chosen once: if they aren't on ${it} any more, where they came in, they are only on Logic's clipboard and in the file ${quoted(file, 300)}, and Edit > Undo in Logic brings them back`;
       const cutOut = (now: Song) => (sameRegions(shifted(first, own.number), now.regions) ? now : 'the notes are still where they came in, or something else has changed');

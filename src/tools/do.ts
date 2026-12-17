@@ -19,6 +19,8 @@ const REST_MS = 400;
 const PRIVATE = /password|purchase|\bbuy\b|subscri|apple account|sign in|credit card|licen[cs]e agreement|terms (?:of|and)\b|\bi agree\b/i;
 /** What these work on is a step, not a selection. */
 const BACK = /\b(?:un|re)do\b/i;
+/** Not "Copy MIDI Events…": that puts them somewhere else in the song at once. */
+const COPIES = /^(?:cut|copy)(?: section\b.*)?$/i;
 const BACK_OUT = /^(?:cancel|don.t allow|not now)$/i;
 /** Its window comes up in front of whatever the person is doing. Its menu commands are refused in care.ts. */
 const LIBRARY = /\bsound library\b/i;
@@ -38,10 +40,10 @@ interface Sight { front: Front; steps?: string[]; items: MenuItem[]; list?: List
 /** Our press has opened this, and nobody has answered it yet. */
 interface Open { command: string; home: Sight; controls: Control[] }
 
-export interface Hands { ui: UiWire; clock: Clock; saw: Saw; server: Pick<Server, 'has'>; texts(): Texts; /** An Undo or a Redo was pressed. */ undone?(): void }
+export interface Hands { ui: UiWire; clock: Clock; saw: Saw; server: Pick<Server, 'has'>; texts(): Texts; /** An Undo or a Redo was pressed. */ undone?(): void; /** Something is on Logic's clipboard now. */ copied?(): void }
 
 /** One command from Logic's menu bar, by its name, once. */
-export function doTool({ ui, clock, saw, server, texts, undone }: Hands): Tool {
+export function doTool({ ui, clock, saw, server, texts, undone, copied }: Hands): Tool {
   let open: Open | undefined;
   let commands: Command[] | undefined;
 
@@ -179,6 +181,7 @@ export function doTool({ ui, clock, saw, server, texts, undone }: Hands): Tool {
       if (cancelled.aborted) throw new Error('Cancelled. Nothing was pressed.');
       const pressed = await ui.menu(item.path, front).catch((error) => { throw new Error(`${reasonOf(error)}.`); });
       if (item.path[0] === 'Edit' && BACK.test(item.path[1]!)) undone?.();
+      if (item.path[0] === 'Edit' && COPIES.test(item.path.at(-1)!)) copied?.();
       const result = await outcome(name, before, item.path, cancelled);
       return answer(name, before, result) + (pressed === 'unknown' && !result.said.length ? ' Logic didn\'t confirm the press.' : '');
     },

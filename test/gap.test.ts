@@ -57,6 +57,16 @@ test('what is wrong with the notes is said before anything stands still, and to 
   await hangUp();
 });
 
+test('a Cut in Logic takes what the person had copied there, and the answer says so, but only then', async () => {
+  const { raw, hangUp } = await studio();
+  const again = /\sIf the person had copied something in Logic, they have to copy it again\.$/;
+  const said = async (tool: string, args: object) => (await raw(tool, args)).content.at(-1)!.text!;
+  assert.match(await said('logic_write_part', { name: 'Low', part: '1 | C3 |' }), again);
+  assert.doesNotMatch(await said('logic_add_track', {}), again);
+  assert.doesNotMatch(await said('logic_write_part', { part: '1 | H9 |' }), again);
+  await hangUp();
+});
+
 test('in a take, what needs the playhead is refused with the reason, all else is done, and the take runs on', async () => {
   const { logic, ask, names, hangUp } = await studio();
   logic.record();

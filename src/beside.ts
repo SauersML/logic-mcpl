@@ -15,6 +15,8 @@ export const GAP_S = 3;
 const ONE_PLAYHEAD = 'A take is running, and this needs the playhead. Logic has only one, so it would end the take. If that is wanted, end it with logic_transport, stop and endTake: true, and call again';
 const UNSEEN = "Logic's control surface doesn't say whether it plays, and not where the playhead is either, and this needs both; logic_session may tell why";
 
+const COPY_AGAIN = 'If the person had copied something in Logic, they have to copy it again.';
+
 export class Beside {
   private person?: string | undefined;
   /** Since when playback stands still for an edit, and whether the agent had started it. */
@@ -22,16 +24,19 @@ export class Beside {
 
   /** Whether this edit has asked for Logic at rest already. */
   private rested = false;
+  /** Whether this edit has put something onto Logic's clipboard. */
+  private copied = false;
 
   constructor(private readonly clock: Clock, private readonly desk: Desk, private readonly mixer: Mixer, private readonly ui: UiWire | undefined) {
     desk.rest = () => this.rest();
     desk.staysStill = (why) => { if (this.held) this.held.stays = why; };
+    desk.takesClipboard = () => { this.copied = true; };
   }
 
   /** Right before an edit does anything. */
   async begins(): Promise<void> {
     const { state, ours } = this.desk.transport;
-    [this.held, this.rested] = [undefined, false];
+    [this.held, this.rested, this.copied] = [undefined, false, false];
     this.person = state === 'recording' ? (this.desk.takeIsOurs ? undefined : 'was recording')
       : state === 'playing' && !ours ? 'was playing'
         : await this.ui?.person?.(GAP_S).catch(() => false) ? 'was at work in Logic' : undefined;
@@ -64,7 +69,7 @@ export class Beside {
       ...(held && playback === undefined ? [`playback stood still for ${seconds(this.clock.now() - held.at)}`] : []),
     ];
     const beside = person || (held && !held.ours) ? `The person ${person ?? 'was playing'}${gone.length ? `: ${gone.join(', and ')}` : ''}.` : held && gone.length ? `For this, ${gone.at(-1)}.` : undefined;
-    return [track, playhead, playback, beside].filter(Boolean).join(' ') || undefined;
+    return [track, playhead, playback, beside, this.copied && COPY_AGAIN].filter(Boolean).join(' ') || undefined;
   }
 
   /** Undefined if it plays again, or if somebody has started it themselves. */
