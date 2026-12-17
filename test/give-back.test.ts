@@ -75,7 +75,7 @@ test('what the person has chosen meanwhile stays, and the answer says so in one 
     logic.select(logic.tracks[2]!);
     return add(...what);
   };
-  assert.match(await ask('logic_effect', REVERB), / The person has selected track 3 "Choir" meanwhile, and that stays\.$/);
+  assert.match(await ask('logic_effect', REVERB), /\nThe person has selected track 3 "Choir" meanwhile, and that stays\.$/);
   assert.equal(logic.selected.name, 'Choir');
   await hangUp();
 });
