@@ -8,6 +8,7 @@
  * them. That doesn't make them ours.
  */
 import type { Track } from './logic.js';
+import { sameRegion } from './regions.js';
 import type { Region, UiWire } from './wires.js';
 
 /** What a tool of ours has just done to the list, by the track's number: the new one's now, or the old one's until now. */
@@ -133,6 +134,17 @@ export class OurTracks {
     const i = one.regions?.findIndex((other) => other.name === name && other.start.trim() === start.trim() && other.end.trim() === end.trim()) ?? -1;
     if (i >= 0) one.regions!.splice(i, 1);
     if (mixed) one.doubt ??= 'a region on it has notes in it that somebody else wrote';
+  }
+
+  /** We have moved this region, perhaps onto another track. One that wasn't ours stays somebody else's. */
+  moved(from: number, was: Region, to: number, now: Region): void {
+    const [home, goal] = [this.at(from), this.at(to)];
+    const known = home?.regions?.some((one) => sameRegion(one, was)) ?? false;
+    this.tookOut(from, was);
+    if (!goal) return;
+    if (goal !== home) goal.wrote = goal.wrote ? `${goal.wrote} and a region from another track` : 'a region from another track';
+    if (!known) goal.doubt ??= "a region on it isn't from you";
+    goal.regions?.push(now);
   }
 
   /** Logic records. Unless that is our own take, nobody can tell which tracks it goes to. */

@@ -540,7 +540,7 @@ function whereIs({ number, name }: Track, tracks: Track[]): string {
   return one && !more.length ? `is track ${one.number} ${quoted(name ?? '?', 60)}` : `came in as track ${number} ${quoted(name ?? '?', 60)}`;
 }
 
-function theSelected({ tracks }: Pick<Song, 'tracks'>): Track | undefined {
+export function theSelected({ tracks }: Pick<Song, 'tracks'>): Track | undefined {
   const [track, ...more] = tracks.filter(({ selected }) => selected);
   return more.length ? undefined : track;
 }

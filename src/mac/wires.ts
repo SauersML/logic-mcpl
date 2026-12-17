@@ -170,6 +170,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     ...(untried.has('repick') && { repick: (seen: Front, regions: Region[]) => ask<'pressed' | 'unknown'>({ do: 'repick', seen, regions }, 'unknown') }),
     // logic_write_part, instead of Cut and Paste; it needs `repick` too. The item is in the real Edit menu. Nobody has pressed it, nor seen whether the track stays selected when a region is selected this way.
     ...(untried.has('focus') && { toFocused: (seen: Front) => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Edit', 'Move', 'To Focused Track'], seen }, 'unknown') }),
+    // logic_region in the open song; it needs `repick` too, and `focus` for another track. The item is in the real Edit menu [measured]. Nobody has pressed it from here.
+    ...(untried.has('move') && { toPlayhead: (seen: Front) => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Edit', 'Move', 'To Playhead'], seen }, 'unknown') }),
     panes: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['panes']>>>>({ do: 'panes', seen }),
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
     // For replace and onTop. Whoever believes a wrong "Overlap" could lose a region, so this opens only once somebody has compared it with the screen in two modes.

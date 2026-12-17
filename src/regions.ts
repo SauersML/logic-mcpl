@@ -87,13 +87,13 @@ export async function dragInTheWay(ui: Required<Pick<UiWire, 'drag'>>, front: Fr
  * region: with an editor open it may be meant for what is selected in there
  * [guess], and that may be a person's. If it can't be seen whether one is open,
  * that is a reason too. For the List Editors only before Delete: whoever cuts
- * sees afterwards what was cut, and can paste it again.
+ * or moves sees afterwards what it was, and can take it back.
  */
-export async function editorInTheWay(ui: Required<Pick<UiWire, 'panes'>>, front: Front, command: 'Cut' | 'Delete' | 'Cut/Insert Time'): Promise<string | undefined> {
+export async function editorInTheWay(ui: Required<Pick<UiWire, 'panes'>>, front: Front, command: 'Cut' | 'Delete' | 'Move' | 'Cut/Insert Time'): Promise<string | undefined> {
   const { Editors, 'List Editors': lists } = await ui.panes(front);
   const why = Editors ? 'An editor is open below the tracks, such as the Piano Roll'
     : Editors === undefined ? "It can't be seen whether an editor is open below the tracks"
       : lists ? 'The List Editors are open beside the tracks'
-        : lists === undefined && command !== 'Cut' ? "It can't be seen whether the List Editors are open beside the tracks" : undefined;
-  return why && `${why}. Edit > ${command} could take what is selected in ${Editors === false ? 'them' : 'it'}. Close ${Editors === false ? 'them' : 'it'} first`;
+        : lists === undefined && command !== 'Cut' && command !== 'Move' ? "It can't be seen whether the List Editors are open beside the tracks" : undefined;
+  return why && `${why}. Edit > ${command} could ${command === 'Move' ? 'move' : 'take'} what is selected in ${Editors === false ? 'them' : 'it'}. Close ${Editors === false ? 'them' : 'it'} first`;
 }

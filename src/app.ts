@@ -20,6 +20,7 @@ import { readTexts } from './mac/texts.js';
 import type { Texts } from './mac/texts.js';
 import { MackieSurface } from './mackie.js';
 import { Mixer } from './mixer.js';
+import { canMove } from './move-region.js';
 import { nearIn } from './nearby.js';
 import type { Near } from './nearby.js';
 import { NewsStand } from './news.js';
@@ -273,7 +274,9 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const plans = { logic_set_track: trackPlan, ...(timeLine && { logic_automate: linePlan(timeLine), logic_region: regionPlan(timeLine) }) };
   if (inCopies && plans.logic_automate) server.add(inCopy(inTheSong ?? automateElsewhere(), inCopies, plans.logic_automate, { about: LINE_IN_COPY }));
   else if (inTheSong) server.add(inTheSong);
-  if (inCopies && plans.logic_region) server.add(inCopy(regionTool(), inCopies, plans.logic_region));
+  const movers = canMove(wires.ui) ? { ui: wires.ui, desk, mixer, clock, ours: tracks, forget: () => lines.maybeGone() } : undefined;
+  if (inCopies && plans.logic_region) server.add(inCopy(regionTool(movers), inCopies, plans.logic_region));
+  else if (movers) server.add(regionTool(movers));
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, saw, server, texts, undone: () => lines.maybeGone(), copied: () => desk.takesClipboard() }));
   if (check) server.add(checkTool(async () => gone ?? check(), look, closedYet(wires.ui), hasStrip(wires.ui) && !pluginWindows, () => server.atWork, wires.ui && (() => wires.ui!.front()), { tracks: () => session().tracks, canArm: mixer.canArm }));
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));

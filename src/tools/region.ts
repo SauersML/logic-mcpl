@@ -1,8 +1,12 @@
 /**
- * One region in a closed copy of a song: it begins somewhere else, gets shorter
- * or longer, or lies on another track. Nothing has to be selected or dragged,
- * and nothing that is in it gets lost.
+ * One region begins somewhere else or lies on another track, with all that is
+ * in it: in the open song by Logic's own commands (move-region.ts), or in a
+ * closed copy, where nothing has to be selected, and it can get shorter or
+ * longer, too.
  */
+import { moveRegion } from '../move-region.js';
+import type { Movers } from '../move-region.js';
+import { automationAside } from '../panes.js';
 import type { Tool } from '../server.js';
 import type { RegionChange, SavedRegion, SavedTrack } from '../song-files.js';
 import { exactly, tickOf } from '../timeline.js';
@@ -18,14 +22,15 @@ interface Asked { track?: number; name: string; region: string; to?: string; end
 /** So many regions of a track are named if the one asked for isn't there. */
 const MOST = 12;
 
-/** Nobody can do it in Logic's own window yet. It works only with what inCopy() adds. */
-export function regionTool(): Tool {
+/** Without `movers` nobody can do it in Logic's own window, and it works only with what inCopy() adds. */
+export function regionTool(movers?: Movers): Tool {
+  const aside = movers && automationAside(movers);
   return {
     name: 'logic_region',
     description: 'Move one region, make it shorter or longer, or lay it on another track, with all that is in it. Several at once are fine: to, end and toName. '
-      + 'Which regions there are, and where they begin, logic_read_song says. Places are bars, or bar and beat, "9 3", as Logic shows them. '
+      + `Which regions there are, and where they begin, ${movers ? 'logic_look says for the open song, and logic_read_song for a closed one' : 'logic_read_song says'}. ` + 'Places are bars, or bar and beat, "9 3", as Logic shows them. '
       + "A recording keeps its length so far. Muting, looping, splitting and copying a region can't be done here yet. "
-      + "In the song that is open in Logic it can't be done yet: give song.",
+      + (movers ? 'In the song that is open in Logic it can be moved; how long it is can only be changed in a closed copy.' : "In the song that is open in Logic it can't be done yet: give song."),
     effect: 'edits',
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list. Needed if several have the same name" },
@@ -37,7 +42,17 @@ export function regionTool(): Tool {
       toTrack: { type: 'integer', minimum: 1, description: 'The number of that track. Needed if several have the same name' },
     },
     required: ['name', 'region'],
-    run: () => { throw new Error('In the open song no region can be moved from here yet. Make a copy with logic_copy, and give its name as song. Or the person can drag it in Logic. Nothing was done.'); },
+    run: ({ end, ...wish }: Asked, cancelled) => {
+      if (movers && aside) {
+        if (end !== undefined) throw new Error("In the open song a region can't be made shorter or longer from here yet: leave end out. Nothing was done.");
+        if (wish.to === undefined && wish.toName === undefined) throw new Error(`${wish.toTrack === undefined ? 'Give at least one of to and toName' : 'toTrack needs toName, too, as a check'}. Nothing was done.`);
+        return aside.during(async () => {
+          await aside.hide().catch((error) => { throw new Error(`${reasonOf(error)}. No region was moved.`); });
+          return moveRegion(wish, movers, cancelled);
+        });
+      }
+      throw new Error('In the open song no region can be moved from here yet. Make a copy with logic_copy, and give its name as song. Or the person can drag it in Logic. Nothing was done.');
+    },
   };
 }
 

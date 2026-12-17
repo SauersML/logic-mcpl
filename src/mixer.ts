@@ -379,12 +379,19 @@ export class Mixer {
 
   /**
    * From a tool that is going to select regions, on whatever track: `regions` are all of them before that, and `tracks` the list. If the
-   * tool selects no other track, there would be nothing else that remembers which ones the person had selected.
+   * tool selects no other track, there would be nothing else that remembers which ones the person had selected. `picks`: the one that
+   * the tool selects, so that nobody takes that for the person's choice.
    */
-  minds(tracks: Track[], regions: Region[]): void {
+  minds(tracks: Track[], regions: Region[], picks?: Region): void {
     const { taken } = this, now = theSelected(tracks);
     if (!now || (taken && !theirChoice(taken, now, tracks))) return;
-    this.taken = { theirs: now, several: undefined, ours: now.number, called: now.name, of: tracks.length, since: tracks.length, at: this.clock.now(), lying: regions };
+    this.taken = { theirs: now, several: undefined, ours: now.number, called: now.name, of: tracks.length, since: tracks.length, at: this.clock.now(), lying: regions, picks };
+  }
+
+  /** A tool has moved this region: whoever had it selected gets it back where it lies now. */
+  regionMoved(was: Region, now: Region): void {
+    const { taken } = this;
+    if (taken) this.taken = { ...taken, picks: now, lying: taken.lying?.map((one) => (sameRegion(one, was) ? { ...now, selected: one.selected } : one)) };
   }
 
   /** A tool has given this track another name. If it is the one that we had selected, it still is. */
@@ -436,10 +443,11 @@ export class Mixer {
   }
 
   /** Whether the person has chosen other regions on the track that we had selected: with the track, all of them were. */
-  private async theyPicked({ ours, lying }: Taken, seen: Front): Promise<boolean> {
+  private async theyPicked({ ours, lying, picks }: Taken, seen: Front): Promise<boolean> {
     const its = lying?.filter(({ track }) => track === ours) ?? [];
     if (its.length < 2) return false;
     const now = (await this.ui?.regions?.(seen).catch(() => undefined))?.filter(({ selected }) => selected) ?? [];
+    if (picks && now.length === 1 && sameRegion(now[0]!, picks)) return false;
     return now.length > 0 && now.length < its.length && now.every((one) => its.some((other) => sameRegion(one, other)));
   }
 
@@ -983,6 +991,8 @@ interface Taken {
   at: number;
   /** Missing if Logic didn't tell. */
   lying?: Region[];
+  /** The region that the tool itself has selected. */
+  picks?: Region;
 }
 
 /**

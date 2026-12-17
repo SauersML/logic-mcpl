@@ -94,7 +94,7 @@ export function selectTool(ui: Selecting, clock: Clock): Tool {
 }
 
 /** The region that begins there. Throws if it isn't exactly one, and says what there is. */
-function theOneAt(place: Place, regions: Region[], where: string): Region {
+export function theOneAt(place: Place, regions: Region[], where: string): Region {
   const all = regions.map((region) => ({ region, from: placeOf(region.start) }));
   const [one, ...more] = all.filter(({ from }) => from.join() === place.join());
   const at = place.join(' ');

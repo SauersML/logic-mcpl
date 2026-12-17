@@ -1233,34 +1233,47 @@ export class SimLogic {
     const undo = this.remember();
     this.songs.edited = true;
     this.cutOut = this.scores.filter((one) => this.regions.isPicked(one)); // audio, and what was played live, stays: no test cuts that
-    this.lift(this.cutOut);
-    this.regions.pick([]);
-    if (this.cutOut.length) this.did('Cut', undo);
-  }
-
-  /** These regions go from their tracks, with their notes. */
-  private lift(these: Score[]): void {
-    for (const { on, laid } of these) {
+    for (const { on, laid } of this.cutOut) {
       on.notes = on.notes.filter((one) => !laid?.includes(one));
       on.controls = on.controls.filter((one) => !laid?.includes(one));
     }
-    this.scores = this.scores.filter((one) => !these.includes(one));
+    this.scores = this.scores.filter((one) => !this.cutOut.includes(one));
+    this.regions.pick([]);
+    if (this.cutOut.length) this.did('Cut', undo);
   }
 
   /**
    * Edit > Move > To Focused Track. It is greyed out while the region lies on the selected track already [measured]. All else is a
    * [guess]: nobody has pressed it. So `wires` doesn't have it, and a test that wants it puts it there.
    */
-  async toFocused(seen: Front): Promise<'pressed'> {
+  toFocused(seen: Front): Promise<'pressed'> {
+    return this.moves(seen, 'To Focused Track', this.selected);
+  }
+
+  /** Edit > Move > To Playhead: the selected regions begin there then [manual]. In `wires` it is missing for the same reason. */
+  toPlayhead(seen: Front): Promise<'pressed'> {
+    return this.moves(seen, 'To Playhead');
+  }
+
+  /** The selected regions go onto this track, or else to the playhead, with what is in them. Audio stays: no test needs that. */
+  private async moves(seen: Front, item: string, goal?: Strip): Promise<'pressed'> {
     this.mustBeInFront(seen);
-    const goal = this.selected, moving = this.scores.filter((one) => this.regions.isPicked(one) && one.on !== goal);
-    if (!moving.length) throw new Error('The menu item Edit > Move > To Focused Track is greyed out. Nothing was pressed.');
+    const moving = this.regions.isolate().filter(({ on, it }) => on !== goal && 'bars' in it && !this.audio.some((one) => one === it));
+    if (!moving.length) throw new Error(`The menu item Edit > Move > ${item} is greyed out. Nothing was pressed.`);
     this.clock.after(200, () => {
-      const undo = this.remember(), moved = moving.map((one) => ({ ...one, on: goal }));
-      this.lift(moving);
-      for (const one of moved) this.lay(one);
+      const undo = this.content();
+      const moved = moving.map(({ on, it, notes, controls }): Score => {
+        const was = it as Score, to = goal ?? on, by = goal ? 0 : this.place - Math.round((was.bar - 1) * this.bar);
+        const later = <T extends { at: number }>(list: T[]) => list.map((one) => ({ ...one, at: one.at + by }));
+        const [theirs, turns] = [later(notes), later(controls)];
+        Object.assign(on, { notes: on.notes.filter((one) => !notes.includes(one)), controls: on.controls.filter((one) => !controls.includes(one)), ...(on.regions && { regions: on.regions.filter((one) => one !== it) }) });
+        to.notes.push(...theirs);
+        to.controls.push(...turns);
+        return { ...was, on: to, bar: was.bar + by / this.bar, laid: [...theirs, ...turns] };
+      });
+      this.scores = [...this.scores.filter((one) => !moving.some(({ it }) => it === one)), ...moved];
       this.regions.pickOnly(moved);
-      this.did('Move to Focused Track', undo); // its name is a [guess]
+      this.did(`Move ${item}`, undo); // its name is a [guess]
     });
     return 'pressed';
   }

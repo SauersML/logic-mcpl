@@ -195,6 +195,8 @@ export interface UiWire {
   repick?(seen: Front, regions: Region[]): Promise<'pressed' | 'unknown'>;
   /** Moves the selected regions to the selected track, by Edit > Move > To Focused Track, on the terms of menu(). It needs neither a clipboard nor the playhead. Greyed out if they lie there already [measured]. */
   toFocused?(seen: Front): Promise<'pressed' | 'unknown'>;
+  /** Moves the selected regions to the playhead, by Edit > Move > To Playhead, on the terms of menu(). */
+  toPlayhead?(seen: Front): Promise<'pressed' | 'unknown'>;
   /**
    * Which parts of the window in front are open, on the same terms. One that
    * has no switch in Logic's control bar is left out.
