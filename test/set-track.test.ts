@@ -777,4 +777,5 @@ test('where no name can be given, nobody is told that it can', async () => {
   const { set, clock } = await studio();
   assert.ok(!('newName' in setTrackTool({} as Mixer).args!));
   await assert.rejects(clock.finish(set(2, { newName: 'Low End' })), /can't get another name from here yet\. Nothing was done\.$/);
+  for (const what of [{ monitor: true }, { mute: true, monitor: false }, { arm: true }]) await assert.rejects(clock.finish(set(2, what)), /can't be switched in the open song from here yet\. Nothing was done\.$/);
 });
