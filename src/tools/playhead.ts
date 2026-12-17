@@ -34,8 +34,10 @@ export async function playheadBack(ui: UiWire | undefined, desk: Desk, toTheBeat
   if (theirs === undefined) return `The playhead ${position === undefined ? 'may have moved' : `is at ${position} now`}, and where it was before this couldn't be read.`;
   if (theirs === ours) return undefined;
   const why = state ? await back(ui, desk, toTheBeat ? theirs.split(' ').slice(0, 2).join(' ') : theirs).catch(whyOf)
-    : "Logic doesn't say now what it does. A window of its own may be open";
-  return why === undefined ? undefined : `The playhead was at ${theirs} before this, and it couldn't be put back: ${why.replace(/\.$/, '')}.`;
+    : await ui?.front().then(notNow).catch(whyOf) ?? "Logic doesn't say now what it does";
+  if (why === undefined) return undefined;
+  // The dialog's own words can be long, and mostly the answer has them already.
+  return `The playhead was at ${theirs} before this, and it couldn't be put back${why.startsWith('A dialog is open') ? ' while the dialog is open' : `: ${why.replace(/\.$/, '')}`}.`;
 }
 
 /** Undefined once it is there, or else why it isn't. */

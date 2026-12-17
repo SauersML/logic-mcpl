@@ -114,7 +114,7 @@ test('if a window of Logic\'s is open in the end, it can\'t go back, and the ans
     if (path.at(-1) === 'Paste') logic.clock.after(200, () => logic.openDialog('The disk is too slow.')); // right after the notes are there
     return done;
   };
-  assert.match(await ask('logic_write_part', PART), /The playhead was at 17 3 1 1 before this, and it couldn't be put back: Logic doesn't say now what it does\. A window of its own may be open\./);
+  assert.match(await ask('logic_write_part', PART), /The playhead was at 17 3 1 1 before this, and it couldn't be put back while the dialog is open\.$/);
   await hangUp();
 });
 
