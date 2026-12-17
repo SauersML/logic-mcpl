@@ -95,7 +95,7 @@ export interface Which {
   name?: string;
   /** Once this is aborted, nothing more is sent. */
   cancelled?: AbortSignal;
-  /** Never while Logic plays, whatever the automation is on: it is for the place where the playhead stands. */
+  /** Fader and knob only while Logic stands still: they are moved for a line, and nobody is meant to hear that. */
   atRest?: true;
 }
 
@@ -711,11 +711,11 @@ export class Mixer {
         this.ready(control, harmless);
       };
       ready(this.ui?.modes !== undefined); // whether it is, comes next
-      await this.harmless(which); // if it isn't, the desk needn't go anywhere for it
+      await this.harmless(which); // a no comes before the desk goes to another bank for it
       const strip = await this.find(which), here = this.names();
-      const harmless = await this.harmless(which);
+      const harmless = await this.harmless(which); // the search took a while
       if (harmless && this.names() !== here) throw refused(UNTOLD);
-      ready(harmless); // the look took a while
+      ready(harmless); // and so did the look
       const before = read(strip);
       if (before === undefined) throw refused(UNREAD[control]);
       if (left !== undefined && before !== left) throw refused('Somebody or something else has moved it since');

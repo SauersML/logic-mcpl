@@ -319,10 +319,10 @@ test("the person closes the plug-in's window in the middle of a line", async () 
 });
 
 test('somebody begins to play after the playhead has jumped, and nothing is moved any more', async () => {
-  for (const what of ['Filter Cutoff', 'volume']) {
+  for (const [what, curve] of [['Filter Cutoff', FOUR], ['volume', '1 -20 ~ 2 -10 ~ 3 -20 ~ 4 -10'], ['pan', '1 L30 ~ 2 R30 ~ 3 L30 ~ 4 R30']] as const) {
     const { logic, ui, ask, line, hangUp } = await pad(), { menu, playhead } = ui, moved: number[] = [];
-    const moves = () => (what === 'volume' ? moved.length : logic.slots.moves.length);
-    logic.gremlin = ([status = 0], to) => { if (to === 'logic' && status >= 0xe0 && status <= 0xe8) moved.push(status); return 'arrives'; };
+    const moves = () => (what === 'Filter Cutoff' ? logic.slots.moves.length : moved.length);
+    logic.gremlin = ([status = 0], to) => { if (to === 'logic' && (status === 0xb0 || (status >= 0xe0 && status <= 0xe8))) moved.push(status); return 'arrives'; }; // a knob or a fader of the desk
     let drawn = 0, then: number | undefined;
     ui.menu = async (...asked) => { drawn++; return menu(...asked); };
     ui.playhead = async (...to) => {
@@ -333,10 +333,10 @@ test('somebody begins to play after the playhead has jumped, and nothing is move
       }
       return took;
     };
-    assert.match(await ask('logic_automate', { name: 'Pad', what, curve: what === 'volume' ? '1 -20 ~ 2 -10 ~ 3 -20 ~ 4 -10' : FOUR }), /^The person is playing; wait until they have stopped, and don't stop it for this\. 2 of 4 points were asked for, up to 2\.1, /);
+    assert.match(await ask('logic_automate', { name: 'Pad', what, curve }), /^The person is playing; wait until they have stopped, and don't stop it for this\. 2 of 4 points were asked for, up to 2\.1, /, what);
     assert.ok(then! > 0, what);
     assert.deepEqual([moves(), drawn], [then, 2], what);
-    if (what !== 'volume') assert.equal(line().length, 2);
+    if (what === 'Filter Cutoff') assert.equal(line().length, 2);
     await logic.clock.finish(hangUp());
   }
 });
