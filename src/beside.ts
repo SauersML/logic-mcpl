@@ -5,7 +5,6 @@
  */
 import { refused } from './desk.js';
 import type { Desk } from './desk.js';
-import { unsaid } from './logic.js';
 import type { Mixer } from './mixer.js';
 import { playheadBack } from './tools/playhead.js';
 import type { Clock, UiWire } from './wires.js';
@@ -13,15 +12,17 @@ import type { Clock, UiWire } from './wires.js';
 /** Guess. Whoever has done nothing in Logic for so long isn't in the middle of something. */
 export const GAP_S = 3;
 
-const ONE_PLAYHEAD = 'A take is running, and this needs the playhead. Logic has only one, so it would end the take';
+const ONE_PLAYHEAD = 'A take is running, and this needs the playhead. Logic has only one, so it would end the take. If that is wanted, end it with logic_transport, stop and endTake: true, and call again';
+const UNSEEN = "Logic's control surface doesn't say whether it plays, and not where the playhead is either, and this needs both; logic_session may tell why";
 
 export class Beside {
   private person?: string | undefined;
   /** Since when playback stands still for an edit, and whether the agent had started it. */
-  private held?: { at: number; ours: boolean } | undefined;
+  private held?: { at: number; ours: boolean; stays?: string } | undefined;
 
   constructor(private readonly clock: Clock, private readonly desk: Desk, private readonly mixer: Mixer, private readonly ui: UiWire | undefined) {
     desk.rest = () => this.rest();
+    desk.staysStill = (why) => { if (this.held) this.held.stays = why; };
   }
 
   /** Right before an edit does anything. */
@@ -37,7 +38,7 @@ export class Beside {
   private async rest(): Promise<void> {
     const { state, ours } = this.desk.transport;
     if (this.held || state === 'stopped') return;
-    if (state === undefined) throw refused(unsaid('it is playing'));
+    if (state === undefined) throw refused(UNSEEN);
     if (state === 'recording') throw refused(ONE_PLAYHEAD);
     const at = this.clock.now(), { confirmed } = await this.desk.stop();
     if (!confirmed) throw new Error("Unknown: Logic was asked once to stand still for this, and it doesn't show that it does. Nothing else was done.");
@@ -50,7 +51,7 @@ export class Beside {
     [this.person, this.held] = [undefined, undefined];
     const track = await this.mixer.giveBack(), trackMs = this.mixer.goneMs;
     const since = desk.borrowedAt, playhead = await playheadBack(this.ui, desk, held !== undefined), playheadMs = since === undefined ? 0 : this.clock.now() - since;
-    const playback = held && await this.playsOn(held.ours, playhead === undefined);
+    const playback = held && (held.stays ? `Playback was stopped for this, and wasn't started again, because ${held.stays}.` : await this.playsOn(held.ours, playhead === undefined));
     const gone = [
       ...(track === undefined && trackMs ? [`their selected track was another one for ${seconds(trackMs)}`] : []),
       // While playback stands still, the playhead is no loss of its own.

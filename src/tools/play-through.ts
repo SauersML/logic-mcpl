@@ -1,11 +1,12 @@
 import type { Desk } from '../desk.js';
 import { doing } from '../doing.js';
-import { notAtRest, unsaid } from '../logic.js';
+import { unsaid } from '../logic.js';
 import type { Track, Transport } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Tool } from '../server.js';
 import { giveAllBack, openPane } from '../panes.js';
 import type { Lent } from '../panes.js';
+import { SURE, takesPlayback } from '../sure.js';
 import { switchOff } from '../switch-off.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, Peak, UiWire } from '../wires.js';
@@ -154,20 +155,22 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     name: 'logic_play_through',
     description: 'Hear some bars of the song in numbers: it plays them, and tells how loud each track and the output got, what clipped and what stayed silent. '
       + "It can be heard in the room, at the volume the Mac has now, so ask first if that may surprise somebody. It takes as long as the music does, and makes no file. "
-      + "Logic must be stopped. Cycle and the click are switched off for this and on again, if they are on. If its Mixer is closed, it is opened for this and closed again. If somebody stops or moves the song meanwhile, it stays as they want it. "
+      + "If the person is playing, this asks first. Cycle and the click are switched off for this and on again, if they are on. If its Mixer is closed, it is opened for this and closed again. If somebody stops or moves the song meanwhile, it stays as they want it. "
       + 'A track may go over 0 dB without harm, the output may not. How it sounds can\'t be told from here.',
     effect: 'edits',
     busy: 'Logic is playing the song through',
     args: {
       ...(ui.playhead && { firstBar: { type: 'integer' as const, minimum: 1, maximum: 998, description: 'Where it begins; 1 if left out' } }),
       lastBar: { type: 'integer', minimum: 1, maximum: 998, description: ui.playhead ? 'It plays to the end of this bar' : 'It plays from bar 1 to the end of this bar' },
+      ...SURE,
     },
     required: ['lastBar'],
-    run: async ({ firstBar = 1, lastBar }: { firstBar?: number; lastBar: number }, cancelled) => {
+    run: async ({ firstBar = 1, lastBar, sure }: { firstBar?: number; lastBar: number; sure?: boolean }, cancelled) => {
       if (lastBar < firstBar) throw new Error(`lastBar ${lastBar} comes before firstBar ${firstBar}. Nothing was played.`);
       const front = await ui.front();
       const not = notNow(front) ?? notReady(desk.transport);
       if (not) throw new Error(`${not}. Nothing was played.`);
+      await takesPlayback(desk, `this plays bars ${firstBar}-${lastBar} instead`, sure);
       const running = () => (desk.transport.state === 'stopped' ? undefined : "Logic isn't stopped");
       const lent: Lent[] = [];
       const giveBack = async () => (await giveAllBack(lent)).join(' ');
@@ -186,7 +189,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
 }
 
 function notReady(transport: Transport): string | undefined {
-  return notAtRest(transport) ?? (transport.cycle === undefined ? unsaid('cycle is on') : transport.click === undefined ? unsaid('the click is on') : undefined);
+  return transport.cycle === undefined ? unsaid('cycle is on') : transport.click === undefined ? unsaid('the click is on') : undefined;
 }
 
 /** What matters first: what clipped, and what stayed silent, with a reason if there is one. */

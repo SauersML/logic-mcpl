@@ -176,14 +176,15 @@ test('an older Patina is never given a word it doesn\'t know, and another progra
   assert.ok(stranger.calls().every(({ args }) => args.join() === '--help'));
 });
 
-test('a render that takes too long is stopped, and none begins during a take', async (t) => {
+test('a render that takes too long is stopped, and during a take they ask first', async (t) => {
   const { song, call } = studio(t, { patience: 1500 });
   assert.match(await call('patina_render', { song: song('for ever') }), /^Patina wasn't done after 2 s, and was stopped\. Try a few bars, or fewer tracks\. No file was made\.$/);
   assert.match(await call('patina_render', { song: song('seconds 1') }), /^Rendered /, 'and the next one has its turn');
 
   const busy = studio(t, { recording: () => true });
-  for (const tool of ['patina_render', 'patina_listen']) assert.match(await busy.call(tool, { song: busy.song('') }), /^A take is running in Logic, .* Nothing was done\.$/);
+  for (const tool of ['patina_render', 'patina_listen']) assert.match(await busy.call(tool, { song: busy.song('') }), /^A take is running in Logic, .* call again with sure: true\. Nothing was done\.$/);
   assert.deepEqual(busy.calls(), []);
+  assert.match(await busy.call('patina_render', { song: busy.song('seconds 1'), sure: true }), /^Rendered /);
 });
 
 test('patches and knobs are found by what they are', async (t) => {

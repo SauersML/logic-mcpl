@@ -1,8 +1,8 @@
-import { notAtRest } from '../logic.js';
-import type { Session } from '../logic.js';
+import type { Desk } from '../desk.js';
 import type { Answer, Tool } from '../server.js';
 import { neverSaved, saveByClosing, saveSong, songIn, tracksOf, until } from '../songs.js';
 import type { OurSongs, Stage } from '../songs.js';
+import { SURE, endsPlayback } from '../sure.js';
 import { duration, quoted } from '../view.js';
 import type { Saw } from './add-track.js';
 import { reasonOf } from './bounce.js';
@@ -11,7 +11,7 @@ import { reasonOf } from './bounce.js';
 const PICTURE_MS = 3000;
 
 /** Saves the open song into its own file, and nowhere else. */
-export function saveTool(stage: Stage, session: () => Session, ours: OurSongs, saw: Saw): Tool {
+export function saveTool(stage: Stage, desk: Desk, ours: OurSongs, saw: Saw): Tool {
   const { disk, clock } = stage;
   /** The words are right without a picture, too, so a missing one is no error. */
   const withPicture = async (said: string, path: string, since: number, cancelled: AbortSignal): Promise<Answer> => {
@@ -30,14 +30,15 @@ export function saveTool(stage: Stage, session: () => Session, ours: OurSongs, s
     name: 'logic_save',
     description: 'Save the open song where it already is. A song made with logic_new_song since this server started needs nothing more. '
       + "Any other is somebody's own, and this writes over what they saved last: only if they have asked for it, and with the song's name. "
-      + 'While the person works in another program, Logic saves a song only when it closes, and then it must be stopped: the song is closed with "Save" and opened again, and the answer says so. '
+      + 'While the person works in another program, Logic saves a song only when it closes: the song is closed with "Save" and opened again, and the answer says so. If it plays, this asks first. '
       + "A song that has never been saved can't be saved from here yet.",
     effect: 'edits',
     args: {
       name: { type: 'string', minLength: 1, description: 'The name of the open song, as a check. Only for one that was not made from here' },
+      ...SURE,
       ...(disk.picture && { picture: { type: 'boolean' as const, description: "Also a picture of Logic's window, which Logic puts into the song when it saves. It needs no permission of macOS. It costs far more than the words" } }),
     },
-    run: async ({ name, picture }: { name?: string; picture?: boolean }, cancelled) => {
+    run: async ({ name, picture, sure }: { name?: string; picture?: boolean; sure?: boolean }, cancelled) => {
       const seen = await stage.ui.front().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
       const open = songIn(seen);
       if (open && !neverSaved(seen)) {
@@ -47,9 +48,10 @@ export function saveTool(stage: Stage, session: () => Session, ours: OurSongs, s
           throw new Error(`The open song is ${called}, and it wasn't made from here. If the person wants it saved, call again with name: ${called}. Nothing was done.`);
         }
       }
-      const behind = seen.background === true, plays = behind ? notAtRest(session().transport) : undefined;
-      if (plays) throw new Error(`Logic is behind another program, and there it saves a song only when it closes. ${plays}. Nothing was done.`);
-      const { path, before, written, asked } = await (behind ? saveByClosing : saveSong)(stage, seen, cancelled);
+      const behind = seen.background === true;
+      const { path, before, written, asked } = behind
+        ? await endsPlayback(desk, { loses: 'behind another program Logic saves a song only when it closes, so this closes it and opens it again', sure }, () => saveByClosing(stage, seen, cancelled))
+        : await saveSong(stage, seen, cancelled);
       const list = behind ? await tracksOf(stage, path, saw, true, cancelled) : undefined;
       const ago = (at: number) => `${duration(Math.max(0, disk.now() - at))} ago`;
       const said = [

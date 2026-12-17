@@ -12,6 +12,7 @@ import { AS_BEFORE, giveAllBack, openPane } from '../panes.js';
 import type { Lent } from '../panes.js';
 import type { Tool } from '../server.js';
 import { StandsStill, lookFor, macOsOwes } from '../still.js';
+import { SURE, takesPlayback } from '../sure.js';
 import { switchOff } from '../switch-off.js';
 import type { SwitchedOff } from '../switch-off.js';
 import { quoted } from '../view.js';
@@ -303,8 +304,7 @@ function pause(clock: Clock, ms: number): Promise<void> {
 }
 
 function notReady({ transport }: Session, soloed: boolean | undefined, { soloed: wanted = false, aloud = false }: Omit<How, 'bars'>, isOurs: (which: CycleOrClick) => boolean): string | undefined {
-  const { cycle, click } = transport, running = notAtRest(transport);
-  if (running) return running;
+  const { cycle, click } = transport;
   if (cycle === undefined) return unsaid('cycle is on');
   if (click === undefined) return unsaid('the click is on');
   // Else we switch them off and on again ourselves. But in real time the call ends long before the file is there.
@@ -332,7 +332,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
   /** A window that our press opened may still be there, or may come late. Then the next call puts it away first. */
   let mayBeOpen = false;
 
-  const run = async ({ name, bars, ...rest }: { name: string; bars?: string } & Omit<How, 'bars'>, cancelled: AbortSignal): Promise<string> => {
+  const run = async ({ name, bars, sure, ...rest }: { name: string; bars?: string; sure?: boolean } & Omit<How, 'bars'>, cancelled: AbortSignal): Promise<string> => {
     const began = clock.now();
     const how: How = bars === undefined ? rest : { ...rest, bars: rangeOf(bars, EARLIEST) };
     if (mayBeOpen) mayBeOpen = await putAway(ui, { dialog, clock }, isOurName) === 'open';
@@ -347,6 +347,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
     // The session may know that a track is soloed and not what it is called, if nobody has looked at the list yet.
     const listed = how.soloed ? await ui.tracks(seen).then(({ tracks }) => tracks, () => []) : [];
     if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
+    await takesPlayback(desk, 'nothing can play until the file is written, which can take minutes for a whole song', sure);
     let made = '';
     if (missing) {
       await make!(folder).catch((error) => { throw new Error(`The folder ${quoted(folder, 300)} isn't there, and it can't be made: ${reasonOf(error)}. Nothing was done.`); });
@@ -400,7 +401,10 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
     const file = watch(how.aloud ? ALOUD_MS : undefined); // in real time a file may take as long as the song to come
     const done = await doing(`Logic is writing ${quoted(name, 100)}`, () => Promise.race([file, pause(clock, Math.max(0, began + WAIT_MS - clock.now()))]))
       .catch(async (error) => { throw new Error([error.message, await giveBack()].filter(Boolean).join(' ')); });
-    if (!done) tellLater(file, goal, notes, off);
+    if (!done) {
+      desk.staysStill('Logic is still bouncing');
+      tellLater(file, goal, notes, off);
+    }
     const first = done ? described(done) : `Logic is still bouncing ${quoted(name, 100)}, or we can't see yet that it is done. You will hear when it is. Don't bounce it again.`;
     return [first, ...notes, done ? '' : leaveOff('Logic is still bouncing'), await giveBack()].filter(Boolean).join('\n');
   };
@@ -435,7 +439,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
     description: `Bounce the song: write it to a new WAVE file, 24 bit or 32-bit float, at the level of the mix, in ${folder}. Never over an old file. `
       + 'Give bars, or the end may be cut off unnoticed: with regions selected, Logic bounces only as far as they go. You get its path, length, peak, loudness and a picture of the level. '
       + 'Logic makes the file without playing the song aloud, and an instrument outside the Mac is missing in it then. '
-      + 'Logic must be stopped, with no track soloed. Cycle and the click are switched off for it and on again, if they are on. If something in its windows is not as it has to be, nothing is bounced, the window is closed again, and the answer says what helps.',
+      + 'No track may be soloed. If the person is playing, this asks first. Cycle and the click are switched off for it and on again, if they are on. If something in its windows is not as it has to be, nothing is bounced, the window is closed again, and the answer says what helps.',
     effect: 'edits',
     busy: 'Logic is bouncing',
     args: {
@@ -445,6 +449,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
       soloed: { type: 'boolean', description: 'true for a file with only the soloed tracks. Solo them with logic_set_track first, and end that afterwards' },
       float: { type: 'boolean', description: 'true for 32-bit float: what goes over 0 dB is not cut off in it, so you see how far over it is. For measuring and for working on it, not for giving away' },
       aloud: { type: 'boolean', description: 'true lets Logic play the song aloud meanwhile, which it has to for instruments outside the Mac. Only if the person wants that' },
+      ...SURE,
     },
     required: ['name'],
     run,

@@ -10,7 +10,7 @@ import { Desk } from './desk.js';
 import { gather } from './events.js';
 import type { Listening } from './events.js';
 import { Lines } from './lines.js';
-import { notAtRest, whyNoEdits } from './logic.js';
+import { notAtRest } from './logic.js';
 import type { Session } from './logic.js';
 import type { Instrument, Setting } from './instruments.js';
 import { withPacks } from './mac/packs.js';
@@ -129,11 +129,11 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const nothing: Session = { transport: {}, tracks: [] };
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
   let gone = 'problem' in wires ? wires.problem : undefined;
-  const about = (session: () => Session) => ({ version: '0.0.1', instructions: (has: (tool: string, arg?: string) => boolean) => before + welcome(has, pluginWindows), whyNoEdits: () => gone?.replace(/\.$/, '') ?? whyNoEdits(session()), log, ...(!('problem' in wires) && { clock: wires.clock }) });
+  const about = { version: '0.0.1', instructions: (has: (tool: string, arg?: string) => boolean) => before + welcome(has, pluginWindows), whyNoEdits: () => gone?.replace(/\.$/, ''), log, ...(!('problem' in wires) && { clock: wires.clock }) };
   const onDisk = songs.files && songs.shelf?.timeLine ? songTools({ folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, shelf: songs.shelf }) : [];
   if ('problem' in wires) {
     const { problem } = wires;
-    const server = new Server(about(() => nothing)).add(...(patina ? patinaTools(patina) : []), ...onDisk);
+    const server = new Server(about).add(...(patina ? patinaTools(patina) : []), ...onDisk);
     return server.add(sessionTool(() => nothing, async () => [problem]), checkTool(async () => problem), findTool(texts, server, sounds, pluginWindows)).serve(conn);
   }
 
@@ -163,7 +163,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
 
   const { ui } = wires;
   const gap = new Gap(clock, desk, ui), beside = new Beside(clock, desk, mixer, ui);
-  const server = new Server({ ...about(session), sameSong: same, gap: (cancelled) => gap.comes(cancelled), begins: () => beside.begins(), givesBack: async () => (gone ? undefined : beside.ends()), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
+  const server = new Server({ ...about, sameSong: same, gap: (cancelled) => gap.comes(cancelled), begins: () => beside.begins(), givesBack: async () => (gone ? undefined : beside.ends()), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
   const news = new NewsStand((event) => server.push(event), clock, listening);
   const clips = canHearClips(wires.ui) ? new Clips(wires.ui, clock, desk, state, (look) => server.between(look, () => undefined)) : undefined;
   const flush = gather(state, clock, (item) => news.tell(item), (where) => void clips?.ended(where).then((item) => item && news.tell(item)));
@@ -252,16 +252,16 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
     const folder = songs.folder ?? join(homedir(), 'Music/Logic');
     const told = ({ tempo, time }: Saved) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true });
-    server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf, unsaved: () => surface.isLit('save') }, session, ours, saw), inItsOwn(newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
+    server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf, unsaved: () => surface.isLit('save') }, desk, ours, saw), inItsOwn(newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, desk, {
       folder, shelf: songs.shelf, ours, saw, told, select: (which) => mixer.select(which),
       cameWith: canRemove(wires.ui) ? (...came) => tracks.cameWith(...came) : undefined,
     })));
     const shelf = songs.shelf, { patina } = shelf;
-    server.add(openSongTool({ ui: wires.ui, clock }, session, { folder, shelf, files: songs.files, ours, saw, told, forget: () => lines.maybeGone(), knows: (now) => ({
+    server.add(openSongTool({ ui: wires.ui, clock }, desk, { folder, copies: () => server.has('logic_together'), shelf, files: songs.files, ours, saw, told, forget: () => lines.maybeGone(), knows: (now) => ({
       ...(canDraw(wires.ui) && { line: now.tracks.some((track) => [false, true].some((unsure) => lines.of(track, state.session, unsure).length > 0)) }),
       ...(canRemove(wires.ui) && { track: now.tracks.some(({ number }) => tracks.made(number)) }),
     }) }));
-    if (canLay(wires.ui) && patina) server.add(inItsOwn(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), ...(canCompare(wires.ui) && { comparer: songComparer({ ui: wires.ui, clock, midi: (path) => shelf.midi(path) }) }), clock, session, refresh: lookNow, folder, disk: shelf, near: parts.near ?? nearIn(OURS), read: patina, ours, use: (...call) => server.within(...call), saw, lookAt })));
+    if (canLay(wires.ui) && patina) server.add(inItsOwn(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), ...(canCompare(wires.ui) && { comparer: songComparer({ ui: wires.ui, clock, midi: (path) => shelf.midi(path) }) }), clock, desk, session, refresh: lookNow, folder, disk: shelf, near: parts.near ?? nearIn(OURS), read: patina, ours, use: (...call) => server.within(...call), saw, lookAt })));
   }
   server.add(...onDisk);
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature, mixer, tracks));

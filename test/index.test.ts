@@ -7,7 +7,6 @@ import type { TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { McplConnection } from '@animalabs/mcpl-core';
-import { whyNoEdits } from '../src/logic.js';
 import { onSignal } from '../src/signals.js';
 
 /** Always with ports of cardboard: the real ones would show up in the Logic of whoever runs the tests. */
@@ -105,12 +104,4 @@ test('a Ctrl-C goes to everyone in the terminal, and may come twice: everything 
   await wait(5);
   process.kill(-program.pid!, 'SIGINT');
   assert.deepEqual(await exit, [0, null]);
-});
-
-test('edits are allowed only when Logic is known not to record', () => {
-  const why = (state?: 'stopped' | 'playing' | 'recording') => whyNoEdits({ transport: { state }, tracks: [] });
-  assert.equal(why('stopped'), undefined);
-  assert.equal(why('playing'), undefined);
-  assert.match(why('recording')!, /take is running/);
-  assert.match(why(undefined)!, /hasn't said/);
 });

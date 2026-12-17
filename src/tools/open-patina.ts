@@ -17,6 +17,8 @@ import { isSong } from '../songs.js';
 import type { OurSongs, SongDisk } from '../songs.js';
 import { decibels, duration, panned, quoted } from '../view.js';
 import type { Clock, Front, UiWire } from '../wires.js';
+import type { Desk } from '../desk.js';
+import { SURE, takesPlayback } from '../sure.js';
 import { addTrack, notNow } from './add-track.js';
 import type { Saw } from './add-track.js';
 import { HalfALine, minutesFor, MovesAlready } from './automate.js';
@@ -46,6 +48,7 @@ export interface Means {
   /** Compares a finished song with Patina's. Only where Logic's Event List can be read. */
   comparer?: SongComparer;
   clock: Clock;
+  desk: Desk;
   session(): Session;
   /** Reads the tracks and what the desk shows of them, for session(). */
   refresh(): Promise<unknown>;
@@ -80,7 +83,7 @@ class NotLookedAt extends Error {}
  * Patina's if it, or a region on it, has the name of that one or of its sound,
  * which Logic gives to a new track; or a region with the name of its audio file.
  */
-export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, refresh, folder, disk, near, read, ours, use, saw, lookAt }: Means): Tool {
+export function openPatinaTool({ ui, knobs, audio, comparer, clock, desk, session, refresh, folder, disk, near, read, ours, use, saw, lookAt }: Means): Tool {
   /** A track that was begun and isn't finished, for the next call. Logic may still call it "Inst 3", and without a name nobody has seen yet whether it came. */
   let begun: { home: string; track: string; number: number; name?: string } | undefined;
 
@@ -304,7 +307,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
       + 'Each of its tracks gets one in Logic, with its plug-in and sound, its notes in the Piano Roll, its fader and pan, and its moving knobs as automation. What no plug-in can play comes as audio. '
       + 'It takes about a minute for each track, longer for one with moving knobs, and saves after each. If it stops on the way, call it again with the same path: it goes on from there, and makes no track twice. '
       + (opensWindows(ui) ? '' : `${needsWindow("Choosing each track's sound")}. Without that it begins no song. `)
-      + 'The answer says what is on each track now, and what Patina does there that is left out in Logic. The open song is closed first, and only if it has nothing unsaved.'
+      + 'The answer says what is on each track now, and what Patina does there that is left out in Logic. The open song is closed first, and only if it has nothing unsaved. If it plays, this asks first.'
       + (comparer ? ' With compare: true it lays nothing, and tells whether the finished song is as Patina meant it.' : ''),
     effect: 'edits',
     busy: 'A Patina song is being laid out or compared in Logic',
@@ -316,20 +319,24 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
       goOn: { type: 'boolean', description: 'true goes on in the open song of that name, although it wasn\'t made since this server started. It is saved then, with whatever the person has changed in it' },
       ...(comparer && { compare: { type: 'boolean' as const, description: "true compares the song in front with Patina's, once all of its tracks are finished: the notes, the pedal and the pitch wheel of each, and where its sound files lie. "
         + 'It changes nothing in the song, saves nothing, and needs no goOn. It can take minutes, and once it was stopped, the same call goes on from there' } }),
+      ...SURE,
     },
     required: ['path'],
-    run: ({ path, goOn, canWait, compare }: { path: string; goOn?: boolean; canWait?: boolean; compare?: boolean }, cancelled) => aside.during(async () => {
+    run: ({ path, goOn, canWait, compare, sure }: { path: string; goOn?: boolean; canWait?: boolean; compare?: boolean; sure?: boolean }, cancelled) => aside.during(async () => {
       const refuse = (why: string): never => { throw new Error(`${why}. Nothing was done.`); };
       replaced = [];
       zoomed = '';
       const song = await read(path).catch((error) => refuse(`${quoted(path, 300)} can't be laid out: ${reasonOf(error)}`));
       const home = join(folder, `${song.name}.logicx`), called = quoted(song.name, 100);
       const front = await ui.front().catch((error) => refuse(reasonOf(error)));
+      const minutesOfRest = () => takesPlayback(desk, 'nothing can play in this song until it is done, which takes about a minute for each track', sure);
+      if (compare && comparer) await minutesOfRest();
       if (compare) return comparer ? held(comparer, song, front, home, cancelled, canWait).catch((error) => (zoomed ? Promise.reject(new Error(`${reasonOf(error)}. Nothing else was done. ${zoomed}`)) : refuse(reasonOf(error)))) : refuse("Logic's Event List can't be read here, so nothing can be compared");
       const wanted = song.tracks.filter((track) => isPlayed(track) || audio), files = song.tracks.filter((track) => !wanted.includes(track));
       let made: string | undefined;
       if (isSong(front, home)) {
         if (!ours.has(front) && !goOn) refuse(`${called} is open in Logic, and it wasn't made since this server started. If it is the one that was begun from here, call again with goOn: true. Then what is missing goes below its last track, and the song is saved, with whatever else has changed in it`);
+        await minutesOfRest();
       } else {
         const played = wanted.filter(isPlayed);
         if (played.length && !opensWindows(ui)) refuse(`${needsWindow(`Choosing the sound of ${played.length === 1 ? quoted(played[0]!.name, 60) : `${played.length} of its tracks`}`)}. What works without a window: a track with the plug-in's own first sound, with logic_sound, and its notes, with logic_write_part`);
@@ -337,7 +344,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
         const corners = wanted.flatMap((track) => (isPlayed(track) ? track.lanes : [])).filter(({ on }) => on || knobs).reduce((sum, { points }) => sum + points.length, 0);
         const minutes = Math.round(wanted.length + minutesFor(corners));
         if (minutes > LONG && !canWait) refuse(`This song takes about ${minutes} minutes, and nobody can use Logic all that time. It can be stopped at any point, and the next call goes on from there. If that is fine, call again with canWait: true`);
-        const said = String(await use('logic_new_song', { name: song.name, from: song.midi }, cancelled));
+        const said = String(await use('logic_new_song', { name: song.name, from: song.midi, ...(sure && { sure }) }, cancelled));
         finished.delete(home);
         comparer?.forget(home);
         made = said.split('\n').filter((line) => !line.startsWith('All of that is from')).join('\n'); // it says that the notes stay out, and here they come next

@@ -70,6 +70,8 @@ export class Desk {
    * without them nothing is stopped.
    */
   rest: () => Promise<void> = async () => {};
+  /** After `rest`: playback must not go on when the edit is over, and why. */
+  staysStill: (why: string) => void = () => {};
 
   constructor(private readonly surface: MackieSurface, private readonly clock: Clock) {
     surface.onHeard((heard, _ours, at) => {

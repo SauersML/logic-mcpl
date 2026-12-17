@@ -61,7 +61,7 @@ test('in a take, what needs the playhead is refused with the reason, all else is
   const { logic, ask, names, hangUp } = await studio();
   logic.record();
   await logic.clock.pass(1000);
-  assert.match(await ask('logic_write_part', { part: '1 | C3 |' }), /^A take is running, and this needs the playhead\. Logic has only one, so it would end the take\. Nothing was done\. The person was recording\.$/);
+  assert.match(await ask('logic_write_part', { part: '1 | C3 |' }), /^A take is running, and this needs the playhead\. Logic has only one, so it would end the take\. If that is wanted, end it with logic_transport, stop and endTake: true, and call again\. Nothing was done\. The person was recording\.$/);
   assert.match(await ask('logic_set_track', { track: 3, name: 'Bass', mute: true }), /^Track 3 "Bass": muted\. Logic plays, so this could be heard at once\./);
   assert.deepEqual([logic.state, logic.tracks[2]!.mute, names()], ['recording', true, ['Drums', 'Waltz', 'Bass']]);
   await hangUp();

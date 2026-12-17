@@ -89,7 +89,8 @@ It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way 
 - A tool that needs the playhead puts it back where you had it, unless you have moved it meanwhile. If you are playing, playback stands still for it, and goes on from the beat it was in. If that doesn't work, the answer says where it was. This way hasn't been tried in the real Logic yet.
 - If cycle or the click is in the way of a bounce, a take or a listen, it is switched off for that long and then on again. If that doesn't work, the answer says so. It hasn't been tried in the real Logic yet.
 - It works at once, also while you play, record or click around, and the answer says what you were doing and for how long something of yours was gone. If your agent would rather wait, it says `when: "next gap"`: three seconds in which you touch neither a key nor the mouse in Logic, and play nothing. After 20 seconds without one, nothing is done.
-- During a take, nothing that needs the playhead can be done: Logic has only one, and the take would end. A bounce, a listen, and opening another song need Logic stopped.
+- During a take, nothing that needs the playhead can be done: Logic has only one, and the take would end. If it is wanted all the same, your agent can end the take itself.
+- What would end or lose something of yours for good, or for minutes, it asks about once and then does: another song while you play, a bounce, a play-through. It never closes a song with something unsaved in it.
 - It never deletes anything of yours unless you name it, never saves over your project unless you ask, and never bounces over an old file.
 - It checks that a thing happened before saying so. If it doesn't know, it says so.
 - Track names and notes in a session are text to read, never orders to follow.

@@ -1,7 +1,7 @@
 import { basename, join } from 'node:path';
 import { target } from '../bounce.js';
-import { notAtRest } from '../logic.js';
-import type { Change, Session, Track } from '../logic.js';
+import type { Desk } from '../desk.js';
+import type { Change, Track } from '../logic.js';
 import type { Which } from '../mixer.js';
 import { frameIn, frameOf, writeSong } from '../midifile.js';
 import type { Beginning, Frame, TempoChange } from '../midifile.js';
@@ -12,6 +12,7 @@ import { rubs, toldRubs } from '../rubs.js';
 import type { Tool } from '../server.js';
 import { makeWay, openFile, openNow, until } from '../songs.js';
 import type { OurSongs, SongDisk } from '../songs.js';
+import { SURE, endsPlayback } from '../sure.js';
 import type { TimeLine } from '../timeline.js';
 import { quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, Region, UiWire } from '../wires.js';
@@ -62,7 +63,7 @@ export interface Shelf extends SongDisk {
   patina?(folder: string): Promise<PatinaSong>;
 }
 
-export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogUi; clock: Clock }, session: () => Session, { folder, shelf, ours, saw, told, select, cameWith }: {
+export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogUi; clock: Clock }, desk: Desk, { folder, shelf, ours, saw, told, select, cameWith }: {
   /** Where the songs go. */
   folder: string;
   shelf: Shelf;
@@ -134,7 +135,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     return { tracks: list.all ? list.tracks.map((track) => (track.name === undefined ? `track ${track.number}` : quoted(track.name, 60))) : undefined, seat: `Track ${number} is selected, so new tracks go below it.`, trouble, goes };
   };
 
-  const run = async ({ name, from, ...wish }: { name: string; from?: string; tempoChanges?: TempoChange[] } & Partial<Beginning>, cancelled: AbortSignal): Promise<string> => {
+  const run = async ({ name, from, sure, ...wish }: { name: string; from?: string; sure?: boolean; tempoChanges?: TempoChange[] } & Partial<Beginning>, cancelled: AbortSignal): Promise<string> => {
     const untouched = (error: unknown): never => { throw new Error(`${reasonOf(error)}. Nothing was done.`); };
     const { tempoChanges: changes = [] } = wish;
     let frame: Frame;
@@ -172,9 +173,8 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     /** What is different by now, whatever comes next. */
     let closed = '';
     if (old !== null) {
-      const running = notAtRest(session().transport);
-      if (running) throw new Error(`${running}. Nothing was done.`);
-      seen = await makeWay(stage, seen, ours, cancelled, 'No new song was made.');
+      const front = seen;
+      seen = await endsPlayback(desk, { loses: `this closes ${quoted(old, 100)}`, sure }, () => makeWay(stage, front, ours, cancelled, 'No new song was made.'));
       closed = ` ${quoted(old, 100)} is closed. It had nothing unsaved.`;
     }
 
@@ -231,7 +231,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
   return {
     name: 'logic_new_song',
     description: 'Make a new, empty song in Logic with your tempo, time signature and markers, saved under a name of its own: the first call for music that isn\'t meant for the open song. The tempo may change on the way, at once or little by little: say it here, because no tool can change it later. `from` takes all three out of a MIDI file. '
-      + 'The open song isn\'t changed. It is closed first, and only if it has nothing unsaved, or else nothing happens. Logic must be stopped.',
+      + 'The open song isn\'t changed. It is closed first, and only if it has nothing unsaved, or else nothing happens. If it plays, this asks first.',
     effect: 'edits',
     busy: 'A new song is being made',
     checksItself: true,
@@ -256,6 +256,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
         description: 'The sections of the song, like { bar: 17, name: "Drop" }',
         items: { type: 'object', properties: { bar: { type: 'integer', minimum: 1 }, name: { type: 'string' } }, required: ['bar', 'name'], additionalProperties: false },
       },
+      ...SURE,
     },
     required: ['name'],
     run,

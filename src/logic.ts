@@ -71,11 +71,6 @@ export interface Session {
   allTracksSeen?: boolean;
 }
 
-/** Why nothing can be edited now, or undefined if it can. Without the transport nobody could tell what an edit does to a take. */
-export function whyNoEdits({ transport }: Session): string | undefined {
-  return transport.state === undefined ? unsaid('it is recording') : undefined;
-}
-
 /** Nobody hears here how a take is ended: that may be the person's best one. */
 const TAKE = 'A take is running: somebody is recording, so wait until that has ended';
 
