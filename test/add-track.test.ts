@@ -47,7 +47,7 @@ test('two new tracks with one name, as in the real Logic: the number tells them 
 test('a new track has its name in the same call, as the track list shows it', async () => {
   const { logic, ask, hangUp } = await together('mcp', { tracks: ['Voice'], newInstrument: 'Deluxe Classic' });
   const names = () => logic.tracks.map(({ name }) => name);
-  assert.equal(await ask('logic_add_track', { name: ' Kick ' }), 'Track 2 "Kick" is new and empty, and selected. Its instrument was not chosen by us. Any track below it has moved down by one.');
+  assert.equal(await ask('logic_add_track', { name: ' Kick ' }), 'Track 2 "Kick" is new and empty. Its instrument was not chosen by us. Any track below it has moved down by one.');
   assert.match(await ask('logic_add_track', { name: 'Kick' }), /^Track 3 "Kick" is new .* Another track has the same name\.$/);
   assert.deepEqual(names(), ['Voice', 'Kick', 'Kick']);
   assert.match(await ask('logic_session'), /"Kick"/);
@@ -55,7 +55,7 @@ test('a new track has its name in the same call, as the track list shows it', as
   for (const name of ['  ', 'two\nlines']) assert.match(await ask('logic_add_track', { name }), /^name has to be one line with something in it, 100 characters at most\. Nothing was done\.$/);
   assert.equal(names().length, 3);
   logic.deaf.add('rename');
-  assert.match(await ask('logic_add_track', { name: 'Hats' }), /^Only in part: Track 4 "Deluxe Classic" is new and empty, and selected\. .* Unknown: the track was given the name "Hats" once, and the track list says "Deluxe Classic"\. It may still come\. Don't add another one: logic_set_track with newName names this one\.$/);
+  assert.match(await ask('logic_add_track', { name: 'Hats' }), /^Only in part: Track 4 "Deluxe Classic" is new and empty\. .* Unknown: the track was given the name "Hats" once, and the track list says "Deluxe Classic"\. It may still come\. Don't add another one: logic_set_track with newName names this one\.$/);
   assert.deepEqual(names(), ['Voice', 'Kick', 'Kick', 'Deluxe Classic']);
   await hangUp();
 });

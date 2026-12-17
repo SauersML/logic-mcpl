@@ -61,8 +61,8 @@ test('a part is taken back with its track, and all else stays as it was', async 
 
 test('of tracks with one name the right one goes, whatever we have added since', async () => {
   for (const [number, left] of [[3, ['Drums 0', 'Deluxe Classic 6', 'Voice 0', 'Bass 0']], [2, ['Drums 0', 'Deluxe Classic 8', 'Voice 0', 'Bass 0']]] as const) {
-    const { logic, ask, remove, names, hangUp } = await setUp({ alike: true });
-    logic.select(logic.tracks[0]!); // so the second part goes above the first
+    const { ask, remove, names, hangUp } = await setUp({ alike: true });
+    await ask('logic_set_track', { track: 1, name: 'Drums', select: true }); // so the second part goes above the first
     assert.match(await ask('logic_write_part', { part: OTHER }), /on track 2 "Deluxe Classic"/);
     assert.deepEqual(names(), ['Drums 0', 'Deluxe Classic 6', 'Deluxe Classic 8', 'Voice 0', 'Bass 0']);
     assert.match(await remove(number, 'Deluxe Classic'), number === 3 ? /with a part in bars 1-2\./ : /with a part in bars 1-3\./);
@@ -156,6 +156,15 @@ test('the empty track that Logic puts into a new song goes, once there is anothe
   assert.equal(await remove(1, 'GM Device 1'), `Took back track 1 "GM Device 1", with the one silent note that came with your new song. Everything below it has moved up by one: "Inst 1" is 1 now. ${UNDO}`);
   assert.deepEqual(names(), ['Inst 1 8']);
   assert.match(await ask('logic_session'), /1 {2}"Inst 1"/);
+  await hangUp();
+});
+
+test('once the empty first track is gone, a new part still goes below the last one', async () => {
+  const { logic, ask, remove, hangUp } = await newSong([]);
+  for (const name of ['Kick', 'Hat']) assert.match(await ask('logic_write_part', { part: PART, name }), /^8 notes/);
+  assert.match(await remove(1, 'GM Device 1'), /^Took back track 1 /);
+  assert.match(await ask('logic_write_part', { part: PART, name: 'Bass' }), /^8 notes are on track 3 "Bass"/);
+  assert.deepEqual(logic.tracks.map(({ name }) => name), ['Kick', 'Hat', 'Bass']);
   await hangUp();
 });
 

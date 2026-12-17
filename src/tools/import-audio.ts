@@ -3,6 +3,7 @@ import type { Desk } from '../desk.js';
 import { doing } from '../doing.js';
 import { notAtRest } from '../logic.js';
 import { meter } from '../notes.js';
+import type { OurTracks } from '../ours.js';
 import { automationAside, makeRoom } from '../panes.js';
 import { question } from '../songs.js';
 import { measureAll } from '../sound.js';
@@ -10,7 +11,7 @@ import type { Tool } from '../server.js';
 import { duration, quoted } from '../view.js';
 import type { Clock, Front, UiWire } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
-import type { Room, Saw } from './add-track.js';
+import type { Lender, Room, Saw } from './add-track.js';
 import { fileWindow, isFileWindow, plain } from './file-window.js';
 import type { FilesUi } from './file-window.js';
 
@@ -93,7 +94,7 @@ export const canImportAudio = (ui: UiWire | undefined): ui is AudioUi => ui?.tem
 /** Where one file is now, where it ends in Logic's own words, and how long it took to appear. */
 interface Placed { title: string; number: number; end: string; tookMs: number }
 
-export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw = () => {}, listen: Listen = measureAll, time: () => string | undefined = () => undefined): Tool {
+export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw = () => {}, listen: Listen = measureAll, time: () => string | undefined = () => undefined, mixer?: Lender, ours?: OurTracks): Tool {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
   const { opened, choose, letGo } = fileWindow(ui, clock, (...what) => ui.dialog.file(...what));
   const aside = automationAside({ ui, clock }, () => (desk.transport.state === 'stopped' ? undefined : "Logic isn't stopped"));
@@ -132,7 +133,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
   /** A new track, and the file on it. Throws `Left` if something may have been done, and says what. */
   const bringIn = async ({ file, title, bytes }: { file: string; title: string; bytes?: number }, args: Args, home: Front, cancelled: AbortSignal, room: Room): Promise<Placed> => {
     const { bar = 1 } = args;
-    const added = await addTrack({ ui, clock }, cancelled, saw, undefined, 'audio', room);
+    const added = await addTrack({ ui, clock }, cancelled, saw, mixer, 'audio', room, ours);
     if ('unknown' in added) throw new Left(`a new audio track was asked for once, but ${added.unknown}`);
     const { number } = added.track;
     const empty = `Track ${number} is new and empty`;
@@ -261,7 +262,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
 
   return {
     name: 'logic_import_audio',
-    description: 'Bring WAVE files into the open song, each on a new audio track of its own below the selected one, all beginning at the same bar. For stems: files that begin together and add up to the song. '
+    description: 'Bring WAVE files into the open song, each on a new audio track of its own below the selected one and those you have put there before, all beginning at the same bar. For stems: files that begin together and add up to the song. '
       + 'Say at which tempo they were made: if the song has another, nothing happens. If nobody knows it, ask the person. '
       + 'Logic must be stopped. The files stay as they are. With many files it may stop after half a minute and say which are still to come, and a big one alone can take a minute. With check: true it only looks at them: length, bars, and how loud they are together.',
     effect: 'edits',

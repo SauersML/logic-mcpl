@@ -44,9 +44,10 @@ test('Porch Light, from the first call to the last', async () => {
   }
   // Each part gets a track of its own, below the last one, and its sound at once. After the kit nothing is asked of our tools.
   assert.deepEqual(steps, [
-    'session', 'write_part', 'write_part', '3 Nylon Plucked Bass', 'write_part', '4 Realistic Vibraphones', 'write_part', '5 Plucked Nylon Guitar',
-    'write_part', '6 Smooth and Gentle', 'write_part', '7 Delicate Bells', 'write_part',
-    'session', ...PORCH_LIGHT.map(() => 'set_track'), 'transport', '8 Drum Synth Kit',
+    'session', 'write_part', 'write_part', 'set_track', '3 Nylon Plucked Bass', 'write_part', 'set_track', '4 Realistic Vibraphones',
+    'write_part', 'set_track', '5 Plucked Nylon Guitar', 'write_part', 'set_track', '6 Smooth and Gentle',
+    'write_part', 'set_track', '7 Delicate Bells', 'write_part',
+    'session', ...PORCH_LIGHT.map(() => 'set_track'), 'transport', 'set_track', '8 Drum Synth Kit',
   ]);
   heard(); // the new names: those were not ours
 

@@ -162,6 +162,8 @@ export class Mixer {
     private readonly clock: Clock,
     /** Why this isn't the song that is meant. */
     private readonly elsewhere?: (now: Front) => string | undefined,
+    /** Told when what is selected was asked for, and stays. */
+    private readonly kept: () => void = () => {},
   ) {
     surface.onHeard((heard, ours) => {
       const fader = heard.kind === 'fader' && !ours && heard.strip < STRIPS;
@@ -346,9 +348,37 @@ export class Mixer {
     return this.nowSelected();
   }
 
+  /** The track that the person has selected: not one that a tool has taken since, or that has come since. */
+  theirs(tracks: Track[]): Track | undefined {
+    const { taken } = this, now = theSelected(tracks);
+    if (!taken || theirChoice(taken, now, tracks.length)) return now;
+    const { theirs } = taken;
+    return theirs && tracks.find(({ number, name }) => number === theirs.number && name === theirs.name);
+  }
+
+  /**
+   * Right before a tool asks Logic for a new track, which Logic then selects by itself. Rejects if somebody has just selected another
+   * one. Returns what to call once the new one is there: from then on `giveBack` leads to what the person had. `tracks`: the list from
+   * before, and `seen` what was in front then.
+   */
+  async lends(seen: Front, tracks: Track[]): Promise<(made: Track) => void> {
+    const { taken } = this, now = theSelected(tracks);
+    const earlier = taken && !theirChoice(taken, now, tracks.length) ? taken : undefined;
+    const { theirs, of, lying } = earlier ?? { theirs: now, of: tracks.length, lying: await this.ui?.regions?.(seen).catch(() => undefined) };
+    if (now) await this.ui?.calm?.(seen, chosen(tracks)); // with none selected there is nothing to lose
+    return ({ number }) => {
+      const moved = (track: number) => (track >= number ? track + 1 : track);
+      this.taken = {
+        theirs: theirs && { ...theirs, number: moved(theirs.number) }, ours: number, of: of + 1, since: tracks.length + 1,
+        lying: lying?.map((one) => (one.track === undefined ? one : { ...one, track: moved(one.track) })),
+      };
+    };
+  }
+
   /** What is selected now was asked for, and stays. */
   keeps(): void {
     this.taken = undefined;
+    this.kept();
   }
 
   /**

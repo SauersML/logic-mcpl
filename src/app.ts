@@ -143,7 +143,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const list = new TrackList(wires.ui, state, desk, clock, tracks);
   state.onForget((track) => { if (track === undefined) tracks.forget(); });
   const same = new SameSong(wires.ui);
-  const mixer = new Mixer(surface, desk, wires.ui, clock, (now) => same.elsewhere(now));
+  const mixer = new Mixer(surface, desk, wires.ui, clock, (now) => same.elsewhere(now), () => tracks.chosen());
   const lines = new Lines();
   state.onForget((track) => { if (track === undefined) lines.maybeGone(); });
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
@@ -216,7 +216,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
     sessionTool(session, refresh), notifyTool(news, () => server.mayPush),
-    transportTool(desk, list, session, mixer.canArm), addTrackTool(wires, saw, mixer, rename),
+    transportTool(desk, list, session, mixer.canArm), addTrackTool(wires, saw, mixer, rename, tracks),
     canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(OURS), read: parts.read ?? ((path) => readFile(path)), lookAt, saw, ours: tracks, rename, time: () => session().timeSignature }) : writePartTool(wires, desk, session, saw, timed, mixer, tracks),
     findTool(texts, server, sounds, pluginWindows),
   );
@@ -257,7 +257,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
     if (canLay(wires.ui) && patina) server.add(inItsOwn(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), ...(canCompare(wires.ui) && { comparer: songComparer({ ui: wires.ui, clock, midi: (path) => shelf.midi(path) }) }), clock, session, refresh: lookNow, folder, disk: shelf, near: parts.near ?? nearIn(OURS), read: patina, ours, use: (...call) => server.within(...call), saw, lookAt })));
   }
   server.add(...onDisk);
-  if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature));
+  if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature, mixer, tracks));
   const inCopies = songs.files && { folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, ui: wires.ui };
   const inTheSong = canDraw(wires.ui) ? automateTool({ ui: wires.ui, desk, mixer, knobs, clock, ours: changed, log, time: () => session().timeSignature,
     lines,

@@ -114,6 +114,7 @@ test('eight stems become eight tracks below the selected one, in their order', a
   ].join('\n'));
   assert.deepEqual(audio(), NAMES.map((name, i) => `${name}, bar 1, track ${i + 3}`));
   assert.deepEqual(names(), ['Keys', 'Bass', ...NAMES.map((_, i) => `Audio ${i + 1}`)]);
+  assert.equal(logic.selected.name, 'Bass', 'the person has theirs back');
   assert.equal(logic.front.dialog, null);
   assert.match(await add(), /^The song has a region "1 Drums" already, so perhaps that file is in it\. If so, leave it out\. Nothing was done\.$/);
   assert.equal(logic.tracks.length, 10);
@@ -186,7 +187,7 @@ test('bars are counted in the time of the song, where that is known', async () =
 test('after a file that has not come, it sends the agent to where one can see it', async () => {
   const { add, hangUp, imports } = await studio();
   imports.takesMs = 40_000;
-  assert.match(await add({ files: paths(['6 Lead']) }), /^Stopped at "6 Lead": it was chosen once for track 3, and after 15 s: Logic still shows "Importing…"\. It still may come\. .* Look with logic_look before you try again: it shows what is on the tracks\.$/);
+  assert.match(await add({ files: paths(['6 Lead']) }), /^Stopped at "6 Lead": it was chosen once for track 3, and after 15 s: Logic still shows "Importing…"\. It still may come\. .* Look with logic_look before you try again: it shows what is on the tracks\. The person had track 2 "Bass" selected before this, and it couldn't be selected again.* logic_set_track\.$/);
   await hangUp();
 });
 
@@ -215,7 +216,8 @@ test('a big file gets more time, but nobody waits on once a person is needed or 
     const said = await add({ files });
     assert.match(said, /^Stopped at "6 Lead": it was chosen once for track 3, and after \d s: /, what);
     assert.match(said, why, what);
-    assert.ok(changed && logic.clock.now() - changed < 5000, `${what}: it waited ${logic.clock.now() - changed} ms`);
+    // A big file would get 50 s. Of this, 3 s are for giving the person their selection back, which is tried four times.
+    assert.ok(changed && logic.clock.now() - changed < 8000, `${what}: it waited ${logic.clock.now() - changed} ms`);
     logic.front.typing = false;
     await hangUp();
   }

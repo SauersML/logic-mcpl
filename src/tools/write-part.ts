@@ -5,7 +5,6 @@ import { canList } from '../event-list.js';
 import { notAtRest, unsaid } from '../logic.js';
 import type { Part, Session, Track, Transport } from '../logic.js';
 import { takeTrack } from '../midi-in.js';
-import type { Mixer } from '../mixer.js';
 import { NOTATION, parsePart, pitchName } from '../notes.js';
 import type { OurTracks } from '../ours.js';
 import { automationAside, makeRoom } from '../panes.js';
@@ -17,7 +16,7 @@ import { MAY_GO_ON, outOfSight } from '../tracklist.js';
 import { quoted } from '../view.js';
 import type { Front, UiWire, Wires } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
-import type { Saw } from './add-track.js';
+import type { Lender, Saw } from './add-track.js';
 import { canDraw } from './automate.js';
 import { asName, nameIt } from './name-it.js';
 import { fromTheTop, inTheWay, notNowFor, notYet, placeScore, scoreOf } from './place-part.js';
@@ -38,7 +37,7 @@ export type Timed = (bpm: number | undefined) => void;
  * Records a part, played live, onto a new track of its own. It never touches
  * a track that was there before: if another one would record too, nothing starts.
  */
-export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>, ours?: OurTracks): Promise<string> {
+export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled: AbortSignal, saw?: Saw, timed?: Timed, mixer?: Lender, ours?: OurTracks): Promise<string> {
   if (part.notes.length === 0) throw new Error('The part has no notes. Nothing was done.');
   const { ui } = wires;
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. logic_check says how the person can allow it. Nothing was done.");
@@ -62,8 +61,8 @@ export async function writePart(part: Part, wires: Wires, desk: Desk, cancelled:
 }
 
 /** All of it that changes something in the song `seen`. Cycle is off by now. */
-async function ontoNewTrack(seen: Front, part: Part, wires: Wires, ui: UiWire, desk: Desk, cancelled: AbortSignal, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>, ours?: OurTracks): Promise<string> {
-  const added = await addTrack(wires, cancelled, saw, mixer);
+async function ontoNewTrack(seen: Front, part: Part, wires: Wires, ui: UiWire, desk: Desk, cancelled: AbortSignal, saw?: Saw, timed?: Timed, mixer?: Lender, ours?: OurTracks): Promise<string> {
+  const added = await addTrack(wires, cancelled, saw, mixer, 'instrument', undefined, ours);
   if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No note was played. Look with logic_session before you try again, or there may be two.`);
   const { track } = added;
   const called = `track ${track.number}${track.name === undefined ? '' : ` ${quoted(track.name, 60)}`}`;
@@ -219,7 +218,7 @@ export function placePartTool(means: Placing): Tool {
   return {
     name: 'logic_write_part',
     description: 'Write notes into the song, as a region that the person can open in the Piano Roll. They go onto an instrument track that is there, with its sound; '
-      + "without `track` they get a new one below the selected track, with the sound Logic gives new tracks" + (ui.strip ? '; logic_sound gives it another' : '') + ". Nothing is played, so a long part doesn't take longer. "
+      + "without `track` they get a new one below the selected track and those you have put there before, with the sound Logic gives new tracks" + (ui.strip ? '; logic_sound gives it another' : '') + ". Nothing is played, so a long part doesn't take longer. "
       + 'Logic first makes a track of its own for the notes, at the end of the list, and that one is deleted again once it is empty. '
       + 'Logic must be stopped. If something lies in those bars already, nothing happens unless you say onTop. One part is for one track. '
       + (swapping ? 'To change some bars of what is there, say which with `replace`: all else in that region stays as it was, to the tick. ' : '')
@@ -264,7 +263,7 @@ export function placePartTool(means: Placing): Tool {
         }
         const why = running() ?? await notYet(placing.ui);
         if (why) throw new Error(`${why}. Nothing was done.`);
-        const added = await addTrack(placing, cancelled, placing.saw, placing.mixer);
+        const added = await addTrack(placing, cancelled, placing.saw, placing.mixer, 'instrument', undefined, placing.ours);
         if ('unknown' in added) throw new Error(`Unknown: a new track was asked for once, but ${added.unknown}. No notes were written. Look with logic_session before you try again, or there may be two.`);
         const { number, name: given } = added.track;
         if (given === undefined) throw new Error(`Track ${number} is new and empty, but Logic doesn't say what it is called. No notes were written.`);
@@ -287,10 +286,10 @@ export function placePartTool(means: Placing): Tool {
 }
 
 /** The way back where no window can be used: plays them live. */
-export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw, timed?: Timed, mixer?: Pick<Mixer, 'select'>, ours?: OurTracks): Tool {
+export function writePartTool(wires: Wires, desk: Desk, session: () => Session, saw?: Saw, timed?: Timed, mixer?: Lender, ours?: OurTracks): Tool {
   return {
     name: 'logic_write_part',
-    description: 'Write notes into the song. Each part gets a new software instrument track of its own, below the selected one; you need no logic_add_track first. '
+    description: 'Write notes into the song. Each part gets a new software instrument track of its own, below the selected one and those you have put there before; you need no logic_add_track first. '
       + (wires.ui?.strip ? 'Its sound is the one Logic gives new tracks, for drums too, until logic_sound gives it another. '
         : "Its sound is the one Logic gives new tracks. Choosing another isn't possible yet, and drums come out as notes of that sound too, so tell the person. ")
       + 'Nothing that is there already changes. To correct a part, write all of it again: that makes another track, and the old one goes on playing beside it, so '

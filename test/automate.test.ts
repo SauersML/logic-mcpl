@@ -379,8 +379,7 @@ test('a song whose time is known needs no time in the line', async () => {
   const { line, drawn, hangUp, ask, logic } = await studio();
   assert.match(await ask('logic_new_song', { name: 'Waltz', tempo: 78, time: '3/4' }), /3\/4/);
   await ask('logic_add_track', {});
-  const { name } = logic.selected;
-  const track = logic.tracks.indexOf(logic.selected) + 1;
+  const track = 2, { name } = logic.tracks[1]!;
   assert.match(await line({ track, name, curve: '5.4 -6' }), /beats in a bar go from 1 to 3/);
   assert.match(await line({ track, name, curve: '5.3 -6, 6 as before' }), /: 5\.3 -6\.0 dB, 6\.1 as before \(0\.0 dB\)\. /);
   assert.deepEqual(drawn(track)[1], [14 * 960, -6]);

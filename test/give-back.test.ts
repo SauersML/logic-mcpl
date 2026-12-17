@@ -88,13 +88,47 @@ test('it comes back although a tool has failed, or was called off', async () => 
 
 test('a track above theirs goes, and theirs has another number', async () => {
   const { logic, ask, hangUp } = await studio();
-  assert.match(await ask('logic_add_track'), /^Track 2 "Inst 5" is new and empty, and selected\./, 'a new track stays selected');
+  assert.match(await ask('logic_add_track'), /^Track 2 "Inst 5" is new and empty\. /);
   logic.select(logic.tracks[3]!);
   await logic.clock.pass(3000);
   assert.equal(logic.selected.name, 'Choir');
   assert.match(await ask('logic_remove_track', { track: 2, name: 'Inst 5' }), /^Took back track 2 /);
   assert.deepEqual([logic.tracks.map(({ name }) => name), logic.selected.name], [BAND, 'Choir']);
   await hangUp();
+});
+
+test('after a new track, too, and several new ones stand below theirs in the order in which they came', async () => {
+  const { logic, ask, hangUp } = await studio(2);
+  const names = () => logic.tracks.map(({ name }) => name);
+  assert.match(await ask('logic_add_track', { name: 'Kick' }), /^Track 3 "Kick" is new and empty\. /);
+  assert.equal(logic.selected.name, 'Waltz', 'or their keyboard would play the new one');
+  assert.match(await ask('logic_write_part', { part: '1 | C3 |', name: 'Snare' }), /^1 note is on track 4 "Snare"/);
+  assert.match(await ask('logic_add_track', { name: 'Hat' }), /^Track 5 "Hat" /);
+  assert.deepEqual([names(), logic.selected.name], [['Drums', 'Waltz', 'Kick', 'Snare', 'Hat', 'Choir', 'Bass'], 'Waltz']);
+
+  logic.select(logic.tracks[0]!); // whoever selects another one chooses the place, too
+  await logic.clock.pass(3000);
+  assert.match(await ask('logic_add_track', { name: 'Shaker' }), /^Track 2 "Shaker" /);
+  assert.equal(logic.selected.name, 'Drums');
+  assert.equal(await ask('logic_set_track', { track: 2, name: 'Shaker', select: true }), 'Track 2 "Shaker": selected.');
+  assert.equal(logic.selected.name, 'Shaker', 'if it is asked for, they have the new one');
+  await hangUp();
+});
+
+test('a person who selects another track while a new one comes keeps that one, or the answer says that it is not clear', async () => {
+  let clear = 0;
+  for (let wait = 0; wait <= 5000; wait += 100) {
+    const { logic, ask, hangUp } = await studio();
+    logic.clock.after(wait, () => logic.select(logic.tracks.find(({ name }) => name === 'Choir')!));
+    const said = await ask('logic_add_track');
+    await logic.clock.pass(7000);
+    if (!said.startsWith('Unknown: ')) {
+      clear++;
+      assert.equal(logic.selected.name, 'Choir', `after ${wait} ms: ${said}`);
+    }
+    await hangUp();
+  }
+  assert.ok(clear > 30, `${clear} times clear`);
 });
 
 test('several selected tracks could not be put back, so nothing is begun', async () => {
