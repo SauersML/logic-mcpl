@@ -317,8 +317,8 @@ export class Mixer {
         this.taken = earlier ? { ...earlier, ours: number, called: name, since: tracks.length }
           : { theirs: before, several: severalOf(tracks), ours: number, called: name, of: tracks.length, since: tracks.length, at: this.clock.now(), lying };
       }
-      /** The one that we had selected before is still selected. Otherwise that would look like a choice of the person's. */
-      const inVain = () => { if (earlier) this.taken = earlier; };
+      /** If the one that we had selected before is still selected, that must not look like a choice of the person's. Another one is their choice. */
+      const inVain = () => { if (earlier && before?.number === earlier.ours && before.name === earlier.called) this.taken = earlier; };
       const pressed = name === undefined ? undefined : await this.ui?.track?.(seen, { number, name }, chosen(tracks)).catch(() => undefined);
       if (pressed) {
         this.headerAt = this.clock.now();
