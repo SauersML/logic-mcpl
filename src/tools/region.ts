@@ -24,7 +24,7 @@ export function regionTool(): Tool {
     name: 'logic_region',
     description: 'Move one region, make it shorter or longer, or lay it on another track, with all that is in it. Several at once are fine: to, end and toName. '
       + 'Which regions there are, and where they begin, logic_read_song says. Places are bars, or bar and beat, "9 3", as Logic shows them. '
-      + "A recording can only be moved along its track so far. Muting, looping, splitting and copying a region can't be done here yet. "
+      + "A recording keeps its length so far. Muting, looping, splitting and copying a region can't be done here yet. "
       + "In the song that is open in Logic it can't be done yet: give song.",
     effect: 'edits',
     args: {
@@ -33,7 +33,7 @@ export function regionTool(): Tool {
       region: { type: 'string', minLength: 1, description: 'Where the region begins now: "9", or "9 3" for the third beat of bar 9' },
       to: { type: 'string', minLength: 1, description: 'Where it is to begin. It keeps its length, unless end says otherwise' },
       end: { type: 'string', minLength: 1, description: 'Where it is to end: "13" if bar 12 is the last one in it. Notes behind that stay in the region, but are not played' },
-      toName: { type: 'string', minLength: 1, description: 'The full name of another track that it is to lie on. Only for notes' },
+      toName: { type: 'string', minLength: 1, description: 'The full name of another track that it is to lie on. Notes need one with an instrument, and a recording needs an audio track' },
       toTrack: { type: 'integer', minimum: 1, description: 'The number of that track. Needed if several have the same name' },
     },
     required: ['name', 'region'],
