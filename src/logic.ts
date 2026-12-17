@@ -32,6 +32,8 @@ export interface Track {
   mute?: boolean;
   solo?: boolean;
   armed?: boolean;
+  /** Input monitoring: what comes in is heard, also while nothing is recorded. */
+  monitor?: boolean;
   selected?: boolean;
   /** How long ago fader and pan were seen, in ms. Missing if that is from right now. */
   levelAge?: number;
@@ -43,10 +45,15 @@ export interface Track {
 
 export interface Transport {
   state?: 'stopped' | 'playing' | 'recording';
+  /** Only while it plays: we have started that, and it hasn't stopped since. Missing if it may be the person's. */
+  ours?: true;
   position?: Position;
   cycle?: boolean;
   click?: boolean;
 }
+
+/** What logic_transport switches on and off. The person may have set either. */
+export type CycleOrClick = 'cycle' | 'click';
 
 export interface Session {
   project?: string;
@@ -77,12 +84,20 @@ const TAKE = 'A take is running: somebody is recording, so wait until that has e
 /** For what Logic's control surface should have told us by now. logic_session says so if it has never told us anything. */
 export const unsaid = (what: string): string => `Logic hasn't said whether ${what}; logic_session may tell why`;
 
-/** Why something has to wait until Logic stands still, or undefined if it does. */
-export function notAtRest({ state }: Transport): string | undefined {
+/**
+ * Why something has to wait until Logic stands still, or undefined if it does. It says whose playback it is, because nobody stops
+ * a person's for a change of ours. In doubt it is theirs.
+ */
+export function notAtRest({ state, ours }: Transport): string | undefined {
   if (state === 'stopped') return undefined;
   if (state === undefined) return unsaid('it is playing');
-  return state === 'recording' ? TAKE : 'Logic is playing; stop it with logic_transport first';
+  if (state === 'recording') return TAKE;
+  return ours ? 'You started playback; stop it with logic_transport first' : "The person is playing; wait until they have stopped, and don't stop it for this";
 }
+
+/** What to do about cycle or the click where a tool needs it off and can't switch it on again itself. `ours`: you switched it on, not the person. */
+export const offFirst = (ours: boolean): string => (ours ? 'turn it off with logic_transport first'
+  : 'ask the person first if they set it, turn it off with logic_transport, and switch it on again afterwards');
 
 /** A note in a part. Time is in Logic's ticks, 960 to a quarter note: a triplet has no exact length in beats. */
 export interface Note {

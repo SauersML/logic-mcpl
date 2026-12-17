@@ -235,6 +235,7 @@ export function newSongTool({ ui, dialog, clock }: { ui: UiWire; dialog: DialogU
     effect: 'edits',
     busy: 'A new song is being made',
     checksItself: true,
+    song: 'opens',
     args: {
       name: { type: 'string', description: `The name of the song and of its file in ${folder}. Never one that is there already` },
       from: { type: 'string', description: 'A MIDI file, with its whole path, to take tempos, time signature and markers from instead of saying them here. Its notes stay out: logic_write_part puts notes onto tracks' },

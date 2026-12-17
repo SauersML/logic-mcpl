@@ -1,13 +1,18 @@
 """Copies of saved songs that can be changed without Logic. src/song-file.ts starts this once for each job: one line of JSON
 comes in, one goes out.
 
-    {"do": "copy", "song": PATH, "keep": FOLDER, "name": "Try"}     makes a copy beside the song. The name can be left out
+    {"do": "copy", "song": PATH, "keep": FOLDER, "name": "Try"}     makes a copy beside the song. The name can be left out.
+                                                                    Input Monitoring is off in it, and Logic's autosave
+                                                                    isn't in it. All else is the same. With "file", from
+                                                                    the answer of "read": only if the song is still as it
+                                                                    was then. In the answer, "file" is that of the copy
     {"do": "read", "song": PATH}                                    says what is in it, which of its plug-ins aren't found
                                                                     on this Mac, and what is wrong with it. Any song
     {"do": "compare", "song": PATH, "with": PATH}                   says what differs
     {"do": "change", "song": PATH, "keep": FOLDER, "changes": [{"set": "fader", "track": 3, "called": "Bass", "to": -4}]}
           All of them or none; if one can't be done, "at" says which, from 0.
-          With "file", from the answer of "read": only if the song is still as it was then.
+          With "file", from the answer of "read": only if the song is still as it was then. What a
+          change can say stands with its function in song_file.py.
     {"do": "rehearse", ...}                                         the same, but nothing is written: would it work? Without
                                                                     "keep" for any song, as if it were a copy
 
@@ -81,13 +86,34 @@ def absent(reading, folders=UNITS):
     return [{"name": name, "maker": unit[2]} for unit, name in reading.units().items() if unit not in here]
 
 
+def autosaves(song):
+    """What Logic has kept by itself since the song was saved. It offers that as it opens the song, in place of what was saved [measured once]."""
+    return [p for p in (Path(song) / "Alternatives").glob("*/Autosave") if any(p.glob("*.songData"))]
+
+
+def clone(song, goal, without=()):
+    """Copies a file or a folder. On a Mac that takes no room on the disk until one of the two changes."""
+    if any(song in p.parents for p in without):
+        goal.mkdir()
+        for part in song.iterdir():
+            if part not in without:
+                clone(part, goal / part.name, without)
+        shutil.copystat(song, goal)
+    elif sys.platform == "darwin":
+        subprocess.run(["/bin/cp", "-Rcp", str(song), str(goal)], check=True, capture_output=True)
+    elif song.is_dir() and not song.is_symlink():
+        shutil.copytree(song, goal, symlinks=True)
+    else:
+        shutil.copy2(song, goal, follow_symlinks=False)
+
+
 def load(song):
     return song_reader.Reading((inside(song) / "ProjectData").read_bytes())
 
 
 # The jobs
 
-def copy(song, keep, name=None):
+def copy(song, keep, name=None, file=None):
     song, folder = Path(song), inside(song)
     if name is not None and (not name.strip() or name != name.strip() or name.startswith(".") or not name.isprintable() or "/" in name or ":" in name or len(name.encode()) > 200):
         raise Refused(f"{name!r} can't be the name of a song")
@@ -96,27 +122,37 @@ def copy(song, keep, name=None):
     if goal is None:
         raise Refused(f"There is a song called {names[0]!r} beside it already")
     before = (folder / "ProjectData").read_bytes()
+    if file is not None and fingerprint(before) != file:
+        raise Refused(f"{song.name} was changed just now, after it was looked at. Look again")
     # Made under another name first, so that nobody takes half a copy for a song.
     box = Path(tempfile.mkdtemp(prefix=".logic-mcpl copy ", dir=song.parent))
     half = box / goal.name
     try:
-        if sys.platform == "darwin":  # takes no room on the disk until one of the two changes
-            subprocess.run(["/bin/cp", "-Rcp", str(song), str(half)], check=True, capture_output=True)
-        else:
-            shutil.copytree(song, half, symlinks=True)
+        kept = autosaves(song)
+        clone(song, half, kept)
         there = inside(half)
         if not (folder / "ProjectData").read_bytes() == before == (there / "ProjectData").read_bytes():
             raise Refused("The song was saved while it was copied. Try again")
         reading = song_reader.Reading(before)
         fits(there, reading)
+        monitoring, data, can_change = [t["track"] for t in reading.song()["tracks"] if t.get("monitoring")], before, reading.version in song_file.WRITES
+        if can_change:
+            paper = song_file.SongFile(before)
+            paper.no_microphone()
+            data = paper.data()
+        if data != before:
+            if not song_reader.only_without_microphone(before, data):
+                raise Refused("Input Monitoring couldn't be switched off without changing something else")
+            put(there / "ProjectData.new", data)
+            os.replace(there / "ProjectData.new", there / "ProjectData")
         if os.path.lexists(goal):
             raise Refused(f"There is a song called {goal.stem!r} beside it by now")
-        note(keep, half, before, of=str(song), song=str(goal))  # first the list: a copy that isn't in it could never be changed
+        note(keep, half, data, of=str(song), song=str(goal))  # first the list: a copy that isn't in it could never be changed
         os.rename(half, goal)
     except (OSError, subprocess.CalledProcessError, Refused, Unread) as error:
         raise Refused(f"{reason(error)}. No copy was made. What there was of it lies in {str(box)!r}")
     os.rmdir(box)
-    return {"copy": str(goal), "of": str(song), "savedBy": reading.saved_by, "tracks": len(reading.tracks) - 1, "canChange": reading.version in song_file.WRITES}
+    return {"copy": str(goal), "of": str(song), "file": fingerprint(data), "savedBy": reading.saved_by, "tracks": len(reading.tracks) - 1, "canChange": can_change, "monitoring": monitoring, "autosave": bool(kept)}
 
 
 def rehearse(song, changes, keep=None, writes=song_file.WRITES, file=None):
@@ -152,6 +188,8 @@ def rehearse(song, changes, keep=None, writes=song_file.WRITES, file=None):
 def change(song, keep, changes, writes=song_file.WRITES, file=None):
     old, new, done = rehearse(song, changes, keep, writes, file)
     song, goal, ours = Path(song), inside(song) / "ProjectData", last(keep, song)
+    if autosaves(song):  # not in rehearse(): while Logic has the song open there may be one, and nobody has read yet whether it goes when the song is closed
+        raise Refused(f"Logic has had {song.name} open and left an autosave in it, and would offer that in place of the change. It stays as it is. Make a copy of it, which leaves the autosave out, and change that")
     if new == old:
         return {"song": str(song), "changed": done, "bytes": 0}
     before = Path(keep) / "before" / f"{fingerprint(old)}.ProjectData"
@@ -178,10 +216,12 @@ def beside(done, reading):
     """What whoever asked for these changes should know: other tracks with the same channel, and lines that move what was set."""
     tracks = reading.song()["tracks"]
     for one in done:
+        if one["set"] == "region":  # it lies on one track only
+            continue
         mine = tracks[one["track"] - 1]
         also = [t["track"] for t in tracks if t["channel"] == mine["channel"] and t is not mine]
         moves = {(line["of"], line["knob"]) for line in mine.get("lines", [])}
-        one.update({"also": also} if also else {}, **({"automated": True} if one["set"] == "fader" and ("volume", 7) in moves or one["set"] == "pan" and ("strip", 10) in moves else {}))  # that 10 is pan, as in MIDI, is a [guess]
+        one.update({"also": also} if also else {}, **({"automated": True} if one["set"] == "fader" and ("volume", 7) in moves or one["set"] == "pan" and ("pan", 10) in moves else {}))
 
 
 def put(path, data):

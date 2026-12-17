@@ -90,7 +90,7 @@ test('in bars, with units and without', async () => {
 
 test('a knob that can not go there is found out before anything is drawn', async () => {
   const { line, drawn, now, turned, logic } = await studio();
-  assert.equal(await line({ curve: '9 640 Hz ~ 13 90 kHz' }), 'The knob "Cutoff" ("Retro Synth") doesn\'t go to 90000 Hz. The nearest it shows is "20.0 kHz". Nothing was drawn. This track may be selected now.');
+  assert.equal(await line({ curve: '9 640 Hz ~ 13 90 kHz' }), 'The knob "Cutoff" ("Retro Synth") doesn\'t go to 90000 Hz. The nearest it shows is "20.0 kHz". Nothing was drawn.');
   assert.deepEqual([drawn(), now(), turned, logic.position], [[], '632 Hz', ['640 Hz', '90000 Hz', '640 Hz', '632 Hz'], 2 * BAR]);
 });
 
@@ -147,7 +147,7 @@ test('what someone else has turned meanwhile is theirs', async () => {
   const { line, drawn, now, bass } = await studio((logic) => {
     logic.wires.ui!.lane = async () => { logic.tracks[1]!.knobs![0]!.place = 0.9; return 'Volume'; };
   });
-  assert.match(await line(), /^The track's automation should show "Cutoff", and shows "Volume"\. Nothing was drawn\. This track may be selected now\. The knob "Cutoff" \("Retro Synth"\) is at 10000 Hz, and was at 632 Hz before\.$/);
+  assert.match(await line(), /^The track's automation should show "Cutoff", and shows "Volume"\. Nothing was drawn\. The knob "Cutoff" \("Retro Synth"\) is at 10000 Hz, and was at 632 Hz before\.$/);
   assert.deepEqual([drawn(), now(), bass.knobs![0]!.place], [[], '10.0 kHz', 0.9]);
 });
 
@@ -163,7 +163,7 @@ test('someone selects another track before a knob is turned', async () => {
 
 test('cancelled while a knob is turned', async () => {
   const { line, drawn, cancel, logic } = await studio((_, knobs) => { knobs.set = async ({ shows }) => { cancel.abort(); return { done: false, shows }; }; });
-  assert.equal(await line(), 'Cancelled. Nothing was drawn. This track may be selected now.');
+  assert.equal(await line(), 'Cancelled. Nothing was drawn.');
   assert.deepEqual([drawn(), logic.position], [[], 2 * BAR]);
 });
 
@@ -181,11 +181,11 @@ test('a song can go on without a line that was not drawn, and hears of one that 
 
   const stuck = await studio((_, knobs) => { knobs.set = async ({ shows }) => ({ done: false, shows }); });
   const error = await stuck.failed(curve);
-  assert.match(error!.message, /^The knob "Cutoff" \("Retro Synth"\) didn't get to 900 Hz: it shows "632 Hz", as before\. Nothing was drawn\. This track may be selected now\.$/);
+  assert.match(error!.message, /^The knob "Cutoff" \("Retro Synth"\) didn't get to 900 Hz: it shows "632 Hz", as before\. Nothing was drawn\.$/);
   assert.deepEqual([error instanceof HalfALine, stuck.drawn(), stuck.now(), stuck.logic.position], [false, [], '632 Hz', 2 * BAR]);
 
   const refused = await studio((_, knobs) => { knobs.set = async () => { throw new Error('Knobs can be read here, but not turned yet'); }; });
-  assert.equal((await refused.failed(curve))!.message, 'Knobs can be read here, but not turned yet. Nothing was drawn. This track may be selected now.');
+  assert.equal((await refused.failed(curve))!.message, 'Knobs can be read here, but not turned yet. Nothing was drawn.');
 
   let turns = 0;
   const half = await studio((_, knobs) => { const { set } = knobs; knobs.set = async (...what) => (++turns > 3 ? { done: false } : set(...what)); });
@@ -319,10 +319,10 @@ test("the person closes the plug-in's window in the middle of a line", async () 
 });
 
 test('somebody begins to play after the playhead has jumped, and nothing is moved any more', async () => {
-  for (const what of ['Filter Cutoff', 'volume']) {
+  for (const [what, curve] of [['Filter Cutoff', FOUR], ['volume', '1 -20 ~ 2 -10 ~ 3 -20 ~ 4 -10'], ['pan', '1 L30 ~ 2 R30 ~ 3 L30 ~ 4 R30']] as const) {
     const { logic, ui, ask, line, hangUp } = await pad(), { menu, playhead } = ui, moved: number[] = [];
-    const moves = () => (what === 'volume' ? moved.length : logic.slots.moves.length);
-    logic.gremlin = ([status = 0], to) => { if (to === 'logic' && status >= 0xe0 && status <= 0xe8) moved.push(status); return 'arrives'; };
+    const moves = () => (what === 'Filter Cutoff' ? logic.slots.moves.length : moved.length);
+    logic.gremlin = ([status = 0], to) => { if (to === 'logic' && (status === 0xb0 || (status >= 0xe0 && status <= 0xe8))) moved.push(status); return 'arrives'; }; // a knob or a fader of the desk
     let drawn = 0, then: number | undefined;
     ui.menu = async (...asked) => { drawn++; return menu(...asked); };
     ui.playhead = async (...to) => {
@@ -333,10 +333,10 @@ test('somebody begins to play after the playhead has jumped, and nothing is move
       }
       return took;
     };
-    assert.match(await ask('logic_automate', { name: 'Pad', what, curve: what === 'volume' ? '1 -20 ~ 2 -10 ~ 3 -20 ~ 4 -10' : FOUR }), /^(?:Logic is playing; stop it with logic_transport first|While Logic plays, this can write over .*)\. 2 of 4 points were asked for, up to 2\.1, /);
+    assert.match(await ask('logic_automate', { name: 'Pad', what, curve }), /^The person is playing; wait until they have stopped, and don't stop it for this\. 2 of 4 points were asked for, up to 2\.1, /, what);
     assert.ok(then! > 0, what);
     assert.deepEqual([moves(), drawn], [then, 2], what);
-    if (what !== 'volume') assert.equal(line().length, 2);
+    if (what === 'Filter Cutoff') assert.equal(line().length, 2);
     await logic.clock.finish(hangUp());
   }
 });
@@ -353,7 +353,7 @@ test('somebody begins to play while a knob is on its way, before anything is dra
     return now;
   };
   const said = await draw(FOUR);
-  assert.match(said, /^Logic is playing; stop it with logic_transport first\. The knob "Filter Cutoff" \("Patina Test"\) was on its way to 0\.42 kHz then, and stands at "[^"]+"\. Nothing was drawn\. .*The knob "Filter Cutoff" \("Patina Test"\) may not be back at 9 kHz\./);
+  assert.match(said, /^The person is playing; wait until they have stopped, and don't stop it for this\. The knob "Filter Cutoff" \("Patina Test"\) was on its way to 0\.42 kHz then, and stands at "[^"]+"\. Nothing was drawn\. .*The knob "Filter Cutoff" \("Patina Test"\) may not be back at 9 kHz\./);
   assert.ok(said.includes(`stands at "${stands}"`), stands);
   assert.deepEqual([turns, line(), logic.slots.window], [2, [], undefined]);
   await logic.clock.finish(hangUp());

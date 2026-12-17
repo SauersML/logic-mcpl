@@ -8,7 +8,7 @@ import { AS_BEFORE, openPane } from './panes.js';
 import type { Note } from './logic.js';
 import type { Message, MidiTrack } from './midiread.js';
 import { meter } from './notes.js';
-import { sameRegion } from './regions.js';
+import { regionsAgain, sameRegion } from './regions.js';
 import { until } from './songs.js';
 import { notNow, sameProject } from './tools/add-track.js';
 import { quoted } from './view.js';
@@ -23,6 +23,7 @@ import type { Clock, EventList, EventPiece, Front, Region, UiWire } from './wire
 const DIVISION = 240;
 /** Guess. How long Logic takes to show that a region is selected, and then its events, in ms. */
 const SELECTS_MS = 5000;
+const SETTLES_MS = 300;
 const LISTS = [300, 700, 1500, 3000];
 /** So many rows are read at once. Between two pieces the client can cancel, and others get their turn. */
 const PIECE = 100;
@@ -141,6 +142,7 @@ export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home
     throw new Error(`The Event List doesn't show the region ${quoted(region.name, 60)} as it should: ${why}`);
   };
 
+  const before = await ui.regions(home).catch(() => []);
   const { giveBack } = await openPane({ ui, clock }, home, 'List Editors', busy);
   const read: { region: Lying; list: EventList }[] = [];
   let failed: Error | undefined;
@@ -157,7 +159,10 @@ export async function notesOn({ ui, clock }: { ui: Listing; clock: Clock }, home
   }
   if (first?.list && first.list !== 'Event') await here().then((front) => ui.tab(front, first!.list)).catch(() => {}); // giveBack() tells if we may not
   const back = await giveBack();
-  const problem = !back || back.endsWith(AS_BEFORE) ? '' : back;
+  const last = read.at(-1)?.region;
+  const theirs = last && await picked().then((now) => now.length > 0 && !only(now, last), () => false); // they have selected something else meanwhile
+  const regionsSay = theirs || !before.length ? undefined : await regionsAgain(ui, here, before, () => new Promise<void>((resolve) => clock.after(SETTLES_MS, resolve)));
+  const problem = [!back || back.endsWith(AS_BEFORE) ? '' : back, regionsSay].filter(Boolean).join(' ');
   if (failed) throw new Error([failed.message.replace(/\.?$/, '.'), problem].filter(Boolean).join(' '));
   const listed = gathered(read, time);
   return { ...listed, says: [...listed.says, problem].filter(Boolean) };

@@ -199,8 +199,8 @@ test('the track list stops where someone starts typing', async () => {
   assert.deepEqual(await ui.tracks(seen), {
     all: false,
     tracks: [
-      { number: 1, name: 'Absolute Zero', selected: true, armed: false, mute: false, solo: false },
-      { number: 2, name: 'Audio 1', selected: false, armed: false, mute: true, solo: false },
+      { number: 1, name: 'Absolute Zero', selected: true, armed: false, monitor: false, mute: false, solo: false },
+      { number: 2, name: 'Audio 1', selected: false, armed: false, monitor: false, mute: true, solo: false },
     ],
   });
   await assert.rejects(ui.tracks(seen), /typing/);

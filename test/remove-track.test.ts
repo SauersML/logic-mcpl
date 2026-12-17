@@ -61,8 +61,8 @@ test('a part is taken back with its track, and all else stays as it was', async 
 
 test('of tracks with one name the right one goes, whatever we have added since', async () => {
   for (const [number, left] of [[3, ['Drums 0', 'Deluxe Classic 6', 'Voice 0', 'Bass 0']], [2, ['Drums 0', 'Deluxe Classic 8', 'Voice 0', 'Bass 0']]] as const) {
-    const { logic, ask, remove, names, hangUp } = await setUp({ alike: true });
-    logic.select(logic.tracks[0]!); // so the second part goes above the first
+    const { ask, remove, names, hangUp } = await setUp({ alike: true });
+    await ask('logic_set_track', { track: 1, name: 'Drums', select: true }); // so the second part goes above the first
     assert.match(await ask('logic_write_part', { part: OTHER }), /on track 2 "Deluxe Classic"/);
     assert.deepEqual(names(), ['Drums 0', 'Deluxe Classic 6', 'Deluxe Classic 8', 'Voice 0', 'Bass 0']);
     assert.match(await remove(number, 'Deluxe Classic'), number === 3 ? /with a part in bars 1-2\./ : /with a part in bars 1-3\./);
@@ -159,6 +159,15 @@ test('the empty track that Logic puts into a new song goes, once there is anothe
   await hangUp();
 });
 
+test('once the empty first track is gone, a new part still goes below the last one', async () => {
+  const { logic, ask, remove, hangUp } = await newSong([]);
+  for (const name of ['Kick', 'Hat']) assert.match(await ask('logic_write_part', { part: PART, name }), /^8 notes/);
+  assert.match(await remove(1, 'GM Device 1'), /^Took back track 1 /);
+  assert.match(await ask('logic_write_part', { part: PART, name: 'Bass' }), /^8 notes are on track 3 "Bass"/);
+  assert.deepEqual(logic.tracks.map(({ name }) => name), ['Kick', 'Hat', 'Bass']);
+  await hangUp();
+});
+
 test('that track stays as soon as anything about it is different from how it came', async () => {
   const cases: [what: string, name: string, before: (song: Song) => unknown, why: RegExp][] = [
     ['another name, by us', 'Choir', ({ ask }) => ask('logic_set_track', { track: 1, name: 'GM Device 1', newName: 'Choir' }), /It came with your new song, but it has another name now than the one Logic gave it, so it is in use\. Nothing was done\. If the person/],
@@ -177,6 +186,7 @@ test('that track stays as soon as anything about it is different from how it cam
       logic.front.project = '/Songs/Other.logicx';
       await ask('logic_session');
       logic.front.project = project;
+      await ask('logic_session'); // or the call would be for the other one
     }, /You may have made it, but another project was in front since then/],
   ];
   for (const [what, name, before, why] of cases) {
@@ -235,6 +245,7 @@ test('whatever may be somebody else\'s stays, and nothing is pressed', async () 
       logic.front.project = '/Songs/Other.logicx';
       await ask('logic_session');
       logic.front.project = null;
+      await ask('logic_session'); // or the call would be for the other one
     }, /You may have made it, but another project was in front since then/],
     ['twins that somebody has moved', 3, 'Deluxe Classic', ({ logic }) => { logic.tracks.unshift(...logic.tracks.splice(2, 1)); }, /more than one has this name/, true],
   ];
@@ -253,7 +264,7 @@ test('whatever may be somebody else\'s stays, and nothing is pressed', async () 
 
 test('nothing is pressed while Logic runs, or a person types or is asked something', async () => {
   const cases: [string, (logic: SimLogic) => void, RegExp][] = [
-    ['playing', (logic) => logic.play(), /Logic is playing; stop it with logic_transport first\. Nothing was done\.$/],
+    ['playing', (logic) => logic.play(), /The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/],
     ['typing', (logic) => { logic.front.typing = true; }, /Someone is typing in Logic\. Nothing was done\.$/],
     ['a dialog', (logic) => { logic.front.dialog = 'Save the changes?'; }, /A dialog is open in Logic, and only the person can answer it: "Save the changes\?"\. Nothing was done\.$/],
     ['half a list', (logic) => { logic.typingAfter = 1; }, /couldn't be read to its end; try again in a moment\. Nothing was done\.$/],

@@ -7,7 +7,7 @@ import { availableParallelism, loadavg } from 'node:os';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { photograph } from './camera.js';
-import type { Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, UiWire, Wires } from '../wires.js';
+import type { Flip, Modes, Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -139,10 +139,16 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     // A script has pressed this button in the real Logic, and the window opened. This code itself hasn't been run there yet.
     bounce: (seen) => ask<'pressed' | 'unknown' | 'none'>({ do: 'bounce', seen }, 'unknown'),
     back: async () => (await ask<string | null>({ do: 'back' })) ?? undefined,
-    person: () => ask<boolean>({ do: 'person' }),
+    person: (within) => ask<boolean>({ do: 'person', within }),
     tracks: (seen) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen }),
     // Tried by hand in the real Logic, there also for one of two tracks with the same name [measured].
-    track: (seen, track) => ask<'pressed' | 'unknown'>({ do: 'track', seen, track }, 'unknown'),
+    track: (seen, track, before) => ask<'pressed' | 'unknown'>({ do: 'track', seen, track, before }, 'unknown'),
+    calm: (seen, before) => ask<void>({ do: 'calm', seen, before }),
+    // logic_set_track's arm and monitor, and its mute and solo without the desk. A script has switched input monitoring off at 18 tracks of the real Logic this way: the same tracks were selected before and after, and Logic stayed behind [measured]. This code itself hasn't been run there yet.
+    ...(untried.has('flip') && { flip: (seen: Front, wanted: Flip[]) => ask<Awaited<ReturnType<NonNullable<UiWire['flip']>>>>({ do: 'flip', seen, wanted }, { did: wanted.map(() => 'unknown' as const) }) }),
+    // Volume, pan, mute and solo while Logic plays. This only reads, but what follows from it could write automation into somebody's song:
+    // somebody has to have seen first, in a song of ours, that on "Read" nothing is written.
+    ...(untried.has('playing') && { modes: (seen: Front) => ask<Modes>({ do: 'modes', seen }) }),
     tempo: (seen) => ask<number>({ do: 'tempo', seen }),
     regions: (seen, track) => ask<Region[]>({ do: 'regions', seen, track }),
     open: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'open', path, seen }, 'unknown'),
@@ -160,6 +166,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       tab: (seen: Front, name: string) => ask<'pressed' | 'unknown'>({ do: 'tab', seen, name }, 'unknown'),
       choose: (seen: Front, region: Region) => ask<'pressed' | 'unknown'>({ do: 'choose', seen, region }, 'unknown'),
     }),
+    // After any tool that has selected another track. That Logic lets a region go this way is a guess. Without it, the answer says what is selected now.
+    ...(untried.has('repick') && { repick: (seen: Front, regions: Region[]) => ask<'pressed' | 'unknown'>({ do: 'repick', seen, regions }, 'unknown') }),
     panes: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['panes']>>>>({ do: 'panes', seen }),
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
     // For replace and onTop. Whoever believes a wrong "Overlap" could lose a region, so this opens only once somebody has compared it with the screen in two modes.

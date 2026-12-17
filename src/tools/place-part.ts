@@ -7,7 +7,6 @@ import { notAtRest } from '../logic.js';
 import type { Part, Track } from '../logic.js';
 import { eventsOf, fileOf, writeMidi } from '../midifile.js';
 import { readMidi } from '../midiread.js';
-import type { Mixer } from '../mixer.js';
 import type { Did, OurTracks } from '../ours.js';
 import { meter } from '../notes.js';
 import type { LookAt } from '../picture.js';
@@ -18,7 +17,7 @@ import { findTrack, quoted } from '../view.js';
 import { isPlaceholder } from '../weave.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
 import { notNow, sameProject, whyCut } from './add-track.js';
-import type { Saw } from './add-track.js';
+import type { Lender, Saw } from './add-track.js';
 import { one } from './bounce.js';
 import { fileWindow } from './file-window.js';
 import type { FilesUi } from './file-window.js';
@@ -106,7 +105,7 @@ function keepOnce(folder: string) {
 export interface Placing {
   ui: PlaceUi;
   desk: Desk;
-  mixer: Pick<Mixer, 'select'>;
+  mixer: Lender;
   clock: Clock;
   keep: Keep;
   /** Reads somebody's MIDI file. */

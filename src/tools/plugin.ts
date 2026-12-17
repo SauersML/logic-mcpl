@@ -19,10 +19,10 @@ export function pluginTool(ui: UiWire & { strip: StripUi }, mixer: Pick<Mixer, '
   const turns = canTurnKnobs(ui), reads = canReadKnobs(ui);
   return {
     name: 'logic_plugin',
-    description: !reads ? `What is on a track already: its instrument, and its effects from the top. To choose another instrument, take logic_sound. It selects the track. Only while Logic is stopped. ${needsWindow('Reading or turning a knob')}.`
+    description: !reads ? `What is on a track already: its instrument, and its effects from the top. To choose another instrument, take logic_sound. The person's selected track is selected again afterwards. Only while Logic is stopped. ${needsWindow('Reading or turning a knob')}.`
       : "What is on a track already: its instrument and its effects. To choose another sound, take logic_sound. With `plugin`, all knobs of that one by name, and what each says now, in Logic's words, and where in its range a slider stands. "
       + (turns ? 'With `set` it turns knobs until Logic shows what you asked for, and answers with the old and the new value of each. ' : '')
-      + 'It selects the track, and for the knobs it opens the plug-in\'s window and closes it again, and with it any other that was open under this track\'s name. Only while Logic is stopped.'
+      + 'For the knobs it opens the plug-in\'s window and closes it again, and with it any other that was open under this track\'s name. The person\'s selected track is selected again afterwards. Only while Logic is stopped.'
       + (turns ? " Logic's Undo doesn't bring a knob back: set it to its old value." : ' It changes no knob.'),
     effect: 'edits', // the selection, windows, and knobs
     args: {

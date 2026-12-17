@@ -35,7 +35,7 @@ interface Run { from?: Place; at: number; tracks: string; sure: boolean; ours: b
 type Place = [bar: number, beat: number, division: number, tick: number];
 
 const SWITCHES: Record<string, [on: string, off: string]> = {
-  mute: ['muted', 'unmuted'], solo: ['solo on', 'solo off'], armed: ['armed', 'disarmed'], selected: ['selected', ''],
+  mute: ['muted', 'unmuted'], solo: ['solo on', 'solo off'], armed: ['armed', 'disarmed'], monitor: ['input monitoring on', 'input monitoring off'], selected: ['selected', ''],
 };
 const VALUES: Record<string, [name: string, show: (value: unknown) => string]> = {
   volumeDb: ['fader', (db) => `${decibels(db as number)} dB`],

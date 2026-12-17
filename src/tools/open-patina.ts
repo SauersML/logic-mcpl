@@ -309,6 +309,7 @@ export function openPatinaTool({ ui, knobs, audio, comparer, clock, session, ref
     effect: 'edits',
     busy: 'A Patina song is being laid out or compared in Logic',
     checksItself: true,
+    song: 'opens',
     args: {
       path: { type: 'string', minLength: 1, description: 'The whole path of the folder that `patina --play x.song --export-logic FOLDER` has written' },
       canWait: { type: 'boolean', description: `true begins what takes longer than about ${LONG} minutes too. Nobody can use Logic all that time` },

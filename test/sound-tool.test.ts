@@ -144,7 +144,7 @@ test("what somebody else put into the slot goes only if it is named", async () =
   assert.match(await ask('logic_sound', { ...DAWN, replaces: 'Alchemy' }), /Nothing was changed/);
   assert.deepEqual(logic.slots.chosen, []);
   assert.match(await ask('logic_sound', { ...DAWN, replaces: 'Vintage Electric Piano' }), /in place of "E-Piano"/);
-  assert.equal(logic.selected, logic.tracks[1], 'it selects the track itself');
+  assert.equal(logic.selected, logic.tracks[0], 'it selects the track itself, and the person has theirs back');
   assert.equal(logic.tracks[0]!.instrument, 'E-Piano');
   await hangUp();
 });
@@ -195,6 +195,9 @@ test('nothing is touched if the call makes no sense', async () => {
   const { logic, ask, hangUp } = await studio(['Steel', 'Nylon', { name: 'Voice', kind: 'audio' }]);
   assert.match(await ask('logic_sound', { ...DAWN, sound: 'Sculpture > Nylon Guitar' }), /^Sculpture has no setting called "Nylon Guitar"\. Nearest: 08 Plucked Instruments > Nylon Fingered Guitar\. Nothing was done\.$/);
   assert.match(await ask('logic_sound', { ...DAWN, name: 'Steel' }), /Nothing was done\.$/);
+  await ask('logic_transport', { action: 'play' });
+  assert.equal(await ask('logic_sound', DAWN), 'You started playback; stop it with logic_transport first. A new instrument could interrupt it. Nothing was done.');
+  await ask('logic_transport', { action: 'stop' });
   assert.equal(logic.selected, logic.tracks[0]);
   assert.match(await ask('logic_sound', { track: 3, name: 'Voice', sound: 'Sculpture' }), /has no instrument slot/);
   logic.openDialog('Save the song?');

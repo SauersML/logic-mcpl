@@ -150,8 +150,8 @@ HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog"
 class Orders(unittest.TestCase):
     """Each order as src/mac/wires.ts sends it, with what the client takes for the answer if none comes. Only what may press something has that."""
     # These change nothing in the song: they read, close a plug-in's window, choose what a lane shows, bring a bus's strip into the inspector, bring another program back to the front, or put a sound beside Logic. Whoever adds an order puts it here, or into PRESSES.
-    HARMLESS = {"person", "offer", "output", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "still", "controls", "menus", "shut", "lane", "sends", "buses", "follow", "back"}
-    LOST = {"'unknown'": "unknown", "{ took: 'unknown' }": {"took": "unknown"}, "{}": {}}
+    HARMLESS = {"person", "offer", "output", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "still", "controls", "menus", "shut", "lane", "sends", "buses", "follow", "back", "modes"}
+    LOST = {"'unknown'": "unknown", "{ took: 'unknown' }": {"took": "unknown"}, "{ did: wanted.map(() => 'unknown' as const) }": {"did": ["unknown"]}, "{}": {}}
 
     def sent(self):
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "mac", "wires.ts")) as file:
@@ -170,7 +170,8 @@ class Orders(unittest.TestCase):
             def __getattr__(self, name):
                 raise ValueError("a mistake of ours")
         more = {"seen": {}, "path": ["File", "New"], "slot": {"track": "Bass", "holds": None, "effects": []}, "item": ["ES2"], "track": "Bass", "knob": {"name": "Cutoff", "row": 1}, "to": 1,
-                "drawn": True, "which": 0, "name": "Mixer", "shown": True, "parameter": "Volume", "place": [5, 1, 1, 1], "bus": "Bus 1", "db": -6}
+                "drawn": True, "switch": "mute", "on": True, "which": 0, "name": "Mixer", "shown": True, "parameter": "Volume", "place": [5, 1, 1, 1], "bus": "Bus 1", "db": -6,
+                "wanted": [{"track": {"number": 1, "name": "Bass"}, "switch": "mute", "on": True}], "regions": []}
         for do, lost in self.sent().items():
             if do in ("back", "person"):  # they don't ask the windows, see front_test.py
                 continue
@@ -510,7 +511,7 @@ class Headers(unittest.TestCase):
 
     def test_number_name_and_switches(self):
         read = self.show(header(1, "Drums"), header(2, "Say “Track 9” twice", mute=1), header(3, "Größe\n2", armed=1), selected=1)
-        off = {"mute": False, "solo": False, "armed": False, "selected": False}
+        off = {"mute": False, "solo": False, "armed": False, "monitor": False, "selected": False}
         self.assertEqual(read, {"all": True, "shut": [], "tracks": [
             {**off, "number": 1, "name": "Drums"},
             {**off, "number": 2, "name": "Say “Track 9” twice", "mute": True, "selected": True},
@@ -1481,6 +1482,24 @@ class Song(unittest.TestCase):
         self.window(area(("Keys", [region("Verse", "1 bar", "5 bars", "MIDI")])))
         self.fails(lambda seen: self.windows.choose(seen, {"name": "Verse", "start": "1 bar", "end": "5 bars", "track": 1}), "client has left")
 
+    def test_a_selection_of_regions_is_given_back_as_it_was(self):
+        marked = lambda name, on: {**region(name), "AXSelected": on}
+        self.window(area(("Bass", [marked("one", True), marked("two", True)]), ("Keys", [marked("three", False), marked("four", False)])))
+        two, three = [one for one in self.windows.regions(HOME) if one["name"] in ("two", "three")]
+        self.assertEqual(self.windows.repick(HOME, [two, three]), "pressed")
+        self.assertEqual([one["selected"] for one in self.windows.regions(HOME)], [False, True, True, False])
+        self.assertEqual(self.mac.pressed, ["one let go", "three selected"])
+        self.mac.pressed.clear()
+        self.assertEqual(self.windows.repick(HOME, [two, three]), "pressed")
+        self.assertEqual(self.mac.pressed, [], "what stands right isn't touched")
+        self.fails(lambda seen: self.windows.repick(seen, [two, {**three, "track": 1}]), "isn't where it was")
+        self.assertEqual(self.windows.repick(HOME, []), "pressed")
+        self.assertEqual([one["selected"] for one in self.windows.regions(HOME)], [False] * 4)
+        self.assertEqual(self.mac.pressed, ["two let go", "three let go"])
+        self.mac.pressed.clear()
+        self.window(area(("Bass", [marked("one", True), marked("one", False)])))
+        self.fails(lambda seen: self.windows.repick(seen, [{"name": "one", "start": "1 bar", "end": "71 bars", "track": 1}]), "two of it")
+
     def test_a_track_is_selected_by_its_header_and_the_number_tells_twins_apart(self):
         headers = [header(1, "GM Device 1"), *[header(number, "Deluxe Classic") for number in (2, 3, 4)], header(5, "GM Device 1")]
         self.window(rail(*headers))
@@ -1534,6 +1553,136 @@ class Song(unittest.TestCase):
         self.lines(0.0)
         self.mac.logic["AXWindows"][1]["AXChildren"][-1]["AXChildren"][-1]["AXChildren"][0]["AXChildren"] = Unread("Logic did not say what AXChildren is (error -25204)")
         self.fails(self.windows.regions, "error -25204")  # something else, in Logic's own words
+
+    def flip(self, seen, track, switch, on):
+        """Only one."""
+        told = self.windows.flip(seen, [{"track": track, "switch": switch, "on": on}])
+        self.assertEqual(list(told), ["did"])
+        return told["did"][0]
+
+    def test_many_switches_go_in_one_order_and_each_is_pressed_once(self):
+        headers = [header(n, "Voice", monitor=int(n % 2)) for n in range(1, 9)]
+        headers[6]["AXChildren"].pop(4)
+        self.window(rail(*headers))
+        for one in headers:
+            for box in one["AXChildren"][1:5]:
+                box["does"] = lambda box=box: box.update(AXValue=1 - box["AXValue"])
+        wanted = [{"track": {"number": n, "name": "Voice"}, "switch": "monitor", "on": False} for n in range(1, 9)]
+        self.assertEqual(self.windows.flip(HOME, wanted), {"did": ["pressed", "already", "pressed", "already", "pressed", "already", "none", "already"]})
+        self.assertEqual(self.mac.pressed, ["Input Monitoring"] * 3)
+
+    def test_if_somebody_comes_in_between_it_ends_there_and_tells_how_far_it_got(self):
+        headers = [header(n, "Voice", monitor=1) for n in (1, 2, 3)]
+        self.window(rail(*headers))
+        def renames():
+            headers[1]["AXDescription"] = "Track 2 “Choir”"
+        headers[0]["AXChildren"][4]["does"] = renames
+        wanted = [{"track": {"number": n, "name": "Voice"}, "switch": "monitor", "on": False} for n in (1, 2, 3)]
+        told = self.windows.flip(HOME, wanted)
+        self.assertEqual((told["did"], self.mac.pressed), (["pressed"], ["Input Monitoring"]))
+        self.assertIn("The tracks have just changed", told["why"])
+
+    def test_a_switch_is_set_in_the_header_of_its_own_track_and_nothing_gets_selected(self):
+        headers = [header(1, "Kick"), header(2, "Deluxe Classic"), header(3, "Deluxe Classic", mute=1)]
+        self.window(rail(*headers))
+        for one in headers:
+            for box in one["AXChildren"][1:5]:
+                box["does"] = lambda box=box: box.update(AXValue=1 - box["AXValue"])
+        twin = {"number": 3, "name": "Deluxe Classic"}
+        for switch, on in (("armed", True), ("monitor", True), ("solo", True), ("solo", False), ("mute", False)):
+            self.assertEqual(self.flip(HOME, twin, switch, on), "pressed")
+            self.assertEqual(self.flip(HOME, twin, switch, on), "already")
+        self.assertEqual(self.mac.pressed, ["Record Enable", "Input Monitoring", "Solo", "Solo", "Mute"])
+        read = self.windows.tracks(HOME)["tracks"]
+        self.assertEqual([[track[name] for name in ("mute", "solo", "armed", "monitor")] for track in read], [[False] * 4, [False] * 4, [False, False, True, True]])
+        self.assertEqual([track["number"] for track in read if track["selected"]], [1])
+
+    def test_no_switch_is_pressed_that_is_not_surely_the_right_one(self):
+        headers = [header(1, "Kick", mute=-1), header(2, "Bass")]
+        self.window(rail(*headers))
+        flip = lambda number, name, switch="mute": lambda seen: self.flip(seen, {"number": number, "name": name}, switch, True)
+        self.fails(flip(1, "Kick"), "doesn't tell now whether Mute is on")
+        for number, name in ((3, "Bass"), (2, "Bas")):
+            self.assertEqual(flip(number, name)(HOME), "none")
+        headers[1]["AXChildren"].pop(4)
+        self.assertEqual(flip(2, "Bass", "monitor")(HOME), "none")
+        self.window(rail(headers[1], headers[1]))
+        self.fails(flip(2, "Bass"), "more than one header")
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_nothing_is_pressed_in_the_middle_of_a_drag(self):
+        self.window(rail(header(1, "Kick")))
+        start = self.time
+        self.mac.hold = lambda: self.time < start + 3
+        self.assertEqual(self.flip(HOME, {"number": 1, "name": "Kick"}, "mute", True), "pressed")
+        self.assertGreaterEqual(self.time, start + 3)
+        self.mac.pressed.clear()
+        self.mac.hold = True
+        self.fails(lambda seen: self.flip(seen, {"number": 1, "name": "Kick"}, "solo", True), "held a button of the mouse or a key for 10 seconds")
+        self.assertEqual(self.mac.pressed, [])
+
+    def rail_with_a_choice(self, number):
+        """Three tracks of which this one is selected, and what selects another one."""
+        headers = [header(at, name) for at, name in ((1, "Kick"), (2, "Bass"), (3, "Choir"))]
+        self.window(rail(*headers))
+        inside = self.windows.group(self.mac.logic, "Tracks header", "no track headers")
+        choose = lambda which: inside.update(AXSelectedChildren=[headers[which - 1]])
+        choose(number)
+        return choose
+
+    def test_a_click_that_logic_does_not_show_yet_is_waited_for_and_wins(self):
+        bass, kick = {"number": 2, "name": "Bass"}, [{"number": 1, "name": "Kick"}]
+        for select in (lambda seen: self.windows.track(seen, bass, kick), lambda seen: self.windows.calm(seen, kick)):
+            choose, clicked = self.rail_with_a_choice(1), self.time
+            def chose(keys):
+                if self.time >= clicked + 0.3:  # only now the window shows what was clicked
+                    choose(3)
+                return self.time - clicked
+            self.mac.chose = chose
+            self.fails(select, "Somebody has just selected another track")
+            self.assertGreaterEqual(self.time, clicked + 0.3)
+            self.assertEqual(self.mac.pressed, [])
+
+    def test_a_click_somewhere_else_only_costs_half_a_second(self):
+        self.rail_with_a_choice(1)
+        clicked = self.time
+        self.mac.chose = lambda keys: self.time - clicked
+        self.assertEqual(self.windows.track(HOME, {"number": 2, "name": "Bass"}, [{"number": 1, "name": "Kick"}]), "pressed")
+        self.assertTrue(clicked + 0.5 <= self.time < clicked + 1)
+        self.assertEqual(self.mac.pressed, ["Has Focus"])
+
+    def test_a_header_that_becomes_another_track_while_we_wait_is_not_pressed(self):
+        self.rail_with_a_choice(1)
+        bass = self.windows.group(self.mac.logic, "Tracks header", "no track headers")["AXChildren"][1]
+        def chose(keys):
+            bass["AXDescription"] = "Track 2 “Snare”"
+            return 60.0
+        self.mac.chose = chose
+        self.fails(lambda seen: self.windows.track(seen, {"number": 2, "name": "Bass"}, [{"number": 1, "name": "Kick"}]), "The tracks have just changed")
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_who_clicks_on_and_on_is_left_alone(self):
+        self.rail_with_a_choice(1)
+        self.mac.chose = 0.1
+        self.fails(lambda seen: self.windows.track(seen, {"number": 2, "name": "Bass"}, [{"number": 1, "name": "Kick"}]), "clicked again and again for 10 seconds")
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_keys_only_count_while_logic_has_the_keyboard(self):
+        asked = []
+        self.mac.chose = lambda keys: asked.append(keys) or 60.0
+        self.rail_with_a_choice(1)
+        self.windows.calm(HOME, [{"number": 1, "name": "Kick"}])
+        self.assertEqual(asked, [self.mac.active() == self.mac.pids[0]])
+
+    def test_a_track_that_moves_while_we_wait_is_not_taken_for_another(self):
+        one = header(1, "Kick")
+        self.window(rail(one))
+        def lets_go():
+            one["AXDescription"] = "Track 1 “Snare”"
+            return False
+        self.mac.hold = lets_go
+        self.fails(lambda seen: self.flip(seen, {"number": 1, "name": "Kick"}, "mute", True), "The tracks have just changed")
+        self.assertEqual(self.mac.pressed, [])
 
     def test_the_track_headers_are_found_behind_regions_that_cannot_be_read(self):
         deeper = lambda *inside: {"AXRole": "AXGroup", "AXChildren": list(inside)}

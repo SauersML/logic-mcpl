@@ -179,7 +179,7 @@ test('the eighth part goes in, because Logic is made to keep all tracks in sight
   assert.match(await write(), /^6 notes, with pedal, are on track 2 "Piano", bars 5-6/);
   assert.deepEqual(pressed, [], 'eight have room, with the one that Logic makes for the notes');
   const said = await ask('logic_write_part', { part: PART, name: 'Eighth' });
-  assert.match(said, /^6 notes, with pedal, are on track 3 "Eighth", bars 5-6/);
+  assert.match(said, /^6 notes, with pedal, are on track 2 "Eighth", bars 5-6/);
   assert.ok(said.endsWith(`\n\n${ZOOMED}`), said);
   assert.deepEqual([names().length, pressed], [8, [true]]);
   assert.doesNotMatch(await ask('logic_write_part', { part: PART, name: 'Ninth' }), /Vertical Auto Zoom/, 'it is on already');
@@ -203,9 +203,10 @@ test('a press that can\'t be seen is told at the end, the notes are written all 
   assert.ok(said.endsWith("\n\nVertical Auto Zoom was pressed once, and it can't be seen whether it is on now. The button of that name above the tracks turns it on and off."), said);
   assert.deepEqual([names().length, dead, pressed, logic.sight.fills], [8, [true], [], false]);
   const next = await ask('logic_write_part', { part: PART, name: 'Ninth' });
-  assert.match(next, /^6 notes, with pedal, are on track 3 "Ninth", bars 5-6/);
+  assert.match(next, /^6 notes, with pedal, are on track 2 "Ninth", bars 5-6/);
   assert.doesNotMatch(next, /Vertical Auto Zoom/);
   logic.front.title = 'Symphony - Tracks';
+  await ask('logic_session');
   await ask('logic_write_part', { part: PART, name: 'Tenth' });
   assert.deepEqual([names().length, dead], [10, [true, true]], 'another song has a press of its own');
   await hangUp();
@@ -326,8 +327,8 @@ test('nothing is pressed while Logic plays, without the right name, or without a
   assert.match(await write({ name: 'Violin' }), /^Track 2 is "Piano", not "Violin"\. Nothing was done\.$/);
   assert.equal(await write({ name: undefined }), 'Track 2 needs its name too, as a check. Nothing was done.');
   await ask('logic_transport', { action: 'play' });
-  assert.match(await write(), /^Logic is playing; stop it with logic_transport first\. Nothing was done\.$/);
-  assert.match(await ask('logic_write_part', { part: PART }), /^Logic is playing; stop it with logic_transport first\. Nothing was done\.$/);
+  assert.match(await write(), /^You started playback; stop it with logic_transport first\. Nothing was done\.$/);
+  assert.match(await ask('logic_write_part', { part: PART }), /^You started playback; stop it with logic_transport first\. Nothing was done\.$/);
   assert.equal(scores().length, 1);
   assert.equal(logic.imports.contents.size, 0);
   await hangUp();
@@ -342,7 +343,8 @@ test('with a list that breaks off, only who has done nothing yet hears "try agai
   assert.deepEqual([scores().length, logic.imports.contents.size], [1, 0]);
   cut = false;
   ui.menu = (path, seen) => { if (path.at(-1) === 'MIDI File…') cut = true; return menu(path, seen); };
-  assert.equal(await write(), "The track list couldn't be read to its end. It isn't clear whether anything has changed in the song.");
+  assert.equal(await write(), "The track list couldn't be read to its end. It isn't clear whether anything has changed in the song. "
+    + 'The person had track 1 "Strings" selected before this, and it couldn\'t be selected again: The track list couldn\'t be read to its end. Tell them, or select it with logic_set_track.');
   assert.equal(scores().length, 2, 'the notes are in the song by then');
   await hangUp();
 });
@@ -392,7 +394,7 @@ test('bars of rest at the end belong to the part', async () => {
 test('a question we don\'t know stays open, and the answer has its words', async () => {
   const { write, hangUp, logic, scores } = await studio();
   logic.imports.asksAbout = ['logic-mcpl part.mid'];
-  assert.match(await write(), /^A dialog is open in Logic, and only the person can answer it: "Change Project Sample Rate\?"\. It isn't clear whether anything has changed in the song\.$/);
+  assert.match(await write(), /^A dialog is open in Logic, and only the person can answer it: "Change Project Sample Rate\?"\. It isn't clear whether anything has changed in the song\. The person had track 1 "Strings" selected before this, and it couldn't be selected again while the dialog is open\. Tell them, or select it with logic_set_track\.$/);
   assert.deepEqual([logic.imports.tempo, scores().length], [[], 1]);
   await hangUp();
 });
@@ -636,7 +638,7 @@ test('if Logic\'s last step is another one by then, nothing is undone, and the p
 test('for a track with something on it Logic asks first, and nobody here says yes', async () => {
   const { write, hangUp, logic, names, scores } = await studio();
   atThatMoment(logic, 'Delete Track', () => logic.select(logic.tracks[1]!));
-  assert.match(await write(), /^A dialog is open in Logic, and only the person can answer it: "Delete Track and Regions\?.*If Logic asks whether a track and its regions should go, that is another track, and Cancel keeps it\.$/s);
+  assert.match(await write(), /^A dialog is open in Logic, and only the person can answer it: "Delete Track and Regions\?.*If Logic asks whether a track and its regions should go, that is another track, and Cancel keeps it\. The person had track 1 "Strings" selected before this, and it couldn't be selected again while the dialog is open\. Tell them, or select it with logic_set_track\.$/s);
   assert.deepEqual([names(), scores().length, logic.front.dialog === null], [['Strings', 'Piano', 'Bass', 'GM Device 1'], 1, false]);
   await hangUp();
 });
@@ -737,10 +739,10 @@ test('notes from a file come as they are, and its tempo and markers stay behind'
     { at: 320, bytes: [0xe0, 5, 70] }, { at: 320, bytes: [0xb0, 11, 50] }, { at: 3920, bytes: [0xb0, 64, 127] }, { at: 7679, bytes: [0xb0, 64, 0] }, // still in bar 10
   ]);
   assert.equal(held!.aboutTheSong, false);
-  assert.match(await ask('logic_write_part', { from: '/Users/someone/waltz.mid', part: 'Flute', bar: 20 }), /^1 note is on track 4 "Flute", bar 20: one region, which opens /);
+  assert.match(await ask('logic_write_part', { from: '/Users/someone/waltz.mid', part: 'Flute', bar: 20 }), /^1 note is on track 2 "Flute", bar 20: one region, which opens /);
   assert.equal(scores().at(-1), 'Flute: bars 20-20 on Flute, 1 notes');
   files.set('/loud.mid', midiFile(960, [[[0, 0xff, 0x03, 4, ...chars('Loud')], [0, 0xb0, 7, 100], [0, 0xb0, 10, 20], [0, 0x90, 60, 70], [960, 0x80, 60, 0]]]));
-  assert.match(await write({ from: '/loud.mid', part: 'Loud', bar: 30 }), /with volume and pan, .* It brings its own volume and pan: while Logic plays it, that moves the track's fader and pan knob\./);
+  assert.match(await write({ from: '/loud.mid', part: 'Loud', track: 3, bar: 30 }), /with volume and pan, .* It brings its own volume and pan: while Logic plays it, that moves the track's fader and pan knob\./);
   await hangUp();
 });
 

@@ -29,6 +29,13 @@ export interface Lent {
   giveBack(): Promise<string>;
 }
 
+/** Gives all of it back, the last first. What there is to say about it. */
+export async function giveAllBack(lent: Lent[]): Promise<string[]> {
+  const said: string[] = [];
+  for (let last = lent.pop(); last; last = lent.pop()) said.push(await last.giveBack());
+  return said.filter(Boolean);
+}
+
 /**
  * `busy` tells why nothing may be pressed now, as while Logic plays. Rejects
  * with nothing changed, or saying what is, if the part can't be opened.

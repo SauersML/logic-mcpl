@@ -18,7 +18,7 @@ MENU = 101  # the layer in which macOS shows menus [measured]
 # in the tracks area is called the same. Its switches are checkboxes, and a stack has a triangle: others have measured this in
 # Logic 12.3 and 13.0 (MongLong0214/logic-pro-mcp, docs/observations). In other languages Logic uses other words, and then nothing is found.
 RAIL, HEADER = "Tracks header", re.compile(r"Track (\d+) “(.*)”(?:, [a-z][a-z ]*)*", re.DOTALL)
-SWITCHES = {"Mute": "mute", "Solo": "solo", "Record Enable": "armed"}
+SWITCHES = {"Mute": "mute", "Solo": "solo", "Record Enable": "armed", "Input Monitoring": "monitor"}
 # The button in a header that selects its track and what lies on it. In 13.0.1 it picked track 3 although track 1 had the same name [measured].
 FOCUS = "Has Focus"
 # The tracks area holds an AXLayoutArea for each track, called like its header, and one more. A region is an AXLayoutItem in
@@ -52,6 +52,8 @@ NOT_PRESSED = (-25201, -25211)
 # "It went wrong", without a reason. Logic 13.0.1 says so about its keyboard after a region was cut, until somebody clicks [measured].
 FAILED = -25200
 NO_ANSWER = -25204
+# Between two switches, in seconds. With 0.15 a script set 18 of them in the real Logic, and one needed three presses [measured]. Shorter is a [guess].
+BREATH = 0.15
 # In seconds. Who types, touches a key more often than this [guess].
 QUIET = 10
 # Logic stays behind the program that a person works in, so nothing here ever brings it to the front. Behind another program, Logic 13.0.1
@@ -59,6 +61,10 @@ QUIET = 10
 BEHIND = "while Logic is in the background, and it isn't brought to the front for that"
 # So many seconds after a click on it, or Command-Tab, it was the person who chose the program in front [guess].
 CHOSE = 1.0
+# So many seconds we wait for a person to let go of the mouse or a key [guess]. Whoever drags a region longer than that is told so.
+HOLD = 10
+CHOICE = 0.5  # seconds after which Logic shows what somebody has chosen with a click or a key [estimated, not measured in the real Logic]
+CAPS_LOCK = 57  # it may count as held for as long as its light is on [guess]
 STILL = "Logic doesn't answer: it is busy, or it waits for a window of macOS"
 UNSEEN = f"It can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for {QUIET} seconds"
 
@@ -110,6 +116,7 @@ class Mac:
             (ax, "CGEventCreate", c_void_p, c_void_p), (ax, "CGEventGetLocation", Point, c_void_p),
             (ax, "CGEventSourceCounterForEventType", c_uint32, c_int32, c_uint32), (ax, "CGPreflightPostEventAccess", c_bool),
             (ax, "CGEventSourceFlagsState", c_uint64, c_int32), (ax, "CGEventSourceKeyState", c_bool, c_int32, c_uint16),
+            (ax, "CGEventSourceButtonState", c_bool, c_int32, c_uint32),
             (hi, "GetFrontProcess", c_int32, c_void_p), (hi, "GetProcessPID", c_int32, c_void_p, POINTER(c_int32)),
             (ax, "CGEventSourceCreate", c_void_p, c_int32), (ax, "CGEventCreateKeyboardEvent", c_void_p, c_void_p, c_uint16, c_bool),
             (ax, "CGEventSetFlags", None, c_void_p, c_uint64), (ax, "CGEventPostToPid", None, c_int32, c_void_p),
@@ -246,6 +253,16 @@ class Mac:
         """Whether Command is down, and whether Tab is."""
         return bool(self.ax.CGEventSourceFlagsState(1) & 0x100000), self.ax.CGEventSourceKeyState(1, 48)
 
+    def held(self):
+        """Whether a button of the mouse or a key is down at this moment: somebody drags something, or plays."""
+        return any(self.ax.CGEventSourceButtonState(source, button) for source in (0, 1) for button in (0, 1, 2)) \
+            or any(self.ax.CGEventSourceKeyState(1, key) for key in range(128) if key != CAPS_LOCK)
+
+    def since_a_choice(self, keys):
+        """Seconds since a button of the mouse went down or up. With `keys` a key counts, too: the arrows select tracks."""
+        kinds = (1, 2, 3, 4, 25, 26) + ((10,) if keys else ())
+        return min(self.ax.CGEventSourceSecondsSinceLastEventType(source, kind) for source in (0, 1) for kind in kinds)
+
     def since_a_key(self):
         """Seconds since a key went down."""
         return min(self.ax.CGEventSourceSecondsSinceLastEventType(source, 10) for source in (0, 1))
@@ -264,9 +281,9 @@ class Mac:
         these = self.own(self.cf.CFArrayCreate(None, (c_void_p * len(rows))(*rows), len(rows), keeping))
         return self.ax.AXUIElementSetAttributeValue(table, self.name(attribute), these)
 
-    def mark(self, element):
-        """Selects one thing. The error, 0 for none; whether it is so has to be read."""
-        return self.ax.AXUIElementSetAttributeValue(element, self.name("AXSelected"), c_void_p.in_dll(self.cf, "kCFBooleanTrue"))
+    def mark(self, element, on=True):
+        """Selects one thing, or lets it go. The error, 0 for none; whether it is so has to be read."""
+        return self.ax.AXUIElementSetAttributeValue(element, self.name("AXSelected"), c_void_p.in_dll(self.cf, "kCFBooleanTrue" if on else "kCFBooleanFalse"))
 
     def allowed(self):
         """Whether the person allows Accessibility for the app that started us. This never makes macOS ask them."""
@@ -549,26 +566,124 @@ class Windows:
                     return {"tracks": found, "all": not odd, "shut": shut, "more": True, **({"odd": odd} if odd else {})}
             return {"tracks": found, "all": len(found) == len(headers), "shut": shut, **({"odd": odd} if odd else {})}
 
-    def track(self, seen, track):
-        """Selects the track with this number and name, by its header. The same answers as menu(), on the same terms; tracks() tells whether it is selected."""
+    def track(self, seen, track, before=None):
+        """Selects the track with this number and name, by its header. The same answers as menu(), on the same terms; tracks() tells whether it is selected:
+        while Logic is hidden, there is no error, and nothing happens [measured]. `before`: as in nobody_chose()."""
         get, it = self.mac.get, f"track {track['number']} “{track['name']}”"
         with self.mac.asking():
             pid = self.logic()
             self.must_be_in_front(pid, seen)
-            told = [(HEADER.fullmatch(get(header, "AXDescription") or ""), header) for header in get(self.group(self.mac.app(pid), RAIL, "no track headers"), "AXChildren") or []]
-            headers = [header for says, header in told if says and (int(says[1]), says[2]) == (track["number"], track["name"])]
+            headers = self.headers(pid).get((track["number"], track["name"]), [])
             if len(headers) != 1:
                 raise Refused(f"Logic's window has {'more than one header' if headers else 'no header'} of {it}")
             buttons = [part for part in get(headers[0], "AXChildren") or [] if get(part, "AXRole") == "AXRadioButton" and self.called(part) == FOCUS]
             if len(buttons) != 1:
                 raise Refused(f"The header of {it} has {len(buttons)} buttons {FOCUS!r}")
-            self.must_be_in_front(pid, seen)  # finding it took a while
-            if self.leaving():
-                raise Refused("The client has left")
+            self.nobody_chose(pid, seen, before)
+            says = HEADER.fullmatch(get(headers[0], "AXDescription") or "")
+            if not says or (int(says[1]), says[2]) != (track["number"], track["name"]):
+                raise Refused(f"The tracks have just changed: that header isn't the one of {it} any more")
             error = self.mac.press(buttons[0])
             if error in NOT_PRESSED:
                 raise Refused(f"macOS would not select {it} (error {error})")
             return "unknown" if error else "pressed"
+
+    def calm(self, seen, before):
+        """For a press on the desk that selects a track and comes right after this: the same care as in track()."""
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            self.nobody_chose(pid, seen, before)
+
+    def nobody_chose(self, pid, seen, before):
+        """The last thing before something of ours selects a track, so that nobody's click gets lost. Waits until no button and no key is down and the last
+        click is CHOICE seconds old, so that Logic shows what it chose. Then the tracks in `before`, [{"number": …, "name": …}, …], still have to be the
+        selected ones. What is left are a few milliseconds from here to our press [estimated, not measured]."""
+        end = self.now() + HOLD
+        while True:
+            self.wait_for_hands()
+            self.must_be_in_front(pid, seen)  # all that took a while
+            if self.leaving():
+                raise Refused("The client has left")
+            if before is not None and self.choices(pid) != before:
+                raise Refused("Somebody has just selected another track")
+            if self.mac.since_a_choice(self.mac.active() == pid) >= CHOICE:
+                return
+            if self.now() > end:
+                raise Refused(f"Somebody has clicked again and again for {HOLD} seconds, and one of those clicks could get lost")
+            self.sleep(0.05)
+
+    def choices(self, pid):
+        """The number and the name of each selected track, from the top."""
+        chosen = self.mac.get(self.group(self.mac.app(pid), RAIL, "no track headers"), "AXSelectedChildren") or []
+        said = [HEADER.fullmatch(self.mac.get(header, "AXDescription") or "") for header in chosen]
+        return sorted(({"number": int(one[1]), "name": one[2]} for one in said if one), key=lambda one: one["number"])
+
+    def headers(self, pid):
+        """{(number, name): the headers that say so}. Two would be a riddle."""
+        get, told = self.mac.get, {}
+        for header in get(self.group(self.mac.app(pid), RAIL, "no track headers"), "AXChildren") or []:
+            says = HEADER.fullmatch(get(header, "AXDescription") or "")
+            if says:
+                told.setdefault((int(says[1]), says[2]), []).append(header)
+        return told
+
+    def flip(self, seen, wanted):
+        """Sets SWITCHES in the headers of tracks, which needn't be selected for it. `wanted`: [{"track": …, "switch": …, "on": …}, …]. Tells in "did"
+        what became of each, on the terms of menu(): "pressed", "unknown", "already" if it stands so, "none" if Logic shows no such switch now. If
+        something comes between, it ends there and "why" says so; an error means that nothing was pressed. tracks() tells afterwards what they say,
+        some of them only seconds later [measured]. Nothing is pressed twice: it would go back."""
+        did, touched = [], ("pressed", "unknown")
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            headers = self.headers(pid)
+            try:
+                for one in wanted:
+                    if did and did[-1] in touched:
+                        self.sleep(BREATH)
+                    did.append(self.flip_one(pid, seen, headers, one["track"], one["switch"], one["on"]))
+            except (Refused, Unread) as why:
+                if not any(how in touched for how in did):
+                    raise
+                return {"did": did, "why": str(why)}
+        return {"did": did}
+
+    def flip_one(self, pid, seen, headers, track, switch, on):
+        get, it = self.mac.get, f"track {track['number']} “{track['name']}”"
+        fits = headers.get((track["number"], track["name"]), [])
+        if len(fits) > 1:
+            raise Refused(f"Logic's window has more than one header of {it}")
+        words = [word for word, name in SWITCHES.items() if name == switch]
+        buttons = [part for header in fits for part in get(header, "AXChildren") or [] if get(part, "AXRole") == "AXCheckBox" and get(part, "AXDescription") in words]
+        if len(buttons) != 1:
+            return "none"
+        self.wait_for_hands()
+        self.must_be_in_front(pid, seen)  # all that took a while
+        says = HEADER.fullmatch(get(fits[0], "AXDescription") or "")
+        if not says or (int(says[1]), says[2]) != (track["number"], track["name"]):
+            raise Refused(f"The tracks have just changed: that header isn't the one of {it} any more")
+        now = get(buttons[0], "AXValue")
+        if now not in (0, 1):  # -1: silenced by another track's solo
+            raise Refused(f"Logic doesn't tell now whether {words[0]} is on at {it}. While another track is on solo, it doesn't")
+        if (now == 1) == on:
+            return "already"
+        if self.leaving():
+            raise Refused("The client has left")
+        error = self.mac.press(buttons[0])
+        if error in NOT_PRESSED:
+            raise Refused(f"macOS would not press {words[0]} at {it} (error {error})")
+        return "unknown" if error else "pressed"
+
+    def wait_for_hands(self):
+        """Until no button of the mouse and no key is down: nothing of ours may come into the middle of a drag."""
+        end = self.now() + HOLD
+        while self.mac.held():
+            if self.leaving():
+                raise Refused("The client has left")
+            if self.now() > end:
+                raise Refused(f"Somebody has held a button of the mouse or a key for {HOLD} seconds, and nothing is pressed in the middle of that")
+            self.sleep(0.05)
 
     def may_go_on(self, pid, rail, headers):
         """Whether there may be tracks below the last header. Nobody has seen yet if Logic lists those that are scrolled away.
@@ -800,6 +915,33 @@ class Windows:
             if error in NOT_PRESSED:
                 raise Refused(f"macOS would not select the region (error {error})")
             return "unknown" if error else "pressed"
+
+    def repick(self, seen, wanted):
+        """Selects these regions and no others, without the mouse, on the terms of menu(). Lets go first, so that at no moment more is
+        selected than before or after. That Logic lets a region go this way is a [guess]: regions() tells."""
+        get, there = self.mac.get, []
+        key = lambda one: (one.get("track"), one["name"], one["start"], one["end"])
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            for lane in get(self.group(self.mac.app(pid), AREA, "no tracks area"), "AXChildren") or []:
+                track = HEADER.fullmatch(self.row(lane) or "")
+                for item in get(lane, "AXChildren") or []:
+                    place = get(item, "AXRole") == "AXLayoutItem" and REGION.match(get(item, "AXHelp") or "")
+                    if place:
+                        there.append((item, (int(track[1]) if track else None, get(item, "AXDescription"), place[1], place[2]), get(item, "AXSelected")))
+            keys, theirs = [one for _, one, _ in there], [key(one) for one in wanted]
+            if any(keys.count(one) != 1 for one in theirs):
+                raise Refused("A region that was selected isn't where it was, or there are two of it")
+            turns = sorted(((one in theirs, item) for item, one, on in there if on is not (one in theirs)), key=lambda turn: turn[0])
+            self.wait_for_hands()
+            self.must_be_in_front(pid, seen)  # finding them took a while
+            if self.leaving():
+                raise Refused("The client has left")
+            errors = [self.mac.mark(item, on) for on, item in turns]
+            if turns and all(error in NOT_PRESSED for error in errors):
+                raise Refused(f"macOS would not select the regions (error {errors[0]})")
+            return "unknown" if any(errors) else "pressed"
 
     def tab(self, seen, name):
         """Brings one of the four lists of the List Editors to the front. The same answers as menu(), on the same terms."""

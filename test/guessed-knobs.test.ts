@@ -38,6 +38,8 @@ test('when one of two filters goes, the other keeps its knobs and its line', asy
     logic.automation.lanes.set(pad, 'AutoFilter 1 > Cutoff');
 
     // logic_effect puts its own below the others, so the upper one of two only goes by a person's hand.
+    logic.select(pad);
+    await logic.clock.pass(1000);
     await logic.slots.remove(await logic.wires.ui!.front(), { track: 'Pad', effects: [...pad.effects], at });
     await logic.clock.pass(1000);
     assert.deepEqual(pad.effects, ['AutoFilter']);

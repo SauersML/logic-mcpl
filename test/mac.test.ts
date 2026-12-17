@@ -105,6 +105,11 @@ test('the helper reads sends, chooses a bus, and finds the strip that it leads t
   assert.equal(status, 0, stderr);
 });
 
+test('the helper reads what the automation of each track is on', () => {
+  const { status, stderr } = spawnSync('python3', [here('./modes_test.py')], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+});
+
 test('the helper chooses what an automation lane shows', () => {
   const { status, stderr } = spawnSync('python3', [here('./lanes_test.py')], { encoding: 'utf8' });
   assert.equal(status, 0, stderr);
@@ -209,7 +214,7 @@ test('front, menu, tracks, tempo and regions go through, and a refusal says that
   const front = await wires.ui!.front();
   assert.deepEqual(front, { typing: false, project: null, title: 'Untitled - Tracks', dialog: null });
   assert.equal(await wires.ui!.menu(['File', 'New'], front), 'pressed');
-  const off = { mute: false, solo: false };
+  const off = { mute: false, solo: false, monitor: false };
   assert.deepEqual(await wires.ui!.tracks(front), { all: true, shut: [], tracks: [
     { number: 1, name: 'Drums', selected: true, armed: false, ...off }, { number: 2, name: 'Bass', selected: false, armed: true, ...off },
   ] });

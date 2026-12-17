@@ -41,7 +41,7 @@ test('from the menu to the file: every setting is checked, and what was changed 
   await hangUp();
 });
 
-test('nothing is opened while Logic runs, with cycle, click or a solo on, over an old file, or beside a dialog', async () => {
+test('nothing is opened while Logic runs, with a solo on, over an old file, or beside a dialog', async () => {
   const { ask, hangUp, logic, bounce, old } = await studio(['Porch Light.aif']);
   const refused = async (name: string, why: RegExp) => {
     assert.match(await ask('logic_bounce', { name }), why);
@@ -49,18 +49,77 @@ test('nothing is opened while Logic runs, with cycle, click or a solo on, over a
   };
   await refused('Porch Light', /^There is a "Porch Light\.aif" already in .*Nothing was done\.$/);
   old.length = 0;
-  logic.cycle.on = true; logic.show(); await logic.clock.pass(1000);
-  await refused('Porch Light', /^Cycle is on, .*Nothing was done\.$/);
-  logic.cycle.on = false; logic.click = true; logic.show(); await logic.clock.pass(1000);
-  await refused('Porch Light', /^The click is on, .*Nothing was done\.$/);
-  logic.click = false; logic.tracks[1]!.solo = true; logic.show(); await logic.clock.pass(1000);
+  logic.tracks[1]!.solo = true; logic.show(); await logic.clock.pass(1000);
   await refused('Porch Light', /^A track is soloed, .*Nothing was done\.$/);
   logic.tracks[1]!.solo = false; logic.show(); await logic.clock.pass(1000);
   logic.front.dialog = 'Save the changes?';
   await refused('Porch Light', /^A dialog is open in Logic, and only the person can answer it: "Save the changes\?"\. Nothing was done\.$/);
   logic.front.dialog = null;
   assert.equal(await ask('logic_transport', { action: 'play' }), 'Playing.');
-  await refused('Porch Light', /^Logic is playing; stop it with logic_transport first\. Nothing was done\.$/);
+  await refused('Porch Light', /^You started playback; stop it with logic_transport first\. Nothing was done\.$/);
+  await hangUp();
+});
+
+test('cycle and the click are off only while Logic bounces', async () => {
+  const { ask, hangUp, logic, bounce } = await studio();
+  logic.cycle.on = true; logic.click = true; logic.show(); await logic.clock.pass(1000);
+  const start = bounce.start.bind(bounce), then: boolean[][] = [];
+  bounce.start = () => { then.push([logic.cycle.on, logic.click]); start(); };
+  const answer = await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' });
+  assert.match(answer, /^Bounced to /);
+  assert.doesNotMatch(answer, /Cycle|The click/);
+  assert.deepEqual([then, logic.cycle.on, logic.click], [[[false, false]], true, true]);
+
+  // Also if the bounce comes to nothing.
+  bounce.settings['Normalize:'] = 'On'; // the first bounce has turned it off, and Logic keeps that
+  bounce.stubborn = 'Normalize:';
+  const nothing = await ask('logic_bounce', { name: 'Porch Light 2', bars: '1-34' });
+  assert.match(nothing, /^"Normalize:" should be "Off"[^]* Nothing was bounced, and the window is closed again\. /);
+  assert.doesNotMatch(nothing, /Cycle|The click/);
+  assert.deepEqual([then.length, logic.cycle.on, logic.click], [2, true, true]);
+  await hangUp();
+});
+
+test('if Logic still bounces when the call ends, cycle stays off, and that is said now and with the file', async () => {
+  const { ask, heard, hangUp, logic, bounce } = await studio();
+  logic.cycle.on = true; logic.show(); await logic.clock.pass(1000);
+  bounce.takesMs = 90_000;
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' }),
+    /^Logic is still bouncing "Porch Light"[^]*\nCycle was on before this, and is off now: Logic is still bouncing\. Once that is over, switch it on again with logic_transport\.$/);
+  await logic.clock.pass(120_000);
+  const [[, text]] = heard() as [[string[], string]];
+  assert.match(text, /^Bounced to [^]*\nCycle was on before this, and is off now\. Switch it on again with logic_transport\.$/);
+  assert.equal(await ask('logic_transport', { action: 'cycle on' }), 'Cycle on.');
+  await hangUp();
+});
+
+test('a bounce that is taken back once Logic writes the file switches cycle on again all the same', async () => {
+  const { giveUp, hangUp, logic, bounce } = await studio();
+  logic.cycle.on = true; logic.show(); await logic.clock.pass(1000);
+  let writes = () => {};
+  const writing = new Promise<void>((resolve) => { writes = resolve; });
+  const press = bounce.press.bind(bounce);
+  bounce.press = async (seen, which) => {
+    if (seen[which]!.name === 'Bounce') logic.clock.after(3000, () => writes());
+    return press(seen, which);
+  };
+  await giveUp('logic_bounce', { name: 'Porch Light', bars: '1-34' }, writing);
+  assert.deepEqual([bounce.made.length, logic.cycle.on], [1, true]);
+  await hangUp();
+});
+
+test('with aloud: true the file comes long after the call, so the agent switches them off, and asks first if they are the person\'s', async () => {
+  const { ask, hangUp, logic, bounce } = await studio();
+  const aloud = () => ask('logic_bounce', { name: 'Porch Light', aloud: true });
+  const theirs = 'ask the person first if they set it, turn it off with logic_transport, and switch it on again afterwards. Nothing was done.';
+  logic.cycle.on = true; logic.show(); await logic.clock.pass(1000);
+  assert.equal(await aloud(), `Cycle is on, and then only that part is bounced; ${theirs}`);
+  logic.cycle.on = false; logic.click = true; logic.show(); await logic.clock.pass(1000);
+  assert.equal(await aloud(), `The click is on, and it could be in the file; ${theirs}`);
+  logic.click = false; logic.show(); await logic.clock.pass(1000);
+  assert.equal(await ask('logic_transport', { action: 'cycle on' }), 'Cycle on.');
+  assert.equal(await aloud(), 'Cycle is on, and then only that part is bounced; turn it off with logic_transport first. Nothing was done.');
+  assert.deepEqual([bounce.open, bounce.made.length], [undefined, 0]);
   await hangUp();
 });
 
@@ -267,10 +326,10 @@ test("Logic's own folder for bounces is made if it isn't there, and that is said
     return { ...all, bounce: logic.bounce, disk, made };
   };
   const { ask, hangUp, logic, bounce, made } = await fresh();
-  logic.click = true; logic.show(); await logic.clock.pass(1000);
-  assert.match(await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' }), /^The click is on, .*Nothing was done\.$/);
+  logic.tracks[1]!.solo = true; logic.show(); await logic.clock.pass(1000);
+  assert.match(await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' }), /^A track is soloed, .*Nothing was done\.$/);
   assert.deepEqual(made, []); // so that was true
-  logic.click = false; logic.show(); await logic.clock.pass(1000);
+  logic.tracks[1]!.solo = false; logic.show(); await logic.clock.pass(1000);
   const first = await ask('logic_bounce', { name: 'Porch Light', bars: '1-34' });
   assert.ok(first.startsWith(`Bounced to "${home}/Porch Light.wav"`) && first.split('\n').includes(`The folder "${home}" wasn't there, so we made it.`), first);
   assert.doesNotMatch(await ask('logic_bounce', { name: 'Porch Light 2', bars: '1-34' }), /made it/);

@@ -74,8 +74,7 @@ test('a vibrato is told as what it was written as', async () => {
 test('nothing is touched if another track would record too, or Logic isn\'t at rest', async () => {
   const cases: [RegExp, SimOptions, (logic: SimLogic) => void][] = [
     [/^Error: Armed: 2 "Vocals"\. The notes would be recorded there too; disarm first\. Nothing was done\./, {}, (logic) => logic.arm(logic.tracks[1]!, true)],
-    [/Cycle is on, and the take would go round; turn it off with logic_transport first\. Nothing was done\.$/, {}, (logic) => logic.setCycle(true)],
-    [/Logic is playing; stop it with logic_transport first\. Nothing was done\.$/, {}, (logic) => logic.play()],
+    [/The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/, {}, (logic) => logic.play()],
     [/hasn't said/, {}, (logic) => logic.openDialog('Save?')],
     [/typing/, {}, (logic) => void (logic.front.typing = true)],
     [/doesn't show these tracks: 2-3\. .*if one of them is armed/, { tracks: ['Drums', { name: 'Kick', noHeader: true }, { name: 'Snare', noHeader: true, armed: true }, 'Bass'] }, () => {}],
@@ -140,6 +139,22 @@ test('it looks again before the take', async () => {
     assert.ok(notes().every((count) => count === 0));
     assert.ok(!presses.includes(0x5f)); // back to bar 1 at most, but no take
   }
+});
+
+test('cycle is off only for the take, also if none comes', async () => {
+  const { logic, write, notes } = await setUp();
+  logic.setCycle(true);
+  await logic.clock.pass(500);
+  let then: boolean | undefined;
+  logic.clock.after(9000, () => { then = logic.cycle.on; });
+  const answer = String(await write(BASS));
+  assert.match(answer, /^Played 40 notes, /);
+  assert.doesNotMatch(answer, /Cycle/);
+  assert.deepEqual([then, logic.cycle.on, notes()], [false, true, [0, 40, 0]]);
+
+  later(logic, () => logic.arm(logic.tracks[0]!, true));
+  assert.match(String(await write(BASS)), /^Error: Another track is armed.* is there and empty; no note was played\.$/);
+  assert.equal(logic.cycle.on, true);
 });
 
 test('a new track that arms itself is fine', async () => {

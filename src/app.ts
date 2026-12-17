@@ -25,12 +25,15 @@ import type { Near } from './nearby.js';
 import { NewsStand } from './news.js';
 import { OurTracks } from './ours.js';
 import { eyesOn } from './picture.js';
-import { Server } from './server.js';
+import { SameSong } from './same-song.js';
+import { Server, type Tool } from './server.js';
 import type { SongFiles } from './song-files.js';
 import { OurSongs } from './songs.js';
 import type { Patina } from './patina.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
+import { Gap } from './gap.js';
+import { Somebody } from './somebody.js';
 import { stopStrays } from './stray.js';
 import { addTrackTool, notNow } from './tools/add-track.js';
 import { automateElsewhere, automateTool, canDraw } from './tools/automate.js';
@@ -42,7 +45,7 @@ import { canAddEffects, effectTool } from './tools/effect.js';
 import { findTool } from './tools/find.js';
 import { canImportAudio, importAudioTool } from './tools/import-audio.js';
 import type { Listen } from './tools/import-audio.js';
-import { NEW_NAME, inCopy, trackPlan } from './tools/in-copy.js';
+import { ONLY_IN_COPY, inCopy, trackPlan } from './tools/in-copy.js';
 import { LINE_IN_COPY, linePlan } from './tools/line-in-copy.js';
 import { canSetLocators, locatorsTool } from './tools/locators.js';
 import { lookTool } from './tools/look.js';
@@ -61,6 +64,7 @@ import { pluginTool } from './tools/plugin.js';
 import { canRead, readPartTool } from './tools/read-part.js';
 import { songTools } from './tools/read-song.js';
 import { renamer } from './tools/rename.js';
+import { regionPlan, regionTool } from './tools/region.js';
 import { canRemove, removeTrackTool } from './tools/remove-track.js';
 import { saveTool } from './tools/save.js';
 import { canSelect, selectTool } from './tools/select.js';
@@ -139,7 +143,8 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const tracks = new OurTracks();
   const list = new TrackList(wires.ui, state, desk, clock, tracks);
   state.onForget((track) => { if (track === undefined) tracks.forget(); });
-  const mixer = new Mixer(surface, desk, wires.ui, clock);
+  const same = new SameSong(wires.ui);
+  const mixer = new Mixer(surface, desk, wires.ui, clock, (now) => same.elsewhere(now), () => tracks.chosen());
   const lines = new Lines();
   state.onForget((track) => { if (track === undefined) lines.maybeGone(); });
   // The state hears of the transport only once it is still. Looking and refusing need it as it is now.
@@ -156,17 +161,20 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   });
 
   const { ui } = wires;
-  const server = new Server({ ...about(session), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
+  const gap = new Gap(clock, desk, ui);
+  const server = new Server({ ...about(session), sameSong: same, gap: (cancelled) => gap.comes(cancelled), givesBack: async () => (gone ? undefined : mixer.giveBack()), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
   const news = new NewsStand((event) => server.push(event), clock, listening);
   const clips = canHearClips(wires.ui) ? new Clips(wires.ui, clock, desk, state, (look) => server.between(look, () => undefined)) : undefined;
   const flush = gather(state, clock, (item) => news.tell(item), (where) => void clips?.ended(where).then((item) => item && news.tell(item)));
   let silent = true;
-  wires.surface.onMessage(() => { silent = false; });
+  const somebody = new Somebody(clock, () => server.isBusy, wires.ui);
+  wires.surface.onMessage((message) => { silent = false; somebody.heard(message); });
   wires.onGone?.((why) => {
     gone = why;
     news.tell({ text: why, tags: ['logic:trouble'], level: 'quiet' });
   });
   const lookOnce = async () => {
+    await mixer.goHome(); // usually it is there
     const levels = mixer.levels();
     const problem = await list.read();
     // As ours, so that it is no news: automation moves faders too, and so does our own scale when it learns.
@@ -185,6 +193,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const refresh = async () => {
     if (gone) return [gone, news.collect(flush)];
     const problem = await look();
+    same.knows(list.front);
     return [silent ? SILENT : undefined, problem, news.collect(flush)];
   };
   const placed = new Placed(tracks);
@@ -194,6 +203,14 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
     const fresh = did && 'added' in did && read.tracks.find(({ number }) => number === did.added);
     if (fresh) placed.note(front, fresh);
   };
+  /** For a tool that works in a new song of its own: there is no selection of a person's to give back. */
+  const inItsOwn = (tool: Tool): Tool => ({ ...tool, run: async (args, cancelled) => {
+    try {
+      return await tool.run(args, cancelled);
+    } finally {
+      mixer.keeps();
+    }
+  } });
   const rename = wires.ui?.rename && renamer({ ui: { ...wires.ui, rename: wires.ui.rename }, clock }, placed, saw);
   /** For every tool that changes a track: the last lines of its answer. */
   const lookAt = eyesOn(wires.ui, session);
@@ -201,7 +218,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
     sessionTool(session, refresh), notifyTool(news, () => server.mayPush),
-    transportTool(desk, list, session), addTrackTool(wires, saw, mixer, rename),
+    transportTool(desk, list, session, mixer.canArm), addTrackTool(wires, saw, mixer, rename, tracks),
     canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(OURS), read: parts.read ?? ((path) => readFile(path)), lookAt, saw, ours: tracks, rename, time: () => session().timeSignature }) : writePartTool(wires, desk, session, saw, timed, mixer, tracks),
     findTool(texts, server, sounds, pluginWindows),
   );
@@ -209,7 +226,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const left = new AbortController();
   if (wires.ui?.dialog) {
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
-    server.add(bounceTool(wires.ui, wires.ui.dialog, clock, session, () => surface.isLit('anySolo'), news, { folder, usual: bounces.folder === undefined, left: left.signal, disk: bounces.disk, about: bounces.about }));
+    server.add(bounceTool(wires.ui, wires.ui.dialog, clock, desk, session, () => surface.isLit('anySolo'), news, { folder, usual: bounces.folder === undefined, left: left.signal, disk: bounces.disk, about: bounces.about }));
   }
   if (canRead(wires.ui)) server.add(readPartTool(wires.ui, clock, session, saw));
   if (wires.ui && canReadPitches(songs.shelf)) server.add(pitchNotesTool(wires.ui, session, songs.shelf));
@@ -230,29 +247,30 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   if (wires.ui?.dialog && wires.ui.open && songs.shelf) {
     const folder = songs.folder ?? join(homedir(), 'Music/Logic');
     const told = ({ tempo, time }: Saved) => state.heard('file', { song: { tempo, timeSignature: time } }, { ours: true });
-    server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf, unsaved: () => surface.isLit('save') }, session, ours, saw), newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
+    server.add(saveTool({ ui: wires.ui, clock, disk: songs.shelf, unsaved: () => surface.isLit('save') }, session, ours, saw), inItsOwn(newSongTool({ ui: wires.ui, dialog: wires.ui.dialog, clock }, session, {
       folder, shelf: songs.shelf, ours, saw, told, select: (which) => mixer.select(which),
       cameWith: canRemove(wires.ui) ? (...came) => tracks.cameWith(...came) : undefined,
-    }));
+    })));
     const shelf = songs.shelf, { patina } = shelf;
     server.add(openSongTool({ ui: wires.ui, clock }, session, { folder, shelf, files: songs.files, ours, saw, told, forget: () => lines.maybeGone(), knows: (now) => ({
       ...(canDraw(wires.ui) && { line: now.tracks.some((track) => [false, true].some((unsure) => lines.of(track, state.session, unsure).length > 0)) }),
       ...(canRemove(wires.ui) && { track: now.tracks.some(({ number }) => tracks.made(number)) }),
     }) }));
-    if (canLay(wires.ui) && patina) server.add(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), ...(canCompare(wires.ui) && { comparer: songComparer({ ui: wires.ui, clock, midi: (path) => shelf.midi(path) }) }), clock, session, refresh: lookNow, folder, disk: shelf, near: parts.near ?? nearIn(OURS), read: patina, ours, use: (...call) => server.within(...call), saw, lookAt }));
+    if (canLay(wires.ui) && patina) server.add(inItsOwn(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), ...(canCompare(wires.ui) && { comparer: songComparer({ ui: wires.ui, clock, midi: (path) => shelf.midi(path) }) }), clock, session, refresh: lookNow, folder, disk: shelf, near: parts.near ?? nearIn(OURS), read: patina, ours, use: (...call) => server.within(...call), saw, lookAt })));
   }
   server.add(...onDisk);
-  if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature));
+  if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature, mixer, tracks));
   const inCopies = songs.files && { folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, ui: wires.ui };
   const inTheSong = canDraw(wires.ui) ? automateTool({ ui: wires.ui, desk, mixer, knobs, clock, ours: changed, log, time: () => session().timeSignature,
     lines,
     lookAt: async (...track) => { await lookNow(); return lookAt(...track); } }) : undefined; // its fader stands where the line is now
   const timeLine = songs.shelf?.timeLine?.bind(songs.shelf);
-  const plans = { logic_set_track: trackPlan, ...(timeLine && { logic_automate: linePlan(timeLine) }) };
+  const plans = { logic_set_track: trackPlan, ...(timeLine && { logic_automate: linePlan(timeLine), logic_region: regionPlan(timeLine) }) };
   if (inCopies && plans.logic_automate) server.add(inCopy(inTheSong ?? automateElsewhere(), inCopies, plans.logic_automate, { about: LINE_IN_COPY }));
   else if (inTheSong) server.add(inTheSong);
+  if (inCopies && plans.logic_region) server.add(inCopy(regionTool(), inCopies, plans.logic_region));
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, session, saw, server, texts, undone: () => lines.maybeGone() }));
-  if (check) server.add(checkTool(async () => gone ?? check(), look, closedYet(wires.ui), hasStrip(wires.ui) && !pluginWindows, () => server.atWork, wires.ui && (() => wires.ui!.front())));
+  if (check) server.add(checkTool(async () => gone ?? check(), look, closedYet(wires.ui), hasStrip(wires.ui) && !pluginWindows, () => server.atWork, wires.ui && (() => wires.ui!.front()), { tracks: () => session().tracks, canArm: mixer.canArm }));
   if (patina) server.add(...patinaTools(patina, () => session().transport.state === 'recording'));
   desk.onTransport((seen, ours) => {
     if (seen.state === 'recording') tracks.recording();
@@ -262,10 +280,11 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const setTrack = setTrackTool(mixer, (track) => state.heard('surface', { track }, { ours: true }),
     (number) => session().tracks.find((track) => track.number === number) ?? {},
     rename);
-  server.add(inCopies ? inCopy(setTrack, inCopies, plans.logic_set_track, { more: NEW_NAME }) : setTrack);
+  server.add(inCopies ? inCopy(setTrack, inCopies, plans.logic_set_track, { more: ONLY_IN_COPY }) : setTrack);
   if (inCopies) {
     server.add(togetherTool(inCopies, plans, (tool, args) => server.wrong(tool, args), wires.ui?.dialog && wires.ui.open && songs.shelf
-      ? { stage: { ui: wires.ui, clock, disk: songs.shelf }, desk, ours, forget: () => lines.maybeGone() } : undefined));
+      ? { stage: { ui: wires.ui, clock, disk: songs.shelf }, desk, ours, forget: () => lines.maybeGone(), somebody: () => somebody.here(),
+        beside: { playing: wires.ui.modes !== undefined, args: ['track', 'name', 'volumeDb', 'pan', 'mute', ...(mixer.canArm ? ['monitor'] : [])], run: async (front, args, cancelled) => String(await same.during(front, async () => setTrack.run(args, cancelled))) } } : undefined));
   }
   if (canRemove(wires.ui)) server.add(removeTrackTool(wires.ui, clock, desk, mixer, tracks, saw));
   if (hasStrip(wires.ui)) server.add(pluginTool(wires.ui, mixer, session));

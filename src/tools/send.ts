@@ -124,7 +124,7 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
       + 'With an effect in `to`, a free bus gets it. The same call again, or `to` with its bus, finds it again: so you can add tracks, or change how much one sends. '
       + 'To see which effects there are, ask for `to: "reverb"`. The tracks keep their sound and volume. No tool here takes a send out again: the person can, with No Send in its menu. '
       + (opens ? '' : `${needsWindow("Choosing one of the effect's settings, or turning its Dry down,")}. Until the person has turned Dry down there, the tracks get louder, too. `)
-      + 'It selects the tracks one after the other. Only while Logic is stopped. Nobody has listened: whether it is too much or too little, the person hears.',
+      + 'The person\'s selected track is selected again afterwards. Only while Logic is stopped. Nobody has listened: whether it is too much or too little, the person hears.',
     effect: 'edits',
     args: {
       to: { type: 'string', maxLength: 200, description: `The room: an effect, ${opens ? 'best with one of its settings, "ChromaVerb > Ambiences > Small Ambience"' : '"ChromaVerb"'}. Or the bus of one that is there, "Bus 1"` },
@@ -153,7 +153,8 @@ export function sendTool({ ui, clock }: { ui: Sending; clock: Clock }, settings:
       if (another && !meant) no('For a new room, `to` has to be an effect');
       const twice = tracks.find(({ track }, i) => tracks.findIndex((one) => one.track === track) < i);
       if (twice) no(`Track ${twice.track} is in the list twice`);
-      if (session().transport.state !== 'stopped') no('A new send could interrupt what is playing. Stop it with logic_transport first');
+      const running = notAtRest(session().transport);
+      if (running) no(`${running}. A new send could interrupt it`);
       await allThere(tracks).catch((error: unknown) => no(whyOf(error)));
 
       let room: Room | undefined = number === undefined ? undefined : { bus: `Bus ${Number(number)}`, ready: true };

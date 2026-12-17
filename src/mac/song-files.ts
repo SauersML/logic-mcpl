@@ -22,7 +22,7 @@ export function songFiles(keep = join(homedir(), 'Library/Application Support/lo
     },
     rehearse: async (song, changes, file, anySong = false) => { await ask({ do: 'rehearse', song, changes, file, ...(!anySong && { keep }) }); },
     read: (song) => ask<SavedSong>({ do: 'read', song }),
-    copy: (song, name) => ask<Copied>({ do: 'copy', song, keep, ...(name !== undefined && { name }) }),
+    copy: (song, name, file) => ask<Copied>({ do: 'copy', song, keep, ...(name !== undefined && { name }), ...(file !== undefined && { file }) }),
     compare: (song, other) => ask({ do: 'compare', song, with: other }),
   };
 }

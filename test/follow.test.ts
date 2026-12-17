@@ -62,6 +62,26 @@ test('one that is gone does not come back by its name, and neither does one from
   assert.notEqual(tracks.handle({ number: 1, name: 'Drums' }), drums);
 });
 
+test('new tracks keep their order below the one that the person has selected, also once that one or the last of ours is gone', () => {
+  const tracks = new OurTracks();
+  const see = (selected: number, names: string[], did?: Parameters<OurTracks['saw']>[2]) => tracks.saw({ all: true, tracks: names.map((name, i) => ({ number: i + 1, name, selected: i + 1 === selected })) }, did !== undefined, did);
+  see(1, ['Notes', 'Voice']);
+  const kick = tracks.comes({ number: 1, name: 'Notes' });
+  see(2, ['Notes', 'Kick', 'Voice'], { added: 2 });
+  kick({ number: 2, name: 'Kick' });
+  const hat = tracks.comes({ number: 1, name: 'Notes' });
+  see(3, ['Notes', 'Kick', 'Hat', 'Voice'], { added: 3 });
+  hat({ number: 3, name: 'Hat' });
+  assert.equal(tracks.lastBeside({ number: 1, name: 'Notes' })?.name, 'Hat');
+  assert.equal(tracks.lastBeside({ number: 4, name: 'Voice' }), undefined, 'whoever selects another one chooses the place');
+  see(1, ['Kick', 'Hat', 'Voice'], { removed: 1 });
+  assert.equal(tracks.lastBeside({ number: 1, name: 'Kick' })?.name, 'Hat', 'the next one was selected then');
+  see(1, ['Kick', 'Voice'], { removed: 2 });
+  assert.equal(tracks.lastBeside({ number: 1, name: 'Kick' })?.name, 'Kick');
+  tracks.chosen();
+  assert.equal(tracks.lastBeside({ number: 1, name: 'Kick' }), undefined);
+});
+
 test('to remember something of a track does not make it ours', () => {
   const tracks = new OurTracks();
   tracks.saw(list('Drums', 'Waltz'));

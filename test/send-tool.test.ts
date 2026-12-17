@@ -40,7 +40,7 @@ test('it comes back to its track from the strip of the bus, whichever of them Lo
   for (const takesOver of [false, true]) {
     const { logic, ask, hangUp } = await start(undefined, (one) => { one.auxTakesOver = takesOver; });
     assert.match(await ask('logic_send', { to: ROOM, tracks: [{ ...PIANO, db: -15 }] }), /so only the room comes out\. Track 2 "Piano" sends -15\.0 dB to Bus 1\. Nobody has listened\.$/);
-    assert.deepEqual([sends(logic), logic.selected.name, logic.inspected], [['', 'Bus 1 -15', '', ''], 'Piano', undefined]);
+    assert.deepEqual([sends(logic), logic.selected.name, logic.inspected], [['', 'Bus 1 -15', '', ''], 'Guitar', undefined], 'and the person has their selection back');
     await hangUp();
   }
 });
@@ -48,7 +48,8 @@ test('it comes back to its track from the strip of the bus, whichever of them Lo
 test('an inspector that follows a moment later is waited for, on the way there and on the way back', async () => {
   const { logic, ask, hangUp } = await start(undefined, (one) => { one.inspectorLate = 700; });
   assert.match(await ask('logic_send', { to: ROOM, tracks: [{ ...PIANO, db: -15 }, { ...CELLO, db: -9 }] }), /so only the room comes out\. Track 2 "Piano" sends -15\.0 dB to Bus 1, track 3 "Cello" -9\.0 dB\. Nobody has listened\.$/);
-  assert.deepEqual([sends(logic), logic.selected.name, logic.inspected], [['', 'Bus 1 -15', 'Bus 1 -9', ''], 'Cello', undefined]);
+  await logic.clock.pass(1000); // the inspector follows late here, too
+  assert.deepEqual([sends(logic), logic.selected.name, logic.inspected], [['', 'Bus 1 -15', 'Bus 1 -9', ''], 'Guitar', undefined]);
   await hangUp();
 });
 
@@ -103,7 +104,7 @@ test('if anything speaks against it, nothing is sent and no room is made', async
   await no({}, /typing in Logic\. Nothing was sent\.$/);
   logic.front.typing = false;
   await ask('logic_transport', { action: 'play' });
-  await no({}, /Stop it with logic_transport first\. Nothing was sent\.$/);
+  await no({}, /^You started playback; stop it with logic_transport first\. A new send could interrupt it\. Nothing was sent\.$/);
   assert.deepEqual([sends(logic), logic.sends.auxes, logic.sends.chosen, logic.slots.chosen], [['', '', '', ''], [], [], []]);
   await hangUp();
 });
@@ -134,7 +135,7 @@ test('somebody begins to play before the room is finished: its Dry is left alone
     return found;
   };
   assert.equal(await ask('logic_send', call), 'Track 1 "Guitar" has a send to Bus 1 now, but nothing goes there yet. Only in part: Bus 1 ("Aux 1") has "ChromaVerb" now, its only effect. Its setting is "Small Ambience" (Ambiences). '
-    + 'Its Dry may not be turned down yet. Logic is playing; stop it with logic_transport first. Not as asked: 1 "Guitar". The same call again looks first, and goes on from there.');
+    + `Its Dry may not be turned down yet. The person is playing; wait until they have stopped, and don't stop it for this. Not as asked: 1 "Guitar". The same call again looks first, and goes on from there.`);
   assert.deepEqual([logic.slots.moves, dry(logic) > 0], [[], true]);
   strip.knobs = knobs!;
   logic.stop();

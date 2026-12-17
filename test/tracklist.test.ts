@@ -29,8 +29,8 @@ test('names, switches and the project come from the window, and learning them is
     allTracksSeen: true,
     transport: {},
     tracks: [
-      { number: 1, name: 'Drums', selected: true, armed: false, mute: false, solo: false },
-      { number: 2, name: 'Bass', selected: false, armed: false, mute: true, solo: false },
+      { number: 1, name: 'Drums', selected: true, armed: false, monitor: false, mute: false, solo: false },
+      { number: 2, name: 'Bass', selected: false, armed: false, monitor: false, mute: true, solo: false },
     ],
   });
   assert.equal(changes.length, 0);

@@ -14,6 +14,7 @@ import type {
 import { validateJson } from '@animalabs/mcpl-core/toolsets';
 import type { JsonSchema } from '@animalabs/mcpl-core/toolsets';
 import { Call, doing, inCall, thisCall } from './doing.js';
+import type { SameSong } from './same-song.js';
 import { ontology } from './tags.js';
 import type { LogicTag } from './tags.js';
 import type { Clock } from './wires.js';
@@ -34,11 +35,18 @@ export interface Tool {
   /** For a tool that edits: the calls that are fine during a take all the same, such as "stop". They never wait. */
   duringTake?(args: any): boolean;
   /**
+   * For a tool that edits: the calls that somebody at work in the same Logic doesn't notice, such as "mute". All others wait for a
+   * gap first, because they open something, or need the selection or the playhead.
+   */
+  beside?(args: any): boolean;
+  /**
    * For an edit that makes sense with no song open, too. Logic's surface is
    * dark then, so it can't say that no take is running, and every other edit
    * is refused. This one has to find that out itself, before anything else.
    */
   checksItself?: true;
+  /** For an edit that isn't for the song in front: it "opens" another one, or its arguments say which "file" it is for. */
+  song?: 'opens' | 'file';
   /** For an edit that takes minutes: what to tell edits that arrive meanwhile ("Logic is bouncing"), instead of making them wait. */
   busy?: string;
   /** A JSON Schema for each argument. Any other argument is refused. */
@@ -86,11 +94,17 @@ export class Server {
      * running"). Not knowing whether Logic records is a reason too.
      */
     whyNoEdits(): string | undefined;
+    /** Waits until nobody is in the middle of something in Logic. Rejects if that doesn't come. */
+    gap?(cancelled: AbortSignal): Promise<void>;
     /**
      * Asked once a tool is done, however it went: what else there is to say in
      * its answer. Not asked after a tool that ran beside an edit.
      */
     afterwards?(): Promise<string | undefined>;
+    /** The same after each edit, before the next one begins: gives the person back what the tool has borrowed. */
+    givesBack?(): Promise<string | undefined>;
+    /** Asked as each edit starts, and told how it ended: whether the song in front is still the one that the agent means. */
+    sameSong?: Pick<SameSong, 'begins' | 'ends'>;
     log?(line: string): void;
     /** With it, whoever waits for a long call can hear what it is at. */
     clock?: Clock;
@@ -328,10 +342,15 @@ export class Server {
       refuseIf(this.busy);
       this.busy = tool.busy;
       const free = this.editing ? doing(() => (this.running ? `waiting until ${this.running.tool} is done` : 'waiting for its turn'), () => edits) : edits;
-      done = free.then(() => {
-        refuseIf(cancelled.aborted ? 'Cancelled' : conn?.isClosed ? 'The client hung up' : tool.checksItself ? undefined : this.about.whyNoEdits());
+      const mayBegin = () => refuseIf(cancelled.aborted ? 'Cancelled' : conn?.isClosed ? 'The client hung up' : tool.checksItself ? undefined : this.about.whyNoEdits());
+      done = free.then(async () => {
+        mayBegin();
         this.running = call;
-        return this.toItsEnd(run());
+        if (this.about.gap && !tool.beside?.(args)) {
+          await this.about.gap(cancelled);
+          mayBegin(); // that can take a while
+        }
+        return this.inItsSong(tool, run);
       }).finally(() => {
         if (tool.busy) this.busy = undefined;
         if (this.running === call) this.running = undefined;
@@ -342,9 +361,30 @@ export class Server {
     return done;
   }
 
-  private async toItsEnd(run: Promise<Answer>): Promise<Answer> {
-    if (!this.about.afterwards) return run;
-    const also = () => this.about.afterwards!().catch((error: unknown) => { this.log('afterwards', error); return undefined; });
+  private async inItsSong({ song }: Tool, run: () => Promise<Answer>): Promise<Answer> {
+    const { sameSong } = this.about;
+    if (!sameSong) return this.toItsEnd(run(), true);
+    let well = false;
+    try {
+      refuseIf(await sameSong.begins(song));
+      const answer = await this.toItsEnd(run(), true);
+      well = true;
+      return answer;
+    } finally {
+      await sameSong.ends(song, well);
+    }
+  }
+
+  private async toItsEnd(run: Promise<Answer>, edited = false): Promise<Answer> {
+    const { givesBack, afterwards } = this.about;
+    if (!afterwards && !(edited && givesBack)) return run;
+    const also = async () => {
+      const said: (string | undefined)[] = [];
+      for (const ask of [edited ? givesBack : undefined, afterwards]) {
+        said.push(await ask?.().catch((error: unknown) => { this.log('afterwards', error); return undefined; }));
+      }
+      return said.filter(Boolean).join(' ') || undefined;
+    };
     let answer: Answer;
     try {
       answer = await run;

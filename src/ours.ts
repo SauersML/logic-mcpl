@@ -38,6 +38,8 @@ export class OurTracks {
   private last: Track[] = [];
   private readonly lost: { name?: string; why: string }[] = [];
   private expecting = false;
+  /** The track that the person has selected, and our new ones that came while they had it, the last one last. */
+  private beside?: { theirs: Followed; made: Followed[] };
 
   /** Told every list that is read. `ours`: all that is different since the last one is our own doing, and `did` is what we did. */
   saw({ tracks, all }: Awaited<ReturnType<UiWire['tracks']>>, ours = false, did?: Did): void {
@@ -47,6 +49,7 @@ export class OurTracks {
     // Without `did`, one other name in a list that is the same is all that a tool of ours does to it.
     const renamed = ours && !did && renamedOne(before, tracks), asItWas = renamed || sameTracks(before, tracks);
     const [added, removed] = [did && 'added' in did ? did.added : undefined, did && 'removed' in did ? did.removed : undefined];
+    const theirs = this.beside?.theirs, goes = theirs !== undefined && theirs.number === removed && this.followed(theirs) === theirs;
     /** Brings its number and name up to this list. Says why, if nobody can tell any more which one it is. */
     const lost = (one: Followed): string | undefined => {
       if (did) one.number = moved(one.number, did);
@@ -69,6 +72,10 @@ export class OurTracks {
     this.others = this.others.filter((one) => one.number !== removed && lost(one) === undefined);
     const track = tracks.find(({ number }) => number === added);
     if (track) this.mine.push({ number: track.number, name: track.name, regions: [] });
+    if (goes) { // Logic selects a neighbour then [guess], and that is what the person has now
+      const [now, ...more] = tracks.filter(({ selected }) => selected);
+      this.beside = now && !more.length ? { theirs: this.follow(now), made: this.beside!.made } : undefined;
+    }
   }
 
   /**
@@ -93,6 +100,7 @@ export class OurTracks {
     this.mine = [];
     this.others = [];
     this.last = [];
+    this.beside = undefined;
   }
 
   /** The next take is our own, onto this track. What is on it can't be told until `wrote`. */
@@ -149,11 +157,36 @@ export class OurTracks {
    * forgotten.
    */
   handle(track: Followed): object {
+    return this.follow(track);
+  }
+
+  private follow(track: Followed): Followed {
     const known = this.followed(track);
     if (known) return known;
     const one = { number: track.number, name: track.name };
     this.others.push(one);
     return one;
+  }
+
+  /** Right before a new track comes while the person has `theirs` selected. Returns what to call with the new one. */
+  comes(theirs: Followed): (made: Followed) => void {
+    const at = this.follow(theirs);
+    return (made) => { this.beside = { theirs: at, made: [...(this.beside?.theirs === at ? this.beside.made : []), this.follow(made)] }; };
+  }
+
+  /**
+   * The last of our new tracks that is still there, if the person has the same one selected as when it came. They get that back
+   * after each call, so without this every new track would come right below it, and several would stand in the wrong order.
+   * Whoever selects another one in between chooses the place, too.
+   */
+  lastBeside(theirs: Followed): Followed | undefined {
+    if (!this.beside || this.followed(theirs) !== this.beside.theirs) return undefined;
+    return this.beside.made.filter((one) => this.followed(one) === one).at(-1);
+  }
+
+  /** What is selected now was asked for: the next new track goes right below it. */
+  chosen(): void {
+    this.beside = undefined;
   }
 
   /** Logic shows that it is called `to` now, by our doing. For a list that can't be read to its end: nobody else would tell us. */

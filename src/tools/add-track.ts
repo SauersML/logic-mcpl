@@ -1,7 +1,7 @@
 import type { Track } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
-import type { Did } from '../ours.js';
+import type { Did, OurTracks } from '../ours.js';
 import { makeRoom } from '../panes.js';
 import type { Tool } from '../server.js';
 import { STILL } from '../still.js';
@@ -16,12 +16,15 @@ const NEW_TRACK = { instrument: ['Track', 'New Software Instrument Track'], audi
 const LOOKS = [500, 1500];
 
 export type Added =
-  | { track: Track; /** None that Logic showed was selected, so this one was first. */ first?: Track }
+  | { track: Track; /** None that Logic showed was selected, so this one was first. */ first?: Track; /** The person gets their own selection back. */ back: boolean }
   /** Pressed, and not seen what came of it. */
   | { unknown: string };
 
 /** Told each list of tracks that was read. `ours`: all that is different from the one before is our own doing, and `did` is what we did. */
 export type Saw = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>, ours: boolean, did?: Did) => void;
+
+/** Selects tracks, and can give the person theirs back when Logic has selected a new one. */
+export type Lender = Pick<Mixer, 'select' | 'theirs' | 'lends'>;
 
 /** Brings all tracks in sight before one more comes, if it can. Whether something was pressed for that. */
 export type Room = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>) => Promise<boolean>;
@@ -39,24 +42,25 @@ export type Room = (front: Front, list: Awaited<ReturnType<UiWire['tracks']>>) =
  * Those out of sight aren't in it either. If Logic scrolls to the new one, the
  * list can be as long as before, so `room` is asked first to bring all in sight.
  * It tells whether it has done something; then everything is read again.
+ *
+ * Logic selects the new track. With a `mixer` the person has their own back at
+ * the end of the call, and with `ours` the next one goes below this one.
  */
-export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}, mixer?: Pick<Mixer, 'select'>, kind: keyof typeof NEW_TRACK = 'instrument', room?: Room): Promise<Added> {
+export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cancelled: AbortSignal, saw: Saw = () => {}, mixer?: Lender, kind: keyof typeof NEW_TRACK = 'instrument', room?: Room, ours?: OurTracks): Promise<Added> {
   if (!ui) throw new Error("Logic's menus are closed to us: macOS Accessibility isn't allowed for this program. logic_check says how the person can allow it. Nothing was done.");
   let did = 'Nothing was done';
+  let home: Front | undefined;
   const look = async () => {
     const seen = await ui.front();
-    const why = notNow(seen);
+    const why = notNow(seen) ?? (home && !sameProject(seen, home) ? 'Another project is in front now' : undefined); // what comes in between can take a moment
     if (why) throw new Error(`${why}. ${did}.`);
+    home ??= seen;
     const before = await ui.tracks(seen);
     if (!before.all) throw new Error(`${whyCut(before)}. ${did}.`);
     return { seen, before };
   };
   let { seen, before } = await look();
-  if (await room?.(seen, before)) {
-    const home = seen;
-    ({ seen, before } = await look());
-    if (!sameProject(seen, home)) throw new Error(`Another project is in front now. ${did}.`); // that took a moment
-  }
+  if (await room?.(seen, before)) ({ seen, before } = await look());
   saw(seen, before, false);
   if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
 
@@ -72,9 +76,19 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
     did = `Only ${called} was selected, because none that Logic shows was`;
     ({ seen, before } = await look());
   }
+  // If the selected one isn't the person's, a tool has chosen the place itself.
+  const place = before.tracks.find((track) => track.selected), above = place && place === mixer?.theirs(before.tracks) ? ours?.lastBeside(place) : undefined;
+  if (mixer && above?.name !== undefined) {
+    // If that can't be done, the new one only stands somewhere else. The checks below say if something is wrong.
+    await mixer.select({ number: above.number, name: above.name, cancelled }).catch(() => {});
+    ({ seen, before } = await look());
+  }
   if (before.tracks.length > 0 && before.tracks.filter((track) => track.selected).length !== 1) {
     throw new Error(`A new track goes below the selected one, and not exactly one is selected; logic_set_track with select: true makes it one. ${did}.`);
   }
+  if (cancelled.aborted) throw new Error(`Cancelled. ${did}.`);
+  const theirs = mixer?.theirs(before.tracks), came = theirs && ours?.comes(theirs);
+  const lent = await mixer?.lends(seen, before.tracks).catch((error: unknown) => { throw new Error(`${whyOf(error).replace(/\.$/, '')}. ${did}.`); });
   if (cancelled.aborted) throw new Error(`Cancelled. ${did}.`);
 
   const pressed = await ui.menu(NEW_TRACK[kind], seen).catch((error: unknown) => {
@@ -86,7 +100,11 @@ export async function addTrack({ ui, clock }: Pick<Wires, 'ui' | 'clock'>, cance
     await pause(clock, wait);
     if (cancelled.aborted) break;
     const found = await lookFor(ui, before.tracks, seen, saw);
-    if (typeof found !== 'string') return { track: found, ...first && { first } };
+    if (typeof found !== 'string') {
+      lent?.(found);
+      came?.(found);
+      return { track: found, ...first && { first }, back: theirs !== undefined };
+    }
     missing = found;
   }
   return { unknown: missing };
@@ -160,12 +178,13 @@ function pause(clock: Clock, ms: number): Promise<void> {
 }
 
 /** `rename`: only where a name can be given. */
-export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixer?: Pick<Mixer, 'select'>, rename?: Rename): Tool {
+export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixer?: Lender, rename?: Rename, ours?: OurTracks): Tool {
   const { ui, clock } = wires;
   return {
     name: 'logic_add_track',
-    description: 'Add an empty software instrument track below the selected one, or at the end if none is selected, for the person to play or record on. For notes you write you need none: '
-      + 'logic_write_part makes a track of its own. ' + (rename ? 'With `name` it is called that at once. ' : '') + 'The new track gets the instrument Logic gives new tracks; '
+    description: 'Add an empty software instrument track below the selected one and those you have added there before, or at the end if none is selected, for the person to play or record on. For notes you write you need none: '
+      + 'logic_write_part makes a track of its own. ' + (rename ? 'With `name` it is called that at once. ' : '')
+      + (mixer ? 'The person keeps the track they have selected; logic_set_track with select: true gives them the new one. ' : '') + 'The new track gets the instrument Logic gives new tracks; '
       + (wires.ui?.strip ? 'logic_sound gives it another.' : 'choosing one is not possible yet, so tell the person if it matters.'),
     effect: 'edits',
     ...rename && { args: { name: { type: 'string', minLength: 1, maxLength: 100, description: 'What it is called, "Kick". Left out, it has the name that Logic gives new tracks, as others may, too' } } },
@@ -178,14 +197,14 @@ export function addTrackTool(wires: Pick<Wires, 'ui' | 'clock'>, saw?: Saw, mixe
         if (!pressed) return false;
         also = ` ${pressed}`;
         return true;
-      }).catch((error: Error) => {
+      }, ours).catch((error: Error) => {
         throw also ? new Error(`${error.message.replace('Nothing was done.', 'No track was added.')}${also}`) : error;
       });
       if ('unknown' in added) throw new Error(`Unknown: the menu item was pressed once, but ${added.unknown}. Look with logic_session before you try again, or there may be two.${also}`);
-      const { track: { number, name: given, selected }, first } = added;
+      const { track: { number, name: given, selected }, first, back } = added;
       const { called, says } = given === undefined ? { called: undefined, says: wanted && "It didn't get its name: Logic doesn't say what it is called now." }
         : await nameIt(rename, { number, name: given, cancelled }, wanted);
-      const is = `Track ${number}${called === undefined ? '' : ` ${quoted(called, 60)}`} is new and empty${selected ? ', and selected' : ''}. `
+      const is = `Track ${number}${called === undefined ? '' : ` ${quoted(called, 60)}`} is new and empty${selected && !back ? ', and selected' : ''}. `
         + (first ? `None of the tracks that Logic shows was selected, so track ${first.number} ${quoted(first.name ?? '?', 60)} was selected first, and the new one is below it. ` : '')
         + `Its instrument was not chosen by us. Any track below it has moved down by one.${says ? ` ${says}` : ''}${also}`;
       if (wanted !== undefined && called !== wanted) throw new Error(`Only in part: ${is} Don't add another one: logic_set_track with newName names this one.`);

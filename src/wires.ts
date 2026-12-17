@@ -38,6 +38,18 @@ export interface Front {
   background?: boolean;
 }
 
+/** The switches in a track's header: M, S, R and I. */
+export type Switch = 'mute' | 'solo' | 'armed' | 'monitor';
+/** `mode` in Logic's words, such as "Read". `alone`: it certainly belongs to no group of tracks. */
+export interface StripMode { name: string; mode: string; alone: boolean }
+/** From the tracks' headers while automation is shown, from the selected track's strip in the inspector, and from the Mixer if that is open. */
+export interface Modes { headers: { number: number; name: string; mode: string }[]; strip?: StripMode; mixer: StripMode[] }
+/** One of them at one track, and how it should be. */
+export interface Flip { track: { number: number; name: string }; switch: Switch; on: boolean }
+
+/** A track that is selected. */
+export interface Chosen { number: number; name?: string }
+
 /** Logic's menus and windows, through macOS Accessibility. */
 export interface UiWire {
   /**
@@ -76,9 +88,10 @@ export interface UiWire {
   /**
    * Whether a person is at work in Logic right now: it is in front, not just
    * by itself, and somebody has touched a key or the mouse in the last
-   * seconds. Logic isn't asked, and nothing that Logic is slow with delays it.
+   * seconds, or in the last `within` seconds. Logic isn't asked, and nothing
+   * that Logic is slow with delays it.
    */
-  person?(): Promise<boolean>;
+  person?(within?: number): Promise<boolean>;
   /**
    * The track headers in Logic's window, read once from the top: number, full
    * name, and which are selected, armed, muted and soloed. With the same care
@@ -100,9 +113,24 @@ export interface UiWire {
    * "Has Focus" in its header. The header says its number, so it is the right
    * one of several with the same name, too [measured]. Its regions are selected
    * with it. Rejects if no header in the window says just this number and name.
-   * The track list tells afterwards which one is selected.
+   * The track list tells afterwards which one is selected: while Logic is
+   * hidden, the button gives no error and does nothing [measured].
+   * `before`: the tracks that were selected when we last looked. Right before
+   * the press, and once the last click is a moment old, they have to be so
+   * still. Otherwise somebody has chosen another one, and it rejects.
    */
-  track?(seen: Front, track: { number: number; name: string }): Promise<'pressed' | 'unknown'>;
+  track?(seen: Front, track: { number: number; name: string }, before?: Chosen[]): Promise<'pressed' | 'unknown'>;
+  /** The same care right before the desk selects a track. Rejects if somebody has just chosen another one. */
+  calm?(seen: Front, before: Chosen[]): Promise<void>;
+  /**
+   * Sets one switch in a track's own header, on the terms of menu(). The header says number and name, so the track needn't be
+   * selected, and twins are told apart. It waits while somebody holds a button of the mouse or a key. "already": it stood so,
+   * and "none": Logic shows no such switch now; then nothing was pressed. If something comes between, `did` ends there and `why` says so.
+   * tracks() tells afterwards what they say, some only seconds later [measured].
+   */
+  flip?(seen: Front, wanted: Flip[]): Promise<{ did: ('pressed' | 'unknown' | 'already' | 'none')[]; why?: string }>;
+  /** What the automation of each track is on, as far as the front window shows it now. Only reads. */
+  modes?(seen: Front): Promise<Modes>;
   /**
    * Gives a track another name, on the terms of menu(). It has to be the one
    * selected track, and still to have this number and name. The track list
@@ -163,6 +191,8 @@ export interface UiWire {
   tab?(seen: Front, list: string): Promise<'pressed' | 'unknown'>;
   /** Selects this region, as regions() told it, on the terms of menu(). Others may stay selected: look at regions() afterwards. */
   choose?(seen: Front, region: Region): Promise<'pressed' | 'unknown'>;
+  /** Selects these regions and no others, on the terms of menu(), for giving a person's selection back. Rejects before anything is selected if one of them isn't there just once. Look at regions() afterwards. */
+  repick?(seen: Front, regions: Region[]): Promise<'pressed' | 'unknown'>;
   /**
    * Which parts of the window in front are open, on the same terms. One that
    * has no switch in Logic's control bar is left out.

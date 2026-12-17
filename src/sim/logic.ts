@@ -15,7 +15,7 @@ import { basename } from 'node:path';
 import { GIVEN } from '../instruments.js';
 import type { Track } from '../logic.js';
 import { STILL } from '../still.js';
-import type { Control, DialogUi, Front, MenuBar, MenuItem, Pane, Peak, Send, Wires } from '../wires.js';
+import type { Chosen, Control, DialogUi, Front, MenuBar, MenuItem, Pane, Peak, Send, Wires } from '../wires.js';
 import { laneOf, SimAutomation, type SimKnob } from './automation.js';
 import { SimBounce } from './bounce.js';
 import { SimImport, TEMPO } from './import.js';
@@ -50,6 +50,11 @@ export interface Strip {
   mute: boolean;
   solo: boolean;
   armed: boolean;
+  monitor: boolean;
+  /** What its automation is on; "Read" if nothing is said. */
+  mode?: string;
+  /** It belongs to a group of tracks. */
+  grouped?: boolean;
   /** In a closed stack, or hidden: no header in the window, and the numbers go on as if there were one. [guess] */
   noHeader: boolean;
   notes: SimNote[];
@@ -104,7 +109,7 @@ export interface SimOptions {
 export type Fate = 'arrives' | 'lost' | 'twice' | { late: number };
 
 const strip = (from: Partial<Strip> & { name: string }): Strip => ({
-  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, noHeader: false, notes: [], controls: [], effects: [], sounds: [],
+  kind: 'instrument', volumeDb: 0, pan: 0, mute: false, solo: false, armed: false, monitor: false, noHeader: false, notes: [], controls: [], effects: [], sounds: [],
   ...(from.kind ?? 'instrument') === 'instrument' && { instrument: GIVEN }, ...from,
 });
 
@@ -189,8 +194,13 @@ export class SimLogic {
   behind = false;
   /** Logic has come to the front by itself, and the other program doesn't come back. */
   stays = false;
+  /** What was written into the song as automation because it was changed while Logic played. Nothing of ours ever should be. */
+  readonly taken: string[] = [];
   /** Logic is in front, and a person has their hand on the mouse. */
   person = false;
+  private touchedAt = -Infinity;
+  /** A person touches the mouse or a key in Logic now. */
+  readonly touch = () => { this.touchedAt = this.clock.now(); };
 
   /** macOS doesn't bring its windows for files. As soon as Logic needs one it stands still, until this is false again [measured with the one for a name]. */
   withoutPanels = false;
@@ -232,8 +242,10 @@ export class SimLogic {
    * own [measured]. That a cut is one, too, and what each of them brings back, are each a [guess]. New tracks and takes aren't in here yet.
    */
   private steps: { name: string; back(): void }[] = [];
-  /** Menu items that do nothing although they were pressed, by their path. With "rename", a new name doesn't come either. */
+  /** Menu items that do nothing although they were pressed, by their path. With "rename", a new name doesn't come either. With "Has Focus" the headers select no track, as while Logic is hidden [measured]. */
   readonly deaf = new Set<string>();
+  /** How long a switch in a track's header takes to show what was pressed. Input monitoring took longer than 600 ms, and some seconds at most [measured]. */
+  flipMs = 100;
   private closed = false;
   private gone = false;
   private onTheWay = { surface: { count: 0, last: 0 }, logic: { count: 0, last: 0 } }; // messages held up, and when the last of them arrives
@@ -313,18 +325,50 @@ export class SimLogic {
           return 'unknown'; // the real one doesn't answer in time, because the window opens meanwhile [measured]
         },
         back: async () => (this.stays ? "Logic came to the front by itself and is still there: the program that was there before doesn't come back." : undefined),
-        person: async () => this.person,
+        person: async (within = 5) => this.person || this.clock.now() - this.touchedAt < within * 1000,
         tracks: async (seen) => {
           if (this.front.dialog) throw new Error('A dialog is open in Logic');
           return this.list(seen);
         },
         tracksBehind: async (seen) => this.list(seen),
-        track: async (seen, { number, name }) => {
+        track: async (seen, { number, name }, before) => {
           this.mustBeInFront(seen);
           const track = this.tracks[number - 1];
           if (track?.name !== name || track.noHeader || !this.inSight(track)) throw new Error(`Logic's window has no header of track ${number} "${name}". Nothing was pressed.`);
-          this.clock.after(200, () => this.select(track));
+          await new Promise<void>((found) => { this.clock.after(200, found); }); // finding the button takes a while
+          this.mustBeInFront(seen);
+          this.sameChoice(seen, before);
+          if (!this.deaf.has('Has Focus')) this.select(track);
           return 'pressed';
+        },
+        calm: async (seen, before) => {
+          this.mustBeInFront(seen);
+          this.sameChoice(seen, before);
+        },
+        flip: async (seen, wanted) => {
+          this.mustBeInFront(seen);
+          const did = wanted.map(({ track: { number, name }, switch: which, on }, i) => {
+            const track = this.tracks[number - 1];
+            if (track?.name !== name || track.noHeader || !this.inSight(track)) return 'none';
+            if (track[which] === on) return 'already';
+            this.clock.after(this.flipMs + 150 * i, () => {
+              if (this.deaf.has('flip')) return;
+              if (which === 'mute' || which === 'solo') this.takes(track, which);
+              if (which === 'armed') this.arm(track, !track.armed);
+              else track[which] = !track[which]; // a press turns it over, whatever we wanted. No track gets selected with it [measured]
+              this.show();
+            });
+            return 'pressed';
+          });
+          return { did };
+        },
+        modes: async (seen) => {
+          this.mustBeInFront(seen);
+          const mode = (one: Strip) => one.mode ?? 'Read', said = (one: Strip) => ({ name: one.name, mode: mode(one), alone: !one.grouped });
+          return {
+            headers: this.automation.shown ? this.tracks.flatMap((one, i) => (one.noHeader ? [] : [{ number: i + 1, name: one.name, mode: mode(one) }])) : [],
+            strip: said(this.inspected ?? this.selected), mixer: this.panes.Mixer ? this.tracks.map(said) : [],
+          };
         },
         tempo: async (seen) => {
           this.mustBeInFront(seen);
@@ -510,6 +554,12 @@ export class SimLogic {
     this.picked = target;
     this.inspected = this.inspectorLate ? before : undefined;
     if (this.inspectorLate) this.clock.after(this.inspectorLate, () => { if (this.picked === target && this.inspected === before) this.inspected = undefined; });
+  }
+
+  /** What the helper looks at right before a press of ours. Here a click shows at once, so there is nothing to wait for. */
+  private sameChoice(seen: Front, before?: Chosen[]): void {
+    const now = this.list(seen).tracks.filter(({ selected }) => selected).map(({ number, name }) => ({ number, name }));
+    if (before && JSON.stringify(now) !== JSON.stringify(before)) throw new Error('Somebody has just selected another track. Nothing was pressed.');
   }
 
   /** The surface follows to the bank that has the track [measured]. The inspector stays as it is if the track was selected already [guess]. */
@@ -772,11 +822,13 @@ export class SimLogic {
       if (button >= 0x18) return this.select(target);
       if (button >= 0x10) {
         target.mute = !target.mute;
+        this.takes(target, 'mute');
         return this.say(target, 'Mute', target.mute ? 'On' : 'Off'); // [guess]
       }
       if (!this.isTrack(target)) return; // outputs have no arm and no solo [guess]
       if (button < 0x08) return this.arm(target, !target.armed);
       target.solo = !target.solo;
+      this.takes(target, 'solo');
       return this.say(target, 'Solo', target.solo ? 'On' : 'Off'); // [guess]
     }
     switch (button) {
@@ -801,10 +853,16 @@ export class SimLogic {
     this.show();
   }
 
+  /** On Touch, Latch and Write, Logic takes down what is changed while it plays [manual]. */
+  private takes(one: Strip, what: string): void {
+    if (this.running === 'playing' && !['Read', 'Off'].includes(one.mode ?? 'Read')) this.taken.push(`${one.name}: ${what}`);
+  }
+
   private moveFader(i: number, value: number): void {
     const target = i === 8 ? this.master : this.shown[i];
     if (!target) return;
     if (!this.dialog) target.volumeDb = toDb(value);
+    this.takes(target, 'volume');
     if (this.sent) this.sent.faders[i] = -1; // Logic answers with the place it took, which need not be ours [guess]
     if (this.dialog) return this.show();
     this.say(target, 'Volume', dbText(target.volumeDb)); // [manual]
@@ -815,6 +873,7 @@ export class SimLogic {
     const target = this.shown[i];
     if (!target || target.kind === 'master' || this.dialog) return;
     target.pan = Math.max(-64, Math.min(63, target.pan + clicks));
+    this.takes(target, 'pan');
     this.show();
   }
 
@@ -1074,7 +1133,7 @@ export class SimLogic {
     const read = this.tracks.slice(0, this.typingAfter);
     const all = this.tracks.length <= this.typingAfter;
     if (!all) this.front.typing = true;
-    const headers = read.map((one, i) => ({ number: i + 1, name: one.name, ...(this.tracks.includes(this.selected) && { selected: one === this.selected }), armed: one.armed, mute: one.mute, solo: one.solo }));
+    const headers = read.map((one, i) => ({ number: i + 1, name: one.name, ...(this.tracks.includes(this.selected) && { selected: one === this.selected }), armed: one.armed, monitor: one.monitor, mute: one.mute, solo: one.solo }));
     const tracks = headers.filter((_, i) => !read[i]!.noHeader && this.inSight(read[i]!));
     const last = this.tracks[(tracks.at(-1)?.number ?? 0) - 1];
     const more = last !== undefined && this.endOf(last) - (this.sight.fills ? 1 : 0) >= this.sight.height; // as may_go_on in windows.py sees it

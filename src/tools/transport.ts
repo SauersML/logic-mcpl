@@ -1,4 +1,6 @@
 import type { Desk } from '../desk.js';
+import { thisCall } from '../doing.js';
+import type { Call } from '../doing.js';
 import type { Change, Session, Transport } from '../logic.js';
 import type { Tool } from '../server.js';
 import type { TrackList } from '../tracklist.js';
@@ -20,9 +22,12 @@ const ACTIONS = {
 
 interface Args { action: keyof typeof ACTIONS; endTake?: boolean }
 
-export function transportTool(desk: Desk, list: TrackList, session: () => Session): Tool {
+/** `canArm`: logic_set_track can disarm a track. */
+export function transportTool(desk: Desk, list: TrackList, session: () => Session, canArm = false): Tool {
   /** How often stop was asked for. It doesn't wait for a record that is still reading the list, so record has to look. */
   let stops = 0;
+  /** The last call that asked for stop. Whatever was to start and was asked for before that may have waited for its turn. */
+  let stop: Call | undefined;
   return {
     name: 'logic_transport',
     description: 'Play, stop or record, and switch the cycle or the metronome click on and off. Plays from where the playhead stands; "to start" puts it at bar 1, and this tool can put it nowhere else. '
@@ -37,12 +42,14 @@ export function transportTool(desk: Desk, list: TrackList, session: () => Sessio
     },
     required: ['action'],
     duringTake: ({ action }: Args) => action === 'stop', // doesn't wait for other edits; the desk refuses to end a take
+    beside: ({ action }: Args) => action === 'play' && desk.transport.state === 'playing', // it only says so
     async run({ action, endTake = false }: Args, cancelled) {
-      if (action === 'stop') stops++;
-      const earlier = stops;
-      const onto = action === 'record' ? await onlyTrack(desk, list, session) : undefined;
+      const call = thisCall();
+      if (action === 'stop') [stops, stop] = [stops + 1, call];
+      const earlier = stops, starts = action === 'play' || action === 'record';
+      const onto = action === 'record' ? await onlyTrack(desk, list, session, canArm) : undefined;
       if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
-      if (stops !== earlier) throw new Error('Stopped before it began. Nothing was done.');
+      if (stops !== earlier || (starts && call && stop && stop.began > call.began)) throw new Error('Stopped before it began. Nothing was done.');
       const { position: from } = desk.transport;
 
       const [done, press]: [string, Press] = ACTIONS[action];
@@ -69,7 +76,7 @@ export function transportTool(desk: Desk, list: TrackList, session: () => Sessio
  * The one track a take would go to. The desk sees only eight, so this looks at
  * them all, in Logic's window, and last: so little time is left for a change.
  */
-async function onlyTrack(desk: Desk, list: TrackList, session: () => Session): Promise<string> {
+async function onlyTrack(desk: Desk, list: TrackList, session: () => Session, canArm: boolean): Promise<string> {
   await desk.readyToRecord();
   const problem = await list.read();
   if (problem) throw new Error(`${problem} Another track may be armed, and would be recorded too, so try again when that can be seen. Nothing was done.`);
@@ -79,7 +86,7 @@ async function onlyTrack(desk: Desk, list: TrackList, session: () => Session): P
   const others = tracks.filter((t) => t !== selected && t.armed !== false);
   if (others.length) {
     const names = others.slice(0, 5).map((t) => `${t.number} ${nameOf(t)}${t.armed ? '' : ' (not known)'}`).join(', ');
-    throw new Error(`Other tracks are armed, and would be recorded too: ${names}${others.length > 5 ? ` and ${others.length - 5} more` : ''}. No tool here disarms a track: the person can, with its R button. Nothing was done.`);
+    throw new Error(`Other tracks are armed, and would be recorded too: ${names}${others.length > 5 ? ` and ${others.length - 5} more` : ''}. ${canArm ? 'logic_set_track with arm: false disarms one; if the person has armed it, ask them first' : 'No tool here disarms a track: the person can, with its R button'}. Nothing was done.`);
   }
   return `${selected.number} ${nameOf(selected)}`;
 }

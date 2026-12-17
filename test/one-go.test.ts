@@ -22,7 +22,7 @@ async function studio() {
     const files = {
       read: async () => ({ file: 'as it was', savedBy: 'an older Logic', tracks: [{ track: 1, name: 'Keys', faderDb: -1, pan: 0, muted: false }], others: [], unknown: [], absent: [], wrong: null }),
       rehearse: async () => { say('rehearse'); if (now.refuses === 'rehearse') throw new Error("Track 1 is called 'Organ', not 'Keys'"); },
-      copy: async (_: string, name: string) => { say('copy'); songs.put(`/Music/Logic/${name}.logicx`, { song: SONG }); return { copy: `/Music/Logic/${name}.logicx` }; },
+      copy: async (_: string, name = 'Try copy') => { say('copy'); songs.put(`/Music/Logic/${name}.logicx`, { song: SONG }); return { copy: `/Music/Logic/${name}.logicx`, file: 'as it was', savedBy: 'an older Logic', tracks: 1, canChange: true, monitoring: [], autosave: false }; },
       change: async (_: string, changes: AnyChange[], file: string) => {
         say('change');
         assert.equal(file, 'as it was');
@@ -38,6 +38,7 @@ async function studio() {
   songs.show(SONG, TRY);
   await clock.pass(1000);
   assert.equal(await ask('logic_playhead', { at: '9' }), 'The playhead is at 9 1 1 1.');
+  await clock.pass(200_000); // whoever has opened the song does something else by now
   return { ...all, songs, did, made, now, go: (args: object = {}) => ask('logic_together', { song: 'Try', steps: STEPS, ...args }), inFront: () => logic.front.project, bar: () => Math.round(logic.position / 3840) + 1 };
 }
 
@@ -58,9 +59,9 @@ test('with a new name it goes on in a new copy, and the old one stays as it is',
   const { go, hangUp, did, inFront } = await studio();
   const said = await go({ as: 'Try 2', steps: STEPS.slice(1) });
   assert.match(said, /^"Try 2" is a new copy of "Try"\. In "Try 2", the step is done:\n1\. track 1 "Keys": volume -4\.0 dB/);
-  assert.match(said, /\n"Try" was open in Logic and was closed for this\. "Try 2" is open now\. The playhead is at 9 1 1 1, as before\.$/);
-  assert.deepEqual(did, ['rehearse, open', 'copy, closed', 'change, closed']);
-  assert.equal(inFront(), '/Music/Logic/Try 2.logicx/');
+  assert.match(said, /\n"Try" is open in Logic and was left alone\. What isn't saved there isn't in the copy\. logic_open_song opens "Try 2"\.$/);
+  assert.deepEqual(did, ['rehearse, open', 'copy, open', 'change, open']);
+  assert.equal(inFront(), `${TRY}/`);
   await hangUp();
 });
 
@@ -82,9 +83,59 @@ test('what can\'t be done is known before anything is closed', async () => {
   await refused(/tool/, { steps: [{ tool: 'logic_bounce', arguments: {} }] });
   songs.edited = true;
   await refused(/^"Try" is still open, because Logic asked: /);
-  songs.edited = false;
-  await ask('logic_transport', { action: 'play' });
-  await refused(/^Logic is playing; stop it with logic_transport first\./);
+  await hangUp();
+});
+
+test('a song that a person is in is never closed: the changes go into a new copy', async () => {
+  type Logic = Awaited<ReturnType<typeof studio>>['logic'];
+  const there: [string, (logic: Logic) => void, RegExp][] = [
+    ['at the Mac, with Logic in front', (logic) => { logic.person = true; }, /somebody is at work in Logic/],
+    ['selected another track a while ago', (logic) => logic.select(logic.tracks[1]!), /somebody did something in it \d+ s ago/],
+    ['listens', (logic) => logic.play(), /Logic is playing/],
+  ];
+  for (const [what, does, why] of there) {
+    const { go, hangUp, logic, did, made, inFront } = await studio();
+    does(logic);
+    await logic.clock.pass(20_000);
+    const before = [logic.state, logic.selected];
+    const said = await go();
+    assert.match(said, /^"Try copy" is a new copy of "Try"\. In "Try copy", all 2 steps are done:\n1\. /, what);
+    assert.match(said, /\n"Try" is open in Logic and was left alone: .*\. What isn't saved there isn't in the copy\. logic_open_song opens "Try copy" once they have finished\.$/, what);
+    assert.match(said, why, what);
+    assert.deepEqual(did, ['rehearse, open', 'copy, open', 'change, open'], what);
+    assert.deepEqual([logic.state, logic.selected], before, what);
+    assert.deepEqual([made.length, inFront()], [1, `${TRY}/`], what);
+    assert.match(await go({ as: 'Try 2' }), /^"Try 2" is a new copy of "Try"\..*\n"Try" is open in Logic and was left alone\./s, what);
+    assert.equal(inFront(), `${TRY}/`, what);
+    await hangUp();
+  }
+});
+
+test('volume, pan and mute are changed live beside the person, and they keep everything else', async () => {
+  const { go, hangUp, logic, did, made, inFront, bar } = await studio();
+  logic.person = true;
+  const [first, second] = logic.tracks as [typeof logic.tracks[0], typeof logic.tracks[0]];
+  const live = [
+    { tool: 'logic_set_track', arguments: { track: 2, name: second!.name, mute: true } },
+    { tool: 'logic_set_track', arguments: { track: 1, name: first!.name, volumeDb: -4 } },
+  ];
+  const said = await go({ steps: live });
+  assert.match(said, /^The person is in "Try" \(somebody is at work in Logic\), so it stayed open, and all 2 steps were done live in it\. They see and hear it\. It isn't saved yet:\n1\. Track 2 .*muted.*\n2\. Track 1 .*-4\.\d dB/);
+  assert.deepEqual([second!.mute, first!.mute, logic.selected, bar(), inFront()], [true, false, first, 9, `${TRY}/`]);
+  assert.deepEqual([made.length, did.some((one) => /copy|closed/.test(one))], [0, false], 'no file was touched');
+
+  assert.match(await go({ steps: [live[1]!, { tool: 'logic_set_track', arguments: { track: 2, name: 'Organ', mute: false } }, live[0]!] }),
+    /^Only in part: Step 2: .*"Organ".* The step after it was not tried\. Done before that, live in "Try":\n1\. Track 1 /);
+  assert.match(await go({ steps: [{ tool: 'logic_set_track', arguments: { track: 2, name: 'Organ', mute: false } }, live[1]!] }), /^Step 1: .*"Organ".* Nothing was done\. Nor was any other step\. The person is in "Try", so it was to be changed live\. With as, all of it goes into a new copy instead\.$/);
+  assert.equal(second!.mute, true);
+  await hangUp();
+});
+
+test('what can not be done beside the person is named, and goes into a new copy', async () => {
+  const { go, hangUp, logic, did } = await studio();
+  logic.person = true;
+  assert.match(await go(), /"Try" is open in Logic and was left alone: somebody is at work in Logic, and step 1, logic_set_track, can't be done beside them in the open song\. /);
+  assert.ok(did.includes('copy, open'));
   await hangUp();
 });
 
@@ -93,7 +144,7 @@ test('if the change fails after all, the song is opened again as it was', async 
   now.refuses = 'change';
   assert.equal(await go(), 'The disk is full. Nothing was changed. "Try" was closed for this and is open again, as it was.');
   assert.deepEqual([did, inFront()], [['rehearse, open', 'change, closed'], `${TRY}/`]);
-  assert.match(await go({ as: 'Try 2' }), /^The disk is full\. "Try 2" was made before that, a copy with nothing changed in it\. Nothing was changed\. "Try" was closed for this and is open again, as it was\.$/);
+  assert.match(await go({ as: 'Try 2' }), /^The disk is full\. "Try 2" was made before that, a copy with nothing changed in it\. Nothing was changed\.$/);
   assert.equal(inFront(), `${TRY}/`);
   await hangUp();
 });

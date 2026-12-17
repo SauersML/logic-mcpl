@@ -2,6 +2,8 @@
 import { quoted } from './view.js';
 import type { Front, Region, UiWire } from './wires.js';
 
+const MOST_NAMES = 3;
+
 const keyOf = ({ name, start, end, track }: Region) => JSON.stringify([name, start.trim(), end.trim(), track]);
 
 /** By what Logic says of it. Two can have the same name and place. */
@@ -24,6 +26,45 @@ export const sameRegions = (one: Region[], other: Region[]) => one.length === ot
 export function theOnlyOne(regions: Region[]): Region | undefined {
   const [one, ...more] = regions.filter(({ selected }) => selected !== false);
   return more.length ? undefined : one;
+}
+
+const picked = (regions: Region[]) => regions.filter(({ selected }) => selected);
+
+/** For a sentence: the selected ones of these. */
+function said(regions: Region[]): string {
+  const names = picked(regions).map(({ name }) => quoted(name, 40));
+  if (!names.length) return 'no region';
+  if (names.length > MOST_NAMES) return `${names.length} regions`;
+  return names.length === 1 ? `only the region ${names[0]}` : `the regions ${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+/**
+ * Selects the regions again that were selected in `before`, and no others. Returns what to say if they aren't, or if it can't be told.
+ * Logic selects a track's regions along with it [manual]: whoever then presses Delete would lose them all.
+ */
+export async function regionsAgain(ui: Pick<UiWire, 'regions' | 'repick'>, front: () => Promise<Front>, before: Region[], settle: () => Promise<unknown>): Promise<string | undefined> {
+  if (before.some(({ selected }) => selected === undefined)) return undefined; // nobody knows what they had
+  let theirs = picked(before);
+  const look = async () => {
+    const now = await ui.regions!(await front());
+    theirs = theirs.filter((one) => now.some((other) => sameRegion(one, other))); // what the tool was asked to replace or to take out is gone
+    return now;
+  };
+  let why = '';
+  try {
+    let now = await look();
+    if (sameRegions(picked(now), theirs)) return undefined;
+    if (ui.repick) {
+      await ui.repick(await front(), theirs).catch((error: Error) => { why = `: ${error.message.replace(/ Nothing was (done|pressed)\.$/, '').replace(/\.$/, '')}`; });
+      await settle();
+      now = await look();
+      if (sameRegions(picked(now), theirs)) return undefined;
+    }
+    return `The person had ${said(before)} selected before this, and has ${said(now)} selected now${why}. Tell them.`;
+  } catch {
+    // Whoever had none has lost none, and what is selected now they see better than we do.
+    return picked(before).length ? `The person had ${said(before)} selected before this, and it can't be seen what is selected now. Tell them.` : undefined;
+  }
 }
 
 /**

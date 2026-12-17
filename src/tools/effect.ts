@@ -1,6 +1,7 @@
 import { EFFECTS } from '../effects.js';
 import { finished, isThere, letters, like, pathOf, parts, saysSo, settingInMenu, unitsThere, whatThere } from '../instruments.js';
 import type { Chosen, Instrument, Setting, There } from '../instruments.js';
+import { notAtRest } from '../logic.js';
 import type { Session } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Mixer } from '../mixer.js';
@@ -132,7 +133,7 @@ export function effectTool(
       + (room ? 'For one room or echo that several tracks share, logic_send. ' : '')
       + (canRemove ? 'One that doesn\'t fit can go again: the same call with remove: true. That is only for what this tool has put there, while nobody else has changed the track\'s effects. All others stay, and nothing is replaced. Whether somebody has turned its knobs since can\'t be seen from here, so if the person may have worked with it, ask first. '
         : 'Nothing that is there is replaced, and no tool here takes an effect out again: the person can, with No Plug-in in the menu of its slot. ')
-      + 'It selects the track. '
+      + 'The person\'s selected track is selected again afterwards. '
       + 'To see what there is, ask for something that is no effect: "reverb" lists the reverbs, "ChromaVerb > ?" its settings or the folders they are in, "ChromaVerb > Ambiences" what is in one. That adds nothing. '
       + 'Only while Logic is stopped. Nobody has listened: whether it is too much or too little, the person hears.',
     effect: 'edits',
@@ -153,7 +154,8 @@ export function effectTool(
       if (path && !opens && !asked.remove) throw new Error(`${needsWindow(`Choosing the setting ${quoted(path.at(-1)!, 60)}`)}. ${quoted(wanted.name, 60)} alone goes without it, as Logic starts it. ${nothing}`);
       if (asked.remove && asked.another) throw new Error(`One more and one less at once: say either another or remove. ${nothing}`);
       if (tooLoud(wanted) && !asked.remove) throw new Error(`${tooLoud(wanted)} ${nothing}`);
-      if (session().transport.state !== 'stopped') throw new Error(`${asked.remove ? 'That' : 'A new effect'} could interrupt what is playing. Stop it with logic_transport first. ${nothing}`);
+      const running = notAtRest(session().transport);
+      if (running) throw new Error(`${running}. ${asked.remove ? 'Taking an effect out' : 'A new effect'} could interrupt it. ${nothing}`);
       const none = (error: unknown) => { throw new Error(`${whyOf(error).replace(/\.?$/, '.')} ${nothing}`); };
       const { after: chosen, confirmed } = await mixer.select({ number: asked.track, name: asked.name, cancelled }).catch(none);
       if (!confirmed) throw new Error(`${notSelected(chosen)}. ${nothing}`);

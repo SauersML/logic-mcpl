@@ -138,13 +138,12 @@ test('strips that are scrolled away are not passed over', async () => {
   await hangUp();
 });
 
-test('a solo and the click are told, because they change what the levels mean', async () => {
-  const { logic, play, hangUp } = await setUp({ tracks: [{ name: 'Drums', sounds: every(-3) }, { name: 'Bass', solo: true, sounds: every(-9) }] });
+test('a solo is told, and a click that somebody switches on meanwhile, because they change what the levels mean', async () => {
+  const tracks: SimOptions['tracks'] = [{ name: 'Drums', sounds: every(-3) }, { name: 'Bass', solo: true, sounds: every(-9) }];
+  const { logic, play, hangUp } = await setUp({ tracks, during: [[2500, (now) => { now.click = true; now.show(); }]] });
   logic.stereoOut.sounds = every(-9);
-  logic.click = true;
-  logic.show();
-  await logic.clock.pass(500);
-  assert.match(await play(2), /Nothing clipped\. Silent: 1 "Drums" \(another track is soloed\)\. The click was on, and may be part of the output's level\./);
+  assert.match(await play(2), /Nothing clipped\. Silent: 1 "Drums" \(another track is soloed\)\. Somebody switched the click on meanwhile, so it may be part of the output's level\./);
+  assert.equal(logic.click, true);
   await hangUp();
 });
 
@@ -170,11 +169,28 @@ test('who moves it or records is right, and it is left alone', async () => {
   }
 });
 
+test('cycle and the click are off only while it plays', async () => {
+  const cases: [what: string, during: (logic: SimLogic) => void, answer: RegExp, after: boolean][] = [
+    ['to the end', () => {}, /^Played bars 1-2 and stopped\.(?![^]*(?:Cycle|click))/, true],
+    ['stopped by them', (logic) => logic.stop(), /^Only in part: it was stopped in bar 2, not by this call\.(?![^]*(?:Cycle|click))/, true],
+    ['played on elsewhere', (logic) => logic.locate(40 * 3840), /^Only in part: .* Cycle and the click were on before this, and are off now: You started playback; stop it with logic_transport first\. Once that is over, switch them on again with logic_transport\.$/, false],
+  ];
+  for (const [what, during, answer, after] of cases) {
+    const then: boolean[][] = [];
+    const { logic, play, hangUp } = await setUp({ during: [[3500, (now) => { then.push([now.cycle.on, now.click]); during(now); }]] });
+    logic.click = true;
+    logic.setCycle(true);
+    await logic.clock.pass(500);
+    assert.match(await play(2), answer, what);
+    assert.deepEqual([then, logic.cycle.on, logic.click], [[[false, false]], after, after], what);
+    await hangUp();
+  }
+});
+
 test('nothing is played if it can\'t work', async () => {
   const cases: [what: string, before: (logic: SimLogic) => void, why: RegExp, state?: string][] = [
     ['the Mixer is closed, and nothing here can open it', (logic) => { logic.panes.Mixer = false; delete logic.wires.ui!.panes; }, /^The levels can't be read: Logic's window shows no Mixer\. The person can open it with View > Show Mixer\. Nothing was played\.$/],
-    ['cycle', (logic) => logic.setCycle(true), /^Cycle is on, and then it goes round and never gets there; turn it off with logic_transport first\. Nothing was played\.$/],
-    ['playing', (logic) => logic.play(), /^Logic is playing; stop it with logic_transport first\. Nothing was played\.$/, 'playing'],
+    ['playing', (logic) => logic.play(), /^The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was played\.$/, 'playing'],
     ['typing', (logic) => { logic.front.typing = true; }, /^Someone is typing in Logic\. Nothing was played\.$/],
     ['a dialog', (logic) => { logic.front.dialog = 'Save?'; }, /^A dialog is open in Logic, and only the person can answer it: "Save\?"\. Nothing was played\.$/],
   ];

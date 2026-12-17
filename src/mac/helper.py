@@ -11,7 +11,10 @@ One JSON object on each line.
           {"id": 2, "do": "menu", "path": ["File", "New"], "seen": {what front answered}}
           {"id": 20, "do": "playhead", "place": [5, 1, 1, 1], "seen": {what front answered}}
           {"id": 3, "do": "tracks", "seen": {what front answered}}
-          {"id": 22, "do": "track", "track": {"number": 3, "name": "Bass"}, "seen": {what front answered}}
+          {"id": 22, "do": "track", "track": {"number": 3, "name": "Bass"}, "before": [{"number": 1, "name": "Kick"}], "seen": {what front answered}}; "before" are the tracks that were selected when we last looked
+          {"id": 26, "do": "calm", "before": [{"number": 1, "name": "Kick"}], "seen": {what front answered}}   before the desk selects a track
+          {"id": 23, "do": "flip", "wanted": [{"track": {"number": 3, "name": "Bass"}, "switch": "armed", "on": true}, …], "seen": {what front answered}}
+          {"id": 24, "do": "modes", "seen": {what front answered}}
           {"id": 4, "do": "check"}
           {"id": 5, "do": "tempo", "seen": {what front answered}}
           {"id": 6, "do": "regions", "seen": {what front answered}, "track": 3}; without a track, those of all tracks
@@ -26,6 +29,7 @@ One JSON object on each line.
           {"id": 16, "do": "events", "seen": {what front answered}, "piece": {"from": 0, "most": 100}}; without a piece, all rows
           {"id": 17, "do": "tab", "name": "Event", "seen": {what front answered}}
           {"id": 18, "do": "choose", "region": {one that regions answered}, "seen": {what front answered}}
+          {"id": 25, "do": "repick", "regions": [some that regions answered], "seen": {what front answered}}
           {"id": 11, "do": "pane", "name": "Mixer", "shown": true, "seen": {what front answered}}
           {"id": 20, "do": "lane", "seen": {...}, "parameter": "Cutoff", "plugin": "Retro Synth"}; without a plug-in it is one of the channel strip, like "Volume"
           {"id": 14, "do": "strip", "seen": {what front answered}}
@@ -49,7 +53,7 @@ import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, 
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
 sys.dont_write_bytecode = True  # nothing appears beside this program
-import by_path, dialog, lanes, playhead, plug_in, presets, sends, slots, tracks_menu
+import by_path, dialog, lanes, modes, playhead, plug_in, presets, sends, slots, tracks_menu
 from front import BUTTON, Front
 from menus import menus
 from uninvited import Uninvited
@@ -231,7 +235,7 @@ def condition(mac, greeters):
         return now
 
 
-PRESSES = ("menu", "bounce", "track", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
+PRESSES = ("menu", "bounce", "track", "flip", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "repick", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
 
 
 NOT_LOGIC = ("check", "offer")  # these never ask Logic
@@ -244,7 +248,7 @@ def answer(windows, order, greeters, front=None, uninvited=None):
     if do == "back":
         return {"result": " ".join(filter(None, [beside(guard.back) for guard in (front, uninvited) if guard])) or None}
     if do == "person":
-        return {"result": bool(beside(front.person)) if front else False}
+        return {"result": bool(beside(lambda: front.person(order.get("within")))) if front else False}
     if not front or do in NOT_LOGIC:
         return done(windows, order, greeters)
     name = (" > ".join(order["path"]) if do == "menu" else BUTTON if do == "bounce" else order.get("name") or do) if do in PRESSES else None
@@ -287,7 +291,13 @@ def done(windows, order, greeters):
         if order["do"] == "tracks":
             return {"result": windows.tracks(order["seen"], order.get("behind", False))}
         if order["do"] == "track":
-            return {"result": windows.track(order["seen"], order["track"])}
+            return {"result": windows.track(order["seen"], order["track"], order.get("before"))}
+        if order["do"] == "calm":
+            return {"result": windows.calm(order["seen"], order["before"])}
+        if order["do"] == "modes":
+            return {"result": modes.look(windows, order["seen"])}
+        if order["do"] == "flip":
+            return {"result": windows.flip(order["seen"], order["wanted"])}
         if order["do"] in ("tempo", "peaks", "photo", "panes", "views", "drag", "roll"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
         if order["do"] == "events":
@@ -310,6 +320,8 @@ def done(windows, order, greeters):
             return {"result": windows.pane(order["seen"], order["name"], order["shown"])}
         if order["do"] == "tab":
             return {"result": windows.tab(order["seen"], order["name"])}
+        if order["do"] == "repick":
+            return {"result": windows.repick(order["seen"], order["regions"])}
         if order["do"] == "choose":
             return {"result": windows.choose(order["seen"], order["region"])}
         if order["do"] == "open":
@@ -355,7 +367,7 @@ def done(windows, order, greeters):
         return refusal(order, why)
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
         traceback.print_exc()
-        unknown = {"load": {"took": "unknown"}, "turn": {}, "level": {}}.get(order["do"], "unknown")
+        unknown = {"load": {"took": "unknown"}, "turn": {}, "level": {}, "flip": {"did": ["unknown"] * len(order.get("wanted", []))}}.get(order["do"], "unknown")
         return {"result": unknown} if order["do"] in PRESSES else {"error": "the helper program made a mistake"}
 
 

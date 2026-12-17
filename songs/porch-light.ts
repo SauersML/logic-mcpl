@@ -249,38 +249,42 @@ export const BY_HAND = 'choose a sound';
  * is recorded from bar 1 in real time, a good minute each, so give a call two
  * minutes before you call it lost.
  *
- * Each sound is chosen right after its part, while the new track is still the
- * selected one: no tool of ours can select a track. After the kit, look whether
- * the drums' fader is still where `mix` has put it. The bounce at the end is
- * by hand too. If no sounds can be chosen, leave the drums out: the other six
- * also work on the electric piano.
+ * Each sound is chosen right after its part. It goes to the selected track, and
+ * a tool gives the person back the one they had, so the new one is selected
+ * first. After the kit, look whether the drums' fader is still where `mix` has
+ * put it. The bounce at the end is by hand too. If no sounds can be chosen,
+ * leave the drums out: the other six also work on the electric piano.
  */
 export function* porchLight(voices = PORCH_LIGHT): Generator<Call, void, string> {
-  const numbers = yield* write(voices);
-  yield* mix(voices, numbers);
-  yield* kits(voices, numbers);
+  const made = yield* write(voices);
+  yield* mix(voices, made.map(({ number }) => number));
+  yield* kits(voices, made);
 }
 
-/** Every part, and every sound but the kit. Returns the numbers of the new tracks. */
-export function* write(voices = PORCH_LIGHT): Generator<Call, number[], string> {
-  const numbers: number[] = [];
+/** A new track, with the name it had when its part was on it. */
+export interface Made { number: number; name: string }
+
+/** Every part, and every sound but the kit. Returns the new tracks. */
+export function* write(voices = PORCH_LIGHT): Generator<Call, Made[], string> {
+  const made: Made[] = [];
   yield { tool: 'logic_session', args: {}, fine: ONE_TRACK_AT_REST };
   for (const voice of voices) {
     const answer = yield { tool: 'logic_write_part', args: { part: voice.part, canWait: true }, fine: WRITTEN };
-    const number = Number(WRITTEN.exec(answer)![1]);
-    numbers.push(number);
-    if (!voice.kit) yield* choose(voice, number);
+    const [, number, name] = WRITTEN.exec(answer)!, track = { number: Number(number), name: name! };
+    made.push(track);
+    if (!voice.kit) yield* choose(voice, track);
   }
-  return numbers;
+  return made;
 }
 
 /** The kit, last of all: from then on there are more tracks than our tools can work with. */
-export function* kits(voices: Voice[], numbers: number[]): Generator<Call, void, string> {
-  for (const [i, voice] of voices.entries()) if (voice.kit) yield* choose(voice, numbers[i]!);
+export function* kits(voices: Voice[], made: Made[]): Generator<Call, void, string> {
+  for (const [i, voice] of voices.entries()) if (voice.kit) yield* choose(voice, made[i]!);
 }
 
-function* choose({ sound, orElse }: Voice, track: number): Generator<Call, void, string> {
+function* choose({ sound, orElse }: Voice, { number: track, name }: Made): Generator<Call, void, string> {
   if (!sound) return;
+  yield { tool: 'logic_set_track', args: { track, name, select: true }, fine: /^Track \d+ "[^"]*": selected( already)?\.$/ };
   const either = [sound, ...(orElse ? [orElse] : [])].map(({ name }) => name).join('|');
   yield { tool: BY_HAND, args: { track, ...sound }, ...(orElse && { orElse }), fine: new RegExp(`^ *YES +'(${either})' is chosen\\b.*\\btrack ${track} is now called '`, 'm') };
 }
@@ -299,6 +303,6 @@ export function* mix(voices: Voice[], numbers: number[]): Generator<Call, void, 
 
 /** Logic's own new song may come with cycle on and more tracks. Better to notice before the first note than after the seventh part. */
 const ONE_TRACK_AT_REST = /■ Stopped[^\n]*cycle off[^]*\n *1 +"(?![^]*\n *2 +")/;
-const WRITTEN = /^Played \d+ notes, .* of the new track (\d+)[ ,]/;
+const WRITTEN = /^Played \d+ notes, .* of the new track (\d+) "([^"]*)"/;
 /** If Logic doesn't write the volume, the fader still stands where we think it should: that will do. */
 const SET = /^Track \d+ "[^"]*": (volume|the fader is where) -\d+\.\d dB.*, pan .*\.$/;

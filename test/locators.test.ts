@@ -97,7 +97,7 @@ test('an end can be at a beat, and in the same bar as the other', async () => {
 test('nothing is done if it makes no sense, or if Logic is busy with something else', async () => {
   const cases: [left: number | undefined, right: number | undefined, why: RegExp, prepare?: (logic: SimLogic) => void][] = [
     [9, undefined, /^Say both, left and right, or neither/], [17, 9, /^The left locator has to come before the right one, and bar 17 doesn't come before bar 9\./], [9, 9, /^The left locator has to come before/],
-    [9, 17, /^Logic is playing; stop it with logic_transport first\./, (logic) => logic.play()],
+    [9, 17, /^The person is playing; wait until they have stopped, and don't stop it for this\./, (logic) => logic.play()],
     [9, 17, /^A dialog is open in Logic, and only the person can answer it: "Save\?"\./, (logic) => { logic.front.dialog = 'Save?'; }],
     [9, 17, /^Someone is typing in Logic\./, (logic) => { logic.front.typing = true; }],
   ];
@@ -141,7 +141,7 @@ test('if somebody plays in between, it stops, and says what may have changed', a
     else if (/Neither locator was moved|Nothing was done/.test(said)) assert.deepEqual([left, right], [1, 5], said);
     else {
       halves++;
-      assert.match(said, /^(?:Logic is playing|The playhead was sent to|Only in part: )/, `${ms} ms`);
+      assert.match(said, /^(?:The person is playing|The playhead was sent to|Only in part: )/, `${ms} ms`);
     }
     await hangUp();
   }

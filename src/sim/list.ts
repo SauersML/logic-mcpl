@@ -112,6 +112,14 @@ export class SimList {
     if (!this.stiff) this.pick([...this.picked, ...fits]); // the others stay selected [guess]
   }
 
+  /** These and no others. */
+  repick(wanted: Region[]): void {
+    const all = this.tracks().flatMap((on, i) => this.lying(on).map((one) => ({ one, said: told(one, i + 1, false, this.count().bar) })));
+    const fits = wanted.map((region) => all.filter(({ said }) => matches(said, region)));
+    if (fits.some(({ length }) => length !== 1)) throw new Error("A region that was selected isn't where it was, or there are two of it. Nothing was pressed.");
+    if (!this.stiff) this.pick(fits.map(([fit]) => fit!.one));
+  }
+
   events(open: boolean, { from, most }: EventPiece = { from: 0, most: Infinity }): EventList | null {
     if (!open) return null;
     const nothing: EventList = { list: this.front, region: '', count: 0, rows: [], hidden: [] };
@@ -180,6 +188,12 @@ export const listWires = (list: SimList, open: () => boolean, may: (seen: Front)
     may(seen);
     if (covered()) throw new Error(`${COVERED}. Nothing was pressed.`);
     list.choose(region);
+    return 'pressed' as const;
+  },
+  repick: async (seen: Front, regions: Region[]) => {
+    may(seen);
+    if (covered()) throw new Error(`${COVERED}. Nothing was pressed.`);
+    list.repick(regions);
     return 'pressed' as const;
   },
 });

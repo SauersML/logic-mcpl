@@ -41,6 +41,8 @@ export function songName({ project, title }: Front): string | undefined {
 export class TrackList {
   private project?: string;
   private readAt?: number;
+  /** The song that all of this is about. */
+  front?: Front;
   /** What the last look saw. Undefined if it saw no list. */
   latest?: List;
   private reading?: Promise<string | undefined>;
@@ -93,6 +95,7 @@ export class TrackList {
 
   /** Also for a tool that has read the list itself. `ours`: all that is different since the last time is that tool's doing, and `did` is what it did. */
   saw(front: Front, list: List, ours = false, did?: Did): void {
+    this.front = front;
     this.takeProject(front);
     this.takeTracks(list.tracks, list.all && !endsShut(list) && !list.more, ours);
     this.ours?.saw(list, ours, did);

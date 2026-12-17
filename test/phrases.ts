@@ -121,6 +121,10 @@ export const PHRASES: [said: string, ...right: string[]][] = [
   ['humanize hihats', 'Open Transform…', 'Show/Hide Transform'],
   ['computer cant keep up it crackles', 'Toggle Track Freeze', 'Bounce Track in Place', 'Bounce Tracks in Place', 'Open Audio Settings…'],
   ['list all plugins used on selected channel', 'an effect', 'Show/Hide All Plug-in Windows'],
+  // region-raccoon
+  ['move this region to bar 9', 'logic_region'],
+  ['put this region on another track', 'logic_region'],
+  ['shorten this region', 'logic_region'],
 ];
 
 /** Those for which nothing right comes up yet. If one is found one day, take it out here. */

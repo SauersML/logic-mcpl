@@ -114,6 +114,7 @@ test('eight stems become eight tracks below the selected one, in their order', a
   ].join('\n'));
   assert.deepEqual(audio(), NAMES.map((name, i) => `${name}, bar 1, track ${i + 3}`));
   assert.deepEqual(names(), ['Keys', 'Bass', ...NAMES.map((_, i) => `Audio ${i + 1}`)]);
+  assert.equal(logic.selected.name, 'Bass', 'the person has theirs back');
   assert.equal(logic.front.dialog, null);
   assert.match(await add(), /^The song has a region "1 Drums" already, so perhaps that file is in it\. If so, leave it out\. Nothing was done\.$/);
   assert.equal(logic.tracks.length, 10);
@@ -186,7 +187,7 @@ test('bars are counted in the time of the song, where that is known', async () =
 test('after a file that has not come, it sends the agent to where one can see it', async () => {
   const { add, hangUp, imports } = await studio();
   imports.takesMs = 40_000;
-  assert.match(await add({ files: paths(['6 Lead']) }), /^Stopped at "6 Lead": it was chosen once for track 3, and after 15 s: Logic still shows "Importing…"\. It still may come\. .* Look with logic_look before you try again: it shows what is on the tracks\.$/);
+  assert.match(await add({ files: paths(['6 Lead']) }), /^Stopped at "6 Lead": it was chosen once for track 3, and after 15 s: Logic still shows "Importing…"\. It still may come\. .* Look with logic_look before you try again: it shows what is on the tracks\. The person had track 2 "Bass" selected before this, and it couldn't be selected again.* logic_set_track\.$/);
   await hangUp();
 });
 
@@ -199,7 +200,7 @@ test('a big file gets more time, but nobody waits on once a person is needed or 
 
   const comes: [string, (logic: Awaited<ReturnType<typeof studio>>['logic']) => void, RegExp][] = [
     ['someone types', (logic) => { logic.front.typing = true; }, /Someone is typing in Logic/],
-    ['someone plays', (logic) => logic.play(), /Logic is playing/],
+    ['someone plays', (logic) => logic.play(), /The person is playing/],
     ['Logic asks', (logic) => { logic.imports.open = 'question'; logic.front.dialog = 'Change Project Sample Rate?'; }, /A dialog is open in Logic, .*"Change Project Sample Rate\?"/],
   ];
   for (const [what, change, why] of comes) {
@@ -215,7 +216,8 @@ test('a big file gets more time, but nobody waits on once a person is needed or 
     const said = await add({ files });
     assert.match(said, /^Stopped at "6 Lead": it was chosen once for track 3, and after \d s: /, what);
     assert.match(said, why, what);
-    assert.ok(changed && logic.clock.now() - changed < 5000, `${what}: it waited ${logic.clock.now() - changed} ms`);
+    // A big file would get 50 s. Of this, 3 s are for giving the person their selection back, which is tried four times.
+    assert.ok(changed && logic.clock.now() - changed < 8000, `${what}: it waited ${logic.clock.now() - changed} ms`);
     logic.front.typing = false;
     await hangUp();
   }
@@ -241,7 +243,7 @@ test('nothing is pressed if the files, the tempo or the moment is wrong', async 
   assert.equal(logic.position, 5 * BAR, 'the playhead stays, too');
   logic.front.dialog = null;
   logic.play(); await logic.clock.pass(1000);
-  await refused({}, /^Logic is playing; stop it with logic_transport first/);
+  await refused({}, /^The person is playing; wait until they have stopped, and don't stop it for this/);
   assert.deepEqual(names(), ['Keys', 'Bass']);
   await hangUp();
 });
@@ -316,7 +318,7 @@ test('a file that lands on another track is told, and nothing more is brought in
 
 test('it stops at once when someone plays, opens another song, or the tempo moves', async () => {
   const cases: [string, (logic: Awaited<ReturnType<typeof studio>>['logic']) => void, RegExp][] = [
-    ['plays', (logic) => logic.play(), /^Stopped (before|at) .*Logic is playing/],
+    ['plays', (logic) => logic.play(), /^Stopped (before|at) .*The person is playing/],
     ['another song', (logic) => { logic.front.title = 'Symphony - Tracks'; }, /^Stopped (before|at) .*[Aa]nother project is in front/],
     ['the tempo', (logic) => { logic.tempo = 139.8; }, /^Stopped at .*the song's tempo went from 140 to 139\.8\. Edit > Undo|^Stopped before .*The song is at 139\.8 bpm/],
   ];

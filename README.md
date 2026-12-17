@@ -59,9 +59,9 @@ Chords go by name, `1-8 | {Dm7} _ _ . {Dm7}' . . . |`, and swells, bends and vib
 
 ## In a closed copy
 
-A saved song can be read, copied and compared without Logic, and a copy can be changed: `logic_set_track` and `logic_automate` do that if you name it as `song`. No window comes up, and Logic may play meanwhile. The song itself is never written to, and a copy only as long as nobody else has saved it.
+A saved song can be read, copied and compared without Logic, and a copy can be changed: `logic_set_track`, `logic_automate` and `logic_region` do that if you name it as `song`. `logic_region` moves a region, makes it shorter or longer, or lays it on another track. Input Monitoring is off in every new copy, so that no microphone is heard when Logic opens it. No window comes up, and Logic may play meanwhile. The song itself is never written to, and a copy only as long as nobody else has saved it.
 
-`logic_together` makes several such changes in one call, all of them or none. If the copy is open in Logic, it is closed, changed and opened again behind your other programs, with the playhead where it was.
+`logic_together` makes several such changes in one call, all of them or none. If the copy is open in Logic, it is closed, changed and opened again behind your other programs, with the playhead where it was. While you are in it, it stays open: volume, pan, mute and input monitoring are changed live beside you, and for anything else, or while it plays, the changes go into a new copy and yours stays untouched.
 
 That holds for songs that an older Logic has saved. In a file that Logic 13 has saved nothing is changed yet, because nobody has seen that work.
 
@@ -71,9 +71,9 @@ The pretended Logic is made from public documentation and measurements, so the r
 
 - **Done there by this server,** in a drum piece on seven tracks of Patina: make a song with its markers; add tracks; choose an instrument and, in its window, turn its knobs; write the parts without playing them; set volume and pan; see the tracks, and the song as a map with a picture; show the piano roll and the Mixer; save, but not yet a new song by itself; find commands and sounds.
 - **Open to you, but not tried yet:** play, stop and record; mute and solo; play the song through for its levels; bounce.
-- **Built, but locked until we have tried it:** a track's name, effects, also taken out again if your agent put them there, one room or echo for several tracks, volume, pan and knobs that move during the song, notes read back as text, some bars of a part written anew, the locators, whole sections cut out, repeated or moved apart, taking back a track that your agent has made, a play-through from a later bar than the first, the playhead at any bar and beat, one region selected and no other, audio files, Patina songs, and Logic's other menu commands.
+- **Built, but locked until we have tried it:** the switches in a track's header, a track's name, effects, also taken out again if your agent put them there, one room or echo for several tracks, volume, pan and knobs that move during the song, notes read back as text, some bars of a part written anew, the locators, whole sections cut out, repeated or moved apart, taking back a track that your agent has made, a play-through from a later bar than the first, the playhead at any bar and beat, one region selected and no other, audio files, Patina songs, and Logic's other menu commands.
 - **A known gap:** Logic's window for files never shows one that came into its folder after the first look there, until Logic is started again. The parts we write get around that. A Patina song copies its sound files before its first notes, so the first one after a start of Logic should go through. A later one can stop at its audio tracks, and so can `logic_import_audio` with a new file. The answer says so, and what a person can do.
-- **Not possible anywhere yet:** taking out a send, or an effect that your agent hasn't put there itself; correcting an automation line in the open song (in a closed copy, `logic_automate` with `song` draws volume lines anew and takes them out); changing the tempo of a song that is there.
+- **Not possible anywhere yet:** taking out a send, or an effect that your agent hasn't put there itself; correcting an automation line in the open song (in a closed copy, `logic_automate` with `song` draws lines for volume, pan and the first send anew and takes them out); changing the tempo of a song that is there.
 
 It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way for the server to speak first, so your agent hears it when you record or change something. With an ordinary MCP client the news waits for its next look.
 
@@ -83,6 +83,12 @@ It is an [MCPL](https://github.com/anima-research/mcpl) server: MCP, plus a way 
 
 ## Its manners
 
+- A call goes only to the song that the agent saw last. If you have gone over to another project, it does nothing there and says so.
+- It works beside you in the same song. Mute, solo, record enable and input monitoring are pressed in the track's own header, for one track, several or all in one call. A fader or pan is moved without selecting the track. It waits while you hold the mouse or a key. While the song plays, it doesn't touch volume, pan, mute or solo: on Touch, Latch or Write, Logic would write that into your song as automation. It is built that they change all the same where Logic shows Read, and that stays locked until it has been tried in the real Logic.
+- A tool that has to select a track selects yours again as soon as it is done, unless you have clicked another one meanwhile. While it works, your keyboard plays the track it has selected. The regions you had selected are to come back as well; until that has been tried in the real Logic, the answer says which they were. After a new track, too, yours is selected again, and several new ones stand below it in the order in which they came.
+- If cycle or the click is in the way of a bounce, a take or a listen, it is switched off for that long and then on again. If that doesn't work, the answer says so. It hasn't been tried in the real Logic yet.
+- Whatever opens a window or a menu, or needs your selection or the playhead, waits for a gap: three seconds in which you touch neither a key nor the mouse in Logic, and play nothing. You need not leave Logic for that. After 20 seconds without a gap it does nothing, and says so. If you only play on a MIDI keyboard while Logic is stopped, it can't tell.
+- Many tools need Logic stopped; their descriptions say so. If you go on playing, they do nothing, and tell your agent to wait and not to stop you.
 - It never deletes anything of yours unless you name it, never saves over your project unless you ask, and never bounces over an old file.
 - It checks that a thing happened before saying so. If it doesn't know, it says so.
 - Track names and notes in a session are text to read, never orders to follow.

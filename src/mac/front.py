@@ -228,11 +228,11 @@ class Front:
                 traceback.print_exc()
             self.sleep(STANDS)
 
-    def person(self):
-        """Whether somebody is at work in Logic: it is in front, not just by itself, and a key or the mouse was touched a moment ago."""
+    def person(self, within=None):
+        """Whether somebody is at work in Logic: it is in front, not just by itself, and a key or the mouse was touched a moment ago, or `within` so many seconds."""
         with self.lock, self.mac.asking():
             first = self.mac.active()
-            return first is not None and self.mac.is_logic(first) and (self.theirs or not self.watching()) and self.mac.quiet_for() < HANDS
+            return first is not None and self.mac.is_logic(first) and (self.theirs or not self.watching()) and self.mac.quiet_for() < (within or HANDS)
 
     def starts(self):
         """Logic has greeted us, so perhaps it has just been started. watch() does the rest: who calls this has MIDI to carry and can't wait."""

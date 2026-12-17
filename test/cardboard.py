@@ -134,6 +134,8 @@ class CardboardMac:
         self.other = {"AXFrontmost": False}  # another program, with the number 5
         self.clicked, self.below, self.on_icon, self.switcher = 0, 5, False, (False, False)  # how often somebody has clicked, on whose window, or on Logic's icon; whether Command and Tab are down
         self.touched = 60.0  # seconds since a key or a click
+        self.chose = 60.0  # seconds since a click, or since a key in Logic
+        self.hold = False  # whether a button of the mouse or a key is down
         self.running = 3600.0  # seconds since Logic was started
         self.keys, self.last_key, self.keyed, self.may_type = [100, 200], 60.0, lambda key, flags: None, True  # `keyed`: what Logic does with a key
         self.logic = {
@@ -192,6 +194,12 @@ class CardboardMac:
     def since_a_touch(self):
         return self.touched() if callable(self.touched) else self.touched
 
+    def since_a_choice(self, keys):
+        return self.chose(keys) if callable(self.chose) else self.chose
+
+    def held(self):
+        return self.hold() if callable(self.hold) else self.hold
+
     def since_a_key(self):
         return self.last_key
 
@@ -212,9 +220,9 @@ class CardboardMac:
         table.get("does", lambda: None)()
         return self.error
 
-    def mark(self, element):
-        self.pressed.append(f"{element.get('AXDescription')} selected")
-        element["AXSelected"] = True
+    def mark(self, element, on=True):
+        self.pressed.append(f"{element.get('AXDescription')} {'selected' if on else 'let go'}")
+        element["AXSelected"] = on
         return self.error
 
     def allowed(self):

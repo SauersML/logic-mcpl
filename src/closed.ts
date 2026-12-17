@@ -17,7 +17,9 @@ import type { UiWire } from './wires.js';
 
 const ALL: [there: (ui: UiWire) => boolean, says: string][] = [
   [(ui) => !!ui.rename, 'Names for tracks: new ones keep the name that Logic gives them, until the person changes it with Track > Rename Track.'],
-  [canDraw, 'logic_automate in the open song, for volume, pan and knobs that move: the person can draw such a line on the track. In a closed copy, with song, it draws volume.'],
+  [(ui) => !!ui.flip, "Record enable and input monitoring: the person can press R and I in the track's header. Mute and solo work."],
+  [(ui) => !!ui.modes, 'Volume, pan, mute and solo while Logic plays: the person can move them, or you do it once playback has stopped.'],
+  [canDraw, 'logic_automate in the open song, for volume, pan and knobs that move: the person can draw such a line on the track. In a closed copy, with song, it draws volume, pan and the first send.'],
   [(ui) => !!ui.playhead, 'A later bar than the first, for logic_playhead, logic_play_through and for where a new region begins: the person can put the playhead anywhere.'],
   [canSelect, 'logic_select, for one region and no other: the person can click on it.'],
   [canSetLocators, "logic_locators, for where a section begins and ends: the person can type both places into the display of Logic's control bar, if it is set to Custom."],
