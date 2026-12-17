@@ -11,8 +11,9 @@ VERSION = {
 }
 BAR, BAR_1, START, LAST, MIXER = 3840, 38400, 34560, 0x3FFFFFFF, 0x24
 AUDIO, INSTRUMENT, OUTPUT = 0x40, 0x43, 0x4C
-Made = namedtuple("Made", "name kind fader pan muted effects sends points regions monitoring wide", defaults=(90, 0, False, (), (), (), (), False, 2))
-# Two instruments, a recording and the main output. wide: 1 for mono, for the track and its recordings. Regions: (bar, notes) or (bar, first sample, samples). A note: tick, key, velocity, length.
+Made = namedtuple("Made", "name kind fader pan muted effects sends points regions monitoring wide inside quantised", defaults=(90, 0, False, (), (), (), (), False, 2, 0, False))
+# Two instruments, a recording and the main output. wide: 1 for mono, for the track and its recordings.
+# inside: so many ticks of their content lie before its regions of notes. quantised: Logic would put their notes on its grid. Regions: (bar, notes) or (bar, first sample, samples). A note: tick, key, velocity, length.
 # What has three numbers is a controller: tick, which one, value. An effect: name, role, values, and for an Audio Unit its kind, itself and its maker.
 BAND = (
     Made("Keys", INSTRUMENT, 85.456, -10, effects=(("Synth", 8, (1.0, 0.5)), ("Echo", 0, (0.25,))), sends=((2, 60.5),), regions=((1, ((0, 60, 100, 480), (960, 64, 90, 480))), (3, ((0, 67, 80, 960),)))),
@@ -49,10 +50,10 @@ def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),), lets=None):
         head = put(24, (0, "H", VERSION[version][kind]), (2, "B", group), (6, "I", number), (10, "I", second), (14, "I", third))
         body = bytes(body) + bytes(range(1, more + 1)) * new
         pieces.append(kind.encode()[::-1] + bytes(head) + struct.pack("<Q", len(body)) + body)
-    def a_list(number, title, events, length=0, channel=0, row=0, at=0, group=23, rows=(), reads=None):
+    def a_list(number, title, events, length=0, channel=0, row=0, at=0, inside=0, quantised=False, group=23, rows=(), reads=None):
         serial, reads = next(serials), len(rows) if reads is None else reads
         first = 0x10400 if new else 0x10000 + 814 + 60 * reads
-        add("MSeq", put(16, (0, "I", first), (8, "I", serial)) + name(title) + put(278, (10, "I", 60 * reads), (60, "I", length), (172, "I", number if events else 0), (204, "I", channel), (212, "h", -row), (224, "i", at * new)), group, number, more=1)
+        add("MSeq", put(16, (0, "I", first), (8, "I", serial)) + name(title) + put(278, (2, "H", 0x8A3D * quantised), (4, "I", inside + 0x4AF3 * quantised), (10, "I", 60 * reads), (60, "I", length), (172, "I", number if events else 0), (204, "I", channel), (212, "h", -row), (224, "i", at * new)), group, number, more=1)
         add("Trak", b"", group, number)
         for i, row in enumerate(rows):
             add("Trak", row, group, number, third=i, more=2)
@@ -82,7 +83,7 @@ def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),), lets=None):
                 arrangement.append(put(80, (0, "B", 0x24), (32, "I", 0xFFFFFFFF), (40, "I", n), (44, "I", 4 * i), *row))
             else:
                 its = 0x200 + 0x40 * i + 4 * n
-                lists.append((its, f"part {n + 1}", [event(*one) for one in region[1]], BAR, channel, i + 1, (region[0] - 1) * BAR))
+                lists.append((its, f"part {n + 1}", [event(*one) for one in region[1]], BAR, channel, i + 1, (region[0] - 1) * BAR, one.inside, one.quantised))
                 arrangement.append(put(80, (0, "B", 0x20), (8, "I", its), (32, "I", its), *row))
     rows = [put(56, (8, "I", 4 * (i + 1))) for i in range(len(band))]
     a_list(0, "", [bytes(put(48, (0, "I", 0x30), (4, "I", BAR_1 + at), (11, "B", unit.bit_length() - 1), (12, "B", beats))) for at, beats, unit in times], group=1)
@@ -114,6 +115,10 @@ if __name__ == "__main__":  # for tests that aren't in Python: paper_song.py FOL
     if "monitoring" in more:  # the numbers of the tracks that have it on
         on = more.pop("monitoring")
         more["band"] = [one._replace(monitoring=i in on) for i, one in enumerate(more.get("band", BAND), 1)]
+    for field in ("inside", "quantised"):  # of the first track
+        if field in more:
+            first, *rest = more.get("band", BAND)
+            more["band"] = [first._replace(**{field: more.pop(field)}), *rest]
     if "unit" in more:  # an Audio Unit on the first track
         first, *rest = more.get("band", BAND)
         more["band"] = [first._replace(effects=(*first.effects, ("Far Away", 0, (0.5,), *more.pop("unit")))), *rest]
