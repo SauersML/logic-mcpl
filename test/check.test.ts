@@ -70,10 +70,10 @@ test('what nobody has seen in the real Logic yet comes with what the person can 
     return text.split('\n').filter((line) => line.startsWith('- '));
   };
   const all = await told('');
-  assert.equal(all.length, 14, all.join('\n'));
+  assert.equal(all.length, 15, all.join('\n'));
   for (const line of all) assert.match(line, /: .*\b(?:the person|you) .*[^.…]\.$/);
   for (const [untried, gone] of [
-    ['rename', /^- Names for tracks/], ['playhead', /^- A later bar/], ['playhead,locators', /^- (?:A later bar|logic_locators)/], ['playhead,locators,section', /^- (?:A later bar|logic_locators|logic_section)/], ['playhead,lane', /^- (?:A later bar|logic_automate)/],
+    ['rename', /^- Names for tracks/], ['flip', /^- Record enable and input monitoring/], ['playhead', /^- A later bar/], ['playhead,locators', /^- (?:A later bar|logic_locators)/], ['playhead,locators,section', /^- (?:A later bar|logic_locators|logic_section)/], ['playhead,lane', /^- (?:A later bar|logic_automate)/],
     ['sends,effects,out', /^- logic_(?:effect|send)/], ['read,drag', /^- (?:logic_read_part|logic_select|Writing some bars)/],
   ] as const) assert.deepEqual(await told(untried), all.filter((line) => !gone.test(line)), untried);
   assert.match((await told('effects')).join('\n'), /^- Taking out an effect/m);
