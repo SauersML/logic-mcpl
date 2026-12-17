@@ -195,7 +195,7 @@ test('logic_region moves a region in a closed copy, changes its length, and lays
     [{ name: 'Keys', region: '3' }, /Give at least one of to, end and toName/], [{ name: 'Keys', region: '3', toTrack: 2 }, /toTrack needs toName/], [{ name: 'Keys', region: '3', to: '3', end: '4' }, /lies there already, on track 1 "Keys" from 3 to 4/],
     [{ name: 'Keys', region: '3', to: '5', end: '4' }, /It can't end at 4 if it begins at 5/], [{ name: 'Keys', region: '3', to: 'bar 5' }, /"bar 5" is no place\. Write it like/], [{ name: 'Keys', region: '3', to: '5 5' }, /There is no place "5 5": bar 5 is in 4\/4/],
     [{ name: 'Keys', region: '3', to: '40' }, /behind the end of the song/], [{ name: 'Keys', region: '3', to: '0' }, /before the song does/], [{ name: 'Keys', region: '3', to: '1', toName: 'Bass' }, /Another region begins there already on track 2/],
-    [{ name: 'Keys', region: '3', toName: 'Voice' }, /Track 3 has no instrument/], [{ name: 'Voice', region: '2', end: '3' }, /length of a recording can't be changed yet/], [{ name: 'Voice', region: '2', toName: 'Keys' }, /recording can't go to another track yet/],
+    [{ name: 'Keys', region: '3', toName: 'Voice' }, /Track 3 has no instrument/], [{ name: 'Voice', region: '2', end: '3' }, /length of a recording can't be changed yet/], [{ name: 'Voice', region: '2', toName: 'Keys' }, /Track 1 is no audio track/],
     [{ song: 'Night Bus', name: 'Keys', region: '1', to: '2' }, /isn't a copy that was made here/],
   ] as const) await assert.rejects(set(args), (error: Error) => why.test(error.message) && error.message.endsWith(' Nothing was changed.'), JSON.stringify(args));
   assert.deepEqual(await files.read(join(folder, 'Try.logicx')), before);

@@ -13,6 +13,9 @@ number is at 6 in the head, for some kinds with a second one at 10 and a third o
           The fader stands there a second time, finer, at 116, times 2 ** 24. If the two don't agree, Logic takes the coarse one.
           Bit 3 at 84 is Input Monitoring. The other bits there nobody has read yet, nor where a track is armed for recording.
           A strip that is copied for a new track takes it over, so there it has to be switched off, too: a new track starts with both off.
+          At 123 is 1 for mono and 2 for stereo. No stereo recording was ever seen on a mono strip, but mono ones are on both kinds.
+    AuFl  the file of a recording. Its name is at 10, two bytes for each letter, with their number at 8. 400 behind it stands how many
+          channels it has. The regions name it at 44, and at 40 which AuRg, a part of it, they play.
     Trak  with the number 4 in group 23: a track, in the order of the window. Which channel it plays is at 8.
     MSeq  begins a list, a Trak without a body or with rows comes next, and an EvSq with the same number has its events; song_reader.py
           tells more about them. At 8, and at 10 in the head of the EvSq, stands a number that no other list has. Its name is
@@ -52,9 +55,9 @@ WRITES = (OLDER,)
 MIXER, TRACKS, FOLDER, LISTS = 0x24, 4, 8, 23
 BEGIN, LAST = 38400, 0x3FFFFFFF  # the first tick of a list, and that of the row that ends it
 START = 34560  # the first tick of the arrangement
-NOTES, RECORDING, INSTRUMENT = 0x20, 0x24, 0x43  # what a region is, and at 4 of a strip what plays there
+NOTES, RECORDING, AUDIO, INSTRUMENT = 0x20, 0x24, 0x40, 0x43  # what a region is, and at 4 of a strip what plays there
 LINES = {"volume": (0x50, 7)}  # what can move along a line so far. Nobody has read yet which numbers pan, sends and plug-ins have
-MONITORING, FADER, PAN, MUTE, FINE, NAMED, NAME = 84, 85, 89, 90, 116, 45, 158
+MONITORING, FADER, PAN, MUTE, FINE, WIDE, NAMED, NAME = 84, 85, 89, 90, 116, 123, 45, 158
 
 
 def u16(body, at): return struct.unpack_from("<H", body, at)[0]
@@ -289,7 +292,8 @@ class SongFile:
     def region(self, track, to):
         """The region that begins at `from` gets another beginning, `at`, another length, `ticks`, or another `track`, perhaps with its name, `called`.
         What isn't given stays. All in ticks from bar 1. Nothing is taken out of it. Songs with regions moved like this were opened in Logic
-        [measured]. That it takes another length from here as it takes its own is a [guess]."""
+        [measured]. That it takes another length from here as it takes its own is a [guess], and so is that it plays a recording from another track
+        as it did before."""
         records, bar_1 = [bytearray(r) for r in self.events(TRACKS)], self.bar_1() - BEGIN + START
         def there(track, at): return [r for r in records if r[0] in (NOTES, RECORDING) and len(r) >= 80 and int.from_bytes(r[20:23], "little") == track and u32(r, 4) == bar_1 + at]
         mine = there(track, to["from"])
@@ -300,7 +304,7 @@ class SongFile:
         end = head and after(head, 16)
         long = u32(head, end + 60) if one[0] == NOTES else None
         at, ticks, row = to.get("at", to["from"]), to.get("ticks", long), to.get("track", track)
-        if type(at) is not int or bar_1 + at < START:
+        if type(at) is not int or bar_1 + at < min(START, bar_1 + to["from"]):  # some lie there already
             raise Refused("There it would begin before the song does")
         if (row, at) != (track, to["from"]) and there(row, at):  # nobody could tell the two apart any more, and bring it back
             raise Refused(f"Another region begins there already on track {row}")
@@ -317,13 +321,11 @@ class SongFile:
         was = {"track": track, "at": to["from"], **({"ticks": long} if long is not None else {})}
         if row != track:
             channel = self.channel(row, to.get("called"))
-            if one[0] == RECORDING:
-                raise Refused("A recording can't go to another track yet")
-            if self.strip(channel).body[4] != INSTRUMENT:
-                raise Refused(f"Track {row} has no instrument that could play notes")
+            self.can_play(one, row, self.strip(channel).body)
             struct.pack_into("<I", one, 16, channel.number)
             one[20:23] = row.to_bytes(3, "little")
-            struct.pack_into("<I", head, end + 204, channel.number)
+            if head is not None:
+                struct.pack_into("<I", head, end + 204, channel.number)
         struct.pack_into("<I", one, 4, bar_1 + at)
         if ticks is not None:
             struct.pack_into("<I", head, end + 60, ticks)
@@ -331,6 +333,25 @@ class SongFile:
             struct.pack_into("<i", head, end + 224, at)
         self.write(TRACKS, records)
         return was, {**was, "track": row, "at": at, **({"ticks": ticks} if ticks is not None else {})}
+
+    def can_play(self, region, row, strip):
+        """Refuses what the track in this row wouldn't play as it was played before, or where nobody knows."""
+        if region[0] == NOTES:
+            if strip[4] != INSTRUMENT:
+                raise Refused(f"Track {row} has no instrument that could play notes")
+            return
+        if strip[4] != AUDIO:
+            raise Refused(f"Track {row} is no audio track, so it can't play a recording")
+        if len(region) > 80:
+            raise Refused("This recording has Flex markers, and nobody can read yet whether the other track would follow them")
+        if u32(region, 32) != 0xFFFFFFFF:
+            raise Refused("This recording has a list of its own, and nobody has seen yet what becomes of that on another track")
+        file = self.only("The file of this recording", lambda p: p.kind == "AuFl" and p.number == u32(region, 44)).body
+        channels = file[10 + 2 * u16(file, 8) + 400]
+        if channels not in (1, 2) or strip[WIDE] not in (1, 2):
+            raise Refused(f"Whether this recording and track {row} are mono or stereo can't be read")
+        if channels > strip[WIDE]:
+            raise Refused(f"This recording is stereo and track {row} is mono, so one side of it could be lost")
 
 
 def text(body, at):

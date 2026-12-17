@@ -353,6 +353,46 @@ class Regions(OnDisk):
                 self.region(song, 2, 4 * BAR, track=1, at=2 * BAR)
                 self.assertEqual(self.data(song).read_bytes(), paper(version))
 
+    def test_a_recording_onto_another_audio_track(self):
+        second = BAND[2]._replace(name="Second", regions=((1, 0, 480),))
+        for version in (OLDER, LOGIC_13):
+            with self.subTest(version=version):
+                self.setUp()
+                song = self.copied(version=version, band=[*BAND[:3], second, BAND[3]])
+                old = self.data(song).read_bytes()
+                self.assertEqual(self.region(song, 3, 3 * BAR, track=4, called="Second", at=BAR)["now"], {"track": 4, "at": BAR})
+                voice, other = song_copy.load(str(song)).song()["tracks"][2:4]
+                self.assertEqual((voice["regions"], [(r["at"], r["from"], r["samples"]) for r in other["regions"]]), ([], [(0, 0, 480), (BAR, 48000, 96000)]))
+                self.region(song, 4, BAR, track=3, at=3 * BAR)
+                self.assertEqual(self.data(song).read_bytes(), old)
+        mono = second._replace(wide=1)
+        self.setUp()
+        song = self.copied(band=[*BAND[:3], mono, BAND[3]])
+        self.refused("is stereo and track 4 is mono", self.region, song, 3, 3 * BAR, track=4)
+        self.assertEqual(self.region(song, 4, 0, track=3)["now"], {"track": 3, "at": 0})
+
+    def test_a_recording_that_stays_on_its_track(self):
+        def spoiled(spoil):
+            file = song_file.SongFile(paper(band=[*BAND[:3], BAND[2]._replace(name="Second", regions=()), BAND[3]]))
+            rows = [bytearray(r) for r in file.events(4)]
+            spoil(file, next(r for r in rows if r[0] == 0x24))
+            file.write(4, rows)
+            before = file.data()
+            with self.assertRaises(Refused) as caught:
+                file.change({"set": "region", "track": 3, "to": {"from": 3 * BAR, "track": 4}})
+            self.assertEqual(file.data(), before)
+            return str(caught.exception)
+        def marked(file, row):
+            row += bytes(80)
+            row[87] = 0xAA
+            for at in (103, 119, 135, 151):
+                row[at] = 0x88
+        def listed(file, row): row[32:36] = (0x200).to_bytes(4, "little")
+        def lost(file, row): row[44:48] = (400).to_bytes(4, "little")
+        def odd(file, row): next(p for p in file.pieces if p.kind == "AuFl").body[10 + 12 + 400] = 6
+        for word, spoil in (("has Flex markers", marked), ("list of its own", listed), ("The file of this recording", lost), ("mono or stereo can't be read", odd)):
+            self.assertIn(word, spoiled(spoil))
+
     def test_two_regions_at_once(self):
         song = self.copied()
         self.change(song, {"set": "region", "track": 1, "to": {"from": 0, "at": 8 * BAR}}, {"set": "region", "track": 2, "to": {"from": BAR, "at": 7 * BAR}}, {"set": "fader", "track": 2, "to": 0})
@@ -368,13 +408,23 @@ class Regions(OnDisk):
         for word, on, begins, to in (
             ("No region begins there", 1, BAR, {"at": 0}), ("2 regions begin there", 2, BAR, {"at": 0}), ("begins there already on track 1", 1, 0, {"at": 2 * BAR}), ("begins there already on track 2", 1, 0, {"at": BAR, "track": 2}), ("before the song does", 1, 0, {"at": -961}), ("before the song does", 1, 0, {"at": 0.5}),
             ("behind the end of the song", 1, 0, {"at": 31 * BAR - 959}), ("behind the end of the song", 1, 0, {"ticks": 32 * BAR - 959}), ("behind the end of the song", 3, 3 * BAR, {"at": 32 * BAR - 960}),
-            ("behind its beginning", 1, 0, {"ticks": 0}), ("length of a recording", 3, 3 * BAR, {"ticks": BAR}), ("recording can't go", 3, 3 * BAR, {"track": 1}),
+            ("behind its beginning", 1, 0, {"ticks": 0}), ("length of a recording", 3, 3 * BAR, {"ticks": BAR}), ("is no audio track", 3, 3 * BAR, {"track": 1}),
             ("no instrument", 1, 0, {"track": 3}), ("no track 9", 1, 0, {"track": 9}), ("not 'Voice'", 1, 0, {"track": 2, "called": "Voice"})):
             self.refused(word, self.region, song, on, begins, **to)
         self.assertEqual(everything(self.songs), before)
         self.region(song, 1, 0, at=-960)
         self.region(song, 1, -960, at=31 * BAR - 960)  # the song is 32 bars long, and 960 ticks of them come before bar 1
         self.region(song, 1, 2 * BAR, ticks=30 * BAR - 960)
+
+    def test_one_that_lies_before_the_song_may_stay_there(self):
+        file = song_file.SongFile(paper())
+        rows = [bytearray(r) for r in file.events(4)]
+        struct.pack_into("<I", rows[0], 4, 34560 - 240)
+        file.write(4, rows)
+        self.assertEqual(file.change({"set": "region", "track": 1, "to": {"from": -240, "track": 2}})["now"], {"track": 2, "at": -240, "ticks": BAR})
+        with self.assertRaises(Refused) as caught:
+            file.change({"set": "region", "track": 2, "to": {"from": -240, "at": -480}})
+        self.assertIn("before the song does", str(caught.exception))
 
     def test_one_that_seems_to_be_looped_keeps_its_length(self):
         file = song_file.SongFile(paper())

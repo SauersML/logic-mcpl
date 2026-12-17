@@ -11,8 +11,8 @@ VERSION = {
 }
 BAR, BAR_1, START, LAST, MIXER = 3840, 38400, 34560, 0x3FFFFFFF, 0x24
 AUDIO, INSTRUMENT, OUTPUT = 0x40, 0x43, 0x4C
-Made = namedtuple("Made", "name kind fader pan muted effects sends points regions monitoring", defaults=(90, 0, False, (), (), (), (), False))
-# Two instruments, a recording and the main output. Regions: (bar, notes) or (bar, first sample, samples). A note: tick, key, velocity, length.
+Made = namedtuple("Made", "name kind fader pan muted effects sends points regions monitoring wide", defaults=(90, 0, False, (), (), (), (), False, 2))
+# Two instruments, a recording and the main output. wide: 1 for mono, for the track and its recordings. Regions: (bar, notes) or (bar, first sample, samples). A note: tick, key, velocity, length.
 # What has three numbers is a controller: tick, which one, value. An effect: name, role, values, and for an Audio Unit its kind, itself and its maker.
 BAND = (
     Made("Keys", INSTRUMENT, 85.456, -10, effects=(("Synth", 8, (1.0, 0.5)), ("Echo", 0, (0.25,))), sends=((2, 60.5),), regions=((1, ((0, 60, 100, 480), (960, 64, 90, 480))), (3, ((0, 67, 80, 960),)))),
@@ -63,7 +63,7 @@ def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),), lets=None):
     for i, one in enumerate(band):
         channel, strip, moves = 4 * (i + 1), i + 3, 0x100 + 4 * i
         add("Envi", put(158, (0, "I", 0x520 if new else 0x6A0)) + name(one.name) + put(240, (0, "H", strip + 1)), 20, channel, more=17)
-        add("AuCO", put(216, (4, "B", one.kind), (60, "16s", f" Strip {i + 1}".encode()), (84, "B", 0x85 | 8 * one.monitoring), (85, "B", int(one.fader)), (89, "B", one.pan + 64), (90, "B", one.muted), (116, "I", round(one.fader * 2 ** 24))), 14, MIXER, strip, more=49)
+        add("AuCO", put(216, (4, "B", one.kind), (60, "16s", f" Strip {i + 1}".encode()), (84, "B", 0x85 | 8 * one.monitoring), (85, "B", int(one.fader)), (89, "B", one.pan + 64), (90, "B", one.muted), (123, "B", one.wide), (116, "I", round(one.fader * 2 ** 24))), 14, MIXER, strip, more=49)
         for slot, (bus, level) in enumerate(one.sends):
             add("AuCU", put(44, (20, "I", bus), (24, "I", round(level * 2 ** 24))), 14, MIXER, strip, slot, more=32)
         for k, (title, role, values, *unit) in enumerate(one.effects):
@@ -72,12 +72,14 @@ def paper(version=OLDER, band=BAND, starts=0, times=((0, 4, 4),), lets=None):
             add("AuCU", head + chunk, 14, MIXER, strip, k + 2, more=16)
         folder.append(put(80, (0, "B", 0x20), (15, "B", bool(one.points)), (16, "I", channel), (20, "H", i + 1), (23, "B", 0x89), (32, "I", moves), (39, "B", 0x88), (55, "B", 0x88), (71, "B", 0x88)))
         lists.append((moves, "*Automation", [struct.pack("<BxxxIIHxB", 0x50, BAR_1 + starts + at, round(value * 2 ** 24), 7, 0) for at, value in one.points], 0, channel, i + 1))
+        if any(len(region) == 3 for region in one.regions):
+            add("AuFl", put(10, (8, "H", 6)) + "a take".encode("utf-16-le") + put(578, (400, "B", one.wide)), 11, 4 * i)
         for n, region in enumerate(one.regions):
             place = START + (region[0] - 1) * BAR + starts
             row = [(4, "I", place), (16, "I", channel), (20, "H", i + 1), (23, "B", 0x89), (28, "I", LAST), (39, "B", 0x88), (55, "B", 0x8A), (71, "B", 0x88)]
             if len(region) == 3:
-                add("AuRg", put(74, (6, "I", region[1]), (22, "I", region[2])) + name("a take") + put(100), 11, 4, n, more=7)
-                arrangement.append(put(80, (0, "B", 0x24), (32, "I", 0xFFFFFFFF), (40, "I", n), (44, "I", 4), *row))
+                add("AuRg", put(74, (6, "I", region[1]), (22, "I", region[2])) + name("a take") + put(100), 11, 4 * i, n, more=7)
+                arrangement.append(put(80, (0, "B", 0x24), (32, "I", 0xFFFFFFFF), (40, "I", n), (44, "I", 4 * i), *row))
             else:
                 its = 0x200 + 0x40 * i + 4 * n
                 lists.append((its, f"part {n + 1}", [event(*one) for one in region[1]], BAR, channel, i + 1, (region[0] - 1) * BAR))
