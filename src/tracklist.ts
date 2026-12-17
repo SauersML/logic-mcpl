@@ -67,8 +67,6 @@ export class TrackList {
     this.latest = undefined;
     if (!this.ui) return this.old('macOS Accessibility isn\'t allowed for the app that started this server. The person can allow it in '
       + 'System Settings > Privacy & Security > Accessibility, and then start it again. Until then Logic\'s windows can\'t be read');
-    // Reading a window is work for Logic, and it has something better to do.
-    if (this.desk.transport.state === 'recording') return this.old('A take is running');
     try {
       const front = await this.ui.front();
       if (front.typing) return this.old('Someone is typing in Logic');
