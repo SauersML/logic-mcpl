@@ -139,7 +139,7 @@ test('a line is looked at before it moves, at each point and in the middle of a 
   assert.deepEqual(placesOf([[3840, 640]]).map(({ at, value }) => [at, value]), [[0, 640], [3840, 640]]); // it stands there from the beginning
   const drawn = (middle: number, more: Record<number, number> = {}) => lineThere(cutoff, TIME, thing, async (at) => ({ value: more[at] ?? (at === 8640 ? middle : places.find((one) => one.at === at)!.value), within: 0.5 }));
   assert.deepEqual(await drawn(1600), { what: '"Cutoff"', is: 'the same', says: 'at 6 places, and straight between them' });
-  assert.deepEqual(await drawn(1281), { what: '"Cutoff"', is: 'different', says: 'in 1 of 6 places: bar 2 beat 3 1281 Hz, not 1600 Hz: Logic bends the line between its points' });
+  assert.deepEqual(await drawn(1281), { what: '"Cutoff"', is: 'different', says: 'in 1 of 6 places: bar 2 beat 3 1.281 kHz, not 1.6 kHz: Logic bends the line between its points' });
   assert.deepEqual(await drawn(1600, { 0: 20, 53760: 700 }), { what: '"Cutoff"', is: 'different', says: 'in 2 of 6 places: bar 1 20 Hz, not 640 Hz, bar 9 700 Hz, not 600 Hz' });
   assert.deepEqual(await lineThere(cutoff, TIME, thing, async (at) => (at ? undefined : { value: 640, within: 0.5 })), { what: '"Cutoff"', is: 'unknown', says: "Logic doesn't show it at bar 1 beat 5" });
   assert.deepEqual(await lineThere(cutoff, TIME, thing, async () => { throw new Error('Someone is typing.'); }), { what: '"Cutoff"', is: 'unknown', says: 'Someone is typing' });
@@ -152,7 +152,7 @@ test('a jump is looked at on both sides, and the answer tells them apart', async
   assert.deepEqual(placesOf(points).map(({ at }) => at), [0, 3839, 3840, 8640, 13440]);
   // As if the point before the jump were missing.
   const glides = async (at: number) => ({ value: Math.round(at < 3840 ? 640 + (560 * at) / 3840 : 1200 + (1360 * (at - 3840)) / 9600), within: 0.5 });
-  assert.deepEqual(await lineThere({ knob: 'Cutoff', unit: 'Hz', points }, TIME, await knob('Cutoff', '640 Hz'), glides), { what: '"Cutoff"', is: 'different', says: 'in 1 of 5 places: just before bar 1 beat 5 1200 Hz, not 640 Hz' });
+  assert.deepEqual(await lineThere({ knob: 'Cutoff', unit: 'Hz', points }, TIME, await knob('Cutoff', '640 Hz'), glides), { what: '"Cutoff"', is: 'different', says: 'in 1 of 5 places: just before bar 1 beat 5 1.2 kHz, not 640 Hz' });
 });
 
 test("a line is compared in the knob's own unit, and a fader's only at its points", async () => {

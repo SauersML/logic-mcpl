@@ -49,9 +49,21 @@ export function fits(shows: string, wish: string): boolean {
 
 const plain = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
 
-/** How a value is written with the unit these words have: "1.2 kHz" makes "0.9 kHz" of 900. */
+/** Units that go by the value. A knob that has a line follows the playhead, so the unit it shows only tells where that stands: "420 Hz" in bar 1, "2.0 kHz" in bar 4. */
+const SUITS: Record<string, (value: number) => [unit: string, times: number]> = {
+  hz: (value) => (Math.abs(value) < 1000 ? ['Hz', 1] : ['kHz', 1000]),
+  s: (value) => (Math.abs(value) < 1 ? ['ms', 0.001] : ['s', 1]),
+};
+
+/** How values of a knob that shows these words are written, and how big a number without a unit is: after "1.2 kHz", 900 is "900 Hz", and a bare 2 is 2000. */
 export function likeThese(shows: string): { size: number; say(value: number): string } {
-  const label = /\s*[a-z%µ°][a-z%µ°/ ]*$/i.exec(once(shows).trim())?.[0] ?? '';
-  const size = SIZES[label.trim().toLowerCase()]?.[1] ?? 1;
-  return { size, say: (value) => `${value === -Infinity ? '-∞' : Number((value / size).toFixed(4))}${label}` };
+  const [, gap = '', label = ''] = /(\s*)([a-z%µ°][a-z%µ°/ ]*)$/i.exec(once(shows).trim()) ?? [];
+  const size = SIZES[label.toLowerCase()]?.[1] ?? 1, suits = SUITS[basic(label)];
+  return {
+    size,
+    say(value) {
+      const [unit, times] = suits?.(value) ?? [label, size];
+      return `${value === -Infinity ? '-∞' : Number((value / times).toFixed(4))}${gap}${unit}`;
+    },
+  };
 }
