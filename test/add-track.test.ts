@@ -78,18 +78,11 @@ test('if that can\'t be done, or the menu item is grey all the same, the answer 
   assert.match(await none.ask('logic_add_track'), /^None of the tracks that Logic shows is selected\. The desk's button for track 2 "Bass" was pressed once, and Logic doesn't show it as selected\. Look with logic_session before you try again\. No track was added\.$/);
   await none.hangUp();
 
-  const busy = await together('mcp', { tracks: ['Drums', 'Bass'] });
-  busy.logic.select(busy.logic.stereoOut);
-  busy.logic.play();
-  await busy.logic.clock.pass(1000);
-  assert.match(await busy.ask('logic_add_track'), /^The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/);
-  await busy.hangUp();
-
   const grey = setUp(['Drums', 'Bass']);
   grey.logic.wires.ui!.menu = async () => { throw new Error('The menu item Track > New Software Instrument Track is greyed out. Nothing was pressed.'); };
   await assert.rejects(Promise.resolve(addTrackTool({ clock: grey.logic.clock, ui: grey.logic.wires.ui! }).run({}, grey.cancel.signal)),
     /^Error: The menu item Track > New Software Instrument Track is greyed out\. In front is "[^"]+", and track 1 "Drums" is selected\. No track was added\.$/);
-  for (const { logic } of [none, busy, grey]) assert.deepEqual(logic.tracks.map(({ name }) => name), ['Drums', 'Bass']);
+  for (const { logic } of [none, grey]) assert.deepEqual(logic.tracks.map(({ name }) => name), ['Drums', 'Bass']);
 });
 
 test('it never takes someone\'s own track for the new one', async () => {

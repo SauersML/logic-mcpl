@@ -60,29 +60,33 @@ test('the four switches of any track, by its own header: nothing gets selected, 
   assert.deepEqual(sent, []);
 });
 
-test('record enable and input monitoring change while the person listens, and their playback runs on', async () => {
+test('all switches change while the person listens, and their playback runs on', async () => {
   const { logic, clock, desk, set, sent } = await studio();
   logic.play();
   await clock.pass(2000);
   const before = desk.transport.position;
   assert.equal(await clock.finish(set(12, { arm: true, monitor: true })), 'Track 12 "Harp": armed, input monitoring on.');
-  await assert.rejects(clock.finish(set(12, { mute: true })), /^Error: While Logic plays, .*Nothing was done\.$/);
-  await assert.rejects(clock.finish(set(12, { volumeDb: -6 })), /^Error: While Logic plays, .*Nothing was done\.$/);
+  assert.match(await clock.finish(set(12, { mute: true, solo: true })), /^Track 12 "Harp": muted, soloed\. Logic plays, so this could be heard at once\. Track 12: Logic's window doesn't show what its automation is on, /);
   assert.equal(desk.transport.state, 'playing');
   assert.notEqual(desk.transport.position, before, 'it runs on');
   assert.equal(logic.selected, logic.tracks[0]);
-  only(logic, { 12: { armed: true, monitor: true } });
+  only(logic, { 12: { armed: true, monitor: true, mute: true, solo: true } });
   assert.deepEqual(sent, []);
 });
 
-test('nothing is armed in the middle of a take, or behind a question', async () => {
-  for (const [spoil, why] of [[(logic: SimLogic) => logic.record(), /A take is running/], [(logic: SimLogic) => logic.openDialog('Save?'), /dialog/]] as const) {
-    const { logic, clock, set } = await studio();
-    spoil(logic);
-    await clock.pass(500);
-    await assert.rejects(clock.finish(set(12, { arm: true })), (error: Error) => why.test(error.message) && error.message.endsWith('Nothing was done.'));
-    only(logic, {});
-  }
+test('in the middle of a take a track can be armed, and the take goes on; behind a question nothing is', async () => {
+  const take = await studio();
+  take.logic.record();
+  await take.clock.pass(500);
+  assert.equal(await take.clock.finish(take.set(12, { arm: true })), 'Track 12 "Harp": armed.');
+  assert.equal(take.desk.transport.state, 'recording');
+  assert.equal(take.logic.tracks[11]!.armed, true);
+
+  const { logic, clock, set } = await studio();
+  logic.openDialog('Save?');
+  await clock.pass(500);
+  await assert.rejects(clock.finish(set(12, { arm: true })), (error: Error) => /dialog/.test(error.message) && error.message.endsWith('Nothing was done.'));
+  only(logic, {});
 });
 
 test('no microphone is open any more: one call for all tracks, while the person listens, and Logic is slow to show it', async () => {

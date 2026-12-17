@@ -94,14 +94,16 @@ test('the playhead goes to a bar and a beat, and the answer is what the display 
   await hangUp();
 });
 
-test('while Logic plays, or a dialog is open, the playhead is left alone', async () => {
+test('with a dialog open the playhead is left alone, and while Logic plays it plays on from the new place', async () => {
   const { logic, ask, hangUp } = await setUp();
   logic.front.dialog = 'Save?';
   assert.match(await ask('logic_playhead', { at: '5' }), /^A dialog is open in Logic, .* Nothing was done\.$/);
   logic.front.dialog = null;
   logic.play();
   await logic.clock.pass(500);
-  assert.match(await ask('logic_playhead', { at: '5' }), /^The person is playing; wait until they have stopped, and don't stop it for this\. Nothing was done\.$/);
+  assert.match(await ask('logic_playhead', { at: '5' }), /^The playhead is at 5 1 1 1\.[^]*playback stood still for \d+\.\d s\.$/);
+  assert.equal(logic.state, 'playing');
+  assert.ok(logic.position >= 4 * 3840 && logic.position < 6 * 3840, `it plays on at ${logic.position}`);
   await hangUp();
 });
 

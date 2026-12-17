@@ -289,8 +289,6 @@ test('a click on another track, just before or while we read, never leads to tha
 test('nothing is sent unless it is surely this track, surely its volume and surely safe', async () => {
   type Room = Awaited<ReturnType<typeof studio>>;
   const spoils: [string, (room: Room) => void, RegExp][] = [
-    ['playing', ({ logic }) => logic.play(), /While Logic plays/],
-    ['a take', ({ logic }) => logic.record(), /A take is running/],
     ['a dialog', ({ logic }) => logic.openDialog('Save?'), /dialog/],
     ['typing', ({ logic }) => {
       logic.front.typing = true;
@@ -317,14 +315,17 @@ test('nothing is sent unless it is surely this track, surely its volume and sure
   assert.deepEqual(pushed, []);
 });
 
-test('if the person starts playback or a take while we read the list, nothing is sent', async () => {
-  for (const [start, why] of [['play', /While Logic plays/], ['record', /A take is running/]] as const) {
-    const { logic, clock, set, pushed } = await studio();
+test('while the person plays or records, and if they begin while we read the list, it is done at once, and theirs goes on', async () => {
+  for (const start of ['play', 'record'] as const) for (const first of [true, false]) {
+    const { logic, clock, surface, set } = await studio();
     slowList(logic, 100);
-    const setting = set(2, { mute: true });
-    clock.after(20, () => logic[start]());
-    await assert.rejects(clock.finish(setting), why);
-    assert.deepEqual(pushed, []);
+    if (first) logic[start]();
+    await clock.pass(first ? 2000 : 0);
+    const setting = set(2, { volumeDb: -12, mute: true });
+    if (!first) clock.after(20, () => logic[start]());
+    assert.match(String(await clock.finish(setting)), /^Track 2 "Bass": volume -12\.0 dB .*muted\. Logic plays, so this could be heard at once\./);
+    assert.deepEqual(logic.tracks.map(looks), BAND.map((name) => ({ name, ...NEW, ...name === 'Bass' && { volumeDb: -12, mute: true } })));
+    assert.deepEqual([surface.isLit(start), logic.selected], [true, logic.tracks[0]], `${start}, ${first ? 'before' : 'meanwhile'}`);
   }
 });
 
@@ -589,14 +590,19 @@ test('what is selected in the end is what the list says once the light has come,
   await assert.rejects(both.clock.finish(both.set(2, { select: true })), /^Error: Unknown: select was pressed once/);
 });
 
-test('select waits for nobody: no take, no playback, no dialog', async () => {
-  for (const [spoil, why] of [[(logic: SimLogic) => logic.play(), /The person is playing; wait/], [(logic: SimLogic) => logic.record(), /A take is running/], [(logic: SimLogic) => logic.openDialog('Save?'), /dialog/]] as const) {
-    const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES]);
-    spoil(logic);
-    await clock.pass(100);
-    await assert.rejects(clock.finish(set(3, { select: true })), (error: Error) => why.test(error.message) && error.message.endsWith('Nothing was done.'));
-    assert.deepEqual(pushed, []);
+test('select goes through during playback and in a take, and both go on; behind a dialog it does not', async () => {
+  for (const start of ['play', 'record'] as const) {
+    const { logic, clock, surface, set } = await studio([...PORCH, ...PIECES]);
+    logic[start]();
+    await clock.pass(2000);
+    assert.equal(await clock.finish(set(3, { select: true })), 'Track 3 "Realistic Vibraphones": selected.');
+    assert.deepEqual([logic.selected, surface.isLit(start)], [logic.tracks[2], true], start);
   }
+  const { logic, clock, set, pushed } = await studio([...PORCH, ...PIECES]);
+  logic.openDialog('Save?');
+  await clock.pass(100);
+  await assert.rejects(clock.finish(set(3, { select: true })), (error: Error) => /dialog/.test(error.message) && error.message.endsWith('Nothing was done.'));
+  assert.deepEqual(pushed, []);
 });
 
 test('whichever track a person selects in a long song, and whenever: no other track is set and called done', async () => {

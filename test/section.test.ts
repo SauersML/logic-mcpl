@@ -89,7 +89,6 @@ test('nothing is done if it makes no sense, or if something is in the way', asyn
     [{ do: 'cut', bars: '9-8' }, /^Bars 9 to 8 make no sense; the first bar is 1\. /],
     [{ do: 'cut', bars: '990-999' }, /^Bar 998 is the last one that this can reach\. /],
     [{ do: 'insert', bars: '13-16' }, /^Everything that Logic shows of .* would lie just as before, so nobody could see whether it worked\. /],
-    [{ do: 'cut' }, /^The person is playing; wait until they have stopped, and don't stop it for this\. /, (logic) => logic.play()],
     [{ do: 'cut' }, /^A dialog is open in Logic, and only the person can answer it: "Save\?"\. /, (logic) => { logic.front.dialog = 'Save?'; }],
     [{ do: 'cut' }, /^An editor is open below the tracks, such as the Piano Roll\. Edit > Cut\/Insert Time could take what is selected in it\. Close it first\. /, (logic) => logic.pane('Editors', true)],
     [{ do: 'cut' }, /^The List Editors are open beside the tracks\. /, (logic) => logic.pane('List Editors', true)],
@@ -104,6 +103,15 @@ test('nothing is done if it makes no sense, or if something is in the way', asyn
     assert.deepEqual([lie(), logic.cycle.to], [ALL, 2 * BAR]);
     await hangUp();
   }
+});
+
+test('while the person plays a section goes all the same, and they play on', async () => {
+  const { logic, section, lie, hangUp } = await setUp();
+  logic.play();
+  await logic.clock.pass(1000);
+  assert.match(await section({ do: 'cut' }), /^Cut out of .*: bars 5-8, on all tracks\.[^]*The person was playing: .*playback stood still for \d+\.\d s\.$/);
+  assert.deepEqual([logic.state, lie()], ['playing', ['Keys: A 1-4, C 5-8; 1 5', 'Bass: Line 1-4, Line 5-8; 2 6', 'Drums: Beat 5-8; 5']]);
+  await hangUp();
 });
 
 test('while a region is still selected nothing is cut, because then only that one would be', async () => {

@@ -14,13 +14,13 @@ const KEYS: Command[] = [
   { name: 'Legato', keys: [], menus: ['Piano Roll: Functions'] },
 ];
 
-/** The tool alone at a simulated Logic. `state` is what the surface says. */
+/** The tool alone at a simulated Logic. */
 function setUp(options: SimOptions = { tracks: ['Drums', { name: 'Bass', notes: structuredClone(notes) }] }, has = (_: string) => true, twist: (ui: UiWire) => Partial<UiWire> = () => ({})) {
-  const logic = new SimLogic(options), song = { transport: { state: 'stopped' as 'stopped' | 'playing' }, tracks: [] };
+  const logic = new SimLogic(options);
   const ui = logic.wires.ui!, tool = doTool({ ui: { ...ui, ...twist(ui) }, clock: logic.clock, saw: () => {}, server: { has }, texts: () => ({ commands: KEYS }) });
   const ask = (args: object, left = new AbortController()) =>
     logic.clock.finish((async () => String(await tool.run(args as never, left.signal)))().catch((error: Error) => `ERROR ${error.message}`), 600_000) as Promise<string>;
-  return { logic, song, ask, names: () => logic.tracks.map(({ name }) => name) };
+  return { logic, ask, names: () => logic.tracks.map(({ name }) => name) };
 }
 
 test('it presses once, and says what is different then', async () => {
@@ -167,7 +167,7 @@ test('if the regions cannot be read, the yes says that nobody can name them', as
 });
 
 test('nothing is said to have happened when nothing is seen', async () => {
-  const { ask, logic, song } = setUp();
+  const { ask, logic } = setUp();
   assert.match(await ask({ command: 'Select > All' }), /^ERROR Unknown: Edit > Select > All was pressed once, and nothing that we can see is different: the Edit menu still begins with "Can’t Undo", and windows and tracks are as before\. It may have happened/);
   logic.selected = logic.tracks[1]!;
   await ask({ command: '+1 Semitone' });
@@ -179,8 +179,9 @@ test('nothing is said to have happened when nothing is seen', async () => {
   }
   logic.vague = false;
   assert.match(await ask({ command: 'Undo' }), /so nobody could agree to it\. For the last step it has "Edit > Undo Transpose"\. Nothing was pressed\.$/);
-  song.transport.state = 'playing';
-  assert.equal(await ask({ command: 'Show Tempo Track' }), "ERROR The person is playing; wait until they have stopped, and don't stop it for this. Nothing was pressed.");
+  logic.play();
+  assert.match(await ask({ command: 'Show Tempo Track' }), /^Track > Global Tracks > Show Tempo Track: pressed\./, 'while the person plays, too');
+  assert.deepEqual([logic.state, logic.tempoTrack], ['playing', true]);
   assert.match(await ask({}), /^ERROR Give either a command/);
   assert.match(await ask({ command: 'x', press: 'y' }), /^ERROR Give either a command/);
 });

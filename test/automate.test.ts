@@ -132,10 +132,16 @@ test('nothing is touched if the call is wrong', async () => {
   assert.match(await line({ name: 'Piano' }), /^Track 2 is "Bass", not "Piano"\. Nothing was done\.$/);
   assert.equal(logic.position, before);
   assert.equal(logic.selected, logic.tracks[0]);
+  assert.deepEqual(drawn(2), []);
+  await hangUp();
+});
+
+test('while the person plays a line is drawn all the same, and they play on', async () => {
+  const { whole, drawn, hangUp, logic } = await studio();
   logic.play();
   await logic.clock.pass(500);
-  assert.equal(await line(), "The person is playing; wait until they have stopped, and don't stop it for this. Nothing was done.");
-  assert.deepEqual(drawn(2), []);
+  assert.match(await whole(), /^The volume of track 2 "Bass" moves now, [^]*The person was playing: .*playback stood still for \d+\.\d s\.$/);
+  assert.deepEqual([logic.state, logic.selected, drawn(2).length], ['playing', logic.tracks[0], 6]);
   await hangUp();
 });
 

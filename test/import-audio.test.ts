@@ -253,9 +253,10 @@ test('nothing is pressed if the files, the tempo or the moment is wrong', async 
   await refused({}, /^A dialog is open in Logic, and only the person can answer it: "Save the changes\?"/);
   assert.equal(logic.position, 5 * BAR, 'the playhead stays, too');
   logic.front.dialog = null;
-  logic.play(); await logic.clock.pass(1000);
-  await refused({}, /^The person is playing; wait until they have stopped, and don't stop it for this/);
   assert.deepEqual(names(), ['Keys', 'Bass']);
+  logic.play(); await logic.clock.pass(1000);
+  assert.match(await add({ files: good }), /The person was playing: .*playback stood still for \d+\.\d s\.$/, 'but not for that');
+  assert.deepEqual([logic.state, names().length], ['playing', 4]);
   await hangUp();
 });
 
