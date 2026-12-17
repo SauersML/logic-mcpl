@@ -95,10 +95,10 @@ export function onTheStrip(what: Moving, mixer: Pick<Mixer, 'levels' | 'setVolum
     async put(which, value) {
       const went = (now: number | undefined, why?: string) => new Error(`The ${what} went to ${now === undefined ? 'a place that Logic hasn\'t shown' : say(now)}, not to ${say(value)}${why ? `. ${why}` : ''}`);
       if (what === 'pan') {
-        const { after, confirmed, why } = await mixer.setPan(which, value);
+        const { after, confirmed, why } = await mixer.setPan({ ...which, atRest: true }, value);
         if (!confirmed || after !== value) throw went(after, why);
       } else {
-        const { after, about, confirmed, why } = await mixer.setVolume(which, value);
+        const { after, about, confirmed, why } = await mixer.setVolume({ ...which, atRest: true }, value);
         const now = after ?? about;
         if (!confirmed || now === undefined || !near(now, value, within)) throw went(now, why);
       }

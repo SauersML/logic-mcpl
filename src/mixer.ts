@@ -95,6 +95,8 @@ export interface Which {
   name?: string;
   /** Once this is aborted, nothing more is sent. */
   cancelled?: AbortSignal;
+  /** Fader and knob only while Logic stands still: they are moved for a line, and nobody is meant to hear that. */
+  atRest?: true;
 }
 
 export interface Moved<T> extends Change<T> {
@@ -698,11 +700,16 @@ export class Mixer {
   private push<T>(which: Which, control: Control, { read, is, done, send, watch }: Push<T>, left?: T): Promise<Moved<T>> {
     return this.desk.alone(async () => {
       const began = this.clock.now();
-      this.ready(control, this.ui?.modes !== undefined); // whether it is, comes once the strip is found
+      const ready = (harmless: boolean) => {
+        if (which.atRest && this.plays) throw refused(this.waits!);
+        this.ready(control, harmless);
+      };
+      ready(this.ui?.modes !== undefined); // whether it is, comes next
+      await this.harmless(which); // a no comes before the desk goes to another bank for it
       const strip = await this.find(which), here = this.names();
-      const harmless = await this.harmless(which);
+      const harmless = await this.harmless(which); // the search took a while
       if (harmless && this.names() !== here) throw refused(UNTOLD);
-      this.ready(control, harmless); // the look took a while
+      ready(harmless); // and so did the look
       const before = read(strip);
       if (before === undefined) throw refused(UNREAD[control]);
       if (left !== undefined && before !== left) throw refused('Somebody or something else has moved it since');

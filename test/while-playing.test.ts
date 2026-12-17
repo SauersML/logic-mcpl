@@ -116,7 +116,11 @@ test('nothing goes if playback begins while we look, or if nobody can read what 
   logic.stop();
   await clock.pass(3000);
   const { tracks } = logic.wires.ui!;
-  logic.wires.ui!.tracks = async (seen) => { logic.play(); return tracks(seen); };
+  logic.wires.ui!.tracks = async (seen) => {
+    logic.play();
+    await new Promise<void>((resolve) => clock.after(500, resolve)); // the desk hears of it a moment later
+    return tracks(seen);
+  };
   await assert.rejects(set(1, { mute: true }), /While Logic plays/);
   assert.deepEqual([logic.taken, logic.tracks[0]!.mute], [[], false]);
 });
