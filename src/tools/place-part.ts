@@ -358,28 +358,21 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
       if (await stopped()) last = await wait(home, asTheyCame);
       const it = `track ${own.number} ${quoted(own.name ?? '?', 60)}`;
       const goal = theirNumber(number, own.number), region = newcomers(shifted(first, own.number), came.now.regions)[0]!;
-      /** Straight onto their track, without a clipboard. That track is selected first, because its regions come along with it, and then ours alone. False if it can't be done: then nothing has moved. */
-      const straight = async (): Promise<boolean> => {
-        if (!ui.toFocused || !ui.repick) return false;
-        try {
-          await noEditor(last.front);
-          await pick(mixer, goal, name, cancelled);
-          await ui.repick((await wait(home, asTheyCame)).front, [region]);
-          const ready = await wait(home, (now) => (theOnlyOne(now.regions)?.track === own.number && theSelected(now)?.number === goal ? asTheyCame(now) : 'other regions than ours are selected, or another track'));
-          await ui.toFocused(ready.front);
-        } catch (error) {
-          if (cancelled.aborted) throw error;
-          last = await wait(home, asTheyCame);
-          return false;
-        }
+      const moved = !!(ui.toFocused && ui.repick);
+      if (ui.toFocused && ui.repick) {
+        // Straight onto their track, without a clipboard. That track is selected first, because its regions come along with it, and then
+        // ours alone. If that can't be done, nothing is cut instead: the notes stay where they came in, and the answer says why.
+        await noEditor(last.front);
+        await pick(mixer, goal, name, cancelled);
+        await ui.repick((await wait(home, asTheyCame)).front, [region]);
+        const ready = await wait(home, (now) => (theOnlyOne(now.regions)?.track === own.number && theSelected(now)?.number === goal ? asTheyCame(now) : 'other regions than ours are selected, or another track'));
+        await ui.toFocused(ready.front);
         left = `It isn't clear where the notes are. Edit > Move > To Focused Track was chosen once: they are on track ${goal} ${quoted(name, 60)}, or still on ${it}, where they came in. Edit > Undo in Logic takes them back`;
         last = await wait(home, (now) => {
           const [mine, ...others] = newcomers(shifted(first, own.number), now.regions);
           return mine?.track === goal && !others.length && now.regions.length === came.now.regions.length && sameNames(came.now.tracks, now.tracks) ? now : "the notes can't be seen on their track";
         });
-        return true;
-      };
-      const takeOut = async (): Promise<void> => {
+      } else {
         if (!ours(last)) {
           await noEditor(last.front);
           await ui.menu(LOGIC.deselect, last.front);
@@ -396,9 +389,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
         left = `It isn't clear where the notes are. Cut was chosen once: if they aren't on ${it} any more, where they came in, they are only on Logic's clipboard and in the file ${quoted(file, 300)}, and Edit > Undo in Logic brings them back`;
         const cutOut = (now: Song) => (sameRegions(shifted(first, own.number), now.regions) ? now : 'the notes are still where they came in, or something else has changed');
         last = await wait(home, cutOut);
-      };
-      const moved = await straight();
-      if (!moved) await takeOut();
+      }
       tracks?.wrote(own.number, undefined, []);
       const so = moved ? `The notes are on track ${goal} ${quoted(name, 60)}, where they belong. Edit > Undo in Logic takes them back, step by step`
         : `Cut, not pasted: the notes are only on Logic's clipboard and in the file ${quoted(file, 300)}. Edit > Undo in Logic brings them back, step by step, onto the track where they came in`;

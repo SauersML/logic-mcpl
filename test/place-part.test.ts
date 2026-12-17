@@ -479,25 +479,33 @@ test('where Logic can move the region to the selected track, nothing is cut or p
   await hangUp();
 });
 
-test('if that can\'t be done, nothing has moved, and the notes go by Cut and Paste', async () => {
+test('if that can\'t be done, nothing is cut instead: the notes stay where they came in, and the answer says why', async () => {
   const ways: [string, (ui: NonNullable<SimLogic['wires']['ui']>, logic: SimLogic) => void][] = [
-    ['greyed out', (ui) => { ui.toFocused = async () => { throw new Error('The menu item Edit > Move > To Focused Track is greyed out. Nothing was pressed.'); }; }],
-    ['no way to select one region', (ui) => { delete ui.repick; }],
-    ['the track goes along with the region', (ui, logic) => {
+    ['The menu item Edit > Move > To Focused Track is greyed out', (ui) => { ui.toFocused = async () => { throw new Error('The menu item Edit > Move > To Focused Track is greyed out. Nothing was pressed.'); }; }],
+    ['other regions than ours are selected, or another track', (ui, logic) => { // the track goes along with the region
       const { repick } = ui;
       ui.repick = async (seen, regions) => { const said = await repick!(seen, regions); logic.select(logic.tracks[regions[0]!.track! - 1]!); return said; };
     }],
   ];
-  for (const [what, spoil] of ways) {
+  for (const [why, spoil] of ways) {
     const { whole, hangUp, logic, names, scores, chosen, ui } = await focused();
     spoil(ui, logic);
     const said = await whole();
-    assert.match(said, /^6 notes, with pedal, are on track 2 "Piano", bars 5-6: one region, /, what);
-    assert.match(said, /they have to copy it again\.$/, what);
-    assert.deepEqual([names(), scores()], [['Strings', 'Piano', 'Bass'], THERE], what);
-    assert.deepEqual(chosen.filter((one) => /^(?:Cut|Paste)$/.test(one)), ['Cut', 'Paste'], what);
+    assert.ok(said.startsWith(`${why}. The notes are in the song, but on a new track, 4 "GM Device 1", where they are silent.`), said);
+    assert.doesNotMatch(said, /copied something/, why);
+    assert.deepEqual([names().length, scores()[1]], [4, 'Piano: bars 5-6 on GM Device 1, 6 notes'], why);
+    assert.deepEqual(chosen.filter((one) => /^(?:Cut|Paste)$/.test(one)), [], why);
     await hangUp();
   }
+});
+
+test('without a way to select one region it is Cut and Paste, as before', async () => {
+  const { whole, hangUp, names, scores, chosen, ui } = await focused();
+  delete ui.repick;
+  assert.match(await whole(), /^6 notes, with pedal, are on track 2 "Piano", bars 5-6: one region, [^]* they have to copy it again\.$/);
+  assert.deepEqual([names(), scores()], [['Strings', 'Piano', 'Bass'], THERE]);
+  assert.deepEqual(chosen.filter((one) => /Cut|Paste|Focused/.test(one)), ['Cut', 'Paste']);
+  await hangUp();
 });
 
 test('chosen once and nothing seen: no second try, no Cut, and the answer says where the notes may be', async () => {
