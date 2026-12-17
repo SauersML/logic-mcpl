@@ -49,6 +49,7 @@ export function togetherTool(copies: Copies, plans: Record<string, Plan>, wrong:
       + 'While the person is in it, it stays open: volume, pan, mute and input monitoring are then changed live beside them, one after the other. For anything else' + (logic?.beside.playing ? '' : ', or while it plays') + ', the changes go into a new copy, and theirs stays untouched. '
       + 'With as, too, whatever is open in Logic stays open. The answer says what each step has done. If one of them can\'t be done, it says which and why, and the song stays as it was.',
     effect: 'edits',
+    beside: () => true, // it looks itself whether somebody is in the song, and leaves it open then
     busy: 'A song is being changed',
     checksItself: true,
     song: 'file',

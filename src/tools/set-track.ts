@@ -21,6 +21,7 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
       + 'The person keeps their selection, unless you give select. ' + `Only while Logic is stopped${mixer.canArm ? ', but for arm and monitor' : ''}. `
       + "If the person moves the same fader, it stays where they put it. No automation is written.",
     effect: 'edits',
+    beside: ({ select, newName }: Asked) => !select && newName === undefined,
     args: {
       track: { type: 'integer', minimum: 1, description: "The track's number in Logic's list" },
       ...mixer.canArm && {

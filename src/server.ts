@@ -35,6 +35,11 @@ export interface Tool {
   /** For a tool that edits: the calls that are fine during a take all the same, such as "stop". They never wait. */
   duringTake?(args: any): boolean;
   /**
+   * For a tool that edits: the calls that somebody at work in the same Logic doesn't notice, such as "mute". All others wait for a
+   * gap first, because they open something, or need the selection or the playhead.
+   */
+  beside?(args: any): boolean;
+  /**
    * For an edit that makes sense with no song open, too. Logic's surface is
    * dark then, so it can't say that no take is running, and every other edit
    * is refused. This one has to find that out itself, before anything else.
@@ -89,6 +94,8 @@ export class Server {
      * running"). Not knowing whether Logic records is a reason too.
      */
     whyNoEdits(): string | undefined;
+    /** Waits until nobody is in the middle of something in Logic. Rejects if that doesn't come. */
+    gap?(cancelled: AbortSignal): Promise<void>;
     /**
      * Asked once a tool is done, however it went: what else there is to say in
      * its answer. Not asked after a tool that ran beside an edit.
@@ -335,9 +342,14 @@ export class Server {
       refuseIf(this.busy);
       this.busy = tool.busy;
       const free = this.editing ? doing(() => (this.running ? `waiting until ${this.running.tool} is done` : 'waiting for its turn'), () => edits) : edits;
-      done = free.then(() => {
-        refuseIf(cancelled.aborted ? 'Cancelled' : conn?.isClosed ? 'The client hung up' : tool.checksItself ? undefined : this.about.whyNoEdits());
+      const mayBegin = () => refuseIf(cancelled.aborted ? 'Cancelled' : conn?.isClosed ? 'The client hung up' : tool.checksItself ? undefined : this.about.whyNoEdits());
+      done = free.then(async () => {
+        mayBegin();
         this.running = call;
+        if (this.about.gap && !tool.beside?.(args)) {
+          await this.about.gap(cancelled);
+          mayBegin(); // that can take a while
+        }
         return this.inItsSong(tool, run);
       }).finally(() => {
         if (tool.busy) this.busy = undefined;

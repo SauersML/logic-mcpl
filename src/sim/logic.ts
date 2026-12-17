@@ -198,6 +198,9 @@ export class SimLogic {
   readonly taken: string[] = [];
   /** Logic is in front, and a person has their hand on the mouse. */
   person = false;
+  private touchedAt = -Infinity;
+  /** A person touches the mouse or a key in Logic now. */
+  readonly touch = () => { this.touchedAt = this.clock.now(); };
 
   /** macOS doesn't bring its windows for files. As soon as Logic needs one it stands still, until this is false again [measured with the one for a name]. */
   withoutPanels = false;
@@ -322,7 +325,7 @@ export class SimLogic {
           return 'unknown'; // the real one doesn't answer in time, because the window opens meanwhile [measured]
         },
         back: async () => (this.stays ? "Logic came to the front by itself and is still there: the program that was there before doesn't come back." : undefined),
-        person: async () => this.person,
+        person: async (within = 5) => this.person || this.clock.now() - this.touchedAt < within * 1000,
         tracks: async (seen) => {
           if (this.front.dialog) throw new Error('A dialog is open in Logic');
           return this.list(seen);

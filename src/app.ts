@@ -32,6 +32,7 @@ import { OurSongs } from './songs.js';
 import type { Patina } from './patina.js';
 import type { Sound } from './sounds.js';
 import { State } from './state.js';
+import { Gap } from './gap.js';
 import { Somebody } from './somebody.js';
 import { stopStrays } from './stray.js';
 import { addTrackTool, notNow } from './tools/add-track.js';
@@ -160,7 +161,8 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   });
 
   const { ui } = wires;
-  const server = new Server({ ...about(session), sameSong: same, givesBack: async () => (gone ? undefined : mixer.giveBack()), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
+  const gap = new Gap(clock, desk, ui);
+  const server = new Server({ ...about(session), sameSong: same, gap: (cancelled) => gap.comes(cancelled), givesBack: async () => (gone ? undefined : mixer.giveBack()), ...ui?.back && { afterwards: async () => (gone ? undefined : ui.back!()) } });
   const news = new NewsStand((event) => server.push(event), clock, listening);
   const clips = canHearClips(wires.ui) ? new Clips(wires.ui, clock, desk, state, (look) => server.between(look, () => undefined)) : undefined;
   const flush = gather(state, clock, (item) => news.tell(item), (where) => void clips?.ended(where).then((item) => item && news.tell(item)));

@@ -1,4 +1,6 @@
 import type { Desk } from '../desk.js';
+import { thisCall } from '../doing.js';
+import type { Call } from '../doing.js';
 import type { Change, Session, Transport } from '../logic.js';
 import type { Tool } from '../server.js';
 import type { TrackList } from '../tracklist.js';
@@ -24,6 +26,8 @@ interface Args { action: keyof typeof ACTIONS; endTake?: boolean }
 export function transportTool(desk: Desk, list: TrackList, session: () => Session, canArm = false): Tool {
   /** How often stop was asked for. It doesn't wait for a record that is still reading the list, so record has to look. */
   let stops = 0;
+  /** The last call that asked for stop. Whatever was to start and was asked for before that may have waited for its turn. */
+  let stop: Call | undefined;
   return {
     name: 'logic_transport',
     description: 'Play, stop or record, and switch the cycle or the metronome click on and off. Plays from where the playhead stands; "to start" puts it at bar 1, and this tool can put it nowhere else. '
@@ -38,12 +42,14 @@ export function transportTool(desk: Desk, list: TrackList, session: () => Sessio
     },
     required: ['action'],
     duringTake: ({ action }: Args) => action === 'stop', // doesn't wait for other edits; the desk refuses to end a take
+    beside: ({ action }: Args) => action === 'play' && desk.transport.state === 'playing', // it only says so
     async run({ action, endTake = false }: Args, cancelled) {
-      if (action === 'stop') stops++;
-      const earlier = stops;
+      const call = thisCall();
+      if (action === 'stop') [stops, stop] = [stops + 1, call];
+      const earlier = stops, starts = action === 'play' || action === 'record';
       const onto = action === 'record' ? await onlyTrack(desk, list, session, canArm) : undefined;
       if (cancelled.aborted) throw new Error('Cancelled. Nothing was done.');
-      if (stops !== earlier) throw new Error('Stopped before it began. Nothing was done.');
+      if (stops !== earlier || (starts && call && stop && stop.began > call.began)) throw new Error('Stopped before it began. Nothing was done.');
       const { position: from } = desk.transport;
 
       const [done, press]: [string, Press] = ACTIONS[action];
