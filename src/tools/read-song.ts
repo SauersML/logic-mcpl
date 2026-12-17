@@ -72,11 +72,12 @@ function overview({ tracks, others, unknown, absent, wrong }: SavedSong, place: 
 function notesOf({ regions = [] }: SavedTrack, line: TimeLine, { from, to }: { from: number; to: number }, round: number): string[] {
   /** What sounds: Logic plays nothing outside a region's borders. */
   const heard: Pick<MidiTrack, 'notes' | 'messages'> = { notes: [], messages: [] };
-  let outside = 0;
-  for (const { at, ticks = 0, notes = [], messages = [] } of regions) {
+  const onGrid: typeof heard = { notes: [], messages: [] };
+  let outside = 0, moved = 0;
+  for (const { at, ticks = 0, notes = [], quantised, messages = [] } of regions) {
     for (const [start, pitch, velocity, length] of notes) {
-      if (start >= 0 && start < ticks) heard.notes.push({ start: at + start, pitch, velocity, length });
-      else outside++;
+      if (start < 0 || start >= ticks) outside++;
+      else for (const goal of quantised ? [heard, onGrid] : [heard]) goal.notes.push({ start: at + start, pitch, velocity, length });
     }
     for (const [when, ...bytes] of messages) if (when >= 0 && when < ticks) heard.messages.push({ at: at + when, bytes });
   }
@@ -85,13 +86,15 @@ function notesOf({ regions = [] }: SavedTrack, line: TimeLine, { from, to }: { f
   const said: string[] = [];
   for (const { at, ...frame } of stretches(line, from, to)) {
     const part = heardIn(heard, at, frame);
-    const { text, about, left, moved } = textOf(part, {}, round);
+    const { text, about, left, moved: near } = textOf(part, {}, round);
+    moved += heardIn(onGrid, at, frame).notes.length;
     if (!part.notes.length) said.push(`No notes in ${frame.bars === 1 ? `bar ${frame.from}` : `bars ${frame.from}-${frame.from + frame.bars - 1}`}.`);
     else said.push(`In ${frame.time}:`, text);
     if (about.length) said.push(`- Only nearly so: ${about.join(', ')}.`);
     said.push(...left.map((what) => `- Not in the text: ${what}.`));
-    if (moved) said.push(`- ${moved} ${moved === 1 ? 'note is' : 'notes are'} shown on the beat and a little off it. round: 0 shows how much.`);
+    if (near) said.push(`- ${near} ${near === 1 ? 'note is' : 'notes are'} shown on the beat and a little off it. round: 0 shows how much.`);
   }
+  if (moved) said.push(`- ${moved} of these notes ${moved === 1 ? 'is' : 'are'} in a region that Logic quantises. They stand here as they were played. Logic sounds them on its grid, probably sixteenths, and that can't be read for certain yet.`);
   if (outside) said.push(`- ${outside} ${outside === 1 ? 'note lies' : 'notes lie'} outside the borders of a region, where Logic doesn't play ${outside === 1 ? 'it' : 'them'}, and ${outside === 1 ? "isn't" : "aren't"} in the text.`);
   return said;
 }
