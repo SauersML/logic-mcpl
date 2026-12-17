@@ -105,7 +105,8 @@ class Lanes(unittest.TestCase):
         self.bass["AXChildren"].append({"AXRole": "AXGroup", "AXChildren": [{**self.knob}]})
         self.refuses("several automation lanes", "Pan")
         self.appear()
-        self.windows.group(self.mac.logic, "Tracks header", "no track headers")["AXSelectedChildren"] = []
+        with self.mac.asking():
+            self.windows.group(self.mac.app(77), "Tracks header", "no track headers")["AXSelectedChildren"] = []
         self.refuses("exactly one track is selected", "Volume")
 
     def test_nothing_is_pressed_over_a_menu_of_the_persons_or_after_the_client_has_left(self):
