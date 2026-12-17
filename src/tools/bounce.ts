@@ -3,14 +3,17 @@ import { rangeOf } from '../bars.js';
 import type { Bars } from '../bars.js';
 import { described, disk as realDisk, finished, target } from '../bounce.js';
 import type { Bounced, Disk, Target } from '../bounce.js';
+import type { Desk } from '../desk.js';
 import { doing } from '../doing.js';
-import { notAtRest, unsaid } from '../logic.js';
-import type { Session } from '../logic.js';
+import { notAtRest, offFirst, unsaid } from '../logic.js';
+import type { Session, Switch } from '../logic.js';
 import type { NewsStand } from '../news.js';
-import { AS_BEFORE, openPane } from '../panes.js';
+import { AS_BEFORE, giveAllBack, openPane } from '../panes.js';
 import type { Lent } from '../panes.js';
 import type { Tool } from '../server.js';
 import { StandsStill, lookFor, macOsOwes } from '../still.js';
+import { switchOff } from '../switch-off.js';
+import type { SwitchedOff } from '../switch-off.js';
 import { quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
@@ -299,11 +302,14 @@ function pause(clock: Clock, ms: number): Promise<void> {
   return new Promise((resolve) => clock.after(ms, resolve));
 }
 
-function notReady({ transport }: Session, soloed: boolean | undefined, wanted: boolean): string | undefined {
+function notReady({ transport }: Session, soloed: boolean | undefined, { soloed: wanted = false, aloud = false }: Omit<How, 'bars'>, isOurs: (which: Switch) => boolean): string | undefined {
   const { cycle, click } = transport, running = notAtRest(transport);
   if (running) return running;
-  if (cycle !== false) return cycle ? 'Cycle is on, and then only that part is bounced; turn it off with logic_transport first' : unsaid('cycle is on');
-  if (click !== false) return click ? 'The click is on, and it could be in the file; turn it off with logic_transport first' : unsaid('the click is on');
+  if (cycle === undefined) return unsaid('cycle is on');
+  if (click === undefined) return unsaid('the click is on');
+  // Else we switch them off and on again ourselves. But in real time the call ends long before the file is there.
+  if (aloud && cycle) return `Cycle is on, and then only that part is bounced; ${offFirst(isOurs('cycle'))}`;
+  if (aloud && click) return `The click is on, and it could be in the file; ${offFirst(isOurs('click'))}`;
   if (soloed === undefined) return unsaid('a track is soloed');
   if (soloed && !wanted) return 'A track is soloed, and then only that is in the file; end the solo with logic_set_track first, or send soloed: true if you want just that';
   if (wanted && !soloed) return 'No track is soloed, so the whole song would be in the file; solo the track with logic_set_track first, or leave out soloed';
@@ -311,7 +317,7 @@ function notReady({ transport }: Session, soloed: boolean | undefined, wanted: b
 }
 
 /** `soloed`: whether any track is, in sight or not. */
-export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: () => Session, soloed: () => boolean | undefined, news: NewsStand, { folder, usual = false, left, disk = realDisk, about }: {
+export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Desk, session: () => Session, soloed: () => boolean | undefined, news: NewsStand, { folder, usual = false, left, disk = realDisk, about }: {
   folder: string;
   /** It is Logic's own folder, and nobody chose it. A Mac on which nothing was bounced yet may not have it [seen], and then we make it. */
   usual?: boolean;
@@ -330,7 +336,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     const began = clock.now();
     const how: How = bars === undefined ? rest : { ...rest, bars: rangeOf(bars, EARLIEST) };
     if (mayBeOpen) mayBeOpen = await putAway(ui, { dialog, clock }, isOurName) === 'open';
-    const why = notReady(session(), soloed(), how.soloed === true);
+    const why = notReady(session(), soloed(), how, (which) => desk.isOurs(which));
     if (why) throw new Error(`${why}. Nothing was done.`);
     const { make } = disk;
     const missing = usual && make !== undefined && await disk.list(folder).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT');
@@ -347,15 +353,23 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
       made = `The folder ${quoted(folder, 300)} wasn't there, so we made it.`;
     }
     const lent: Lent[] = [];
-    /** Puts away the Mixer, if it was opened for this, and says so only if it didn't go. */
-    const giveBack = async () => (await lent.pop()?.giveBack().then((said) => (said.endsWith(AS_BEFORE) ? '' : said))) ?? '';
+    /** Gives back what was switched off or opened for this, and says so only where that didn't work. */
+    const giveBack = async () => (await giveAllBack(lent)).filter((said) => !said.endsWith(AS_BEFORE)).join(' ');
+    const off = await switchOff(desk, ui, seen, ['cycle', 'click']).catch((error) => { throw new Error([`${reasonOf(error)}. Nothing was bounced.`, made].filter(Boolean).join(' ')); });
+    lent.push(off);
+    /** While Logic is busy with a window or the file, nothing is pressed. */
+    const leaveOff = (why: string): string => {
+      lent.splice(lent.indexOf(off), 1);
+      return off.left(why);
+    };
     // It rejects if nothing was pressed; the window tells the rest.
     await openIt(seen, lent).catch(async (error) => { throw new Error([`${reasonOf(error)}. Nothing was bounced.`, made, await giveBack()].filter(Boolean).join(' ')); });
 
     forget.abort();
     forget = new AbortController();
     const { signal } = forget;
-    const watch = (patience?: number) => finished(goal, clock, AbortSignal.any([cancelled, left, signal]), disk, patience).catch((error) => {
+    // Logic goes on after a cancel, and what was switched off can be switched on again only once the file is there.
+    const watch = (patience?: number) => finished(goal, clock, AbortSignal.any([...(off.any ? [] : [cancelled]), left, signal]), disk, patience).catch((error) => {
       throw new Error(`${reasonOf(error)}.${/ no file called /.test(reasonOf(error)) ? elsewhere(folder, seen.project) : ''}`);
     });
     const alone = how.soloed ? session().tracks.filter(({ solo }) => solo).map(({ number, name: known }) => {
@@ -369,7 +383,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
       if (error instanceof YourTurn && error.still) {
         mayBeOpen = true;
         throw new Error([`${error.message}. Nothing was bounced, and nothing more was pressed. The window may still come, and then nothing else works in Logic. `
-          + 'Wait until logic_session can read the tracks again or tells of an open dialog. Then send the call again: that closes the window first.', made, await giveBack()].filter(Boolean).join(' '));
+          + 'Wait until logic_session can read the tracks again or tells of an open dialog. Then send the call again: that closes the window first.', made, leaveOff('its Bounce window may still come'), await giveBack()].filter(Boolean).join(' '));
       }
       const state = await putAway(ui, { dialog, clock }, isName);
       mayBeOpen = state !== 'closed';
@@ -384,10 +398,11 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
       ].join(' '));
     }
     const file = watch(how.aloud ? ALOUD_MS : undefined); // in real time a file may take as long as the song to come
-    const done = await doing(`Logic is writing ${quoted(name, 100)}`, () => Promise.race([file, pause(clock, Math.max(0, began + WAIT_MS - clock.now()))]));
-    if (!done) tellLater(file, goal, notes);
+    const done = await doing(`Logic is writing ${quoted(name, 100)}`, () => Promise.race([file, pause(clock, Math.max(0, began + WAIT_MS - clock.now()))]))
+      .catch(async (error) => { throw new Error([error.message, await giveBack()].filter(Boolean).join(' ')); });
+    if (!done) tellLater(file, goal, notes, off);
     const first = done ? described(done) : `Logic is still bouncing ${quoted(name, 100)}, or we can't see yet that it is done. You will hear when it is. Don't bounce it again.`;
-    return [first, ...notes, await giveBack()].filter(Boolean).join('\n');
+    return [first, ...notes, done ? '' : leaveOff('Logic is still bouncing'), await giveBack()].filter(Boolean).join('\n');
   };
 
   /** Presses what opens the Bounce window. `lent` gets the Mixer, if that had to be opened for its button. */
@@ -405,12 +420,12 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     }
   };
 
-  const tellLater = (file: Promise<Bounced>, goal: Target, notes: string[]) => {
+  const tellLater = (file: Promise<Bounced>, goal: Target, notes: string[], off: SwitchedOff) => {
     const mine = forget.signal;
     file.then(
-      (done) => news.tell({ text: [described(done), ...notes].join('\n'), tags: ['logic:bounce'], level: 'quiet' }),
+      (done) => news.tell({ text: [described(done), ...notes, off.left()].filter(Boolean).join('\n'), tags: ['logic:bounce'], level: 'quiet' }),
       (error) => {
-        if (!mine.aborted && !left.aborted) news.tell({ text: `The bounce ${quoted(goal.name, 100)}: ${reasonOf(error)}. Nobody watches any more.`, tags: ['logic:bounce'], level: 'quiet' });
+        if (!mine.aborted && !left.aborted) news.tell({ text: [`The bounce ${quoted(goal.name, 100)}: ${reasonOf(error)}. Nobody watches any more.`, off.left()].filter(Boolean).join(' '), tags: ['logic:bounce'], level: 'quiet' });
       },
     );
   };
@@ -420,7 +435,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, session: 
     description: `Bounce the song: write it to a new WAVE file, 24 bit or 32-bit float, at the level of the mix, in ${folder}. Never over an old file. `
       + 'Give bars, or the end may be cut off unnoticed: with regions selected, Logic bounces only as far as they go. You get its path, length, peak, loudness and a picture of the level. '
       + 'Logic makes the file without playing the song aloud, and an instrument outside the Mac is missing in it then. '
-      + 'Logic must be stopped, with cycle and click off and no track soloed. If something in its windows is not as it has to be, nothing is bounced, the window is closed again, and the answer says what helps.',
+      + 'Logic must be stopped, with no track soloed. Cycle and the click are switched off for it and on again, if they are on. If something in its windows is not as it has to be, nothing is bounced, the window is closed again, and the answer says what helps.',
     effect: 'edits',
     busy: 'Logic is bouncing',
     args: {

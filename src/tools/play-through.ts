@@ -4,7 +4,9 @@ import { notAtRest, unsaid } from '../logic.js';
 import type { Track, Transport } from '../logic.js';
 import { whyOf } from '../mixer.js';
 import type { Tool } from '../server.js';
-import { openPane } from '../panes.js';
+import { giveAllBack, openPane } from '../panes.js';
+import type { Lent } from '../panes.js';
+import { switchOff } from '../switch-off.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, Peak, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
@@ -152,7 +154,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     name: 'logic_play_through',
     description: 'Hear some bars of the song in numbers: it plays them, and tells how loud each track and the output got, what clipped and what stayed silent. '
       + "It can be heard in the room, at the volume the Mac has now, so ask first if that may surprise somebody. It takes as long as the music does, and makes no file. "
-      + "Logic must be stopped, with cycle off. If its Mixer is closed, it is opened for this and closed again. If somebody stops or moves the song meanwhile, it stays as they want it. "
+      + "Logic must be stopped. Cycle is switched off for this and on again, if it is on. If its Mixer is closed, it is opened for this and closed again. If somebody stops or moves the song meanwhile, it stays as they want it. "
       + 'A track may go over 0 dB without harm, the output may not. How it sounds can\'t be told from here.',
     effect: 'edits',
     busy: 'Logic is playing the song through',
@@ -167,9 +169,12 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
       const not = notNow(front) ?? notReady(desk.transport);
       if (not) throw new Error(`${not}. Nothing was played.`);
       const running = () => (desk.transport.state === 'stopped' ? undefined : "Logic isn't stopped");
-      const { giveBack } = await openPane({ ui, clock }, front, 'Mixer', running).catch((error) => { throw new Error(`The levels can't be read: ${reasonOf(error)}. Nothing was played.`); });
+      const lent: Lent[] = [];
+      const giveBack = async () => (await giveAllBack(lent)).join(' ');
       let answer: string;
       try {
+        lent.push(await openPane({ ui, clock }, front, 'Mixer', running).catch((error) => { throw new Error(`The levels can't be read: ${reasonOf(error)}. Nothing was played.`); }));
+        lent.push(await switchOff(desk, ui, front, ['cycle']).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was played.`); }));
         answer = await listen(firstBar, lastBar, cancelled);
       } catch (error) {
         const { message } = error as Error;
@@ -181,10 +186,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
 }
 
 function notReady(transport: Transport): string | undefined {
-  const { cycle } = transport, running = notAtRest(transport);
-  if (running) return running;
-  if (cycle !== false) return cycle ? 'Cycle is on, and then it goes round and never gets there; turn it off with logic_transport first' : unsaid('cycle is on');
-  return undefined;
+  return notAtRest(transport) ?? (transport.cycle === undefined ? unsaid('cycle is on') : undefined);
 }
 
 /** What matters first: what clipped, and what stayed silent, with a reason if there is one. */

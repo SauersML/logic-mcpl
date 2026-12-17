@@ -191,7 +191,7 @@ test('to the start with one press, from anywhere; with cycle on it stays where i
     const place = logic.position;
     logic.setCycle(true);
     await clock.pass(1000);
-    await assert.rejects(clock.finish(desk.toStart()), /Cycle is on.*Nothing was done/);
+    await assert.rejects(clock.finish(desk.toStart()), /Cycle is on, .* ask the person first if they set it, .*Nothing was done/);
     assert.equal(logic.position, place);
     logic.setCycle(false);
     await clock.pass(1000);
