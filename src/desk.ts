@@ -5,7 +5,7 @@
  */
 
 import { notAtRest, offFirst, unsaid } from './logic.js';
-import type { Change, Switch, Transport } from './logic.js';
+import type { Change, CycleOrClick, Transport } from './logic.js';
 import { STRIPS, type MackieSurface } from './mackie.js';
 import type { Clock } from './wires.js';
 
@@ -24,7 +24,7 @@ const LOOK_AGAIN_MS = 100;
 /** Guess. After this long, what we pressed for may as well be somebody else's doing. */
 const OURS_MS = 5000;
 
-type Button = 'play' | 'stop' | 'record' | Switch;
+type Button = 'play' | 'stop' | 'record' | CycleOrClick;
 /** These undo each other, so while one is unanswered the other can't be trusted either. */
 const MOVES: Button[] = ['play', 'stop', 'record'];
 
@@ -50,7 +50,7 @@ export class Desk {
   /** Logic has played on since `play` began it, and nobody has recorded. */
   private ourPlay = false;
   /** Switched on by us, and lit ever since. In doubt it is the person's. */
-  private readonly ourOn = new Set<Switch>();
+  private readonly ourOn = new Set<CycleOrClick>();
   /** The selected strip and its letters, as `readyToRecord` last saw them. */
   private picked?: string;
   /** Stops the timer that waits for the clock's last digit. */
@@ -202,14 +202,14 @@ export class Desk {
   }
 
   /** `ours: false`: it is switched on again for the person, who had it on before. */
-  async turn(which: Switch, on: boolean, ours = on): Promise<Change<boolean>> {
+  async turn(which: CycleOrClick, on: boolean, ours = on): Promise<Change<boolean>> {
     const change = await this.change(which, () => this.surface.isLit(which), on);
     if (ours && change.before === false && change.confirmed) this.ourOn.add(which);
     return change;
   }
 
   /** Whether it is on because we switched it on. */
-  isOurs(which: Switch): boolean {
+  isOurs(which: CycleOrClick): boolean {
     return this.ourOn.has(which);
   }
 

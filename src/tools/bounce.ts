@@ -6,7 +6,7 @@ import type { Bounced, Disk, Target } from '../bounce.js';
 import type { Desk } from '../desk.js';
 import { doing } from '../doing.js';
 import { notAtRest, offFirst, unsaid } from '../logic.js';
-import type { Session, Switch } from '../logic.js';
+import type { CycleOrClick, Session } from '../logic.js';
 import type { NewsStand } from '../news.js';
 import { AS_BEFORE, giveAllBack, openPane } from '../panes.js';
 import type { Lent } from '../panes.js';
@@ -302,7 +302,7 @@ function pause(clock: Clock, ms: number): Promise<void> {
   return new Promise((resolve) => clock.after(ms, resolve));
 }
 
-function notReady({ transport }: Session, soloed: boolean | undefined, { soloed: wanted = false, aloud = false }: Omit<How, 'bars'>, isOurs: (which: Switch) => boolean): string | undefined {
+function notReady({ transport }: Session, soloed: boolean | undefined, { soloed: wanted = false, aloud = false }: Omit<How, 'bars'>, isOurs: (which: CycleOrClick) => boolean): string | undefined {
   const { cycle, click } = transport, running = notAtRest(transport);
   if (running) return running;
   if (cycle === undefined) return unsaid('cycle is on');

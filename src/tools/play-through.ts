@@ -123,7 +123,6 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     if (!strips.length) throw new Error("The levels can't be read: Logic's window shows no Mixer. The person can open it with View > Show Mixer. Nothing was played.");
     if (cancelled.aborted) throw new Error('Cancelled. Nothing was played.');
     await goTo(firstBar, home).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was played.`); });
-    const { click } = desk.transport;
     const began = await desk.play();
     if (began.before === 'playing') throw new Error('Somebody has just begun to play, and that was left alone. Try again when it has stopped. Nothing was played by us.');
     if (!began.confirmed) throw new Error("Unknown: play was pressed once, and Logic hasn't shown that it plays. It still may. Look with logic_session before you try again.");
@@ -138,14 +137,14 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     if (open) throw new Error(`Unknown: it got to bar ${bar}, and ${open}. It may still be playing. Look with logic_session, and tell the person.`);
     if (why === 'cancelled') throw new Error(`Cancelled in bar ${bar}, and stopped.`);
 
-    const { position } = desk.transport;
+    const { position, click } = desk.transport; // the click was off when it began
     // Stop comes a moment after the bar line, and a first note there may be the loudest of all.
     const over = position?.startsWith(`${lastBar + 1} `) ? `, so the beginning of bar ${lastBar + 1} counts too` : '';
     const playhead = position === undefined ? '' : ` The playhead is at ${quoted(position)} now${over}.`;
     const part = why === 'stopped' ? `Only in part: it was stopped in bar ${bar}, not by this call.` : why === 'still' ? `Only in part: Logic's clock stood still in bar ${bar}, so we stopped it.` : '';
     const played = `${part || `Played bar${lastBar === firstBar ? ` ${lastBar}` : `s ${firstBar}-${lastBar}`} and stopped.`}${playhead}`;
     const heard = await levels(home).catch(async (error) => { throw new Error(`${played} The levels can't be read: ${reasonOf(error)}.${await outputAlone(home)}`); });
-    const answer = `${played} ${part ? 'Up to there: ' : ''}${report(heard, tracks)}${click ? ' The click was on, and may be part of the output\'s level.' : ''}\n\n${table(heard, tracks)}`;
+    const answer = `${played} ${part ? 'Up to there: ' : ''}${report(heard, tracks)}${click ? " Somebody switched the click on meanwhile, so it may be part of the output's level." : ''}\n\n${table(heard, tracks)}`;
     if (part) throw new Error(answer);
     return answer;
   };
@@ -154,7 +153,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
     name: 'logic_play_through',
     description: 'Hear some bars of the song in numbers: it plays them, and tells how loud each track and the output got, what clipped and what stayed silent. '
       + "It can be heard in the room, at the volume the Mac has now, so ask first if that may surprise somebody. It takes as long as the music does, and makes no file. "
-      + "Logic must be stopped. Cycle is switched off for this and on again, if it is on. If its Mixer is closed, it is opened for this and closed again. If somebody stops or moves the song meanwhile, it stays as they want it. "
+      + "Logic must be stopped. Cycle and the click are switched off for this and on again, if they are on. If its Mixer is closed, it is opened for this and closed again. If somebody stops or moves the song meanwhile, it stays as they want it. "
       + 'A track may go over 0 dB without harm, the output may not. How it sounds can\'t be told from here.',
     effect: 'edits',
     busy: 'Logic is playing the song through',
@@ -174,7 +173,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
       let answer: string;
       try {
         lent.push(await openPane({ ui, clock }, front, 'Mixer', running).catch((error) => { throw new Error(`The levels can't be read: ${reasonOf(error)}. Nothing was played.`); }));
-        lent.push(await switchOff(desk, ui, front, ['cycle']).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was played.`); }));
+        lent.push(await switchOff(desk, ui, front, ['cycle', 'click']).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was played.`); }));
         answer = await listen(firstBar, lastBar, cancelled);
       } catch (error) {
         const { message } = error as Error;
@@ -186,7 +185,7 @@ export function playThroughTool(ui: Ready, clock: Clock, desk: Desk): Tool {
 }
 
 function notReady(transport: Transport): string | undefined {
-  return notAtRest(transport) ?? (transport.cycle === undefined ? unsaid('cycle is on') : undefined);
+  return notAtRest(transport) ?? (transport.cycle === undefined ? unsaid('cycle is on') : transport.click === undefined ? unsaid('the click is on') : undefined);
 }
 
 /** What matters first: what clipped, and what stayed silent, with a reason if there is one. */

@@ -12,7 +12,7 @@ const LOCKED = 'rename,playhead,lane';
 test('the calls in docs/first-song.md make four tracks with Patina, with notes, a line and a file', async () => {
   const page = await readFile(new URL('../docs/first-song.md', import.meta.url), 'utf8');
   const calls = [...page.matchAll(/^(logic_\w+) (\{.*\})$/gm)].map(([, tool, args]) => [tool!, JSON.parse(args!) as object] as const);
-  assert.equal(calls.length, 16);
+  assert.equal(calls.length, 15);
   let song: SimLogic | undefined;
   const disk = diskOf(() => song, { seconds: 16, channels: 2, sampleRate: 44100, peakDb: -6, lufs: -19, picture: '▁▃▅▇▅▃▁' });
   const { logic, raw, hangUp } = await together('mcp', { newInstrument: 'Deluxe Classic' }, { folder: '/Music/Logic/Bounces', disk }, await onTheMac(LOCKED), { pluginWindows: false }); // as the server starts by itself
@@ -30,5 +30,6 @@ test('the calls in docs/first-song.md make four tracks with Patina, with notes, 
   assert.deepEqual([far, here, end], [-24, -8, -8]);
   assert.ok(near! > -24 && near! < -8, `${near} dB at bar 3`);
   assert.deepEqual(logic.bounce.made.map(({ name }) => name), ['Four Doors Down']);
+  assert.equal(logic.click, true, 'on again after the listen and the bounce');
   await hangUp();
 });
