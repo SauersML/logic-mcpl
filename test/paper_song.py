@@ -112,6 +112,8 @@ if __name__ == "__main__":  # for tests that aren't in Python: paper_song.py FOL
     more = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
     if "faders" in more:
         more["band"] = [one._replace(fader=fader) for one, fader in zip(BAND, more.pop("faders"))]
+    if "names" in more:
+        more["band"] = [one._replace(name=called) for one, called in zip(more.get("band", BAND), more.pop("names"))]
     if "monitoring" in more:  # the numbers of the tracks that have it on
         on = more.pop("monitoring")
         more["band"] = [one._replace(monitoring=i in on) for i, one in enumerate(more.get("band", BAND), 1)]

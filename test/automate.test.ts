@@ -123,6 +123,17 @@ test('a slope that goes through a bar without any point in it moves, too', async
   await hangUp();
 });
 
+test('a line on Stereo Out is drawn, and the answer says what that may do to the others in a bounce', async () => {
+  const { line, drawn, hangUp } = await studio(undefined, { tracks: ['Drums', 'Bass'] }, (logic) => { logic.tracks.push(logic.stereoOut); });
+  const early = /In our tests, lines on other tracks sometimes came up to 170 ms early in bounces when something moved on Stereo Out\. Compare the bounce, or draw it on the tracks\.$/;
+  const out = { track: 3, name: 'Stereo Out' };
+  assert.match(await line({ ...out, curve: '1 -3' }), /^The volume of track 3 "Stereo Out" moves now(?!.*170 ms)/, 'one level all along moves nothing');
+  assert.match(await line({ ...out, curve: '13 0 ~ 17 -inf' }), early);
+  assert.equal(drawn(3).at(-1)![1], -Infinity);
+  assert.doesNotMatch(await line({ curve: '13 0 ~ 17 -inf' }), early);
+  await hangUp();
+});
+
 test('nothing is touched if the call is wrong', async () => {
   const { line, drawn, hangUp, logic } = await studio(undefined, undefined, ({ slots }) => { Object.assign(slots, { turn: undefined }); }); // so far, nothing turns knobs in the real Logic
   const before = logic.position;

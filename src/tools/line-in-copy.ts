@@ -2,7 +2,7 @@
  * Lines in a closed copy of a song: drawn, corrected and taken out again, all
  * at once and without Logic. The notation is that of logic_automate.
  */
-import { marksOf, parseLine, placeText, stretchBefore, stretchText } from '../automation.js';
+import { marksOf, mayComeEarly, parseLine, placeText, stretchBefore, stretchText } from '../automation.js';
 import type { LineScale, Stretch, Written } from '../automation.js';
 import { meter } from '../notes.js';
 import { IN_FILE, canMove, levelOf } from '../song-files.js';
@@ -76,7 +76,8 @@ export function linePlan(timeLine: (path: string) => Promise<TimeLine>): Plan<As
       ...line.again?.map((words) => `${words}.`) ?? [],
       still ? `Before, it was ${say(was(line.stretches[0]!.from))} there.` : `Before, the line there was: ${drew}. To have it back, draw that again.`,
       `In Logic, Mix > Show Automation shows it on the track, from ${placeText(line.stretches[0]!.from, line)} on.`,
-    ].join(' '));
+      mayComeEarly([name, its.strip], drawn.flatMap(({ to }) => to.points.map(([, value]) => value))) ?? [],
+    ].flat().join(' '));
   };
 }
 

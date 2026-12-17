@@ -1,4 +1,4 @@
-import { ANY_KNOB, LINE_NOTATION, marksOf, parseLine, placeOf, placeText, stretchBefore, stretchText, through, type Mark, type Moving, type Written } from '../automation.js';
+import { ANY_KNOB, LINE_NOTATION, marksOf, mayComeEarly, parseLine, placeOf, placeText, stretchBefore, stretchText, through, type Mark, type Moving, type Written } from '../automation.js';
 import type { Desk } from '../desk.js';
 import { doing } from '../doing.js';
 import type { Lines, OurLine } from '../lines.js';
@@ -435,6 +435,7 @@ async function draw({ track, name, what: called, plugin, slot, curve, canWait, k
       nearest.length ? `It stands at the nearest places it has: ${nearest.join(', ')}.` : '',
       `Logic has shown it so at ${places.length} places. ${earlier !== undefined ? `Before, the line there was: ${earlier}. To have it back, draw that again. ${replaced ? `Its ${replaced === 1 ? 'point there has a new one' : `${replaced} points there have new ones`} in the same place. ` : ''}If somebody has put a point between the places where we looked, it is still there. We looked at ${[...before.keys()].sort((a, b) => a - b).map((at) => placeText(at, line)).join(', ')}` : still ? `Before, it was ${say(old(first!.from))} there` : 'Before, it stood still in each of these stretches'}.`,
       seenTo === undefined ? '' : `We can't see where the song ends, and have looked for older points only up to ${placeText(seenTo, line)}: any that come later are still there.`,
+      mayComeEarly([which.name], marks.flat().map(({ value }) => value)),
       back,
     ].filter(Boolean).join(' ');
     return {

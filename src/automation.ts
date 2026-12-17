@@ -339,6 +339,15 @@ export function stretchText({ say }: LineScale, { points, until }: Stretch, old:
   return `${text}${more}${points.at(-1)!.glides ? ' ~ ' : ', '}${until === undefined ? `and ${TO_THE_END}` : `${placeText(until, written)} as before (${say(old(until))})`}`;
 }
 
+/**
+ * What to say about a line on the strip that the whole song goes through. Undefined on other tracks, and if nothing moves.
+ * [measured in bounces: sometimes, and not in every song. Why isn't known.]
+ */
+export function mayComeEarly(names: (string | undefined)[], values: number[]): string | undefined {
+  if (!names.some((name) => /^stereo out$/i.test(name?.trim() ?? '')) || new Set(values).size < 2) return undefined;
+  return 'In our tests, lines on other tracks sometimes came up to 170 ms early in bounces when something moved on Stereo Out. Compare the bounce, or draw it on the tracks.';
+}
+
 /** A line from elsewhere, as a song of Patina's has it. */
 export interface Lane {
   /** The knob, as its plug-in calls it. On the track's own strip: volume in dB, or pan from -64 to 63. */

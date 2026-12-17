@@ -200,6 +200,15 @@ test('logic_automate draws in a closed copy, and says what was there', async (t)
   await assert.rejects(async () => tool.run({ name: 'Bass', what: 'volume', curve: '1 0' }, new AbortController().signal), /Make a copy with logic_copy/);
   await assert.rejects(draw({ song: 'Night Bus', name: 'Bass', curve: '1 0' }), /isn't a copy that was made here/);
 
+  // Whoever moves the whole song hears what that may do to the other lines.
+  const early = /lines on other tracks sometimes came up to 170 ms early in bounces/;
+  lay({ title: 'Whole', names: ['Keys', 'Bass', 'Voice', 'Stereo Out'] });
+  await ask('logic_copy', { song: 'Whole', name: 'Fade' });
+  assert.match(await draw({ song: 'Fade', name: 'Stereo Out', curve: '3 0 ~ 5 -inf' }) as string, early);
+  assert.doesNotMatch(await draw({ song: 'Fade', name: 'Keys', curve: '3 0 ~ 5 -inf' }) as string, early);
+  assert.doesNotMatch(await draw({ song: 'Fade', name: 'Stereo Out', curve: 'none' }) as string, early);
+  assert.doesNotMatch(await draw({ song: 'Fade', name: 'Stereo Out', curve: '1 -6' }) as string, early, 'that is only another level');
+
   lay({ title: 'Waltz', times: [[0, 4, 4], [3840, 3, 4]] });
   await assert.rejects(draw({ song: 'Waltz', name: 'Bass', curve: '1 0' }), /time signature changes, from 4\/4 to 3\/4/);
 });
