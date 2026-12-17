@@ -243,7 +243,7 @@ test('as long as nothing is drawn, fader and playhead go back', async () => {
   assert.deepEqual([bass.volumeDb.toFixed(1), logic.position], ['-4.0', 20 * BAR], 'where the person has put it, it stays');
 
   logic.wires.ui!.lane = looks(() => { logic.front.title = 'Other - Tracks'; });
-  assert.match(await line({ curve }), /Nothing was drawn\. The volume may not be back at -4\.0 dB\. The playhead is somewhere else than before\. The person had track 1 "Drums" selected before this, and it couldn't be selected again: Another project is in front now, "Other"\. Tell them, or select it with logic_set_track\.$/);
+  assert.match(await line({ curve }), /Nothing was drawn\. The volume may not be back at -4\.0 dB\. The playhead is somewhere else than before\. Automation was shown for this, and may still be: another project is in front now\. logic_show can hide it again\. The person had track 1 "Drums" selected before this, and it couldn't be selected again: Another project is in front now, "Other"\. Tell them, or select it with logic_set_track\.$/);
   assert.equal(bass.volumeDb.toFixed(1), '-12.0', 'in another project nothing is touched');
   assert.deepEqual(drawn(2), []);
   await hangUp();

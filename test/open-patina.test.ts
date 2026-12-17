@@ -469,7 +469,7 @@ test("a knob's line that stopped halfway stops the song, and the answer has the 
   await hangUp();
 });
 
-test('half a line stops the song, also if automation can not be shown again after it', async () => {
+test('half a line stops the song, also if automation can not be hidden again after it', async () => {
   const [pad, ...rest] = patina.tracks;
   assert.ok(pad && isPlayed(pad));
   const lanes = [...pad.lanes, { knob: 'Filter Resonance', id: 'res', points: [[0, 1], [13440, 2], [26880, 1]] as [number, number][] }, { on: 'strip' as const, knob: 'volume', id: 'vol', unit: 'dB', points: [[0, -6], [13440, -3]] as [number, number][] }];
@@ -478,14 +478,14 @@ test('half a line stops the song, also if automation can not be shown again afte
     const ui = wires(one), { menu } = ui;
     let points = 0;
     ui.menu = async (path, seen) => {
-      if (path.at(-1) === POINT && ++points === 3 + 2) { // the second one of the second line, for which the first one was hidden
+      if (path.at(-1) === POINT && ++points === 3 + 2) { // the second one of the second line
         one.front.dialog = 'The disk is too slow.';
         one.clock.after(100, () => { one.front.dialog = null; }); // somebody presses OK, and nothing is in the way of the next step
       }
       return menu(path, seen);
     };
   });
-  assert.match(await open(), /^Only in part: .* It stopped at "pad": .*\. 1 of 3 points were asked for, .* Automation was hidden for this, and may still be: A dialog is open in Logic, .*"The disk is too slow\."\. logic_show can show it again\. To draw the whole line again after that: logic_automate \{.*\}\. Not begun: "sub", "rain \(audio\)"\./s);
+  assert.match(await open(), /^Only in part: .* It stopped at "pad": .*\. 1 of 3 points were asked for, .* Automation was shown for this, and may still be: A dialog is open in Logic, .*"The disk is too slow\."\. logic_show can hide it again\. To draw the whole line again after that: logic_automate \{.*\}\. Not begun: "sub", "rain \(audio\)"\./s);
   const { lines, volume } = (await song())[1]!;
   assert.deepEqual([lines.map(({ knob, points }) => [knob, points.length]), volume, logic.songs.edited], [[['Filter Cutoff', 3], ['Filter Resonance', 1]], undefined, true], 'no other line was begun, and nothing was saved');
   await hangUp();
