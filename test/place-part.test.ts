@@ -460,6 +460,56 @@ test('but it never covers what lies before those bars, not even on top', async (
   await hangUp();
 });
 
+/** Edit > Move > To Focused Track is there, and all that is chosen in the menu bar is written down. */
+async function focused(change?: (logic: SimLogic) => void) {
+  const all = await studio(undefined, change), { logic } = all, ui = logic.wires.ui!, { menu } = ui, chosen: string[] = [];
+  ui.menu = (path, seen) => { chosen.push(path.at(-1)!); return menu(path, seen); };
+  ui.toFocused = (seen) => { chosen.push('To Focused Track'); return logic.toFocused(seen); };
+  return { ...all, ui, chosen, whole: async () => (await all.raw('logic_write_part', { part: PART, track: 2, name: 'Piano' })).content[0]!.text! };
+}
+const THERE = ['Melody: bars 1-4 on Piano, no notes', 'Piano: bars 5-6 on Piano, 6 notes'];
+
+test('where Logic can move the region to the selected track, nothing is cut or pasted, and the clipboard stays as it was', async () => {
+  const { whole, hangUp, logic, names, scores, chosen } = await focused();
+  const said = await whole();
+  assert.match(said, /^6 notes, with pedal, are on track 2 "Piano", bars 5-6: one region, /);
+  assert.doesNotMatch(said, /copied something/);
+  assert.deepEqual([names(), scores(), logic.selected.name], [['Strings', 'Piano', 'Bass'], THERE, 'Strings']);
+  assert.deepEqual(chosen.filter((one) => /Cut|Paste|Focused/.test(one)), ['To Focused Track']);
+  await hangUp();
+});
+
+test('if that can\'t be done, nothing has moved, and the notes go by Cut and Paste', async () => {
+  const ways: [string, (ui: NonNullable<SimLogic['wires']['ui']>, logic: SimLogic) => void][] = [
+    ['greyed out', (ui) => { ui.toFocused = async () => { throw new Error('The menu item Edit > Move > To Focused Track is greyed out. Nothing was pressed.'); }; }],
+    ['no way to select one region', (ui) => { delete ui.repick; }],
+    ['the track goes along with the region', (ui, logic) => {
+      const { repick } = ui;
+      ui.repick = async (seen, regions) => { const said = await repick!(seen, regions); logic.select(logic.tracks[regions[0]!.track! - 1]!); return said; };
+    }],
+  ];
+  for (const [what, spoil] of ways) {
+    const { whole, hangUp, logic, names, scores, chosen, ui } = await focused();
+    spoil(ui, logic);
+    const said = await whole();
+    assert.match(said, /^6 notes, with pedal, are on track 2 "Piano", bars 5-6: one region, /, what);
+    assert.match(said, /they have to copy it again\.$/, what);
+    assert.deepEqual([names(), scores()], [['Strings', 'Piano', 'Bass'], THERE], what);
+    assert.deepEqual(chosen.filter((one) => /^(?:Cut|Paste)$/.test(one)), ['Cut', 'Paste'], what);
+    await hangUp();
+  }
+});
+
+test('chosen once and nothing seen: no second try, no Cut, and the answer says where the notes may be', async () => {
+  const { write, hangUp, names, scores, chosen, ui } = await focused();
+  let times = 0;
+  ui.toFocused = async () => { times++; return 'unknown'; };
+  assert.equal(await write(), 'the notes can\'t be seen on their track. It isn\'t clear where the notes are. Edit > Move > To Focused Track was chosen once: they are on track 2 "Piano", '
+    + 'or still on track 4 "GM Device 1", where they came in. Edit > Undo in Logic takes them back.');
+  assert.deepEqual([times, chosen.includes('Cut'), names().length, scores()[1]], [1, false, 4, 'Piano: bars 5-6 on GM Device 1, 6 notes']);
+  await hangUp();
+});
+
 test('when the notes are cut and can\'t be pasted, the answer says where they are', async () => {
   const { write, hangUp, logic, names } = await studio();
   const { menu } = logic.wires.ui!;

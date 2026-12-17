@@ -193,6 +193,8 @@ export interface UiWire {
   choose?(seen: Front, region: Region): Promise<'pressed' | 'unknown'>;
   /** Selects these regions and no others, on the terms of menu(), for giving a person's selection back. Rejects before anything is selected if one of them isn't there just once. Look at regions() afterwards. */
   repick?(seen: Front, regions: Region[]): Promise<'pressed' | 'unknown'>;
+  /** Moves the selected regions to the selected track, by Edit > Move > To Focused Track, on the terms of menu(). It needs neither a clipboard nor the playhead. Greyed out if they lie there already [measured]. */
+  toFocused?(seen: Front): Promise<'pressed' | 'unknown'>;
   /**
    * Which parts of the window in front are open, on the same terms. One that
    * has no switch in Logic's control bar is left out.

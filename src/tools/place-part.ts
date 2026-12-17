@@ -28,6 +28,7 @@ import type { Rename } from './rename.js';
  * instrument, so it is silent there. Selecting a track selects its regions. One
  * region that is cut and pasted goes to the selected track, at the playhead;
  * several go back to where they were. So one part is one region.
+ * Where `toFocused` is there, it goes straight onto its track. Once somebody has seen that in Logic, Cut and Paste go from here.
  */
 const LOGIC = {
   import: ['File', 'Import', 'MIDI File…'],
@@ -355,30 +356,59 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
       };
       const asTheyCame = (now: Song) => (sameNames(came.now.tracks, now.tracks) && sameRegions(came.now.regions, now.regions) ? now : 'something in the song has changed since the notes came in');
       if (await stopped()) last = await wait(home, asTheyCame);
-      if (!ours(last)) {
-        await noEditor(last.front);
-        await ui.menu(LOGIC.deselect, last.front);
-        await pause(LOOK_EVERY_MS);
-        // A track that is selected already doesn't select its regions again.
-        await pick(mixer, theirNumber(number, own.number), name, cancelled);
-        await pick(mixer, own.number, own.name!, cancelled);
-        last = await wait(home, (now) => (ours(now) ? now : 'other regions than ours are selected, or Logic doesn\'t say which'));
-      }
-      await noEditor(last.front);
-      if (await stopped()) last = await wait(home, (now) => (ours(now) ? asTheyCame(now) : 'other regions than ours are selected, or Logic doesn\'t say which'));
-      await ui.menu(LOGIC.cut, last.front);
-      desk.takesClipboard();
       const it = `track ${own.number} ${quoted(own.name ?? '?', 60)}`;
-      left = `It isn't clear where the notes are. Cut was chosen once: if they aren't on ${it} any more, where they came in, they are only on Logic's clipboard and in the file ${quoted(file, 300)}, and Edit > Undo in Logic brings them back`;
-      const cutOut = (now: Song) => (sameRegions(shifted(first, own.number), now.regions) ? now : 'the notes are still where they came in, or something else has changed');
-      last = await wait(home, cutOut);
+      const goal = theirNumber(number, own.number), region = newcomers(shifted(first, own.number), came.now.regions)[0]!;
+      /** Straight onto their track, without a clipboard. That track is selected first, because its regions come along with it, and then ours alone. False if it can't be done: then nothing has moved. */
+      const straight = async (): Promise<boolean> => {
+        if (!ui.toFocused || !ui.repick) return false;
+        try {
+          await noEditor(last.front);
+          await pick(mixer, goal, name, cancelled);
+          await ui.repick((await wait(home, asTheyCame)).front, [region]);
+          const ready = await wait(home, (now) => (theOnlyOne(now.regions)?.track === own.number && theSelected(now)?.number === goal ? asTheyCame(now) : 'other regions than ours are selected, or another track'));
+          await ui.toFocused(ready.front);
+        } catch (error) {
+          if (cancelled.aborted) throw error;
+          last = await wait(home, asTheyCame);
+          return false;
+        }
+        left = `It isn't clear where the notes are. Edit > Move > To Focused Track was chosen once: they are on track ${goal} ${quoted(name, 60)}, or still on ${it}, where they came in. Edit > Undo in Logic takes them back`;
+        last = await wait(home, (now) => {
+          const [mine, ...others] = newcomers(shifted(first, own.number), now.regions);
+          return mine?.track === goal && !others.length && now.regions.length === came.now.regions.length && sameNames(came.now.tracks, now.tracks) ? now : "the notes can't be seen on their track";
+        });
+        return true;
+      };
+      const takeOut = async (): Promise<void> => {
+        if (!ours(last)) {
+          await noEditor(last.front);
+          await ui.menu(LOGIC.deselect, last.front);
+          await pause(LOOK_EVERY_MS);
+          // A track that is selected already doesn't select its regions again.
+          await pick(mixer, theirNumber(number, own.number), name, cancelled);
+          await pick(mixer, own.number, own.name!, cancelled);
+          last = await wait(home, (now) => (ours(now) ? now : 'other regions than ours are selected, or Logic doesn\'t say which'));
+        }
+        await noEditor(last.front);
+        if (await stopped()) last = await wait(home, (now) => (ours(now) ? asTheyCame(now) : 'other regions than ours are selected, or Logic doesn\'t say which'));
+        await ui.menu(LOGIC.cut, last.front);
+        desk.takesClipboard();
+        left = `It isn't clear where the notes are. Cut was chosen once: if they aren't on ${it} any more, where they came in, they are only on Logic's clipboard and in the file ${quoted(file, 300)}, and Edit > Undo in Logic brings them back`;
+        const cutOut = (now: Song) => (sameRegions(shifted(first, own.number), now.regions) ? now : 'the notes are still where they came in, or something else has changed');
+        last = await wait(home, cutOut);
+      };
+      const moved = await straight();
+      if (!moved) await takeOut();
       tracks?.wrote(own.number, undefined, []);
-      const cut = `Cut, not pasted: the notes are only on Logic's clipboard and in the file ${quoted(file, 300)}. Edit > Undo in Logic brings them back, step by step, onto the track where they came in`;
-      left = `${cut}. Nothing was deleted: the empty track came in as ${it}`;
+      const so = moved ? `The notes are on track ${goal} ${quoted(name, 60)}, where they belong. Edit > Undo in Logic takes them back, step by step`
+        : `Cut, not pasted: the notes are only on Logic's clipboard and in the file ${quoted(file, 300)}. Edit > Undo in Logic brings them back, step by step, onto the track where they came in`;
+      left = `${so}. Nothing was deleted: the empty track came in as ${it}`;
+      if (moved) await pick(mixer, own.number, own.name!, cancelled);
+      const { regions: lie } = last, staying = lie.map((one) => ({ ...one, track: one.track! > own.number ? one.track! - 1 : one.track! }));
 
       // The track that Logic made for them goes again. Only if all numbers and names are as they were when it came, if it is the one
       // selected track, and if nothing is on it. The list is read once more for that, because reading the regions takes a while.
-      if (await stopped()) last = await wait(home, cutOut);
+      if (await stopped()) last = await wait(home, (now) => (sameRegions(lie, now.regions) ? now : 'something in the song has changed meanwhile'));
       const emptied = last, list = await ui.tracks(last.front);
       const otherwise = !list.all ? "the track list can't be read to its end"
         : !sameNames(came.now.tracks, list.tracks) || !sameNames(came.now.tracks, last.tracks) ? "the track list isn't as it was when the notes came in"
@@ -386,38 +416,39 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
         : last.regions.some(({ track }) => track === own.number) ? 'something is on it' : undefined;
       if (otherwise) {
         // In a list that breaks off, a second one with its name could be missing.
-        left = `${cut}. Nothing was deleted: the empty track ${list.all ? whereIs(own, list.tracks) : `came in as ${it}`}`;
+        left = `${so}. Nothing was deleted: the empty track ${list.all ? whereIs(own, list.tracks) : `came in as ${it}`}`;
         throw new Error(`The empty track was left alone, because ${otherwise}`);
       }
       await ui.menu(LOGIC.remove, last.front);
-      left = `${cut}. Delete Track was chosen once for ${it}, and it can't be seen what came of it. If Logic asks whether a track and its regions should go, that is another track, and Cancel keeps it`;
+      left = `${so}. Delete Track was chosen once for ${it}, and it can't be seen what came of it. If Logic asks whether a track and its regions should go, that is another track, and Cancel keeps it`;
       const went = await wait(home, (now): { now: Song; track: Track } | string => {
-        if (sameNames(first.tracks, now.tracks) && sameRegions(first.regions, now.regions)) return { now, track: own };
+        if (sameNames(first.tracks, now.tracks) && sameRegions(staying, now.regions)) return { now, track: own };
         const track = emptied.tracks.find(({ number }) => number !== own.number && sameNames(without(emptied.tracks, number), now.tracks));
         return track ? { now, track } : 'the empty track is still in the list, or something else has changed';
       }, undefined, ({ track }) => ({ removed: track.number }));
       if (went.track !== own) {
-        left = `${cut}. The empty track, ${quoted(own.name ?? '?', 60)}, is still in the list`;
+        left = `${so}. The empty track, ${quoted(own.name ?? '?', 60)}, is still in the list`;
         throw new Error(`${it[0]!.toUpperCase()}${it.slice(1)} was meant to go, the empty one that Logic had made for the notes, but track ${went.track.number} ${quoted(went.track.name ?? '?', 60)} went: `
           + `somebody must have selected it at that very moment. ${await putBack(went.now.front, emptied)}`);
       }
       last = went.now;
-      left = cut;
+      left = so;
 
-      // And where they belong.
-      if (cancelled.aborted) throw new Error('Cancelled');
-      last = await ready(true).catch(async (error) => {
-        const { tracks } = await ui.front().then((front) => ui.tracks(front)).catch(() => ({ tracks: undefined }));
-        const selected = tracks?.filter((track) => track.selected).map((track) => `${track.number} ${quoted(track.name ?? '?', 60)}`).join(', ');
-        throw new Error(`${reasonOf(error)}. ${selected ? `Selected now: track ${selected}` : "Which track is selected now can't be seen"}`);
-      });
-      await ui.menu(LOGIC.paste, last.front);
-      left = `It isn't clear where the notes are. Paste was chosen once: if they aren't on track ${number} ${quoted(name, 60)} from bar ${from} on, they are only on Logic's clipboard and in the file ${quoted(file, 300)}`;
-      last = await wait(home, (now) => {
-        const more = newcomers(first.regions, now.regions);
-        return more.length && sameNames(first.tracks, now.tracks) ? now : 'the notes can\'t be seen on any track';
-      });
-      goesAlong();
+      if (!moved) { // and where they belong
+        if (cancelled.aborted) throw new Error('Cancelled');
+        last = await ready(true).catch(async (error) => {
+          const { tracks } = await ui.front().then((front) => ui.tracks(front)).catch(() => ({ tracks: undefined }));
+          const selected = tracks?.filter((track) => track.selected).map((track) => `${track.number} ${quoted(track.name ?? '?', 60)}`).join(', ');
+          throw new Error(`${reasonOf(error)}. ${selected ? `Selected now: track ${selected}` : "Which track is selected now can't be seen"}`);
+        });
+        await ui.menu(LOGIC.paste, last.front);
+        left = `It isn't clear where the notes are. Paste was chosen once: if they aren't on track ${number} ${quoted(name, 60)} from bar ${from} on, they are only on Logic's clipboard and in the file ${quoted(file, 300)}`;
+        last = await wait(home, (now) => {
+          const more = newcomers(first.regions, now.regions);
+          return more.length && sameNames(first.tracks, now.tracks) ? now : 'the notes can\'t be seen on any track';
+        });
+        goesAlong();
+      }
     }
 
     // Is it there, all of it, and nothing else touched?

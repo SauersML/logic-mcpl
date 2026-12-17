@@ -35,11 +35,11 @@ test('what nobody has tried in the real Logic is there only for whoever tries it
     const { ui, close } = await cardboard();
     process.env.LOGIC_MCPL_UNTRIED = before;
     close();
-    return [ui!.playhead && 'playhead', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.strip?.turn && 'turn', ui!.dialog?.midiFile && 'notes', canLay(ui) && 'a whole song', ui!.offer && 'patina', ui!.strip?.add && 'effects', ui!.strip?.remove && 'out', ui!.sends && 'sends', ui!.dialog?.file && 'import', ui!.more && 'do', ui!.events && 'read', ui!.tracksBehind && 'remove', ui!.drag && 'drag', ui!.rename && 'rename', ui!.locator && 'locators', ui!.section && 'section', ui!.lane && 'lane'].filter(Boolean).join();
+    return [ui!.playhead && 'playhead', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.strip?.turn && 'turn', ui!.dialog?.midiFile && 'notes', canLay(ui) && 'a whole song', ui!.offer && 'patina', ui!.strip?.add && 'effects', ui!.strip?.remove && 'out', ui!.sends && 'sends', ui!.dialog?.file && 'import', ui!.more && 'do', ui!.events && 'read', ui!.tracksBehind && 'remove', ui!.drag && 'drag', ui!.rename && 'rename', ui!.locator && 'locators', ui!.section && 'section', ui!.lane && 'lane', ui!.toFocused && 'focus'].filter(Boolean).join();
   };
   const tried = 'playhead,sound,knobs,turn,notes';
   assert.equal(await there(''), tried);
-  for (const one of ['effects', 'effects,out', 'sends', 'import', 'do', 'read', 'remove', 'drag', 'rename', 'locators', 'section', 'lane']) assert.equal(await there(one), `${tried},${one}`);
+  for (const one of ['effects', 'effects,out', 'sends', 'import', 'do', 'read', 'remove', 'drag', 'rename', 'locators', 'section', 'lane', 'focus']) assert.equal(await there(one), `${tried},${one}`);
   assert.equal(await there('patina'), `${tried},a whole song,patina`);
 });
 
