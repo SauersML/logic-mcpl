@@ -7,7 +7,7 @@ import { availableParallelism, loadavg } from 'node:os';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { photograph } from './camera.js';
-import type { Flip, Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, UiWire, Wires } from '../wires.js';
+import type { Flip, Modes, Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -145,6 +145,9 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     track: (seen, track) => ask<'pressed' | 'unknown'>({ do: 'track', seen, track }, 'unknown'),
     // logic_set_track's arm and monitor, and its mute and solo without the desk. A script has switched input monitoring off at 18 tracks of the real Logic this way: the same tracks were selected before and after, and Logic stayed behind [measured]. This code itself hasn't been run there yet.
     ...(untried.has('flip') && { flip: (seen: Front, wanted: Flip[]) => ask<Awaited<ReturnType<NonNullable<UiWire['flip']>>>>({ do: 'flip', seen, wanted }, { did: wanted.map(() => 'unknown' as const) }) }),
+    // Volume, pan, mute and solo while Logic plays. This only reads, but what follows from it could write automation into somebody's song:
+    // somebody has to have seen first, in a song of ours, that on "Read" nothing is written.
+    ...(untried.has('playing') && { modes: (seen: Front) => ask<Modes>({ do: 'modes', seen }) }),
     tempo: (seen) => ask<number>({ do: 'tempo', seen }),
     regions: (seen, track) => ask<Region[]>({ do: 'regions', seen, track }),
     open: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'open', path, seen }, 'unknown'),

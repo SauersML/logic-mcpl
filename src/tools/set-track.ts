@@ -2,6 +2,7 @@ import type { Change, Track } from '../logic.js';
 import { CALLED, whyOf } from '../mixer.js';
 import type { Flipped, Mixer, Moved, Volume } from '../mixer.js';
 import type { Tool } from '../server.js';
+import { LATER } from '../modes.js';
 import { MAY_GO_ON, outOfSight } from '../tracklist.js';
 import { decibels, nameOf, panned, quoted } from '../view.js';
 import { listed } from './place-part.js';
@@ -72,7 +73,8 @@ export function setTrackTool(mixer: Mixer, tell: (track: Partial<Track> & { numb
       }
       const { moves = [], mayMove = [] } = linesOn(asked.track);
       const [back, perhaps] = [moves, mayMove].map((some) => some.filter((what) => (what === 'volume' && asked.volumeDb !== undefined) || (what === 'pan' && asked.pan !== undefined)).join(' and '));
-      return `${which}: ${said.join(', ')}.${back ? ` But ${goesBack(back)}` : ''}${perhaps ? ` ${mayGoBack(perhaps)}` : ''}`;
+      const heard = mixer.plays && [asked.volumeDb, asked.pan, asked.mute, asked.solo].some((one) => one !== undefined) ? ` ${HEARD}` : '';
+      return `${which}: ${said.join(', ')}.${heard}${back ? ` But ${goesBack(back)}` : ''}${perhaps ? ` ${mayGoBack(perhaps)}` : ''}`;
     },
   };
 }
@@ -82,6 +84,9 @@ const goesBack = (what: string) => `logic_automate has drawn a line for its ${wh
   + "To change that, write those bars anew with logic_automate. To be rid of the line, the person can take its points out, in Logic's Mix menu or by hand on the track.";
 
 const mayGoBack = (what: string) => `logic_automate has drawn a line for its ${what}. It may be gone by now, but if it is still there, it counts when the song plays, and not what was set now.`;
+
+/** They are listening to it. */
+const HEARD = 'Logic plays, so this could be heard at once.';
 
 /** As many names as somebody still reads. The numbers of all are always there. */
 const MOST_NAMES = 40;
@@ -101,12 +106,14 @@ async function setMany(tracks: One[] | undefined, { track, name, mute, solo, arm
   let silent = false;
   for (const what of new Set(all.map((one) => one.what))) {
     const those = all.filter((one) => one.what === what), on = those[0]!.on ? 'on' : 'off', called = CALLED[what][0]!.toUpperCase() + CALLED[what].slice(1);
-    const [done, already, untold, waiting, left] = (['done', 'already', 'untold', 'silent', 'left'] as const).map((how) => those.filter((one) => one.how === how)) as [Flipped[], Flipped[], Flipped[], Flipped[], Flipped[]];
+    const [done, already, untold, waiting, left, kept] = (['done', 'already', 'untold', 'silent', 'left', 'kept'] as const).map((how) => those.filter((one) => one.how === how)) as [Flipped[], Flipped[], Flipped[], Flipped[], Flipped[], Flipped[]];
     if (done.length) said.push(`${called} is ${on} now on ${named(done)}.`);
     if (already.length) said.push(`${done.length ? 'It' : called} was ${on} already on ${already.length === those.length ? (those.length > 1 ? `all ${those.length} tracks` : named(those)) : count(already)}.`);
     if (untold.length) said.push(`Logic doesn't show it for ${named(untold)}.`);
     if (waiting.length) trouble.push(`${called} was pressed once on ${named(waiting)}, and ${unseen === undefined ? `Logic doesn't show it as ${on}` : `what became of it can't be seen: ${unseen.replace(/\.$/, '')}`}.`);
     if (left.length) trouble.push(`${called} was not pressed on ${named(left)}: ${(why ?? 'something came between').replace(/\.$/, '')}.`);
+    if (kept.length) trouble.push(`${called} was not pressed on ${named(kept)}. While Logic plays: ${[...new Set(kept.map((one) => one.why))].join('; or ')}. ${LATER}.`);
+    if (done.length && mixer.plays && (what === 'mute' || what === 'solo')) said.push(HEARD);
     silent ||= waiting.length > 0;
   }
   const hidden = tracks ? undefined : outOfSight(list);
@@ -199,7 +206,7 @@ function called({ after, twin, why }: Renamed, before: string, wanted: string): 
 }
 
 function volume({ before, after, about, confirmed, why }: Volume, wanted: number): string {
-  if (!confirmed) throw unknown('volume', about === undefined ? undefined : `about ${decibels(about)} dB`);
+  if (!confirmed) throw unknown('volume', about === undefined ? undefined : `about ${decibels(about)} dB`, why);
   if (after === undefined) {
     return `the fader is where ${decibels(wanted)} dB should be, but that is our own estimate: Logic hasn't written the volume${was(before)}`;
   }
@@ -208,7 +215,7 @@ function volume({ before, after, about, confirmed, why }: Volume, wanted: number
 }
 
 function turned({ before, after, confirmed, why }: Moved<number>, wanted: number): string {
-  if (!confirmed) throw unknown('pan', after === undefined ? undefined : panned(after));
+  if (!confirmed) throw unknown('pan', after === undefined ? undefined : panned(after), why);
   if (after !== wanted) throw new Unsure(`The pan went to ${panned(after!)}, not to ${panned(wanted)}.${because(why)}`);
   return `pan ${panned(wanted)}${before === wanted ? ' already' : ` (was ${panned(before!)})`}`;
 }
@@ -221,8 +228,8 @@ function switched({ before, after, confirmed }: Change<boolean>, what: string, [
 const was = (before: number | undefined) => (before === undefined ? '' : ` (was about ${decibels(before)})`);
 const because = (why: string | undefined) => (why === undefined ? '' : ` ${why}`);
 
-function unknown(what: string, shows: string | undefined): Unsure {
+function unknown(what: string, shows: string | undefined, why?: string): Unsure {
   return new Unsure(`Unknown: ${what} was sent to Logic, and it hasn't shown the result${shows === undefined ? '' : `. The desk shows ${shows}`}. `
-    + 'It may still happen, someone may have moved it, and if tracks were moved at that moment, another track may have changed instead. '
+    + `${why === undefined ? '' : `${why}. `}It may still happen, someone may have moved it, and if tracks were moved at that moment, another track may have changed instead. `
     + 'Look with logic_session, which shows mute and solo, or ask the person, before you try again.');
 }

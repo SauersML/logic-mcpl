@@ -13,6 +13,7 @@ One JSON object on each line.
           {"id": 3, "do": "tracks", "seen": {what front answered}}
           {"id": 22, "do": "track", "track": {"number": 3, "name": "Bass"}, "seen": {what front answered}}
           {"id": 23, "do": "flip", "wanted": [{"track": {"number": 3, "name": "Bass"}, "switch": "armed", "on": true}, …], "seen": {what front answered}}
+          {"id": 24, "do": "modes", "seen": {what front answered}}
           {"id": 4, "do": "check"}
           {"id": 5, "do": "tempo", "seen": {what front answered}}
           {"id": 6, "do": "regions", "seen": {what front answered}, "track": 3}; without a track, those of all tracks
@@ -50,7 +51,7 @@ import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, 
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
 sys.dont_write_bytecode = True  # nothing appears beside this program
-import by_path, dialog, lanes, playhead, plug_in, presets, sends, slots, tracks_menu
+import by_path, dialog, lanes, modes, playhead, plug_in, presets, sends, slots, tracks_menu
 from front import BUTTON, Front
 from menus import menus
 from uninvited import Uninvited
@@ -289,6 +290,8 @@ def done(windows, order, greeters):
             return {"result": windows.tracks(order["seen"], order.get("behind", False))}
         if order["do"] == "track":
             return {"result": windows.track(order["seen"], order["track"])}
+        if order["do"] == "modes":
+            return {"result": modes.look(windows, order["seen"])}
         if order["do"] == "flip":
             return {"result": windows.flip(order["seen"], order["wanted"])}
         if order["do"] in ("tempo", "peaks", "photo", "panes", "views", "drag", "roll"):

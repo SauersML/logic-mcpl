@@ -51,6 +51,10 @@ export interface Strip {
   solo: boolean;
   armed: boolean;
   monitor: boolean;
+  /** What its automation is on; "Read" if nothing is said. */
+  mode?: string;
+  /** It belongs to a group of tracks. */
+  grouped?: boolean;
   /** In a closed stack, or hidden: no header in the window, and the numbers go on as if there were one. [guess] */
   noHeader: boolean;
   notes: SimNote[];
@@ -190,6 +194,8 @@ export class SimLogic {
   behind = false;
   /** Logic has come to the front by itself, and the other program doesn't come back. */
   stays = false;
+  /** What was written into the song as automation because it was changed while Logic played. Nothing of ours ever should be. */
+  readonly taken: string[] = [];
   /** Logic is in front, and a person has their hand on the mouse. */
   person = false;
 
@@ -337,6 +343,7 @@ export class SimLogic {
             if (track[which] === on) return 'already';
             this.clock.after(this.flipMs + 150 * i, () => {
               if (this.deaf.has('flip')) return;
+              if (which === 'mute' || which === 'solo') this.takes(track, which);
               if (which === 'armed') this.arm(track, !track.armed);
               else track[which] = !track[which]; // a press turns it over, whatever we wanted. No track gets selected with it [measured]
               this.show();
@@ -344,6 +351,14 @@ export class SimLogic {
             return 'pressed';
           });
           return { did };
+        },
+        modes: async (seen) => {
+          this.mustBeInFront(seen);
+          const mode = (one: Strip) => one.mode ?? 'Read', said = (one: Strip) => ({ name: one.name, mode: mode(one), alone: !one.grouped });
+          return {
+            headers: this.automation.shown ? this.tracks.flatMap((one, i) => (one.noHeader ? [] : [{ number: i + 1, name: one.name, mode: mode(one) }])) : [],
+            strip: said(this.inspected ?? this.selected), mixer: this.panes.Mixer ? this.tracks.map(said) : [],
+          };
         },
         tempo: async (seen) => {
           this.mustBeInFront(seen);
@@ -791,11 +806,13 @@ export class SimLogic {
       if (button >= 0x18) return this.select(target);
       if (button >= 0x10) {
         target.mute = !target.mute;
+        this.takes(target, 'mute');
         return this.say(target, 'Mute', target.mute ? 'On' : 'Off'); // [guess]
       }
       if (!this.isTrack(target)) return; // outputs have no arm and no solo [guess]
       if (button < 0x08) return this.arm(target, !target.armed);
       target.solo = !target.solo;
+      this.takes(target, 'solo');
       return this.say(target, 'Solo', target.solo ? 'On' : 'Off'); // [guess]
     }
     switch (button) {
@@ -820,10 +837,16 @@ export class SimLogic {
     this.show();
   }
 
+  /** On Touch, Latch and Write, Logic takes down what is changed while it plays [manual]. */
+  private takes(one: Strip, what: string): void {
+    if (this.running === 'playing' && !['Read', 'Off'].includes(one.mode ?? 'Read')) this.taken.push(`${one.name}: ${what}`);
+  }
+
   private moveFader(i: number, value: number): void {
     const target = i === 8 ? this.master : this.shown[i];
     if (!target) return;
     if (!this.dialog) target.volumeDb = toDb(value);
+    this.takes(target, 'volume');
     if (this.sent) this.sent.faders[i] = -1; // Logic answers with the place it took, which need not be ours [guess]
     if (this.dialog) return this.show();
     this.say(target, 'Volume', dbText(target.volumeDb)); // [manual]
@@ -834,6 +857,7 @@ export class SimLogic {
     const target = this.shown[i];
     if (!target || target.kind === 'master' || this.dialog) return;
     target.pan = Math.max(-64, Math.min(63, target.pan + clicks));
+    this.takes(target, 'pan');
     this.show();
   }
 

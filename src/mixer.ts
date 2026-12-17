@@ -17,6 +17,7 @@ import type { Desk } from './desk.js';
 import type { Change, Track } from './logic.js';
 import { ECHO_STEP, FADER_TOP, STRIPS, STRIP_BUTTON } from './mackie.js';
 import type { Heard, MackieSurface, Strip } from './mackie.js';
+import { LATER, writes } from './modes.js';
 import { likelyStrip, numbersOf, placeOf } from './strips.js';
 import { notNow } from './tools/add-track.js';
 import { findTrack, quoted } from './view.js';
@@ -96,7 +97,7 @@ export interface Moved<T> extends Change<T> {
   /** Why we stopped on the way. */
   why?: string;
 }
-/** What became of one switch. "untold": Logic doesn't show it now. "silent": pressed once, and it doesn't show that. "left": not pressed. */
+/** What became of one switch. "untold": Logic doesn't show it now. "silent": pressed once, and it doesn't show that. "left": not pressed. "kept": not pressed, because Logic plays and it could be written down; `why` says more. */
 export interface Flipped {
   number: number;
   name: string;
@@ -104,7 +105,8 @@ export interface Flipped {
   on: boolean;
   before: boolean | undefined;
   after: boolean | undefined;
-  how: 'done' | 'already' | 'untold' | 'silent' | 'left';
+  how: 'done' | 'already' | 'untold' | 'silent' | 'left' | 'kept';
+  why?: string;
 }
 /** `after` is only what Logic itself has written, in dB. `about` is where the fader stands by our own scale. It is missing where nobody knows how far that is from Logic's, and so is `before`. */
 export interface Volume extends Moved<number> { about?: number }
@@ -159,8 +161,10 @@ export class Mixer {
       const fader = heard.kind === 'fader' && !ours && heard.strip < STRIPS;
       if (heard.kind === 'fader' && heard.value > 0) this.risen.add(heard.strip);
       if (fader) this.moved.set(heard.strip, clock.now());
-      if (fader || isSelect(heard)) this.strangers++;
-      if (fader || isSelect(heard) || heard.kind === 'text') this.stirs++;
+      // While Logic plays, automation moves the faders. Then only letters and lights can say that a strip is another track now.
+      const stray = fader && desk.transport.state !== 'playing';
+      if (stray || isSelect(heard)) this.strangers++;
+      if (stray || isSelect(heard) || heard.kind === 'text') this.stirs++;
     });
   }
 
@@ -485,7 +489,7 @@ export class Mixer {
 
   /** One bank further. False if what the strips show stays the same: then there is none, or nobody could tell. */
   private async step(way: Way, which?: Which, shown = () => this.labels()): Promise<boolean> {
-    this.ready('select');
+    this.ready('bank');
     if (which?.cancelled?.aborted) throw refused('Cancelled');
     const before = shown();
     this.surface.press(way);
@@ -513,8 +517,10 @@ export class Mixer {
   /** One switch, by the track's own header. Undefined, with nothing pressed, if Logic shows no such switch or doesn't say how it stands. */
   private async flip(which: Which, what: Switch, on: boolean): Promise<Change<boolean> | undefined> {
     if (!this.ui?.flip) return undefined;
-    const { all: [one] } = await this.flips([what], (tracks) => [{ track: findTrack({ transport: {}, tracks, allTracksSeen: true }, which), what, on }], which.cancelled);
+    const { all: [one], why } = await this.flips([what], (tracks) => [{ track: findTrack({ transport: {}, tracks, allTracksSeen: true }, which), what, on }], which.cancelled);
     if (!one || one.how === 'untold') return undefined;
+    if (one.how === 'kept') throw whilePlaying(one, one.why!);
+    if (one.how === 'left') throw refused(why ?? 'Something came between');
     return { before: one.before, after: one.after, confirmed: one.how !== 'silent' };
   }
 
@@ -535,20 +541,21 @@ export class Mixer {
    */
   private flips(whats: Switch[], choose: (tracks: Track[]) => { track: Track; what: Switch; on: boolean }[], cancelled?: AbortSignal): Promise<{ all: Flipped[]; list: List; why?: string | undefined; unseen?: string | undefined }> {
     return this.desk.alone(async () => {
-      const may = () => whats.forEach((what) => this.mayFlip(what));
-      may();
+      const may = (harmless: boolean) => whats.forEach((what) => this.mayFlip(what, harmless));
+      may(this.ui?.modes !== undefined); // whether it is, comes next
       const { seen, ...list } = await this.list();
       const all = choose(list.tracks).map(({ track, what, on }): Flipped => {
         const one: Flipped = { number: track.number, name: track.name ?? '?', what, on, before: undefined, after: undefined, how: 'left' };
         this.sees(one, track.name === undefined ? undefined : track);
         return one;
       });
+      const harmless = await this.holdBack(all, list.tracks, seen);
       for (let pressed = false; ; pressed = true) {
         const left = all.filter(({ how }) => how === 'left');
         const next = left.filter((one, i) => !left.slice(0, i).some(({ name, what }) => name === one.name && what === one.what));
         if (!next.length) return { all, list };
         try {
-          may(); // reading the list took a while
+          may(harmless); // reading the list took a while
           if (cancelled?.aborted) throw refused('Cancelled');
           const { did, why } = await this.ui!.flip!(seen, next.map(({ number, name, what, on }) => ({ track: { number, name }, switch: what, on })));
           const sent = next.filter((_, i) => did[i] === 'pressed' || did[i] === 'unknown');
@@ -566,6 +573,34 @@ export class Mixer {
         }
       }
     });
+  }
+
+  /** While Logic plays: keeps back what could be written into the song. True if all the rest can go on. */
+  private async holdBack(all: Flipped[], tracks: Track[], seen: Front): Promise<boolean> {
+    if (this.desk.transport.state !== 'playing' || !this.ui?.modes) return false;
+    const risky = all.filter(({ how, what }) => how === 'left' && WRITTEN.has(what));
+    if (!risky.length) return true;
+    const modes = await this.ui.modes(seen);
+    for (const one of risky) {
+      const why = writes(one, tracks, modes);
+      if (why) Object.assign(one, { how: 'kept', why });
+    }
+    return true;
+  }
+
+  /** The same for one track and its fader. Rejects if it could be written, and is false if Logic doesn't play. */
+  private async harmless(which: Which): Promise<boolean> {
+    if (this.desk.transport.state !== 'playing' || !this.ui?.modes) return false;
+    const { tracks, seen } = await this.list();
+    const track = findTrack({ transport: {}, tracks, allTracksSeen: true }, which);
+    const why = writes(track, tracks, await this.ui.modes(seen));
+    if (why) throw whilePlaying(track, why);
+    return true;
+  }
+
+  /** Whether what is changed now can be heard at once. */
+  get plays(): boolean {
+    return this.desk.transport.state === 'playing';
   }
 
   /** What a header says of a switch, before that is pressed. */
@@ -588,9 +623,9 @@ export class Mixer {
   }
 
   /** Throws unless this switch may be pressed now. What is armed or monitored can change while Logic plays: no automation has that. */
-  private mayFlip(what: Switch): void {
+  private mayFlip(what: Switch, harmless: boolean): void {
     this.desk.ready();
-    if (this.desk.transport.state === 'playing' && (what === 'mute' || what === 'solo')) throw refused(PLAYING);
+    if (this.plays && WRITTEN.has(what) && !harmless) throw refused(PLAYING);
     this.refuseIfLate(what, CALLED[what]);
   }
 
@@ -616,20 +651,25 @@ export class Mixer {
   }
 
   /** One push for one track. Rejects if nothing was sent. `left`: where our last push left it. */
-  private push<T>(which: Which, control: Control, { read, is, done, send, watch }: Push<T>, left?: T): Promise<Change<T>> {
+  private push<T>(which: Which, control: Control, { read, is, done, send, watch }: Push<T>, left?: T): Promise<Moved<T>> {
     return this.desk.alone(async () => {
       const began = this.clock.now();
-      this.ready(control);
-      const strip = await this.find(which);
-      this.ready(control); // the look took a while
+      this.ready(control, this.ui?.modes !== undefined); // whether it is, comes once the strip is found
+      const strip = await this.find(which), here = this.names();
+      const harmless = await this.harmless(which);
+      if (harmless && this.names() !== here) throw refused(UNTOLD);
+      this.ready(control, harmless); // the look took a while
       const before = read(strip);
       if (before === undefined) throw refused(UNREAD[control]);
       if (left !== undefined && before !== left) throw refused('Somebody or something else has moved it since');
       if (is(before)) return { before, after: before, confirmed: true };
-      if ((this.moved.get(strip) ?? -Infinity) > began - RESTING_MS) throw refused('Somebody or something has just moved this fader');
+      const movedAt = this.moved.get(strip);
+      const own = control === 'volume' || !harmless; // while Logic plays, a line may move the fader, and that is nothing to the others
+      if (own && (movedAt ?? -Infinity) > began - RESTING_MS) throw refused(`Somebody or something has just moved this fader${harmless ? `. ${TAKES_BACK}` : ''}`);
 
       const [names, strangers] = [this.names(), this.strangers];
-      const same = () => this.names() === names && this.strangers === strangers;
+      const back = () => own && harmless && this.moved.get(strip) !== movedAt;
+      const same = () => this.names() === names && this.strangers === strangers && !back();
       if (which.cancelled?.aborted) throw refused('Cancelled');
       send(strip, before);
       const confirmed = await this.settled(() => {
@@ -638,7 +678,7 @@ export class Mixer {
         return same() && now !== undefined && done(now, before);
       });
       if (!confirmed) this.late.set(control, this.clock.now() + LATE_MS);
-      return { before, after: same() ? read(strip) : undefined, confirmed };
+      return { before, after: same() ? read(strip) : undefined, confirmed, ...(!confirmed && back() && { why: TAKES_BACK }) };
     });
   }
 
@@ -695,15 +735,16 @@ export class Mixer {
     return { ...list, seen };
   }
 
-  /** Throws unless it is safe to push, and the desk is on its page of names, volumes and pans. */
-  private ready(control: Control | 'select'): void {
+  /** Throws unless it is safe to push, and the desk is on its page of names, volumes and pans. `harmless`: it is, although Logic plays. */
+  private ready(control: Control | 'select' | 'bank', harmless = control === 'bank' && this.ui?.modes !== undefined): void {
     this.desk.ready();
-    if (this.desk.transport.state === 'playing') {
+    if (this.plays) {
       if (control === 'select') throw refused('Logic is playing');
-      throw refused(PLAYING);
+      if (!harmless) throw refused(PLAYING);
     }
     if (!this.showsLevels()) throw refused("The desk's faders and knobs may not be volume and pan now");
-    this.refuseIfLate(control, control);
+    const pressed = control === 'bank' ? 'select' : control;
+    this.refuseIfLate(pressed, pressed);
   }
 
   private refuseIfLate(control: Control | Switch | 'select', called: string): void {
@@ -795,7 +836,13 @@ function across(heights: Height[], from: keyof Height, to: keyof Height, db: num
   return a[to] + (db - a[from]) * (b ? (a[to] - b[to]) / (a[from] - b[from]) : 1);
 }
 
-const PLAYING = "While Logic plays, this can write over the track's automation, and we can't see whether that is on. It works once playback has stopped";
+const PLAYING = `While Logic plays, this can write over the track's automation, and we can't see whether that is on. ${LATER}`;
+const TAKES_BACK = 'While Logic plays, a line of automation on the track has the last word';
+/** What Logic can write down as automation. It has none for record enable and input monitoring. */
+const WRITTEN = new Set<Switch>(['mute', 'solo']);
+
+const whilePlaying = ({ number, name }: { number: number; name?: string | undefined }, why: string) =>
+  refused(`While Logic plays, this can't be done on track ${number} ${quoted(name ?? '?', 60)}: ${why}. ${LATER}`);
 
 const UNREAD: Record<Control, string> = {
   volume: "Logic hasn't shown where this fader is",
@@ -807,8 +854,8 @@ const UNREAD: Record<Control, string> = {
 const UNTOLD = "The desk can't tell for certain which of its strips is this track. Ask again with select: true in logic_set_track. If that doesn't settle it, the person can select the track in Logic";
 
 type Way = 'bankLeft' | 'bankRight';
-/** `strip` is -1 if none is sure. `first`: the track isn't in view, and this one is under the first strip. */
 const SEVERAL = "The person has several tracks selected, and that couldn't be put back afterwards. If they don't need it any more, select one with select: true in logic_set_track";
+/** `strip` is -1 if none is sure. `first`: the track isn't in view, and this one is under the first strip. */
 interface Found { strip: number; first: number | undefined }
 const NOWHERE: Found = { strip: -1, first: undefined };
 interface Look extends Found { tracks: Track[] }

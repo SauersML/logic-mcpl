@@ -105,6 +105,11 @@ test('the helper reads sends, chooses a bus, and finds the strip that it leads t
   assert.equal(status, 0, stderr);
 });
 
+test('the helper reads what the automation of each track is on', () => {
+  const { status, stderr } = spawnSync('python3', [here('./modes_test.py')], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+});
+
 test('the helper chooses what an automation lane shows', () => {
   const { status, stderr } = spawnSync('python3', [here('./lanes_test.py')], { encoding: 'utf8' });
   assert.equal(status, 0, stderr);

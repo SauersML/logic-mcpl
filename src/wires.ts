@@ -40,6 +40,10 @@ export interface Front {
 
 /** The switches in a track's header: M, S, R and I. */
 export type Switch = 'mute' | 'solo' | 'armed' | 'monitor';
+/** `mode` in Logic's words, such as "Read". `alone`: it certainly belongs to no group of tracks. */
+export interface StripMode { name: string; mode: string; alone: boolean }
+/** From the tracks' headers while automation is shown, from the selected track's strip in the inspector, and from the Mixer if that is open. */
+export interface Modes { headers: { number: number; name: string; mode: string }[]; strip?: StripMode; mixer: StripMode[] }
 /** One of them at one track, and how it should be. */
 export interface Flip { track: { number: number; name: string }; switch: Switch; on: boolean }
 
@@ -116,6 +120,8 @@ export interface UiWire {
    * tracks() tells afterwards what they say, some only seconds later [measured].
    */
   flip?(seen: Front, wanted: Flip[]): Promise<{ did: ('pressed' | 'unknown' | 'already' | 'none')[]; why?: string }>;
+  /** What the automation of each track is on, as far as the front window shows it now. Only reads. */
+  modes?(seen: Front): Promise<Modes>;
   /**
    * Gives a track another name, on the terms of menu(). It has to be the one
    * selected track, and still to have this number and name. The track list

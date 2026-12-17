@@ -126,7 +126,7 @@ test('volume, pan and mute are changed live beside the person, and they keep eve
 
   assert.match(await go({ steps: [live[1]!, { tool: 'logic_set_track', arguments: { track: 2, name: 'Organ', mute: false } }, live[0]!] }),
     /^Only in part: Step 2: .*"Organ".* The step after it was not tried\. Done before that, live in "Try":\n1\. Track 1 /);
-  assert.match(await go({ steps: [{ tool: 'logic_set_track', arguments: { track: 2, name: 'Organ', mute: false } }, live[1]!] }), /^Step 1: .*"Organ".* Nothing was done\. Nor was any other step\. The person is in "Try", so it was to be changed live\.$/);
+  assert.match(await go({ steps: [{ tool: 'logic_set_track', arguments: { track: 2, name: 'Organ', mute: false } }, live[1]!] }), /^Step 1: .*"Organ".* Nothing was done\. Nor was any other step\. The person is in "Try", so it was to be changed live\. With as, all of it goes into a new copy instead\.$/);
   assert.equal(second!.mute, true);
   await hangUp();
 });
