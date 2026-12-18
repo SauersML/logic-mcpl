@@ -119,6 +119,7 @@ test('what nobody can take along is named', async () => {
 test('with nothing but what is open on the Mac today, it goes to a later bar of the same track', async () => {
   const { again, from, lie, offered, hangUp } = await studio([keys(), 'Strings'], { prepare: await onTheMac('') });
   assert.ok(!(await offered()).includes('logic_read_part'), 'it needs no way to read notes in Logic');
+  assert.match(await again({ transpose: 12 }), / are another track\. Notes can't be changed where they are from here yet\. Nothing was done\.$/);
   assert.match(await again({ to: 9, times: 2 }), /^6 notes are on track 1 "Keys", bars 9-12: one region, "Verse", /);
   assert.deepEqual([from(9), lie()], [[...RIFF, ...RIFF.map(([at, ...more]) => [at + 2 * BAR, ...more])], ['Verse: 5 bars to 7 bars', 'Verse: 9 bars to 13 bars']]);
   await hangUp();

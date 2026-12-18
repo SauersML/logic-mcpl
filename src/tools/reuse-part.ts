@@ -62,7 +62,7 @@ export function reusePartTool(placing: Placing, { folder, files, shelf, unsaved 
     if (otherwise.strength !== undefined && otherwise.tighten === undefined) throw new Error(STRENGTH);
     if (theirs !== undefined) throw new Error('theirs is for a part that is changed where it is');
     const range = rangeOf(bars), count = range.to - range.from + 1;
-    if (to === undefined && toTrack === undefined) throw new Error(`Say where ${rangeText(range)} should come again: to is the bar, toTrack and toName are another track`);
+    if (to === undefined && toTrack === undefined) throw new Error(`Say where ${rangeText(range)} should come again: to is the bar, toTrack and toName are another track${swapping ? '' : ". Notes can't be changed where they are from here yet"}`);
     if (count * times > MANY) throw new Error(`That would be ${count * times} bars`);
 
     const front = await placing.ui.front();
