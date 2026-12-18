@@ -91,7 +91,7 @@ test('nothing happens while Logic plays, while a question is open, or if a marke
   }
   logic.play();
   await logic.clock.pass(500);
-  assert.match(await mark(PARTS), /^Logic is playing; .* Nothing in the song was changed\.$/);
+  assert.match(await mark(PARTS), /^The person is playing; wait .* Nothing in the song was changed\. The person was playing\.$/);
   logic.stop();
   await logic.clock.pass(1000);
   logic.openDialog('Do you want to save the changes?', ['Save', 'Cancel']);
