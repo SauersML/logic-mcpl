@@ -181,6 +181,13 @@ class Quiet(unittest.TestCase):
         self.touch = self.time - 60  # what needs no wait still comes: a song that was closed for saving is opened again
         self.assertEqual(self.ask(), {"result": "pressed"})
 
+    def test_nor_if_that_comes_in_the_moment_the_waiting_is_over(self):
+        self.front.order = 7
+        self.touch = self.time
+        self.then = {1060: lambda: self.front.called_off.add(7)}
+        self.assertEqual(self.ask(), {"error": "The call was cancelled. Nothing was pressed."})
+        self.assertAlmostEqual(self.time, 1060, delta=0.5)
+
     def test_while_a_press_waits_the_whole_helper_still_answers_a_check(self):
         path, env = Path(__file__).with_name("cardboard.py"), {**os.environ, "CARDBOARD": "typing", "LOGIC_MCPL_QUIET": "60"}
         with subprocess.Popen([sys.executable, "-B", path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) as child:

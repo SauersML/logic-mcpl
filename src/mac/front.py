@@ -121,10 +121,10 @@ class Front:
                     raise Refused("Logic is in front now, and somebody may be at work in it")
                 if menu and touched:
                     raise Again(f"Somebody has touched the keyboard or the mouse less than {self.quiet:g} seconds ago")
+                if self.order in self.called_off and (waited or there or touched):  # one that needs no wait still comes: it may put something back
+                    raise Refused("The call was cancelled")
                 if not there and not touched:
                     return waited
-                if self.order in self.called_off:
-                    raise Refused("The call was cancelled")
                 if self.now() - began >= most:
                     raise Refused(f"In {most / 60:g} minutes nobody left the keyboard and the mouse alone for {self.quiet:g} seconds")
                 waited = True
