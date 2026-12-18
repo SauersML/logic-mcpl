@@ -276,6 +276,17 @@ class Slots(unittest.TestCase):
         self.assertEqual(self.mac.pressed, ["Rename Track", "AXValue = Melody", "AXConfirm"])
         self.assertEqual(self.names(), ["Nylon", "Melody"])
 
+    def test_a_marker_gets_its_name_in_the_same_way(self):
+        logic, field = self.mac.logic, {"AXRole": "AXTextField", "AXValue": "Marker 3", "shuts": lambda: logic.update(AXFocusedUIElement={"AXRole": "AXLayoutArea"})}
+        logic["AXMenuBar"] = {"AXChildren": [menu("Navigate", {"AXTitle": "Rename Marker", "AXEnabled": True, "does": lambda: logic.update(AXFocusedUIElement=field)})]}
+        self.mac.quiet = 10
+        with self.assertRaisesRegex(Halfway, r"^The field that Navigate > Rename Marker opened says 'Marker 3', not 'Marker 2'\. The name wasn't changed\.$"):
+            slots.name_marker(self.windows, FRONT, "Marker 2", "Refrain")
+        self.assertEqual(self.mac.pressed, ["Rename Marker", "AXCancel"])
+        self.mac.pressed.clear()
+        self.assertEqual(slots.name_marker(self.windows, FRONT, "Marker 3", "Refrain"), "pressed")
+        self.assertEqual(self.mac.pressed, ["Rename Marker", "AXValue = Refrain", "AXConfirm"])
+
     def test_for_a_name_logic_is_never_brought_to_the_front(self):
         self.with_tracks("Nylon", "Nylon", selected=1)
         self.mac.logic["AXFrontmost"], self.mac.other["AXFrontmost"], self.mac.quiet = False, True, 3600

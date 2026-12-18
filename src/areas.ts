@@ -76,6 +76,7 @@ export const BESIDE: Record<string, string[]> = {
   tempo: ['logic_set_tempo', 'logic_new_song'],
   'insert or cut time and sections': ['logic_section', 'logic_locators'],
   'make, copy and delete tracks': ['logic_add_track', 'logic_remove_track'],
+  'markers and arrangement': ['logic_markers', 'logic_look'],
   'regions: convert, parameters, drum replacement': ['logic_look'],
   'notes, velocity and articulation': ['logic_write_part', 'logic_read_part', 'logic_reuse_part', 'logic_show'],
   'volume, pan, mute and solo': ['logic_set_track', 'logic_play_through', 'logic_listen', 'a curve'],

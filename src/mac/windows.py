@@ -479,6 +479,13 @@ class Point(ctypes.Structure):
     _fields_ = [("x", c_double), ("y", c_double)]
 
 
+def four_numbers(text, who, column="Position"):
+    said = text.split()
+    if len(said) != 4 or not all(re.fullmatch(r"-?\d+", one) for one in said):
+        raise Unread(f"{who} says {' '.join(said)!r} under {column!r}, not four numbers")
+    return [int(one) for one in said]
+
+
 class Windows:
     """front(), menu(), tracks(), tempo() and regions() of src/wires.ts. `leaving` tells whether the client is gone: then nothing is pressed any more."""
     def __init__(self, mac, leaving=lambda: False, sleep=time.sleep, now=time.monotonic):
@@ -997,18 +1004,13 @@ class Windows:
                     table = next((one for one in inside if get(one, "AXRole") == "AXTable"), None)
             if not tabs:
                 return None
-            front = [name for name, tab in tabs.items() if get(tab, "AXValue") == 1]
-            if front != ["Event"]:
-                return {"list": front[0] if len(front) == 1 else "", "region": "", "count": 0, "rows": [], "hidden": []}
+            front = self.list_in_front(tabs)
+            if front != "Event":
+                return {"list": front, "region": "", "count": 0, "rows": [], "hidden": []}
             count = COUNT.fullmatch(told.get("Number of Items") or "")
             if not table or not count or not isinstance(told.get("Region Path"), str):
                 raise Unread("the Event List doesn't say as expected which region it shows, and how many events that has")
-            children = get(table, "AXChildren") or []
-            listed, columns = list(children), []
-            while listed and (role := get(listed[-1], "AXRole")) != "AXRow":  # the rows come first, and after the last one the columns [measured]
-                last = listed.pop()
-                if role == "AXColumn":
-                    columns.insert(0, get(last, "AXIdentifier"))
+            listed, columns, count_then = self.rows_in(table)
             if not set(COLUMNS) <= set(columns):
                 raise Unread("the Event List has other columns than expected")
             where = {name: columns.index(name) for name in (*COLUMNS, MUTED) if name in columns}
@@ -1016,15 +1018,74 @@ class Windows:
             for row in listed[start:start + piece["most"] if piece else None]:
                 if len(rows) % 10 == 0:
                     self.must_be_calm(pid)
-                if get(row, "AXRole") != "AXRow":
-                    raise Unread("the Event List has something else between its rows")
-                cells = get(row, "AXChildren") or []
-                if len(cells) != len(columns):
-                    raise Unread("a row of the Event List has other cells than expected")
+                cells = self.cells_in(row, columns, "Event List")
                 rows.append(self.event({name: cells[i] for name, i in where.items()}))
-            if len(get(table, "AXChildren") or []) != len(children):
+            if len(get(table, "AXChildren") or []) != count_then:
                 raise Unread("the Event List changed while it was read")
             return {"list": "Event", "region": told["Region Path"], "count": int(re.sub(r"\D", "", count[1])), "rows": rows, "hidden": hidden}
+
+    def markers(self, seen):
+        """The Marker List of the front window, as MarkerList in src/wires.ts; None if the List Editors aren't open. That it is built like
+        the Event List, with the place under "Position" and the name under something that ends with "Name", is a [guess]: nobody has seen
+        its rows. If its columns are called otherwise, it says how."""
+        get = self.mac.get
+        with self.mac.asking():
+            pid = self.logic()
+            self.must_be_in_front(pid, seen)
+            tabs, table = None, None
+            for role, _, inside in self.parts(pid):
+                if role == "AXRadioGroup":
+                    tabs = tabs or self.tabs(role, inside)
+                elif role == "AXScrollArea" and tabs and not table:
+                    table = next((one for one in inside if get(one, "AXRole") == "AXTable"), None)
+            if not tabs:
+                return None
+            front = self.list_in_front(tabs)
+            if front != "Marker":
+                return {"list": front, "markers": []}
+            if not table:
+                raise Unread("the Marker List shows no rows and no columns")
+            listed, columns, count_then = self.rows_in(table)
+            names = [i for i, one in enumerate(columns) if str(one).endswith("Name")]
+            if "Position" not in columns or len(names) != 1:
+                raise Unread(f"the Marker List has other columns than expected: {', '.join(map(str, columns)) or 'none'}")
+            found, place, name = [], columns.index("Position"), names[0]
+            for i, row in enumerate(listed):
+                if i % 10 == 0:
+                    self.must_be_calm(pid)
+                cells = self.cells_in(row, columns, "Marker List")
+                inside = get(cells[name], "AXChildren") or []
+                texts = [one for one in (get(inside[0], kind) for kind in ("AXValue", "AXDescription", "AXTitle")) if isinstance(one, str)] if inside else []
+                if not texts:
+                    raise Unread("a marker doesn't say what it is called")
+                held = get(cells[place], "AXChildren") or []
+                found.append({"at": four_numbers(get(held[0], "AXDescription") or get(held[0], "AXTitle") or "" if held else "", "a marker"), "name": next(filter(None, texts), "")})
+            if len(get(table, "AXChildren") or []) != count_then:
+                raise Unread("the Marker List changed while it was read")
+            return {"list": "Marker", "markers": found}
+
+    def list_in_front(self, tabs):
+        """Which of the four lists it is, or "" if that can't be told."""
+        front = [name for name, tab in tabs.items() if self.mac.get(tab, "AXValue") == 1]
+        return front[0] if len(front) == 1 else ""
+
+    def rows_in(self, table):
+        """(its rows, what its columns are called, how much is in it in all)."""
+        get, listed, columns = self.mac.get, list(self.mac.get(table, "AXChildren") or []), []
+        count = len(listed)
+        while listed and (role := get(listed[-1], "AXRole")) != "AXRow":  # the rows come first, and after the last one the columns [measured]
+            last = listed.pop()
+            if role == "AXColumn":
+                columns.insert(0, get(last, "AXIdentifier"))
+        return listed, columns, count
+
+    def cells_in(self, row, columns, what):
+        if self.mac.get(row, "AXRole") != "AXRow":
+            raise Unread(f"the {what} has something else between its rows")
+        cells = self.mac.get(row, "AXChildren") or []
+        if len(cells) != len(columns):
+            raise Unread(f"a row of the {what} has other cells than expected")
+        return cells
 
     def event(self, cells):
         """One row. Of a kind that isn't known here only its name and its place are told."""
@@ -1038,10 +1099,7 @@ class Windows:
             part = inside(name)
             return get(part, "AXDescription") or get(part, "AXTitle") or ""
         def four(name):
-            said = called(name).split()
-            if len(said) != 4 or not all(re.fullmatch(r"-?\d+", one) for one in said):
-                raise Unread(f"an event says {' '.join(said)!r} under {name!r}, not four numbers")
-            return [int(one) for one in said]
+            return four_numbers(called(name), "an event", name)
         def number(name, attribute):
             said = get(inside(name), attribute)
             try:

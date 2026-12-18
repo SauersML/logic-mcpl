@@ -28,6 +28,7 @@ One JSON object on each line.
           {"id": 19, "do": "drag", "seen": {what front answered}}
           {"id": 12, "do": "roll", "seen": {what front answered}}
           {"id": 16, "do": "events", "seen": {what front answered}, "piece": {"from": 0, "most": 100}}; without a piece, all rows
+          {"id": 16, "do": "markers", "seen": {what front answered}}
           {"id": 17, "do": "tab", "name": "Event", "seen": {what front answered}}
           {"id": 18, "do": "choose", "region": {one that regions answered}, "seen": {what front answered}}
           {"id": 25, "do": "repick", "regions": [some that regions answered], "seen": {what front answered}}
@@ -38,6 +39,7 @@ One JSON object on each line.
           {"id": 15, "do": "add", "seen": {...}, "slot": {"track": "Bass", "effects": ["Comp"]}, "item": ["Reverb", "ChromaVerb"]}
           {"id": 15, "do": "remove", "seen": {...}, "slot": {"track": "Bass", "effects": ["Comp", "Chroma"], "at": 1}}
           {"id": 15, "do": "rename", "seen": {...}, "track": {"number": 3, "name": "Inst 3"}, "to": "Bass"}
+          {"id": 15, "do": "name_marker", "seen": {...}, "from": "Marker 3", "to": "Chorus"}, for the one at the playhead
           {"id": 16, "do": "knobs", "seen": {...}, "slot": {"track": "Bass", "holds": "E-Piano"}}; "effect": 0 in it for the first effect. "only": {"name": "Cutoff", "row": 12} for one knob, "row" if it was read before. "keep": true leaves the window open
           {"id": 17, "do": "turn", "seen": {...}, "track": "Bass", "knob": {"name": "Cutoff", "row": 12}, "to": 242}, then {"do": "shut", "seen": {...}, "track": "Bass", "drawn": true}
           {"id": 21, "do": "still", "seen": {...}, "track": "Bass", "knob": {"name": "Cutoff", "row": 12}} says how it stands in that same window
@@ -236,7 +238,7 @@ def condition(mac, greeters):
         return now
 
 
-PRESSES = ("menu", "bounce", "track", "flip", "playhead", "faster", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "repick", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
+PRESSES = ("menu", "bounce", "track", "flip", "playhead", "faster", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "repick", "insert", "load", "add", "remove", "rename", "name_marker", "turn", "send", "level")  # the orders after which something may have happened
 
 
 NOT_LOGIC = ("check", "offer")  # these never ask Logic
@@ -279,7 +281,7 @@ def beside(what):
 
 def refusal(order, why):
     nothing = {"change": "Nothing was changed", "pick": "The file was not opened", "path": "The file was not opened", "open": "Nothing was opened",
-               "insert": "Nothing was chosen", "load": "Nothing was chosen", "add": "Nothing was chosen", "remove": "Nothing was chosen", "rename": "Nothing was changed", "turn": "Nothing was turned", "send": "Nothing was chosen", "level": "Nothing was turned"}.get(order["do"], "Nothing was pressed")
+               "insert": "Nothing was chosen", "load": "Nothing was chosen", "add": "Nothing was chosen", "remove": "Nothing was chosen", "rename": "Nothing was changed", "name_marker": "Nothing was changed", "turn": "Nothing was turned", "send": "Nothing was chosen", "level": "Nothing was turned"}.get(order["do"], "Nothing was pressed")
     return {"error": f"{why}. {nothing}." if order["do"] in PRESSES else str(why)}
 
 
@@ -299,7 +301,7 @@ def done(windows, order, greeters):
             return {"result": modes.look(windows, order["seen"])}
         if order["do"] == "flip":
             return {"result": windows.flip(order["seen"], order["wanted"])}
-        if order["do"] in ("tempo", "peaks", "photo", "panes", "views", "drag", "roll"):
+        if order["do"] in ("tempo", "peaks", "photo", "panes", "views", "drag", "roll", "markers"):
             return {"result": getattr(windows, order["do"])(order["seen"])}
         if order["do"] == "events":
             return {"result": windows.events(order["seen"], order.get("piece"))}
@@ -347,6 +349,8 @@ def done(windows, order, greeters):
             return {"result": slots.remove(windows, order["seen"], order["slot"])}
         if order["do"] == "rename":
             return {"result": slots.rename(windows, order["seen"], order["track"], order["to"])}
+        if order["do"] == "name_marker":
+            return {"result": slots.name_marker(windows, order["seen"], order["from"], order["to"])}
         if order["do"] in ("insert", "load", "add"):
             return {"result": getattr(slots, order["do"])(windows, order["seen"], order["slot"], order["item"])}
         if order["do"] == "sends":

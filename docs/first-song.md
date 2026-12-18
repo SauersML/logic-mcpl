@@ -12,7 +12,7 @@ In the real Logic, begin with `logic_check`. It says what the person has to open
 logic_new_song {"name": "Four Doors Down", "tempo": 124, "time": "4/4", "markers": [{"bar": 1, "name": "From far"}, {"bar": 5, "name": "Here"}]}
 ```
 
-Tempo, time signature and markers belong here, because no tool can change them later. The song that was open is closed first, if it has nothing unsaved. The new one is saved right away. Logic puts an empty track into it, number 1, "GM Device 1".
+Tempo, time signature and markers belong here, because they are hard to change later. The song that was open is closed first, if it has nothing unsaved. The new one is saved right away. Logic puts an empty track into it, number 1, "GM Device 1".
 
 ## 2. The parts
 

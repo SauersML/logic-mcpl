@@ -100,6 +100,7 @@ export const TOOLS: Record<string, string[]> = {
   logic_playhead: ['move playhead', 'set playhead', 'put playhead at bar', 'playhead to bar', 'go to bar', 'go to beat', 'go to position'],
   logic_select: ['select region', 'select one region', 'select only this region', 'choose region', 'pick region'],
   logic_set_tempo: ['set tempo', 'change tempo', 'song faster', 'song slower', 'slow song down', 'speed song up'],
+  logic_markers: ['add marker', 'set markers', 'marker at bar', 'name marker', 'list markers', 'which markers', 'name sections of song', 'mark sections'],
   logic_new_song: ['new song', 'make song', 'make new song', 'start new song', 'new project', 'make new project', 'empty song', 'empty project', 'new song at another tempo'],
   logic_open_song: ['open song', 'open project', 'open my song', 'open song again', 'reopen song', 'close and open song', 'go on with song'],
   logic_read_song: ['read saved song', 'read song file', 'look into song without opening it', 'what is in saved song', 'song without logic'],

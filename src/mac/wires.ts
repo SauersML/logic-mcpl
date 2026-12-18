@@ -7,7 +7,7 @@ import { availableParallelism, loadavg } from 'node:os';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { photograph } from './camera.js';
-import type { Flip, Modes, Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, UiWire, Wires } from '../wires.js';
+import type { Flip, Modes, Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MarkerList, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, UiWire, Wires } from '../wires.js';
 
 /** Guess. Even a very busy Mac starts Python within this. */
 const START_MS = 15_000;
@@ -174,6 +174,11 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     ...(untried.has('focus') && { toFocused: (seen: Front) => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Edit', 'Move', 'To Focused Track'], seen }, 'unknown') }),
     // logic_region in the open song; it needs `repick` too, and `focus` for another track. The item is in the real Edit menu [measured]. Nobody has pressed it from here.
     ...(untried.has('move') && { toPlayhead: (seen: Front) => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Edit', 'Move', 'To Playhead'], seen }, 'unknown') }),
+    // logic_markers, which needs `read` for the list's tab and `playhead` too. Nobody has seen the rows of the Marker List yet, nor what Rename Marker opens.
+    ...(untried.has('markers') && {
+      markers: (seen: Front) => ask<MarkerList | null>({ do: 'markers', seen }),
+      nameMarker: (seen: Front, from: string, to: string) => ask<'pressed' | 'unknown'>({ do: 'name_marker', seen, from, to }, 'unknown'),
+    }),
     panes: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['panes']>>>>({ do: 'panes', seen }),
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
     // For replace and onTop. Whoever believes a wrong "Overlap" could lose a region, so this opens only once somebody has compared it with the screen in two modes.

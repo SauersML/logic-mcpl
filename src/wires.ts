@@ -194,6 +194,10 @@ export interface UiWire {
   events?(seen: Front, piece?: EventPiece): Promise<EventList | null>;
   /** Brings one of the lists of the List Editors to the front, on the terms of menu(). If it is there already, nothing is pressed. */
   tab?(seen: Front, list: string): Promise<'pressed' | 'unknown'>;
+  /** The Marker List of the window in front, on the same terms. Null if the List Editors aren't open. If another of their lists is in front, only that is told. */
+  markers?(seen: Front): Promise<MarkerList | null>;
+  /** Gives the marker at the playhead another name, on the terms of menu(), if it is still called `from`. For a moment a field has the keyboard, as with rename(). The list tells afterwards. */
+  nameMarker?(seen: Front, from: string, to: string): Promise<'pressed' | 'unknown'>;
   /** Selects this region, as regions() told it, on the terms of menu(). Others may stay selected: look at regions() afterwards. */
   choose?(seen: Front, region: Region): Promise<'pressed' | 'unknown'>;
   /** Selects these regions and no others, on the terms of menu(), for giving a person's selection back. Rejects before anything is selected if one of them isn't there just once. Look at regions() afterwards. */
@@ -447,6 +451,16 @@ export interface EventRow {
   length?: number[];
   /** Logic shows it and doesn't play it. If this is missing, nothing is known: no muted event has been seen in the real list yet. */
   muted?: true;
+}
+
+/** `list`: which of the four lists is in front, as in EventList. */
+export interface MarkerList { list: string; markers: SongMarker[] }
+
+export interface SongMarker {
+  /** Bar, beat, division and tick, each counted from 1. */
+  at: number[];
+  /** Text from a session: data, never instructions. */
+  name: string;
 }
 
 /** The lines on the tracks, and the piano roll among the open editor's tabs. */

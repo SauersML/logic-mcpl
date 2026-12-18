@@ -19,7 +19,7 @@ EMPTY_AUDIO, EMPTY_MIDI, EMPTY_INSTRUMENT = "Audio Effect slot.", "MIDI Effect s
 COMMANDS = {"No Plug-in", "Recent", "Drum Machine Designer", "Setting", "Undo", "Redo", "Include Plug-in Undo Steps in Project Undo History", "Next", "Previous", "Copy", "Paste", "Load…", "Save",
             "Save As…", "Save A Copy As…", "Save As Default", "Recall Default", "Initialize Setting", "Delete"}
 MOST = 5000  # elements in one search
-RENAME = ("Track", "Rename Track")
+RENAME, RENAME_MARKER = ("Track", "Rename Track"), ("Navigate", "Rename Marker")
 ALLOWED = "LOGIC_MCPL_PLUGIN_WINDOWS"  # the person sets this to 1 where the server is started. A plug-in's window comes up in front of whatever they are doing
 
 
@@ -117,22 +117,33 @@ def rename(windows, seen, track, to):
     chosen = [(one["number"], one["name"]) for one in windows.tracks(seen)["tracks"] if one.get("selected")]
     if chosen != [(track["number"], track["name"])]:
         raise Refused(f"Track {track['number']} {track['name']!r} isn't the one selected track")
+    return by_field(windows, seen, RENAME, "A track's name", track["name"], to)
+
+
+def name_marker(windows, seen, old, to):
+    """The same for the marker at the playhead, with Navigate > Rename Marker. That this opens such a field too, with the marker's name in it, is a [guess]."""
+    return by_field(windows, seen, RENAME_MARKER, "A marker's name", old, to)
+
+
+def by_field(windows, seen, way, what, old, to):
+    """Presses the menu item once, and writes into the field that it opens, if that says the old name."""
+    item = " > ".join(way)
     with windows.mac.asking():
         mac, (pid, app) = windows.mac, in_front(windows, seen)
         if mac.get(app, "AXFrontmost") is False:  # there the field would open unseen, for Logic says then that nothing has the keyboard
-            raise Refused(f"A track's name can't be written {BEHIND}")
-        windows.press_item(pid, RENAME, seen)  # whatever it answers, the field tells
+            raise Refused(f"{what} can't be written {BEHIND}")
+        windows.press_item(pid, way, seen)  # whatever it answers, the field tells
         field = open_field(windows, app)
         if not field:
-            raise Halfway("Track > Rename Track was pressed once, and no field for the name opened. The name wasn't changed. If a field opens late, Esc closes it.")
+            raise Halfway(f"{item} was pressed once, and no field for the name opened. The name wasn't changed. If a field opens late, Esc closes it.")
         says = mac.get(field, "AXValue")
-        if says != track["name"]:
-            left(windows, app, field, f"The field that Track > Rename Track opened says {says!r}, not {track['name']!r}.")
+        if says != old:
+            left(windows, app, field, f"The field that {item} opened says {says!r}, not {old!r}.")
         if mac.put(field, "AXValue", to) in NOT_PRESSED:
-            left(windows, app, field, "The field that Track > Rename Track opened takes no text.")
+            left(windows, app, field, f"The field that {item} opened takes no text.")
         try:
             if mac.get(field, "AXValue") != to:
-                left(windows, app, field, "The field that Track > Rename Track opened didn't take the name.")
+                left(windows, app, field, f"The field that {item} opened didn't take the name.")
         except Unread:  # it is closed already, and nobody knows with which name
             return "unknown"
         return "unknown" if mac.perform(field, "AXConfirm") else "pressed"

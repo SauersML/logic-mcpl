@@ -70,7 +70,7 @@ test('what nobody has seen in the real Logic yet comes with what the person can 
     return text.split('\n').filter((line) => line.startsWith('- '));
   };
   const all = await told('');
-  assert.equal(all.length, 15, all.join('\n'));
+  assert.equal(all.length, 16, all.join('\n'));
   for (const line of all) assert.match(line, /: .*\b(?:the person|you) .*[^.…]\.$/);
   for (const [untried, gone] of [
     ['rename', /^- Names for tracks/], ['flip', /^- Record enable and input monitoring/], ['locators', /^- logic_locators/], ['locators,section', /^- logic_(?:locators|section)/], ['lane', /^- logic_automate/],

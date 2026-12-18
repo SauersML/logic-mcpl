@@ -104,16 +104,21 @@ export interface Frame {
   rings?: number;
 }
 
-/** Throws, saying why, if Logic can't have it so. */
-export function frameOf({ tempo, changes, time, markers }: Beginning): Frame {
-  const { bar } = meter(time);
+/** Markers by their bars. Throws, saying why, if Logic can't have them so. */
+export function inOrder(markers: Marker[]): Marker[] {
   const marks = [...markers].sort((a, b) => a.bar - b.bar);
   for (const [i, { bar: at, name }] of marks.entries()) {
     if (!Number.isInteger(at) || at < 1) throw new Error(`Bars count from 1, and there is none called ${at}`);
     if (!name.trim() || /\p{Cc}/u.test(name) || name.length > 100) throw new Error(`The marker in bar ${at} needs a name of 1 to 100 letters, on one line`);
     if (marks[i + 1]?.bar === at) throw new Error(`There are two markers in bar ${at}. Put them into one`);
   }
-  return { tempos: temposOf({ tempo, changes, time }), time, markers: marks.map(({ bar: at, name }) => ({ at: (at - 1) * bar, name })) };
+  return marks;
+}
+
+/** Throws, saying why, if Logic can't have it so. */
+export function frameOf({ tempo, changes, time, markers }: Beginning): Frame {
+  const { bar } = meter(time);
+  return { tempos: temposOf({ tempo, changes, time }), time, markers: inOrder(markers).map(({ bar: at, name }) => ({ at: (at - 1) * bar, name })) };
 }
 
 /** What a MIDI file says about tempo, time signature and markers. What it doesn't say is as the standard has it: 120 bpm, 4/4. Throws, saying why, if a new song can't begin so. */

@@ -113,6 +113,16 @@ def event_list(*rows, items=None, region="Eight notes", front="Event", off=(), m
                 part("AXStaticText", "Number of Items", AXValue=items or f"{len(rows)} Events"), part("AXGroup", "Event", part("AXScrollArea", None, part("AXTable", None, *listed, *columns, part("AXGroup")), part("AXScrollBar"))))))
 
 
+def marker_list(*rows, columns=("Lock", "Position", "Marker Name", "Length"), front="Marker"):
+    """The List Editors with their second list in front. Nobody has seen its rows: that they are like those of the first is a guess. A row: where, and its name."""
+    part = lambda role, name=None, *inside, **more: {"AXRole": role, "AXDescription": name, "AXChildren": list(inside), **more}
+    four = lambda numbers: part("AXGroup", f"{numbers} ")
+    cells = {"Position": lambda at, _: [four(at)], "Marker Name": lambda _, name: [part("AXTextField", None, AXValue=name)], "Length": lambda *_: [four("8 0 0 0")]}
+    listed = [part("AXRow", None, *[part("AXCell", None, *cells.get(one, lambda *_: [])(*row)) for one in columns]) for row in rows]
+    table = part("AXTable", None, *listed, *[part("AXColumn", None, AXIdentifier=one) for one in columns], part("AXGroup"))
+    return part("AXGroup", None, event_list(front=front)["AXChildren"][0], part("AXGroup", None, part("AXGroup", "Marker", part("AXScrollArea", None, table, part("AXScrollBar")))))
+
+
 def control_bar(mode="Beats & Project", tempo=140.0):
     """Tempo is only in some display modes. The other bar of that name has no height, and presses there do nothing."""
     shown = [] if tempo is None else [{"AXRole": "AXStaticText", "AXDescription": "Tempo", "AXValue": "Tempo"}, {"AXRole": "AXSlider", "AXDescription": "Tempo", "AXValue": tempo}]

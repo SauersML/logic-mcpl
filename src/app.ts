@@ -53,6 +53,7 @@ import { ONLY_IN_COPY, inCopy, trackPlan } from './tools/in-copy.js';
 import { LINE_IN_COPY, linePlan } from './tools/line-in-copy.js';
 import { canSetLocators, locatorsTool } from './tools/locators.js';
 import { lookTool } from './tools/look.js';
+import { canMark, markersTool } from './tools/markers.js';
 import { newSongTool } from './tools/new-song.js';
 import type { Saved, Shelf } from './tools/new-song.js';
 import { notifyTool } from './tools/notify.js';
@@ -250,6 +251,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   }
   if (canRead(wires.ui)) server.add(readPartTool(wires.ui, clock, session, saw));
   if (wires.ui && canReadPitches(songs.shelf)) server.add(pitchNotesTool(wires.ui, session, songs.shelf));
+  if (canMark(wires.ui)) server.add(markersTool({ ui: wires.ui, desk, clock }));
   const changed = new Changed();
   if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock, ours: changed }, session, lookNow, lookAt));
   if (canSetLocators(wires.ui)) server.add(locatorsTool(wires.ui, desk));

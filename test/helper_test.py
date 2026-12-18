@@ -2,7 +2,7 @@
 import contextlib, ctypes, io, os, re, struct, subprocess, sys, tempfile, threading, unittest
 
 sys.dont_write_bytecode = True
-from cardboard import CardboardMac, area, control_bar, event_list, header, helper, menu, rail, region, roll, song, strip
+from cardboard import CardboardMac, area, control_bar, event_list, header, helper, marker_list, menu, rail, region, roll, song, strip
 import by_path, dialog, tracks_menu
 from menus import menus
 from windows import Mac, Refused, Unread, Windows
@@ -150,7 +150,7 @@ HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog"
 class Orders(unittest.TestCase):
     """Each order as src/mac/wires.ts sends it, with what the client takes for the answer if none comes. Only what may press something has that."""
     # These change nothing in the song: they read, close a plug-in's window, choose what a lane shows, bring a bus's strip into the inspector, bring another program back to the front, or put a sound beside Logic. Whoever adds an order puts it here, or into PRESSES.
-    HARMLESS = {"calm", "person", "offer", "output", "events", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "still", "controls", "menus", "shut", "lane", "sends", "buses", "follow", "back", "modes"}
+    HARMLESS = {"calm", "person", "offer", "output", "events", "markers", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "still", "controls", "menus", "shut", "lane", "sends", "buses", "follow", "back", "modes"}
     LOST = {"'unknown'": "unknown", "{ took: 'unknown' }": {"took": "unknown"}, "{ did: wanted.map(() => 'unknown' as const) }": {"did": ["unknown"]}, "{}": {}}
 
     def sent(self):
@@ -169,7 +169,7 @@ class Orders(unittest.TestCase):
         class Broken:
             def __getattr__(self, name):
                 raise ValueError("a mistake of ours")
-        more = {"seen": {}, "path": ["File", "New"], "slot": {"track": "Bass", "holds": None, "effects": []}, "item": ["ES2"], "track": "Bass", "knob": {"name": "Cutoff", "row": 1}, "to": 1,
+        more = {"seen": {}, "path": ["File", "New"], "slot": {"track": "Bass", "holds": None, "effects": []}, "item": ["ES2"], "track": "Bass", "from": "Marker 3", "knob": {"name": "Cutoff", "row": 1}, "to": 1,
                 "drawn": True, "switch": "mute", "on": True, "which": 0, "name": "Mixer", "shown": True, "parameter": "Volume", "place": [5, 1, 1, 1], "bus": "Bus 1", "db": -6,
                 "wanted": [{"track": {"number": 1, "name": "Bass"}, "switch": "mute", "on": True}], "regions": []}
         for do, lost in self.sent().items():
@@ -1484,6 +1484,30 @@ class Song(unittest.TestCase):
         self.window(pane)
         self.fails(self.windows.events, "while the window was read")
 
+    def test_the_marker_list_row_by_row(self):
+        rows = [("1 1 1 1", "Verse"), ("9 1 1 1", "Lift, zweimal – così"), ("16 4 3 120", "9 1 1 1")]
+        told = {"list": "Marker", "markers": [{"at": [1, 1, 1, 1], "name": "Verse"}, {"at": [9, 1, 1, 1], "name": "Lift, zweimal – così"}, {"at": [16, 4, 3, 120], "name": "9 1 1 1"}]}
+        self.window(area(("Keys", [])), marker_list(*rows))
+        self.assertEqual(helper.answer(self.windows, {"do": "markers", "seen": HOME}, None), {"result": told})
+        self.window(marker_list())
+        self.assertEqual(self.windows.markers(HOME), {"list": "Marker", "markers": []})
+        self.window(marker_list(("5 1 1 1", "")))
+        self.assertEqual(self.windows.markers(HOME)["markers"], [{"at": [5, 1, 1, 1], "name": ""}])
+        self.window(marker_list(*rows, front="Tempo"))
+        self.assertEqual(self.windows.markers(HOME), {"list": "Tempo", "markers": []})
+        self.window(area(("Keys", [])))
+        self.assertIsNone(self.windows.markers(HOME))
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_a_marker_list_that_is_built_differently_says_how(self):
+        row = ("9 1 1 1", "Lift")
+        for columns in (("Position", "Text"), ("Start", "Marker Name"), ("Position", "Marker Name", "Set Name")):
+            self.window(marker_list(row, columns=columns))
+            self.fails(self.windows.markers, f"other columns than expected: {', '.join(columns)}$")
+        for odd, why in ((("01:00:08:00.00", "Lift"), "^a marker says '01:00:08:00.00' under 'Position', not four numbers$"), (("9 1 1 1", None), "what it is called")):
+            self.window(marker_list(row, odd))
+            self.fails(self.windows.markers, why)
+
     def test_another_list_comes_to_the_front(self):
         self.window(event_list(front="Marker"))
         self.assertEqual([self.windows.tab(HOME, "Event"), self.windows.tab(HOME, "Marker")], ["pressed", "pressed"])
@@ -1791,7 +1815,7 @@ class Song(unittest.TestCase):
         self.fails(lambda seen: self.windows.pane(seen, "Mixer", True), "client has left")
 
     def test_nothing_is_read_from_another_song_or_behind_a_dialog(self):
-        for look in (self.windows.tempo, self.windows.regions, self.windows.peaks, self.windows.panes, self.windows.views, self.windows.drag, self.windows.roll, self.windows.events):
+        for look in (self.windows.tempo, self.windows.regions, self.windows.peaks, self.windows.panes, self.windows.views, self.windows.drag, self.windows.roll, self.windows.events, self.windows.markers):
             with self.assertRaisesRegex(Refused, "seen before"):
                 look({**HOME, "title": "Mine - Tracks"})
         self.assertNotIn("AXHelp", self.mac.asked)
