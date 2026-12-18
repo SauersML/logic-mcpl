@@ -68,6 +68,48 @@ test('a dialog that its own press has opened is shown, and one button can be pre
   assert.match(await ask({ press: 'Delete' }), /^ERROR There is no dialog that was opened from here\./);
 });
 
+/** What New Tracks… might ask. The real one is another. */
+const FORM = [
+  { kind: 'StaticText', value: 'Number of tracks:' }, { kind: 'TextField', value: '1', enabled: true },
+  { kind: 'PopUpButton', name: 'Output', value: 'Stereo Out', enabled: true },
+  { kind: 'RadioButton', name: 'Folder Stack', value: true, enabled: true }, { kind: 'RadioButton', name: 'Summing Stack', value: false, enabled: true },
+  { kind: 'CheckBox', name: 'Open Library', value: true, enabled: true }, { kind: 'CheckBox', name: 'Ascending', value: false, enabled: false },
+  { kind: 'CheckBox', name: 'Don’t ask again', value: false, enabled: true },
+];
+
+test('what a dialog asks for is filled in, and each thing is read back before the button is pressed', async () => {
+  const { logic, ask } = setUp();
+  let pressed = '';
+  logic.deaf.add('Track > Global Tracks > Show Tempo Track');
+  logic.offers.set('Output', ['Stereo Out', 'Bus 3']);
+  const fields = structuredClone(FORM);
+  logic.clock.after(300, () => logic.openDialog('Create a stack', ['Cancel', 'Create'], 'Alert', (button) => { pressed = button; }, fields));
+  assert.match(await ask({ set: [{ name: 'Output', to: 'Bus 3' }] }), /^ERROR There is no dialog that was opened from here\. .* Nothing was set\.$/);
+  assert.match(await ask({ command: 'Show Tempo Track' }), / In it: "Number of tracks:": "1"; "Output": "Stereo Out"; "Folder Stack": true; "Summing Stack": false; "Open Library": true; "Ascending": false \(greyed out\); "Don’t ask again": false\. /);
+  assert.match(await ask({ set: [{ name: 'number of tracks', to: '3' }, { name: 'Summing Stack', to: true }, { name: 'Open Library', to: false }] }),
+    /^Set, and nothing is confirmed yet: "number of tracks" to "3", "Summing Stack" to true, "Open Library" to false\. A dialog is open, .* In it: "Number of tracks:": "3"; "Output": "Stereo Out"; "Folder Stack": false; "Summing Stack": true; "Open Library": false; /);
+  assert.equal(pressed, '');
+
+  // What can't be stops it, says what was set before that, and presses nothing.
+  assert.match(await ask({ set: [{ name: 'Number of tracks:', to: '4' }, { name: 'Output', to: 'Bus 9' }], press: 'Create' }), /^ERROR Set: "Number of tracks:" to "4"\. "Output" can't be set: Output offers no 'Bus 9'\.$/);
+  for (const [name, to, why] of [
+    ['Ascending', true, 'is greyed out'], ['Folder Stack', false, 'goes off only by choosing another one'], ['Don\'t ask again', true, "that is the person's to decide"],
+    ['Open Library', 'no', 'takes true or false'], ['Output', true, 'takes a text'], ['Colour', 'red', 'nothing called "Colour" that can be set'], ['Create', true, 'nothing called "Create"'],
+  ] as const) assert.match(await ask({ set: [{ name, to }] }), new RegExp(`^ERROR .*${why}.*Nothing was set\\.$`), name);
+  assert.equal(pressed, '');
+  await ask({ set: [{ name: 'Output', to: 'Bus 3' }], press: 'Create' });
+  assert.deepEqual([pressed, fields.map(({ value }) => value)], ['Create', ['Number of tracks:', '4', 'Bus 3', false, true, false, false, false]]);
+});
+
+test('a field that shows something else afterwards is said, and nothing is pressed', async () => {
+  const { logic, ask } = setUp(undefined, undefined, ({ dialog }) => ({ dialog: { ...dialog!, controls: () => dialog!.controls(), press: (seen, which) => dialog!.press(seen, which), set: async () => 'pressed' } }));
+  logic.deaf.add('Track > Global Tracks > Show Tempo Track');
+  logic.clock.after(300, () => logic.openDialog('Create a stack', ['Cancel', 'Create'], 'Alert', undefined, structuredClone(FORM)));
+  await ask({ command: 'Show Tempo Track' });
+  assert.match(await ask({ set: [{ name: 'Output', to: 'Bus 3' }], press: 'Create' }), /^ERROR "Output" was set once, but it shows "Stereo Out"\. A dialog is open, /);
+  assert.match(await ask({ press: 'Cancel' }), /the dialog is closed/);
+});
+
 test("a dialog that isn't ours, or has changed, is the person's", async () => {
   const { logic, ask } = setUp();
   logic.openDialog('Save the changes?', ['Save', 'Cancel']);

@@ -22,6 +22,10 @@ const BACK = /\b(?:un|re)do\b/i;
 /** Not "Copy MIDI Events…": that puts them somewhere else in the song at once. */
 const COPIES = /^(?:cut|copy)(?: section\b.*)?$/i;
 const BACK_OUT = /^(?:cancel|don.t allow|not now)$/i;
+/** Whoever ticks that decides for every time that comes. */
+const FOREVER = /\bdon.t (?:ask|show|warn|remind)\b|\balways\b/i;
+/** What can be set in a dialog. */
+const FIELDS = ['CheckBox', 'RadioButton', 'PopUpButton', 'TextField'];
 /** Its window comes up in front of whatever the person is doing. Its menu commands are refused in care.ts. */
 const LIBRARY = /\bsound library\b/i;
 /** Commands that bring plug-in windows up. To hide or close them is always welcome. */
@@ -34,6 +38,9 @@ const ASKS: [RegExp, string][] = [
   [/\bsave\b/i, 'That writes over the song as it was last saved. If the person wants that, or if it is your own song'],
 ];
 
+const NOT_OURS = "There is no dialog that was opened from here. One that Logic or the person has opened is the person's to answer.";
+
+interface Wish { name: string; to: string | boolean }
 type List = Awaited<ReturnType<UiWire['tracks']>>;
 /** What can be seen of a song from outside. What couldn't be read is left out. */
 interface Sight { front: Front; steps?: string[]; items: MenuItem[]; list?: List }
@@ -99,9 +106,40 @@ export function doTool({ ui, clock, saw, server, texts, undone, copied }: Hands)
     return [`${command}: pressed.`, ...said, ...dialog ? [asks(dialog)] : []].join(' ');
   };
 
+  /** Sets one thing after the other in the dialog that our own press has opened. Nothing is confirmed by it. */
+  const fill = async (wishes: Wish[], cancelled: AbortSignal): Promise<string> => {
+    if (!open) throw new Error(`${NOT_OURS} Nothing was set.`);
+    let current: Open = open;
+    const done: string[] = [];
+    for (const { name, to } of wishes) {
+      const stop = (why: string): never => { throw new Error(`${done.length ? `Set: ${done.join(', ')}. ` : ''}${why}${done.length ? '' : ' Nothing was set.'}`); };
+      const { controls } = current, what = quoted(name, 60);
+      if (cancelled.aborted) stop('Cancelled.');
+      if (controls.some(({ name, value }) => PRIVATE.test(`${name} ${value}`))) stop("This dialog is about the person's account, money, password or an agreement, so only they can fill it in.");
+      const fits = controls.flatMap((one, i) => (FIELDS.includes(one.kind) && isCalled(controls, i, name) ? [i] : []));
+      if (fits.length !== 1) stop(`The dialog has ${fits.length ? `more than one ${what}` : `nothing called ${what} that can be set`}. ${asks(controls)}`);
+      const at = fits[0]!, { kind, value, enabled } = controls[at]!;
+      if (FOREVER.test(straight(name))) stop(`${what} would hold for every time from now on, so that is the person's to decide.`);
+      if (enabled === false) stop(`${what} is greyed out.`);
+      if (kind === 'RadioButton' && to !== true) stop(`${what} goes off only by choosing another one: give that one, with to: true.`);
+      if ((typeof to === 'boolean') !== ['CheckBox', 'RadioButton'].includes(kind)) stop(`${what} takes ${typeof to === 'boolean' ? 'a text' : 'true or false'}.`);
+      if (value !== to) {
+        await ui.dialog!.set(controls, at, to).catch((error) => stop(`${what} can't be set: ${reasonOf(error)}.`));
+        await pause(clock, LOOKS[0]!);
+        const now = await opened(ui).catch((error) => stop(`Unknown: ${what} was set once, but the dialog can't be read any more (${reasonOf(error)}).`));
+        if (!now) { open = undefined; stop(`${what} was set once, and then the dialog was gone. Look with logic_look what came of it.`); }
+        open = current = { ...current, controls: now! };
+        const shows = now!.filter((one, i) => one.kind === kind && isCalled(now!, i, name)).map(({ value }) => value);
+        if (shows.length !== 1 || (shows[0] !== to && !(typeof to === 'string' && plain(String(shows[0])) === plain(to)))) stop(`${what} was set once, but it shows ${shows.length === 1 ? shown(shows[0]) : 'nothing that can be read'}. ${asks(now!)}`);
+      }
+      done.push(`${what} to ${shown(to)}`);
+    }
+    return `Set, and nothing is confirmed yet: ${done.join(', ')}. ${asks(current.controls)}`;
+  };
+
   /** Presses one button of the dialog that our own press has opened. */
   const reply = async (button: string, yes: string | undefined, cancelled: AbortSignal): Promise<string> => {
-    if (!open) throw new Error("There is no dialog that was opened from here. One that Logic or the person has opened is the person's to answer. Nothing was pressed.");
+    if (!open) throw new Error(`${NOT_OURS} Nothing was pressed.`);
     const { command, home, controls } = open;
     const fits = controls.flatMap(({ kind, name }, i) => (kind === 'Button' && name && bare(straight(name)).toLowerCase() === bare(straight(button)).toLowerCase() ? [i] : []));
     if (fits.length !== 1) throw new Error(`The dialog has ${fits.length ? 'more than one button' : 'no button'} ${quoted(button, 60)}. ${asks(controls)} Nothing was pressed.`);
@@ -142,16 +180,27 @@ export function doTool({ ui, clock, saw, server, texts, undone, copied }: Hands)
     description: "Choose one command from Logic's menu bar, once, and learn what changed: whatever has no tool of its own, such as \"Transpose > +1 Semitone\", \"Create Track Stack…\" or \"Show Tempo Track\". "
       + (server.has('logic_find') ? 'logic_find knows the names. ' : '')
       + 'It acts on what is selected in Logic, so select first. In a song that is not yours, do only what the person asked for. A command that takes something away, or reaches beyond Undo, is refused the first time: the refusal says what it would hit, and what to put in "yes". '
-      + 'If a dialog opens, the answer shows it; press one of its buttons with "press".',
+      + 'If a dialog opens, the answer shows it: change what is in it with "set", then press one of its buttons with "press".',
     effect: 'edits',
     checksItself: true, // while a dialog is open Logic's surface is dark, and that is just when "press" is needed
     args: {
       command: { type: 'string', minLength: 2, maxLength: 200, description: 'Its name as in the menu, or its whole path: "Edit > Transpose > +1 Semitone"' },
       yes: { type: 'string', maxLength: 1500, description: 'Word for word what the refusal has asked for. Give it only if the person wants this, or if it is about your own work' },
-      press: { type: 'string', minLength: 1, maxLength: 100, description: 'Instead of a command: a button in the dialog that your last command has opened' },
+      set: {
+        type: 'array', minItems: 1, maxItems: 20, description: 'Instead of a command: what to change in that dialog, before you press anything. It is called there as the answer has named it',
+        items: {
+          type: 'object', required: ['name', 'to'], additionalProperties: false,
+          properties: { name: { type: 'string', minLength: 1, maxLength: 100 }, to: { type: ['string', 'boolean'], description: 'The text of a field, one of the choices of a pop-up, or true or false for a box; true for one of several round buttons' } },
+        },
+      },
+      press: { type: 'string', minLength: 1, maxLength: 100, description: 'Instead of a command: a button in the dialog that your last command has opened. With "set" it comes after that' },
     },
-    run: async ({ command, yes, press }: { command?: string; yes?: string; press?: string }, cancelled) => {
-      if ((command === undefined) === (press === undefined)) throw new Error('Give either a command, or "press" with a button of the dialog that a command has opened. Nothing was done.');
+    run: async ({ command, yes, press, set }: { command?: string; yes?: string; press?: string; set?: Wish[] }, cancelled) => {
+      if ((command === undefined) === (press === undefined && set === undefined)) throw new Error('Give either a command, or "set" and "press" for the dialog that a command has opened. Nothing was done.');
+      if (set) {
+        const said = await fill(set, cancelled);
+        if (press === undefined) return said;
+      }
       if (press !== undefined) return reply(press, yes, cancelled);
       const front = await ui.front().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was pressed.`); });
       if (open && front.dialog) throw new Error(`A dialog is open in Logic: ${quoted(front.dialog, 200)}. It was opened by your last command: answer it with "press". Nothing was pressed.`);
@@ -298,12 +347,22 @@ function trackChanges(before: Track[], after: Track[], cut = false): string[] {
 function asks(controls: Control[]): string {
   const texts = controls.filter(({ kind, value }) => kind === 'StaticText' && typeof value === 'string' && value.trim()).map(({ value }) => String(value)).join(' ');
   const buttons = controls.filter(({ kind, name }) => kind === 'Button' && name).map(({ name, enabled }) => `${quoted(name!, 60)}${enabled === false ? ' (greyed out)' : ''}`);
-  const more = controls.filter(({ kind, id }) => !['StaticText', 'Button'].includes(kind) && id !== 'where popup').slice(0, 12)
-    .map(({ kind, name, value }) => `${name ? quoted(name, 60) : `a ${kind} without a name`}${value === undefined ? '' : `: ${typeof value === 'string' ? quoted(value, 60) : value}`}`);
+  const more = controls.flatMap(({ kind, id, value, enabled }, i) => (['StaticText', 'Button'].includes(kind) || id === 'where popup' ? []
+    : [`${calledIn(controls, i) ? quoted(calledIn(controls, i), 60) : `a ${kind} without a name`}${value === undefined ? '' : `: ${shown(value)}`}${enabled === false ? ' (greyed out)' : ''}`])).slice(0, 24);
   return `A dialog is open, and Logic does nothing else until it is answered: ${quoted(texts || 'without a text', 400)}.${more.length ? ` In it: ${more.join('; ')}.` : ''} `
     + `Buttons: ${buttons.join(', ') || 'none with a name'}. Press one with logic_do and "press", or leave it to the person.`;
 }
 
+/** What a thing in a dialog is called. Many have no name of their own, and then the text before them is it [measured in the Bounce window]. */
+function calledIn(controls: Control[], at: number): string {
+  const { name, kind } = controls[at]!, before = controls[at - 1];
+  if (name || !FIELDS.includes(kind)) return name ?? '';
+  return before?.kind === 'StaticText' && typeof before.value === 'string' && before.value.length <= 60 ? before.value.trim() : '';
+}
+
+const isCalled = (controls: Control[], at: number, name: string) => [calledIn(controls, at), name].map((one) => plain(one).replace(/\s*:$/, '')).every((one, _, [first]) => one === first);
+
+const shown = (value: Control['value']) => (typeof value === 'string' ? quoted(value, 60) : String(value));
 const straight = (text: string) => text.replace(/[’‘]/g, "'").replace(/[“”]/g, '"');
 const plain = (text: string) => bare(straight(text)).toLowerCase();
 const pause = (clock: Clock, ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));

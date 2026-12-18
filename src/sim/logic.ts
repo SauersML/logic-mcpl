@@ -235,7 +235,9 @@ export class SimLogic {
   private listeners: ((message: Uint8Array) => void)[] = [];
   private sent?: Face;
   private answering = new Set<Part>();
-  private dialog?: { buttons: string[]; kind: string; then?: (button: string) => void };
+  private dialog?: { buttons: string[]; kind: string; then?: (button: string) => void; fields: Control[] };
+  /** What a pop-up in that dialog offers, by its name. */
+  readonly offers = new Map<string, string[]>();
   tempoTrack = false;
   /** The Edit menu says only "Undo", and not what. When Logic does that, nobody knows; it does it often [measured]. */
   vague = false;
@@ -304,7 +306,7 @@ export class SimLogic {
     }, (name, midi) => (midi ? this.addScore(midi) : this.addAudio(name)), () => this.scores.length + this.audio.length === 0);
     const simple: DialogUi = {
       controls: () => this.controls(),
-      set: async () => { throw new Error('There is nothing in it that can be set. Nothing was changed.'); },
+      set: (seen, which, to) => this.fill(seen, which, to),
       press: (seen, which) => this.answer(seen, which),
     };
     const dialog = () => {
@@ -588,8 +590,8 @@ export class SimLogic {
    * display says what kind it is [manual]. What was playing plays on [guess].
    * A file panel says "There is a file select dialog on the screen" [manual].
    */
-  openDialog(text: string, buttons = ['OK'], kind: 'Message' | 'Alert' | 'Attention' | 'Caution' = 'Alert', then?: (button: string) => void): void {
-    this.dialog = { buttons, kind, then };
+  openDialog(text: string, buttons = ['OK'], kind: 'Message' | 'Alert' | 'Attention' | 'Caution' = 'Alert', then?: (button: string) => void, fields: Control[] = []): void {
+    this.dialog = { buttons, kind, then, fields };
     this.front.dialog = text;
     this.show();
   }
@@ -602,7 +604,20 @@ export class SimLogic {
   }
 
   private async controls(): Promise<Control[] | undefined> {
-    return this.dialog && [...this.front.dialog!.split('\n').map((value) => ({ kind: 'StaticText', value })), ...this.dialog.buttons.map((name) => ({ kind: 'Button', name, enabled: true }))];
+    return this.dialog && [...this.front.dialog!.split('\n').map((value) => ({ kind: 'StaticText', value })), ...structuredClone(this.dialog.fields), ...this.dialog.buttons.map((name) => ({ kind: 'Button', name, enabled: true }))];
+  }
+
+  /** As dialog.py does it on a Mac. */
+  private async fill(seen: Control[], which: number, to: string | boolean): Promise<'pressed'> {
+    if (JSON.stringify(await this.controls()) !== JSON.stringify(seen)) throw new Error('The dialog is not what was seen before. Nothing was changed.');
+    const { fields } = this.dialog!, field = fields[which - this.front.dialog!.split('\n').length]!;
+    const offered = this.offers.get(field.name ?? '');
+    if (field.kind === 'PopUpButton' && !offered?.includes(String(to))) throw new Error(`${field.name} offers no '${to}'. Nothing was changed.`);
+    this.clock.after(100, () => {
+      if (field.kind === 'RadioButton') for (const one of fields) if (one.kind === 'RadioButton') one.value = false;
+      field.value = to;
+    });
+    return 'pressed';
   }
 
   private async answer(seen: Control[], which: number): Promise<'pressed'> {

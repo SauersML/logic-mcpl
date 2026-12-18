@@ -467,7 +467,7 @@ export interface Control {
   name?: string;
   /** Apple's own name for it, the same in every language. Few things have one. */
   id?: string;
-  /** What it shows; true or false for a checkbox. */
+  /** What it shows; true or false for a checkbox and a round button. */
   value?: string | number | boolean;
   /** False if it is greyed out. */
   enabled?: boolean;
@@ -486,8 +486,8 @@ export interface DialogUi {
    */
   controls(): Promise<Control[] | undefined>;
   /**
-   * Changes `seen[which]` once: true or false for a checkbox, one of its items
-   * for a pop-up button, the whole text for a text field. Nothing is typed.
+   * Changes `seen[which]` once: true or false for a checkbox, true for one of
+   * several round buttons, one of its items for a pop-up button, the whole text for a text field. Nothing is typed.
    * Rejects, with nothing changed, unless the dialog is just as `seen`.
    * "pressed" only means that Logic took it: look again. After "unknown", too,
    * and never do it twice.

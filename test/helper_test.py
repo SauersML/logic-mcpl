@@ -789,6 +789,13 @@ class Dialogs(unittest.TestCase):
         self.kind.update(AXTitle="", AXTitleUIElement={"AXRole": "AXStaticText", "AXValue": "File Type:"})
         self.assertEqual(dialog.controls(self.windows)[1]["name"], "File Type:")
 
+    def test_of_several_round_buttons_one_is_chosen(self):
+        self.project.update(AXRole="AXRadioButton", AXValue=0)
+        seen = dialog.controls(self.windows)
+        self.assertEqual(seen[2]["value"], False)
+        self.assertEqual(dialog.change(self.windows, seen, 2, True), "pressed")
+        self.refused("can't be set to that", dialog.change, dialog.controls(self.windows), 2, False)
+
     def test_a_checkbox_is_pressed_once_and_only_if_it_has_to_change(self):
         seen = dialog.controls(self.windows)
         self.assertEqual(dialog.change(self.windows, seen, 2, True), "pressed")

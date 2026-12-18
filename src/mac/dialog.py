@@ -33,6 +33,8 @@ def change(windows, seen, which, to):
         kind, called = what["kind"], what.get("name") or what.get("id") or "a control without a name"
         if kind == "CheckBox" and isinstance(to, bool) and isinstance(what.get("value"), bool):
             return "pressed" if what["value"] == to else pressed(windows.mac.press(element), called)
+        if kind == "RadioButton" and to is True and isinstance(what.get("value"), bool):  # off goes only by choosing another one
+            return "pressed" if what["value"] else pressed(windows.mac.press(element), called)
         if kind == "PopUpButton" and isinstance(to, str):
             return choose(windows, element, called, to)
         if kind == "TextField" and isinstance(to, str):
@@ -338,7 +340,7 @@ def described(get, element, role):
     number, value = known_as(get, element), get(element, "AXValue")
     if role == "AXGroup" and name == value:  # it is called what it shows
         name = None
-    if role == "AXCheckBox" and value in (0, 1):
+    if role in ("AXCheckBox", "AXRadioButton") and value in (0, 1):
         value = bool(value)
     what = {
         "kind": role.removeprefix("AX"), "name": name,
