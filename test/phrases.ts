@@ -51,6 +51,8 @@ export const PHRASES: [said: string, ...right: string[]][] = [
   ['send the snare to a bus', 'a send'],
   ['play the song', 'logic_transport'],
   ['which tracks are there', 'logic_session'],
+  ['use the verse part again later', 'logic_reuse_part'],
+  ['double this part an octave higher', 'logic_reuse_part'],
   ['tune the vocals', 'Show/Hide Flex Pitch/Time', 'Flex Pitch/Time'],
   // From another one, who had seen neither the search nor these. At first 13 of them passed.
   ['list tracks and regions', 'logic_session'],

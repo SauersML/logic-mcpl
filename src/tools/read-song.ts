@@ -4,10 +4,9 @@
  */
 import { basename } from 'node:path';
 import { rangeOf } from '../bars.js';
-import type { MidiTrack } from '../midiread.js';
 import { heardIn, textOf } from '../print.js';
 import type { Tool } from '../server.js';
-import { absentText, differenceText, leftOut, placer, stretches, trackLine, trackText } from '../song-files.js';
+import { absentText, differenceText, heardOf, leftOut, placer, stretches, trackLine, trackText } from '../song-files.js';
 import type { SavedSong, SavedTrack, SongFiles } from '../song-files.js';
 import { songPath } from '../songs.js';
 import { timeLineText } from '../timeline.js';
@@ -70,24 +69,13 @@ function overview({ tracks, others, unknown, absent, wrong }: SavedSong, place: 
 }
 
 function notesOf({ regions = [] }: SavedTrack, line: TimeLine, { from, to }: { from: number; to: number }, round: number): string[] {
-  /** What sounds: Logic plays nothing outside a region's borders. */
-  const heard: Pick<MidiTrack, 'notes' | 'messages'> = { notes: [], messages: [] };
-  const onGrid: typeof heard = { notes: [], messages: [] };
-  let outside = 0, moved = 0;
-  for (const { at, ticks = 0, notes = [], quantised, messages = [] } of regions) {
-    for (const [start, pitch, velocity, length] of notes) {
-      if (start < 0 || start >= ticks) outside++;
-      else for (const goal of quantised ? [heard, onGrid] : [heard]) goal.notes.push({ start: at + start, pitch, velocity, length });
-    }
-    for (const [when, ...bytes] of messages) if (when >= 0 && when < ticks) heard.messages.push({ at: at + when, bytes });
-  }
-  heard.notes.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
-  heard.messages.sort((a, b) => a.at - b.at);
+  const { outside, onGrid, ...heard } = heardOf(regions);
+  let moved = 0;
   const said: string[] = [];
   for (const { at, ...frame } of stretches(line, from, to)) {
     const part = heardIn(heard, at, frame);
     const { text, about, left, moved: near } = textOf(part, {}, round);
-    moved += heardIn(onGrid, at, frame).notes.length;
+    moved += heardIn({ notes: onGrid, messages: [] }, at, frame).notes.length;
     if (!part.notes.length) said.push(`No notes in ${frame.bars === 1 ? `bar ${frame.from}` : `bars ${frame.from}-${frame.from + frame.bars - 1}`}.`);
     else said.push(`In ${frame.time}:`, text);
     if (about.length) said.push(`- Only nearly so: ${about.join(', ')}.`);

@@ -47,6 +47,7 @@ export const CHECKED = [
   'logic_find',
   'logic_add_track',
   'logic_write_part',
+  'logic_reuse_part',
   'logic_set_track',
   'logic_bounce',
   'logic_sound',

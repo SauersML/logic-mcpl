@@ -51,7 +51,7 @@ The answer:
 
 > 104 notes are on track 1 "Drums", bars 1-8: one region, which opens in the Piano Roll. They were not played.
 
-Chords go by name, `1-8 | {Dm7} _ _ . {Dm7}' . . . |`, and swells, bends and vibrato are lines too. How to write a volume or filter line that sounds played: [docs/automation.md](docs/automation.md). Every answer says what Logic shows now:
+Chords go by name, `1-8 | {Dm7} _ _ . {Dm7}' . . . |`, and swells, bends and vibrato are lines too. How to write a volume or filter line that sounds played: [docs/automation.md](docs/automation.md). A part that is there needn't be written twice: `logic_reuse_part` puts its bars later, on another track or out of another song into this one, higher, softer or tighter if you like. Every answer says what Logic shows now:
 
 > Track 2 "Bass": volume -8.0 dB (was about 0.0), pan L15 (was C).
 

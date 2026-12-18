@@ -79,6 +79,9 @@ import { Placed, soundTool } from './tools/sound.js';
 import { togetherTool } from './tools/together.js';
 import { transportTool } from './tools/transport.js';
 import { canPlace, keepIn } from './tools/place-part.js';
+import type { Placing } from './tools/place-part.js';
+import { reusePartTool } from './tools/reuse-part.js';
+import { Written } from './rubs.js';
 import type { Keep } from './tools/place-part.js';
 import { placePartTool, writePartTool } from './tools/write-part.js';
 import type { Timed } from './tools/write-part.js';
@@ -221,11 +224,12 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   /** For every tool that changes a track: the last lines of its answer. */
   const lookAt = eyesOn(wires.ui, session);
   // Logic never tells us the tempo, but its clock shows it while we play.
+  const placing: Placing | undefined = canPlace(wires.ui) ? { ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(OURS), read: parts.read ?? ((path) => readFile(path)), lookAt, saw, ours: tracks, rename, written: new Written(), time: () => session().timeSignature } : undefined;
   const timed: Timed = (tempo) => state.heard('surface', { song: { tempo } }, { ours: true });
   server.add(
     sessionTool(session, refresh), notifyTool(news, () => server.mayPush),
     transportTool(desk, list, session, mixer.canArm), addTrackTool(wires, saw, mixer, rename, tracks),
-    canPlace(wires.ui) ? placePartTool({ ui: wires.ui, desk, mixer, clock, keep: parts.keep ?? keepIn(OURS), read: parts.read ?? ((path) => readFile(path)), lookAt, saw, ours: tracks, rename, time: () => session().timeSignature }) : writePartTool(wires, desk, session, saw, timed, mixer, tracks),
+    placing ? placePartTool(placing) : writePartTool(wires, desk, session, saw, timed, mixer, tracks),
     findTool(texts, server, sounds, pluginWindows),
   );
   if (wires.ui?.regions) server.add(lookTool({ ui: wires.ui, clock, server }, session, lookAt, look, songs.shelf));
@@ -265,6 +269,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
     if (canLay(wires.ui) && patina) server.add(inItsOwn(openPatinaTool({ ui: wires.ui, knobs: knobs !== undefined, audio: canImportAudio(wires.ui), ...(canCompare(wires.ui) && { comparer: songComparer({ ui: wires.ui, clock, midi: (path) => shelf.midi(path) }) }), clock, desk, session, refresh: lookNow, folder, disk: shelf, near: parts.near ?? nearIn(OURS), read: patina, ours, use: (...call) => server.within(...call), saw, lookAt })));
   }
   server.add(...onDisk);
+  if (placing && songs.files && songs.shelf?.timeLine) server.add(reusePartTool(placing, { folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, shelf: songs.shelf, unsaved: () => surface.isLit('save') }));
   if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature, mixer, tracks));
   const inCopies = songs.files && { folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, ui: wires.ui };
   const inTheSong = canDraw(wires.ui) ? automateTool({ ui: wires.ui, desk, mixer, knobs, clock, log, time: () => session().timeSignature,

@@ -9,7 +9,6 @@ import { NOTATION, parsePart, pitchName } from '../notes.js';
 import type { OurTracks } from '../ours.js';
 import { automationAside, makeRoom } from '../panes.js';
 import { playPart, type Played } from '../play.js';
-import { Written } from '../rubs.js';
 import type { Tool } from '../server.js';
 import { switchOff } from '../switch-off.js';
 import { MAY_GO_ON, outOfSight } from '../tracklist.js';
@@ -188,21 +187,9 @@ function bars({ from, bars: count }: Part): string {
 
 interface Wish { part: string; from?: string; track?: number; name?: string; bar?: number; onTop?: boolean; replace?: string; theirs?: boolean }
 
-/** Writes parts into the song without playing them: onto a track that is there, or onto a new one. */
-export function placePartTool(means: Placing): Tool {
-  const placing = { written: new Written(), ...means }, { ui } = placing;
-  const swapping = canReplace(ui) ? { ...placing, ui } : undefined;
-  /** Where nothing can move the playhead, only bar 1 can be reached. Then the region begins there, with silence before the first note. */
-  const inReach = (score: Score) => (placing.ui.playhead ? score : fromTheTop(score));
-  const read = async ({ part, from, bar }: Wish): Promise<Score> => {
-    if (from === undefined) {
-      return inReach({ ...scoreOf(parsePart(part, placing.time?.())), ...(bar !== undefined && { from: bar }) });
-    }
-    if (!isAbsolute(from)) throw new Error(`${quoted(from, 200)} needs its whole path, from the first slash on`);
-    const bytes = await placing.read(from).catch((error) => { throw new Error(`${quoted(from, 200)} can't be read: ${reasonOf(error)}`); });
-    const fromBar1 = bar === undefined && !placing.ui.playhead;
-    return inReach({ ...takeTrack(bytes, part, { fromBar1 }), ...(bar !== undefined && { from: bar }) });
-  };
+/** For every tool that lays notes onto tracks: automation is out of the way meanwhile, and the track that Logic makes for them has room in sight. */
+export function layer(placing: Placing) {
+  const { ui } = placing;
   const running = () => notAtRest(placing.desk.transport);
   const aside = automationAside(placing);
   /** Room in sight for so many more tracks, and what to say if something was pressed for it. If anything is in the way, nothing is, and the checks after this say what. */
@@ -214,6 +201,39 @@ export function placePartTool(means: Placing): Tool {
     } catch {
       return undefined;
     }
+  };
+  return {
+    running,
+    aside,
+    /** Where nothing can move the playhead, only bar 1 can be reached. Then the region begins there, with silence before the first note. */
+    inReach: (score: Score) => (ui.playhead ? score : fromTheTop(score)),
+    /** `added`: how many tracks the list gets for it, also if one of them goes again. */
+    lay: async (added: number, cancelled: AbortSignal, write: () => Promise<string>): Promise<string> => {
+      await placing.desk.rest();
+      return aside.during(async () => {
+        await aside.hide().catch((error) => { throw new Error(`${reasonOf(error)}. No notes were written.`); });
+        // The track that Logic makes for the notes comes at the very end, and out of sight it isn't even listed.
+        const pressed = await room(added, cancelled);
+        if (!pressed) return write();
+        const said = await write().catch((error: Error) => { throw new Error(`${error.message.replace('Nothing was done.', 'Nothing was written.')} ${pressed}`); });
+        return `${said}\n\n${pressed}`;
+      });
+    },
+  };
+}
+
+/** Writes parts into the song without playing them: onto a track that is there, or onto a new one. */
+export function placePartTool(placing: Placing): Tool {
+  const { ui } = placing, { running, aside, inReach, lay } = layer(placing);
+  const swapping = canReplace(ui) ? { ...placing, ui } : undefined;
+  const read = async ({ part, from, bar }: Wish): Promise<Score> => {
+    if (from === undefined) {
+      return inReach({ ...scoreOf(parsePart(part, placing.time?.())), ...(bar !== undefined && { from: bar }) });
+    }
+    if (!isAbsolute(from)) throw new Error(`${quoted(from, 200)} needs its whole path, from the first slash on`);
+    const bytes = await placing.read(from).catch((error) => { throw new Error(`${quoted(from, 200)} can't be read: ${reasonOf(error)}`); });
+    const fromBar1 = bar === undefined && !placing.ui.playhead;
+    return inReach({ ...takeTrack(bytes, part, { fromBar1 }), ...(bar !== undefined && { from: bar }) });
   };
 
   return {
@@ -274,15 +294,7 @@ export function placePartTool(means: Placing): Tool {
           throw new Error(`${error.message.replace(/ Nothing was done\.$/, '')} Track ${number} ${quoted(called, 60)} is new.${says ? ` ${says}` : ''}`);
         });
       };
-      await placing.desk.rest();
-      return aside.during(async () => {
-        await aside.hide().catch((error) => { throw new Error(`${reasonOf(error)}. No notes were written.`); });
-        // The track that Logic makes for the notes comes at the very end, and out of sight it isn't even listed.
-        const pressed = await room(track === undefined ? 2 : 1, cancelled);
-        if (!pressed) return write();
-        const said = await write().catch((error: Error) => { throw new Error(`${error.message.replace('Nothing was done.', 'Nothing was written.')} ${pressed}`); });
-        return `${said}\n\n${pressed}`;
-      });
+      return lay(track === undefined ? 2 : 1, cancelled, write);
     },
   };
 }

@@ -48,7 +48,7 @@ export function takeTrack(bytes: Uint8Array, wanted: string, { fromBar1 = false 
 
   const first = fromBar1 ? 0 : Math.floor(track.notes[0]!.start / bar);
   const start = first * bar;
-  const moving = track.messages.filter(moves);
+  const moving = track.messages.filter(shapes);
   // What was set before the first note still holds there, so the last value of each goes along, and settings as they came.
   const early = moving.filter(({ at }) => at < start);
   const before = [...early.filter(isSetting), ...new Map(early.filter((one) => !isSetting(one)).map((one) => [whatOf(one), one])).values()].map((one) => ({ ...one, at: start }));
@@ -61,7 +61,6 @@ export function takeTrack(bytes: Uint8Array, wanted: string, { fromBar1 = false 
 
   const behind = track.messages.length - moving.length;
   const wheel = wheelIn(kept);
-  const owns = ['volume', 'pan'].filter((one) => kept.some((message) => whatOf(message) === one)); // the fader: [measured]
   return {
     file: (name) => fileOf({ name, events: eventsOf(notes, kept, end), end }), from: first + 1, bars, notes: notes.length, bar,
     moves: [...new Set(kept.filter((one) => wheel === undefined || !isSetting(one)).map(whatOf))],
@@ -69,18 +68,26 @@ export function takeTrack(bytes: Uint8Array, wanted: string, { fromBar1 = false 
     remarks: [
       ...(times.length ? [] : ['The file names no time signature, so its bars were counted as 4/4.']),
       ...(exact ? [] : ["The file counts finer than Logic does, so some times were rounded to Logic's ticks."]),
-      ...(owns.length ? [`It brings its own ${owns.join(' and ')}: while Logic plays it, that moves the track's ${owns.map((one) => (one === 'pan' ? 'pan knob' : 'fader')).join(' and ')}.`] : []),
-      ...(wheel === undefined ? [] : [`It asks for a pitch wheel that goes ${wheel === 1 ? '1 semitone' : `${wheel} semitones`} each way. Not every instrument follows that, so listen to a bend.`]),
+      ...aboutMoves(kept),
       ...(down ? ['The pedal was still down at the end, so it is lifted there.'] : []),
       ...(behind ? [`${behind === 1 ? '1 event' : `${behind} events`} that would choose a sound or talk to a device stayed behind.`] : []),
     ],
   };
 }
 
+/** What moves beside the notes can reach further than they do. In whole sentences. */
+export function aboutMoves(messages: Message[]): string[] {
+  const wheel = wheelIn(messages), owns = ['volume', 'pan'].filter((one) => messages.some((message) => whatOf(message) === one)); // the fader: [measured]
+  return [
+    ...(owns.length ? [`It brings its own ${owns.join(' and ')}: while Logic plays it, that moves the track's ${owns.map((one) => (one === 'pan' ? 'pan knob' : 'fader')).join(' and ')}.`] : []),
+    ...(wheel === undefined ? [] : [`It asks for a pitch wheel that goes ${wheel === 1 ? '1 semitone' : `${wheel} semitones`} each way. Not every instrument follows that, so listen to a bend.`]),
+  ];
+}
+
 const clean = (name: string) => name.normalize('NFC').trim().toLowerCase();
 
 /** Whether it shapes the notes. Program changes, banks and system messages choose a sound or talk to a device. */
-const moves = ({ bytes: [status = 0, number] }: Message) => (status === 0xb0 ? number !== 0 && number !== 32 : status < 0xf0 && status !== 0xc0);
+export const shapes = ({ bytes: [status = 0, number] }: Message) => (status === 0xb0 ? number !== 0 && number !== 32 : status < 0xf0 && status !== 0xc0);
 
 export const isSetting = ({ bytes: [status, number = 0] }: Message) => status === 0xb0 && SETTINGS.includes(number);
 

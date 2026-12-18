@@ -5,6 +5,8 @@
  */
 import { SCALES, pointsText } from './automation.js';
 import type { LineScale, Moving } from './automation.js';
+import type { Note } from './logic.js';
+import type { Message } from './midiread.js';
 import { meter } from './notes.js';
 import { exactly } from './timeline.js';
 import type { TimeLine } from './timeline.js';
@@ -77,6 +79,20 @@ export type AnyChange = Change | LineChange | RegionChange;
 export type AnyChanged = Changed | LineChanged | RegionChanged;
 /** `file` is that of the copy, as in SavedSong. `monitoring`: the tracks of the song that have Input Monitoring on. In a copy that can be changed it is off. `autosave`: the song had one, and it was left out. */
 export interface Copied { copy: string; file: string; savedBy: string; tracks: number; canChange: boolean; monitoring: number[]; autosave: boolean }
+
+/** What sounds of these regions, in ticks from bar 1: Logic plays nothing outside a region's borders, and `outside` is how many notes lie there. `onGrid`: those of the notes that Logic quantises. */
+export function heardOf(regions: SavedRegion[]): { notes: Note[]; messages: Message[]; onGrid: Note[]; outside: number } {
+  const [all, onGrid, moves]: [Note[], Note[], Message[]] = [[], [], []];
+  let outside = 0;
+  for (const { at, ticks = 0, notes = [], quantised, messages = [] } of regions) {
+    for (const [start, pitch, velocity, length] of notes) {
+      if (start < 0 || start >= ticks) outside++;
+      else for (const goal of quantised ? [all, onGrid] : [all]) goal.push({ start: at + start, pitch, velocity, length });
+    }
+    for (const [when, ...bytes] of messages) if (when >= 0 && when < ticks) moves.push({ at: at + when, bytes });
+  }
+  return { notes: all.sort((a, b) => a.start - b.start || a.pitch - b.pitch), messages: moves.sort((a, b) => a.at - b.at), onGrid, outside };
+}
 
 /** One of several changes can't be made. `at` says which, from 0. */
 export class CantChange extends Error {
