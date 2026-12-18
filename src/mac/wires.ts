@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { availableParallelism, loadavg } from 'node:os';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { doing, thisCall } from '../doing.js';
+import { thisCall, waiting } from '../doing.js';
 import { photograph } from './camera.js';
 import type { Flip, Modes, Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MarkerList, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, UiWire, Wires } from '../wires.js';
 
@@ -123,6 +123,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
   });
   /** helper.py reads it, too. */
   const quiet = process.env.LOGIC_MCPL_QUIET;
+  const press = <T>(order: () => Promise<T>) => waiting(`pressing something, once nobody has touched this Mac for ${quiet} s`, order);
   /** There is no time limit here: the helper has its own, and a press that we gave up on could still happen. */
   const ask = async <T>(order: object, ifLost?: T): Promise<T> => {
     check();
@@ -141,7 +142,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     });
     cancelled?.addEventListener('abort', callOff);
     try {
-      return await (quiet && ifLost !== undefined ? doing(`pressing something, once nobody has touched this Mac for ${quiet} s`, answer) : answer());
+      return await (quiet && ifLost !== undefined ? press(answer) : answer());
     } finally {
       cancelled?.removeEventListener('abort', callOff);
     }
@@ -254,7 +255,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     keys: port('keys'),
     ...(canLook && { ui }),
     clock,
-    ...(quiet && { quiet: (most?: number) => ask<boolean>({ do: 'quiet', most }) }),
+    ...(quiet && { quiet: (most?: number) => press(() => ask<boolean>({ do: 'quiet', most })) }),
     check: async () => ({ ...await ask<Condition>({ do: 'check' }), crowd: loadavg()[0]! / availableParallelism() }),
     onGone: (listener) => void listeners.push(listener),
     async close() {

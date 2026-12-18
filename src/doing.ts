@@ -5,6 +5,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { duration } from './view.js';
+import type { Clock } from './wires.js';
 
 /** What a call is at. As a function, for what changes meanwhile. */
 type Words = string | (() => string);
@@ -13,6 +14,8 @@ interface Step { words: Words; since: number; within?: Step }
 /** One call, from when it arrives until it is answered. */
 export class Call {
   readonly began: number;
+  /** So long presses of this call have waited until nobody touched this Mac any more. */
+  waitedMs = 0;
   private step?: Step;
 
   /** `cancelled`: aborted once nobody waits for it any more. */
@@ -58,3 +61,16 @@ export function doing<T>(words: Words, work: () => Promise<T>): Promise<T> {
   const call = thisCall();
   return call ? call.during(words, work) : work();
 }
+
+/** The same for a press that may first have to wait until nobody touches this Mac. Meanwhile the time that workTime() tells stands still. */
+export async function waiting<T>(words: Words, press: () => Promise<T>): Promise<T> {
+  const call = thisCall(), before = call?.tookMs ?? 0;
+  try {
+    return await doing(words, press);
+  } finally {
+    if (call) call.waitedMs += call.tookMs - before;
+  }
+}
+
+/** The time for a limit that runs on past a press: without what the presses of this call have waited. It is another one in each call, so it isn't for keeping. */
+export const workTime = (clock: Pick<Clock, 'now'>): number => clock.now() - (thisCall()?.waitedMs ?? 0);

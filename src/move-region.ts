@@ -19,6 +19,7 @@ import type { Mixer } from './mixer.js';
 import type { OurTracks } from './ours.js';
 import { placeFrom } from './place.js';
 import { dragInTheWay, editorInTheWay, newcomers, sameRegion, sameRegions, theOnlyOne } from './regions.js';
+import { workTime } from './doing.js';
 import { question, theButton, until } from './songs.js';
 import { sameProject, whyCut } from './tools/add-track.js';
 import { notNowFor, reasonOf, theSelected } from './tools/place-part.js';
@@ -121,17 +122,17 @@ export async function moveRegion({ track, name, region, to: goesTo, toName, toTr
       if (cancelled.aborted) throw new Error('Cancelled');
       if (moves && !isThere()) throw new Error('Somebody has moved the playhead');
       forget();
-      const before = left, pressed = clock.now();
+      const before = left, pressed = workTime(clock);
       await choose(ready.front);
       steps++;
       left = `Unknown: Edit > Move > ${command} was chosen once for it, and it can't be seen what came of it. Look before you try again. ${back()}`;
       let reply: Reply | undefined;
-      for (let end = pressed + PATIENCE_MS, soon = SOON_MS; clock.now() < end; soon = Math.min(soon * 1.5, SELDOM_MS)) {
+      for (let end = pressed + PATIENCE_MS, soon = SOON_MS; workTime(clock) < end; soon = Math.min(soon * 1.5, SELDOM_MS)) {
         await new Promise<void>((resolve) => { clock.after(soon, resolve); });
         const front = await ui.front().catch(() => undefined);
         if (front?.dialog && !reply) {
-          reply = await answer(ui, front, cancelled.aborted ? undefined : automation, () => ui.person?.((clock.now() - pressed) / 1000) ?? Promise.resolve(false));
-          if (reply) [end, soon] = [clock.now() + PATIENCE_MS, SOON_MS];
+          reply = await answer(ui, front, cancelled.aborted ? undefined : automation, () => ui.person?.((workTime(clock) - pressed) / 1000) ?? Promise.resolve(false));
+          if (reply) [end, soon] = [workTime(clock) + PATIENCE_MS, SOON_MS];
           continue;
         }
         const now = await look().catch(() => undefined), mine = now && theMoved(song.regions, now.regions, one);

@@ -11,7 +11,7 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
 import { notNow, sameProject } from './tools/add-track.js';
 import type { Saw } from './tools/add-track.js';
-import { doing } from './doing.js';
+import { doing, workTime } from './doing.js';
 import { STILL, standsStill } from './still.js';
 import { songName } from './tracklist.js';
 import { duration, quoted } from './view.js';
@@ -354,8 +354,8 @@ export async function openFile({ ui, clock, disk }: Stage, path: string, seen: F
   const lists: string[] = [];
   let now: Front | undefined;
   let loads = false;
-  const end = clock.now() + LOADS_MS;
-  for (let before = -1; before < lists.length || (loads && !now && clock.now() < end);) { // after each list the song has its whole time again, and as long as Logic is loading
+  const end = workTime(clock) + LOADS_MS;
+  for (let before = -1; before < lists.length || (loads && !now && workTime(clock) < end);) { // after each list the song has its whole time again, and as long as Logic is loading
     before = lists.length;
     loads = false;
     now = await doing(() => `${loads ? 'Logic is loading' : 'opening'} ${quoted(basename(path), 100)}${lists.length ? ', which misses something on this Mac' : ''}`, () => until(clock, OPENS_MS, cancelled, async () => {
@@ -394,9 +394,9 @@ export function tracksOf({ ui, clock }: Stage, path: string, saw: Saw, ours: boo
 
 /** Asks again, less and less often, until there is an answer or the time is up. What can't be read now may be there in a moment. */
 export async function until<T>(clock: Clock, ms: number, cancelled: AbortSignal | undefined, ask: () => Promise<T | undefined>): Promise<T | undefined> {
-  const end = clock.now() + ms;
-  for (let wait = 500; !cancelled?.aborted && clock.now() < end; wait = Math.min(wait * 1.5, 4000)) {
-    await new Promise<void>((resolve) => clock.after(Math.min(wait, end - clock.now()), resolve));
+  const end = workTime(clock) + ms;
+  for (let wait = 500; !cancelled?.aborted && workTime(clock) < end; wait = Math.min(wait * 1.5, 4000)) {
+    await new Promise<void>((resolve) => clock.after(Math.min(wait, end - workTime(clock)), resolve));
     const answer = await ask().catch(() => undefined);
     if (answer !== undefined) return answer;
   }

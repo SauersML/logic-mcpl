@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { McplConnection } from '@animalabs/mcpl-core';
-import { doing } from '../src/doing.js';
+import { Call, doing, inCall, waiting, workTime } from '../src/doing.js';
 import { Server } from '../src/server.js';
 import type { Tool } from '../src/server.js';
 import { HandClock } from '../src/sim/clock.js';
@@ -96,6 +96,21 @@ test('logic_check begins with what is at work', async () => {
   const says = async (atWork?: string) => String(await checkTool(async () => fine, undefined, [], false, () => atWork).run({}, new AbortController().signal));
   assert.match(await says('logic_bounce, 40 s so far. For 35 s now: Logic is writing "Mix 3".'), /^At work: logic_bounce, 40 s so far\. .*"Mix 3"\. Don't send that call again before it is done\.\nLogic Pro is running\./);
   assert.match(await says(), /^Logic Pro is running\./);
+});
+
+test('the time for limits stands still while a press waits until nobody touches this Mac', async () => {
+  let now = 1000;
+  const clock = { now: () => now }, call = new Call('test', clock.now);
+  await inCall(call, async () => {
+    const began = workTime(clock);
+    now += 5;
+    await waiting('waiting', async () => { now += 60_000; });
+    await waiting('waiting', async () => { now += 60_000; throw new Error('Nobody left the keyboard alone'); }).catch(() => {});
+    now += 7;
+    assert.equal(workTime(clock) - began, 12);
+  });
+  assert.equal(call.tookMs, 120_012);
+  assert.equal(workTime(clock), now); // outside of a call nothing has waited
 });
 
 test('while an edit is at work, logic_check does not stand in line behind it', async () => {

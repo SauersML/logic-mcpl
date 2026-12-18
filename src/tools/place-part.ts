@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Desk } from '../desk.js';
-import { doing } from '../doing.js';
+import { doing, workTime } from '../doing.js';
 import { notAtRest } from '../logic.js';
 import type { Part, Track } from '../logic.js';
 import { eventsOf, fileOf, writeMidi } from '../midifile.js';
@@ -216,7 +216,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
   /** Looks until `is` finds what it waits for. Throws with the last reason if it never comes. `held`: what to do each time the song can't be read. `did`: what we have done to the tracks then. */
   const wait = async <T>(home: Front, is: (now: Song) => T | string, held = async () => {}, did: (found: T) => Did | undefined = () => undefined): Promise<T> => {
     let why = 'Logic shows no change';
-    for (let end = clock.now() + PATIENCE_MS, looks = 0; looks < LOOKS || clock.now() < end; looks++) {
+    for (let end = workTime(clock) + PATIENCE_MS, looks = 0; looks < LOOKS || workTime(clock) < end; looks++) {
       await pause(LOOK_EVERY_MS);
       try {
         const now = await look(home);
@@ -228,7 +228,7 @@ export async function placeRegion(load: Load, { number, name, onTop = false }: G
         why = found;
       } catch (error) {
         why = reasonOf(error);
-        if (await stopped()) end = clock.now() + PATIENCE_MS;
+        if (await stopped()) end = workTime(clock) + PATIENCE_MS;
         else await held();
       }
     }

@@ -6,7 +6,7 @@ import type { Bounced, Disk, Target } from '../bounce.js';
 import { RANGES, stretchesOf } from '../course.js';
 import type { Stretch } from '../course.js';
 import type { Desk } from '../desk.js';
-import { doing } from '../doing.js';
+import { doing, workTime } from '../doing.js';
 import { notAtRest, offFirst, unsaid } from '../logic.js';
 import type { CycleOrClick, Session } from '../logic.js';
 import type { NewsStand } from '../news.js';
@@ -367,7 +367,7 @@ export function bounceTools(ui: UiWire, dialog: DialogUi, clock: Clock, desk: De
 
   /** Makes one file. If it takes longer than `waits`, in ms, it comes as news. */
   const make = async ({ name, bars, sure, ...rest }: Wish, cancelled: AbortSignal, waits = WAIT_MS): Promise<Made> => {
-    const began = clock.now();
+    const began = workTime(clock);
     const how: How = bars === undefined ? rest : { ...rest, bars: rangeOf(bars, EARLIEST) };
     if (mayBeOpen) mayBeOpen = await putAway(ui, { dialog, clock }, isOurName) === 'open';
     const why = notReady(session(), soloed(), how, (which) => desk.isOurs(which));
@@ -435,7 +435,7 @@ export function bounceTools(ui: UiWire, dialog: DialogUi, clock: Clock, desk: De
       ].join(' '));
     }
     const file = watch(how.aloud ? ALOUD_MS : undefined); // in real time a file may take as long as the song to come
-    const done = await doing(`Logic is writing ${quoted(name, 100)}`, () => Promise.race([file, pause(clock, Math.max(0, began + waits - clock.now()))]))
+    const done = await doing(`Logic is writing ${quoted(name, 100)}`, () => Promise.race([file, pause(clock, Math.max(0, began + waits - workTime(clock)))]))
       .catch(async (error) => { throw new Error([error.message, await giveBack()].filter(Boolean).join(' ')); });
     if (!done) {
       desk.staysStill('Logic is still bouncing');

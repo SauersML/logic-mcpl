@@ -1,6 +1,6 @@
 import { basename, extname, isAbsolute } from 'node:path';
 import type { Desk } from '../desk.js';
-import { doing } from '../doing.js';
+import { doing, workTime } from '../doing.js';
 import { notAtRest } from '../logic.js';
 import { meter } from '../notes.js';
 import type { OurTracks } from '../ours.js';
@@ -161,7 +161,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
       throw new Left(`the file can't be chosen in Logic's import window: ${why}. ${window}. ${empty}. ${way}`);
     });
 
-    const chosen = clock.now(), until = chosen + patience(bytes);
+    const chosen = workTime(clock), until = chosen + patience(bytes);
     let why = 'nothing has come';
     let over = false; // a person is needed, or is there already: then nobody waits any longer
     /** The file in the song. If it isn't there, `why` says what is seen instead. */
@@ -188,9 +188,9 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
       if (track !== number) throw new Left(`it is in the song, but on track ${track} instead of ${number}. Edit > Undo in Logic takes it back`);
       const tempo = await ui.tempo(now);
       if (tempo !== args.tempo) throw new Left(`it is on track ${number}, but the song's tempo went from ${args.tempo} to ${tempo}. Edit > Undo in Logic takes it back, maybe in more than one step`);
-      return { title, number, end: found[0]!.end, tookMs: clock.now() - chosen };
+      return { title, number, end: found[0]!.end, tookMs: workTime(clock) - chosen };
     };
-    while (!over && clock.now() < until) {
+    while (!over && workTime(clock) < until) {
       await pause(LOOK_EVERY_MS);
       try {
         const there = await find();
@@ -204,11 +204,11 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
       const stop = cancelled.aborted ? 'the call was cancelled' : desk.transport.state && notAtRest(desk.transport);
       if (stop) [why, over] = [stop, true];
     }
-    throw new Left(`it was chosen once for track ${number}, and after ${duration(clock.now() - chosen)}: ${why}. It still may come`);
+    throw new Left(`it was chosen once for track ${number}, and after ${duration(workTime(clock) - chosen)}: ${why}. It still may come`);
   };
 
   const run = async (args: Args, cancelled: AbortSignal): Promise<string> => {
-    const began = clock.now();
+    const began = workTime(clock);
     const look = await lookAt(args, listen, time());
     if (args.check) return `${look.text}\nNothing was done.`;
     return aside.during(async () => {
@@ -238,7 +238,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
       return true;
     };
     for (const [i, title] of titles.entries()) {
-      if (i && clock.now() - began > ENOUGH_MS) return `Not finished, only because it takes long, up to ${longest(done)} a file. ${soFar()} Nothing is wrong: call this again with just those.${also()}`;
+      if (i && workTime(clock) - began > ENOUGH_MS) return `Not finished, only because it takes long, up to ${longest(done)} a file. ${soFar()} Nothing is wrong: call this again with just those.${also()}`;
       try {
         if (cancelled.aborted) throw new Error('Cancelled');
         const seen = await mayGoOn(args, titles.slice(i));

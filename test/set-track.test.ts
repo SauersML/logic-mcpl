@@ -83,7 +83,7 @@ test('with LOGIC_MCPL_QUIET each button waits, on the way to another bank as wel
     while (left() > 0) await new Promise<void>((resolve) => room.clock.after(1000, resolve));
     return true;
   });
-  assert.equal(await room.clock.finish(room.set(11, { solo: true })), 'Track 11 "Voice 11": soloed.');
+  assert.equal(await room.clock.finish(room.set(11, { solo: true }), 600_000), 'Track 11 "Voice 11": soloed.');
   assert.equal(room.logic.tracks[10]!.solo, true);
   assert.ok(at.length > 1, 'it had to change the bank');
   at.slice(1).forEach((now, i) => assert.ok(now - at[i]! >= 60_000, `${at}`));
