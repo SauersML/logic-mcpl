@@ -101,7 +101,7 @@ export function careFor(path: string[], title = ''): Care {
   return { kind: 'yes', because: "nobody has said yet that it is harmless" };
 }
 
-/** "Lid Closed.logicx - Tracks" is a window of the song "Lid Closed" [measured]. */
+/** "Warm Lamp.logicx - Tracks" is a window of the song "Warm Lamp" [measured]. */
 export const songOf = (title: string): string => title.replace(/(?:\.logicx)? - [^-]*$/, '');
 
 /** "Rename…" and "Rename..." are Rename. */

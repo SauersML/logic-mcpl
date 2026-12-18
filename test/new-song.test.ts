@@ -5,11 +5,11 @@ import { readMidi } from '../src/midiread.js';
 import { readSong } from '../src/sim/songs.js';
 import { together } from './together.js';
 
-const HARD = {
-  name: 'Goes Hard', tempo: 140, time: '4/4',
+const HARBOR = {
+  name: 'Paper Harbor', tempo: 140, time: '4/4',
   markers: [{ bar: 1, name: 'Intro' }, { bar: 17, name: 'Drop' }, { bar: 71, name: 'End' }],
 };
-const PATH = '/Music/Logic/Goes Hard.logicx';
+const PATH = '/Music/Logic/Paper Harbor.logicx';
 const OLD = { tempo: 90, beats: 4, unit: 4, markers: [], tracks: 2 };
 
 /** An agent, and a simulated Logic with this song open, or with none. */
@@ -30,18 +30,18 @@ test('from no song at all to a saved one: tempo, time signature and markers are 
   // Logic's surface is dark, and there is no song that anything else could go into.
   assert.equal(await ask('logic_add_track'), 'Logic shows no window of a song, so there is nothing to do this in. logic_open_song opens a song, and logic_new_song makes one. Nothing was done.');
 
-  assert.equal(await ask('logic_new_song', HARD), [
-    `Made "Goes Hard": an empty song at 140 bpm in 4/4, with 3 markers. It is open in Logic and saved as "${PATH}", and that file says the same.`,
+  assert.equal(await ask('logic_new_song', HARBOR), [
+    `Made "Paper Harbor": an empty song at 140 bpm in 4/4, with 3 markers. It is open in Logic and saved as "${PATH}", and that file says the same.`,
     'Logic has put "GM Device 1" into it, with one note that nobody can hear. Track 1 is selected, so new tracks go below it. Once there is another track, logic_remove_track takes that one away.',
   ].join('\n'));
   assert.match(await ask('logic_look', { track: 1 }), /^Track 1 "GM Device 1"[^]*regions: "Notes" bar 1\n/, 'that note lies in a region, as in the real Logic');
   const { tempo, beats, unit, markers } = song(PATH)!;
   assert.deepEqual([tempo, beats, unit], [140, 4, 4]);
   assert.deepEqual(markers, [{ at: 0, name: 'Intro' }, { at: 16 * 3840, name: 'Drop' }, { at: 70 * 3840, name: 'End' }]);
-  assert.deepEqual([song('/tmp/Goes Hard.mid'), songs.files.has('/tmp/Goes Hard.mid'), songs.pressed, logic.front.dialog], [undefined, false, ['Save'], null]);
+  assert.deepEqual([song('/tmp/Paper Harbor.mid'), songs.files.has('/tmp/Paper Harbor.mid'), songs.pressed, logic.front.dialog], [undefined, false, ['Save'], null]);
 
   const session = await ask('logic_session');
-  assert.match(session, /Goes Hard/);
+  assert.match(session, /Paper Harbor/);
   assert.match(session, /140/);
   assert.match(await ask('logic_add_track'), /^Track 2 /);
   await hangUp();
@@ -58,10 +58,10 @@ test('a saved song makes room, and nothing in it is touched', async () => {
 test("the empty song that Logic makes at its start is in nobody's way, unless somebody has done something in it", async () => {
   const { ask, hangUp, logic, songs, song } = await studio('Untitled');
   songs.edited = true;
-  assert.match(await ask('logic_new_song', HARD), /^"Untitled" is still open, because Logic asked: ".*" We answered Cancel, since only the person can decide that\. Ask them\. Nothing was done\.$/);
+  assert.match(await ask('logic_new_song', HARBOR), /^"Untitled" is still open, because Logic asked: ".*" We answered Cancel, since only the person can decide that\. Ask them\. Nothing was done\.$/);
   assert.deepEqual([songs.pressed, logic.front.project], [['Cancel'], '/Music/Logic/Untitled.logicx/']);
   songs.edited = false;
-  assert.match(await ask('logic_new_song', HARD), /^Made "Goes Hard": an empty song at 140 bpm in 4\/4, with 3 markers\.[^]*\n"Untitled" is closed\. It had nothing unsaved\.$/);
+  assert.match(await ask('logic_new_song', HARBOR), /^Made "Paper Harbor": an empty song at 140 bpm in 4\/4, with 3 markers\.[^]*\n"Untitled" is closed\. It had nothing unsaved\.$/);
   assert.deepEqual([song(PATH)!.tempo, songs.pressed], [140, ['Cancel', 'Save']], 'without a question');
   await hangUp();
 });
@@ -88,9 +88,9 @@ test('the tempo may change at once or little by little, and each step is looked 
 test('an unsaved song stays open, and no new one is made', async () => {
   const { ask, hangUp, logic, songs } = await studio('Night Bus');
   songs.edited = true;
-  assert.match(await ask('logic_new_song', HARD), /^"Night Bus" is still open, because Logic asked: ".*" We answered Cancel, .*Ask them\. If they want it saved, logic_save does that with name: "Night Bus"\. Nothing was done\.$/);
+  assert.match(await ask('logic_new_song', HARBOR), /^"Night Bus" is still open, because Logic asked: ".*" We answered Cancel, .*Ask them\. If they want it saved, logic_save does that with name: "Night Bus"\. Nothing was done\.$/);
   songs.stubborn = 'Cancel';
-  assert.match(await ask('logic_new_song', HARD), /^Logic asks something because "Night Bus" should close: ".*Ask them\. No new song was made\.$/);
+  assert.match(await ask('logic_new_song', HARBOR), /^Logic asks something because "Night Bus" should close: ".*Ask them\. No new song was made\.$/);
   assert.deepEqual([songs.pressed, [...songs.files.keys()], logic.front.project], [['Cancel', 'Cancel'], ['/Music/Logic/Night Bus.logicx'], '/Music/Logic/Night Bus.logicx/']);
   await hangUp();
 });
@@ -99,10 +99,10 @@ test('nothing is touched if the wish can\'t be granted, or Logic is busy', async
   const { ask, hangUp, logic, songs } = await studio('Night Bus');
   songs.put(PATH, { song: OLD });
   const refused = async (wish: object, why: RegExp) => {
-    assert.match(await ask('logic_new_song', { ...HARD, name: 'New', ...wish }), why);
+    assert.match(await ask('logic_new_song', { ...HARBOR, name: 'New', ...wish }), why);
     assert.deepEqual([songs.files.size, songs.pressed, logic.tracks.length, logic.front.dialog], [2, [], 2, null]);
   };
-  await refused({ name: 'goes hard' }, /^There is a "Goes Hard\.logicx" already in "\/Music\/Logic"\. Take another name, like "goes hard 2"\. Nothing was done\.$/);
+  await refused({ name: 'paper harbor' }, /^There is a "Paper Harbor\.logicx" already in "\/Music\/Logic"\. Take another name, like "paper harbor 2"\. Nothing was done\.$/);
   await refused({ name: 'New.logicx' }, /^Leave the ending of the name away, Logic adds it\. Nothing was done\.$/);
   await refused({ name: 'a/b' }, /^"a\/b" can't be the file's name: .*Nothing was done\.$/);
   await refused({ time: '4/5' }, /^"4\/5" is not a time signature\. Write it like 4\/4 or 6\/8\. Nothing was done\.$/);
@@ -141,7 +141,7 @@ test('whatever comes up instead of the new song is left alone, and the answer sa
   for (const [what, spoil, why] of cases) {
     const all = await studio('Night Bus');
     spoil(all);
-    assert.match(await all.ask('logic_new_song', HARD), why, what);
+    assert.match(await all.ask('logic_new_song', HARBOR), why, what);
     assert.deepEqual([all.songs.pressed, all.song(PATH)], [[], undefined], what);
     await all.hangUp();
   }
@@ -150,13 +150,13 @@ test('whatever comes up instead of the new song is left alone, and the answer sa
 test('where Save As… is grey, Save asks for the name as well', async () => {
   const { ask, hangUp, logic, song, songs } = await studio('Night Bus');
   logic.grey.add('File > Save As…');
-  assert.match(await ask('logic_new_song', HARD), /^Made "Goes Hard": .* It is open in Logic and saved as "\/Music\/Logic\/Goes Hard\.logicx", and that file says the same\.\n/);
+  assert.match(await ask('logic_new_song', HARBOR), /^Made "Paper Harbor": .* It is open in Logic and saved as "\/Music\/Logic\/Paper Harbor\.logicx", and that file says the same\.\n/);
   assert.deepEqual([song(PATH)!.tempo, song('/Music/Logic/Night Bus.logicx'), songs.pressed], [140, OLD, ['Save']]);
   await hangUp();
 
   const both = await studio(undefined);
   both.logic.grey.add('File > Save As…').add('File > Save');
-  assert.match(await both.ask('logic_new_song', HARD), /^Only in part: the new song is open in Logic, at 140 bpm in 4\/4, but it isn't saved: The menu item File > Save As… is greyed out\. The person can save it with File > Save As…, /);
+  assert.match(await both.ask('logic_new_song', HARBOR), /^Only in part: the new song is open in Logic, at 140 bpm in 4\/4, but it isn't saved: The menu item File > Save As… is greyed out\. The person can save it with File > Save As…, /);
   assert.deepEqual([both.songs.pressed, both.song(PATH)], [[], undefined]);
   await both.hangUp();
 });
@@ -164,7 +164,7 @@ test('where Save As… is grey, Save asks for the name as well', async () => {
 test('in the background no new song is begun, because Logic could not save it there', async () => {
   const { ask, hangUp, logic, song, songs } = await studio(undefined);
   logic.behind = true;
-  assert.equal(await ask('logic_new_song', HARD), "Logic is in the background. It can save a new song only while it is in front, and it isn't brought there. Nothing was done.");
+  assert.equal(await ask('logic_new_song', HARBOR), "Logic is in the background. It can save a new song only while it is in front, and it isn't brought there. Nothing was done.");
   assert.deepEqual([song(PATH), songs.pressed, logic.behind], [undefined, [], true]);
   await hangUp();
 });
@@ -172,25 +172,25 @@ test('in the background no new song is begun, because Logic could not save it th
 test('if Logic comes to the front by itself and stays there, the answer says so', async () => {
   const { ask, hangUp, logic, song } = await studio(undefined);
   logic.stays = true;
-  assert.match(await ask('logic_new_song', HARD), /^Made "Goes Hard": [^]*\nLogic came to the front by itself and is still there: the program that was there before doesn't come back\.$/);
+  assert.match(await ask('logic_new_song', HARBOR), /^Made "Paper Harbor": [^]*\nLogic came to the front by itself and is still there: the program that was there before doesn't come back\.$/);
   assert.equal(song(PATH)!.tempo, 140);
   await hangUp();
 });
 
 test('a song that is there but not as it should be is never called made', async () => {
   const cases: [string, (all: Awaited<ReturnType<typeof studio>>) => void, RegExp, string[]][] = [
-    ['the folder is not to be had', ({ songs }) => { songs.folders = ['Bounces']; }, /^Only in part: the new song is open in Logic, at 140 bpm in 4\/4, but it isn't saved: .*"Logic".*\. The person can save it with File > Save As…, as "Goes Hard" in "\/Music\/Logic"\. Don't make it again\.$/, ['Cancel']],
+    ['the folder is not to be had', ({ songs }) => { songs.folders = ['Bounces']; }, /^Only in part: the new song is open in Logic, at 140 bpm in 4\/4, but it isn't saved: .*"Logic".*\. The person can save it with File > Save As…, as "Paper Harbor" in "\/Music\/Logic"\. Don't make it again\.$/, ['Cancel']],
     ['macOS doesn\'t show its save window', ({ logic }) => { logic.withoutPanels = true; }, /^Only in part: the new song is open in Logic, at 140 bpm in 4\/4, but it isn't saved: macOS doesn't show its save window, and Logic waits for it: Logic hasn't answered for 4\d s\. A window may still be open there, .*Don't make it again\.$/, []],
     ['the folder stays', ({ songs }) => { songs.stubborn = 'where popup'; }, /isn't saved: it would go to "Bounces", and not to "\/Music\/Logic"\. The person can/, ['Cancel']],
-    ['the name stays', ({ songs }) => { songs.stubborn = 'saveAsNameTextField'; }, /isn't saved: the name should be "Goes Hard", but it shows "Untitled\.logicx"\. The person can/, ['Cancel']],
-    ['someone else took the name', ({ logic, songs }) => { logic.clock.after(4500, () => songs.put(PATH, { song: OLD })); }, /isn't saved: by now there is something called "Goes Hard"\./, ['Cancel']],
+    ['the name stays', ({ songs }) => { songs.stubborn = 'saveAsNameTextField'; }, /isn't saved: the name should be "Paper Harbor", but it shows "Untitled\.logicx"\. The person can/, ['Cancel']],
+    ['someone else took the name', ({ logic, songs }) => { logic.clock.after(4500, () => songs.put(PATH, { song: OLD })); }, /isn't saved: by now there is something called "Paper Harbor"\./, ['Cancel']],
     ['Save does nothing', ({ songs }) => { songs.stubborn = 'Save'; }, /^Unknown: the new song is open in Logic, and Save was pressed once, but there is no complete song at .*It may still come\. Look there, and don't make it again\.$/, ['Save']],
     ['Logic kept its own tempo and lost a marker', ({ logic, songs }) => { logic.clock.after(4500, () => Object.assign(songs.files.get('/Music/Logic/Untitled.logicx')!.song!, { tempo: 120, markers: [] })); }, /^Only in part: the new song is open and saved as ".*", but its tempo is 120, and not 140; it has no marker "Intro", "Drop", "End" that we could find\. The person can correct that in Logic\. Don't make it again\.$/, ['Save']],
   ];
   for (const [what, spoil, why, pressed] of cases) {
     const all = await studio(undefined);
     spoil(all);
-    assert.match(await all.ask('logic_new_song', HARD), why, what);
+    assert.match(await all.ask('logic_new_song', HARBOR), why, what);
     assert.deepEqual(all.songs.pressed, pressed, what);
     await all.hangUp();
   }
@@ -228,7 +228,7 @@ test('what a MIDI file doesn\'t say is as the standard has it, and what a song c
   assert.throws(() => frameIn({ ...none, times: [{ at: 0, time: '4/4' }, { at: 3840, time: '3/4' }] }), /time signature changes/);
   assert.throws(() => frameIn({ ...none, tempos: [{ at: 0, bpm: 4 }] }), /from 5 to 990, and its 4 doesn't fit/);
   // Writing it down and reading it again changes nothing.
-  const frame = frameOf({ ...HARD, changes: [{ bar: 5, tempo: 133.33, glide: true }] });
+  const frame = frameOf({ ...HARBOR, changes: [{ bar: 5, tempo: 133.33, glide: true }] });
   const { rings, ...again } = frameIn(readMidi(writeSong(frame)));
   assert.equal(rings, 240, 'our own quiet note');
   assert.deepEqual({ ...again, tempos: again.tempos.map(({ at, bpm }) => ({ at, bpm: Math.round(bpm * 100) / 100 })) }, frame);
@@ -249,7 +249,7 @@ test('in a new song the first track is selected, or the answer says why not, and
   const { tracks } = logic.wires.ui!;
   // Somebody begins to type right after the song is saved.
   logic.wires.ui!.tracks = async (seen) => { const list = await tracks(seen); logic.front.typing = true; return list; };
-  assert.match(await ask('logic_new_song', HARD), /that nobody can hear\. No track is selected: Someone is typing in Logic\. logic_add_track and logic_write_part will select one themselves\. The person can delete/);
+  assert.match(await ask('logic_new_song', HARBOR), /that nobody can hear\. No track is selected: Someone is typing in Logic\. logic_add_track and logic_write_part will select one themselves\. The person can delete/);
   Object.assign(logic.wires.ui!, { tracks });
   logic.front.typing = false;
   await logic.clock.pass(5000);
@@ -262,7 +262,7 @@ test('the file is like the one that the real Logic opened', () => {
   const song = '00ff5103068a1b 00ff580404021808 00ff0605496e74726f 83e000ff060444726f70 8cd400ff0603456e64 9e00ff2f00'.replace(/ /g, '');
   const quiet = '00ff03054e6f746573 00900001 8170800000 90d010ff2f00'.replace(/ /g, '');
   const chunk = (hex: string) => `4d54726b${(hex.length / 2).toString(16).padStart(8, '0')}${hex}`;
-  assert.equal(Buffer.from(writeSong(frameOf(HARD))).toString('hex'), `4d546864000000060001000203c0${chunk(song)}${chunk(quiet)}`);
+  assert.equal(Buffer.from(writeSong(frameOf(HARBOR))).toString('hex'), `4d546864000000060001000203c0${chunk(song)}${chunk(quiet)}`);
 });
 
 test('every tempo and time signature comes out as it went in', () => {

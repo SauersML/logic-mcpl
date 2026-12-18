@@ -202,9 +202,9 @@ test('if the song ends sooner, the answer says which bars go through, and it doe
   for (const end of ['18 1 1 1', '18 3 1 1']) {
     const { ask, hangUp, bounce } = await studio();
     bounce.settings['End:'] = end;
-    const answer = await ask('logic_bounce', { name: 'Two Knocks', bars: '1-20' });
+    const answer = await ask('logic_bounce', { name: 'Short Ladder', bars: '1-20' });
     assert.match(answer, / With bars: "1-17" the call would go through, if no note comes after that bar\. Otherwise the person can choose Edit > Select > All in Logic, or you select a track that has notes from bar 1 to bar 20 with logic_set_track\. Then send the call again\.$/);
-    assert.match(await ask('logic_bounce', { name: 'Two Knocks', bars: '1-17' }), /^Bounced to /, end);
+    assert.match(await ask('logic_bounce', { name: 'Short Ladder', bars: '1-17' }), /^Bounced to /, end);
     await hangUp();
   }
   const { ask, hangUp, bounce } = await studio();

@@ -287,8 +287,8 @@ test("Logic's Sound Library is never opened, from no menu and by no button", asy
 test('how careful to be with a command', () => {
   const kind = (path: string) => { const care = careFor(path.split(' > ')); return care.kind === 'ours' ? care.tool : care.kind; };
   // Paths as the real menus have them, seen in Logic 13.0.1.
-  assert.equal(careFor(['Window', 'Lid Closed.logicx - Mixer'], 'Lid Closed.logicx - Tracks').kind, 'free', 'another window of the same song');
-  for (const title of ['Night Bus.logicx - Tracks', '']) assert.equal(careFor(['Window', 'Lid Closed.logicx - Tracks'], title).kind, 'yes', 'perhaps another song');
+  assert.equal(careFor(['Window', 'Warm Lamp.logicx - Mixer'], 'Warm Lamp.logicx - Tracks').kind, 'free', 'another window of the same song');
+  for (const title of ['Night Bus.logicx - Tracks', '']) assert.equal(careFor(['Window', 'Warm Lamp.logicx - Tracks'], title).kind, 'yes', 'perhaps another song');
   // The long Edit menu, as it was printed on Dec. 16. "Unused" takes nothing away there: it only selects.
   const free = ['Edit > Select Tracks > Unused', 'Edit > Split > Regions at Playhead', 'Edit > Split > Regions at Locators', 'Edit > Repeat > Once', 'Edit > Repeat > Multiple…', 'Edit > Length > Double', 'Edit > Length > Change…', 'Edit > Move > To Recorded Position',
     'Edit > Move > To Focused Track', 'Edit > Move > Shuffle Left', 'Edit > Move > Nudge Right', 'Edit > Copy MIDI Events…', 'Edit > Tempo > Show Tempo List', 'Window > Hide All Plug-in Windows', 'Edit > Select > All Following of Same Track', 'Edit > Select > Muted Regions', 'Edit > Select > Deselect All', 'Edit > Move > To Playhead', 'Track > New Tracks…', 'Track > Other > New Track With Same Channel',

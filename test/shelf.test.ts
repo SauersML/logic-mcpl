@@ -56,8 +56,8 @@ test('the time line comes from the one alternative that a song has, and from no 
 });
 
 test('the file for Logic lies in a folder of its own, and only that goes away again', async () => {
-  const path = await shelf.lay('Goes Hard', Uint8Array.of(1, 2));
-  const other = await shelf.lay('Goes Hard', Uint8Array.of(3));
+  const path = await shelf.lay('Paper Harbor', Uint8Array.of(1, 2));
+  const other = await shelf.lay('Paper Harbor', Uint8Array.of(3));
   assert.notEqual(path, other);
   assert.deepEqual([...await readFile(path)], [1, 2]);
   await shelf.clear(path);

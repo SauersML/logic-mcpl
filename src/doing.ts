@@ -34,7 +34,7 @@ export class Call {
     }
   }
 
-  /** `logic_open_song, 40 s so far. For 35 s now: loading "Two Knocks".` */
+  /** `logic_open_song, 40 s so far. For 35 s now: loading "Short Ladder".` */
   says(): string {
     const soFar = `${this.tool}, ${duration(this.tookMs)} so far.`;
     if (!this.step) return soFar;
