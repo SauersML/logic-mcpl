@@ -43,7 +43,7 @@ async function desk(t: TestContext) {
 
 test('a saved song is read without Logic: all of it, one track, and its notes', async (t) => {
   const { ask, lay, instructions } = await desk(t);
-  assert.match(instructions, /Saved songs can still be read, compared and copied\.$/);
+  assert.match(instructions, /Saved songs can still be read, compared and copied, and sound files measured\.$/);
   lay({ title: 'Night Bus' });
   const all = await ask('logic_read_song', { song: 'Night Bus' });
   assert.match(all, /^"Night Bus", as an older Logic saved it \d+ s ago\.\nTempo: 120 bpm\.\nTime signature: 4\/4\.\nMarkers: /);

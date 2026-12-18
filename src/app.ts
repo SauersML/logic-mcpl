@@ -44,6 +44,8 @@ import { bounceTools } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { doTool } from './tools/do.js';
 import { canAddEffects, effectTool } from './tools/effect.js';
+import { listenTool } from './tools/listen.js';
+import type { Decode } from './tools/listen.js';
 import { findTool } from './tools/find.js';
 import { canImportAudio, importAudioTool } from './tools/import-audio.js';
 import type { Listen } from './tools/import-audio.js';
@@ -102,7 +104,7 @@ const OURS = join(homedir(), 'Music/Logic/logic-mcpl parts');
  * nothing in Logic is held any more, and the wires are closed. If there are
  * none, there is only the look, and it says why.
  */
-export async function serve(conn: McplConnection, reached: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, parts = {}, listen, stopStray = false, pluginWindows = false, texts = readTexts, sounds = () => [...withPacks(readSounds()), ...settingsAsSounds()], settings = readSettings, patina, before = '' }: {
+export async function serve(conn: McplConnection, reached: Wires | { problem: string }, { log, listening, bounces = {}, songs = {}, parts = {}, listen, decode, stopStray = false, pluginWindows = false, texts = readTexts, sounds = () => [...withPacks(readSounds()), ...settingsAsSounds()], settings = readSettings, patina, before = '' }: {
   log?(line: string): void;
   /** How much is sent as events until the agent says otherwise. */
   listening?: Listening;
@@ -114,6 +116,8 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   songs?: { folder?: string; shelf?: Shelf; /** Reads and copies saved songs. That needs no Logic. */ files?: SongFiles };
   /** How audio files are measured. */
   listen?: Listen;
+  /** Reads sound files that are no WAVE files. */
+  decode?: Decode;
   /** Whether playback that nobody here has started is stopped. */
   stopStray?: boolean;
   /** Whether a plug-in's window may open for a setting or a knob. It comes up in front of the person. */
@@ -134,7 +138,8 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
   let gone = 'problem' in wires ? wires.problem : undefined;
   const about = { version: '0.0.1', instructions: (has: (tool: string, arg?: string) => boolean) => before + welcome(has, pluginWindows), whyNoEdits: () => gone?.replace(/\.$/, ''), log, ...(!('problem' in wires) && { clock: wires.clock }) };
-  const onDisk = songs.files && songs.shelf?.timeLine ? songTools({ folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, shelf: songs.shelf }) : [];
+  const bounced = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
+  const onDisk = [listenTool(bounced, decode), ...(songs.files && songs.shelf?.timeLine ? songTools({ folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, shelf: songs.shelf }) : [])];
   if ('problem' in wires) {
     const { problem } = wires;
     const server = new Server(about).add(...(patina ? patinaTools(patina) : []), ...onDisk);
@@ -235,13 +240,12 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   if (wires.ui?.regions) server.add(lookTool({ ui: wires.ui, clock, server }, session, lookAt, look, songs.shelf));
   const left = new AbortController();
   if (wires.ui?.dialog) {
-    const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
     const solo = async (which: { number: number; name: string }, on: boolean) => {
       const change = await mixer.setSolo(which, on);
       if (change.confirmed) state.heard('surface', { track: { number: which.number, solo: change.after } }, { ours: true });
       return change;
     };
-    server.add(...bounceTools(wires.ui, wires.ui.dialog, clock, desk, session, () => surface.isLit('anySolo'), news, { solo }, { folder, usual: bounces.folder === undefined, left: left.signal, disk: bounces.disk, about: bounces.about, timeLine: songs.shelf?.timeLine?.bind(songs.shelf) }));
+    server.add(...bounceTools(wires.ui, wires.ui.dialog, clock, desk, session, () => surface.isLit('anySolo'), news, { solo }, { folder: bounced, usual: bounces.folder === undefined, left: left.signal, disk: bounces.disk, about: bounces.about, timeLine: songs.shelf?.timeLine?.bind(songs.shelf) }));
   }
   if (canRead(wires.ui)) server.add(readPartTool(wires.ui, clock, session, saw));
   if (wires.ui && canReadPitches(songs.shelf)) server.add(pitchNotesTool(wires.ui, session, songs.shelf));

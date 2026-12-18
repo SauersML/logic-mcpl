@@ -51,6 +51,7 @@ export const CHECKED = [
   'logic_set_track',
   'logic_bounce',
   'logic_bounce_tracks',
+  'logic_listen',
   'logic_sound',
   'logic_new_song',
   'logic_open_song',
@@ -87,7 +88,7 @@ const IN_WINDOWS = 'choosing a setting of an instrument or effect, or turning it
 /** `has` tells which tools this server offers, and which arguments they take. `windows`: whether plug-in windows may open. */
 export function welcome(has: (tool: string, arg?: string) => boolean, windows = true): string {
   if (!has('logic_transport')) return "Logic Pro can't be reached, so nothing in it can be changed from here. logic_session says why."
-    + (has('logic_read_song') ? ' Saved songs can still be read, compared and copied.' : '');
+    + (has('logic_read_song') ? ' Saved songs can still be read, compared and copied, and sound files measured.' : '');
   const missing = WISHES.filter(({ by = [] }) => ![by].flat().some((tool) => has(tool))).map(({ what, but }) => (but && has(but[0], but[1]) ? `${what} ${but[2]}` : what));
   if (!windows && has('logic_sound')) missing.unshift(IN_WINDOWS);
   const way = WAY.filter(([tool]) => has(tool)).map((step) => step.join(' ')).join(', ');

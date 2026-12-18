@@ -70,10 +70,17 @@ export function courseText(course: Course, stretches: Stretch[] = []): string | 
 
 /** Its loudness and its balance between two seconds. Undefined if it is silent there. */
 export function lineOf(course: Course, from = 0, to = Infinity): string | undefined {
+  const found = balanceOf(course, from, to);
+  if (!found) return undefined;
+  const { lufs, ranges } = found;
+  return `${lufs === undefined ? 'too short or too quiet for LUFS' : `${lufs.toFixed(1)} LUFS`}; ${ranges.map((db) => (db < -60 ? 'nothing' : String(Math.round(db) || 0))).join(', ')}`;
+}
+
+/** The same as numbers. `ranges`: from the lowest, in dB below all of them together. */
+export function balanceOf(course: Course, from = 0, to = Infinity): { lufs?: number; ranges: number[] } | undefined {
   const [first, last] = [Math.round(from * 10), Math.round(to * 10)];
   const lufs = loudness(course.heard.slice(first, last)), ranges = balance(course, first, last);
-  if (!ranges) return undefined;
-  return `${lufs === undefined ? 'too short or too quiet for LUFS' : `${lufs.toFixed(1)} LUFS`}; ${ranges.map((db) => (db < -60 ? 'nothing' : String(Math.round(db) || 0))).join(', ')}`;
+  return ranges && { ...(lufs !== undefined && { lufs }), ranges };
 }
 
 /** LUFS out of the power in each tenth of a second. Blocks of 0.4 s, a new one every 0.1 s; quiet ones don't count, first by a fixed limit, then by one relative to the rest. */
