@@ -567,7 +567,7 @@ export class Mixer {
 
   /**
    * Back to the bank with the light of the selected track, where the desk stands otherwise: the way it came, or, if somebody has
-   * selected another one just then, wherever that is. If it can't go now, because Logic plays, it goes the next time.
+   * selected another one just then, wherever that is. If it can't go now, because Logic plays or somebody types, it goes the next time.
    */
   async goHome(): Promise<void> {
     const { away } = this;
@@ -575,7 +575,7 @@ export class Mixer {
     await this.desk.alone(async () => {
       const there = () => this.strips().some(({ selected }) => selected);
       const step = async (way: Way): Promise<boolean> => {
-        const moved = await this.step(way, undefined, () => this.names());
+        const moved = await this.step(way, undefined, () => this.names(), 0);
         await this.quiet();
         return moved;
       };
@@ -601,10 +601,10 @@ export class Mixer {
   }
 
   /** One bank further. False if what the strips show stays the same: then there is none, or nobody could tell. */
-  private async step(way: Way, which?: Which, shown = () => this.labels()): Promise<boolean> {
+  private async step(way: Way, which?: Which, shown = () => this.labels(), most?: number): Promise<boolean> {
     this.ready('bank');
     if (which?.cancelled?.aborted) throw refused('Cancelled');
-    if (await this.desk.waited()) return this.step(way, which, shown);
+    if (await this.desk.waited(most)) return this.step(way, which, shown, most);
     const before = shown();
     this.surface.press(way);
     const moved = await this.desk.until(() => shown() !== before, LOOK_AGAIN_MS);

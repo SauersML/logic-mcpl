@@ -23,7 +23,7 @@ function slowList(logic: SimLogic, ms: number, onRead = () => {}): void {
   };
 }
 
-async function studio(tracks: SimOptions['tracks'] = BAND, wire = (surface: MidiWire) => surface, quiet?: () => Promise<boolean>) {
+async function studio(tracks: SimOptions['tracks'] = BAND, wire = (surface: MidiWire) => surface, quiet?: (most?: number) => Promise<boolean>) {
   const logic = new SimLogic({ tracks });
   delete logic.wires.ui!.flip; // here the desk has to press mute and solo, too: beside-you.test.ts has the headers
   const { clock } = logic;
@@ -77,8 +77,9 @@ test('with LOGIC_MCPL_QUIET each button waits, on the way to another bank as wel
     at.push(room.clock.now());
     touched = room.clock.now(); // somebody types right after each press
   } });
-  room = await studio(Array.from({ length: 12 }, (_, i) => `Voice ${i + 1}`), typed, async () => {
+  room = await studio(Array.from({ length: 12 }, (_, i) => `Voice ${i + 1}`), typed, async (most) => {
     if (left() <= 0) return false;
+    if (most === 0) throw new Error('Somebody types');
     while (left() > 0) await new Promise<void>((resolve) => room.clock.after(1000, resolve));
     return true;
   });
@@ -86,6 +87,13 @@ test('with LOGIC_MCPL_QUIET each button waits, on the way to another bank as wel
   assert.equal(room.logic.tracks[10]!.solo, true);
   assert.ok(at.length > 1, 'it had to change the bank');
   at.slice(1).forEach((now, i) => assert.ok(now - at[i]! >= 60_000, `${at}`));
+  // Back to its bank it goes without a wait, or another time: whoever only wants to look doesn't wait for that.
+  const pressed = at.length, began = room.clock.now();
+  await room.clock.finish(room.mixer.goHome());
+  assert.deepEqual([at.length, room.clock.now() - began < 5000], [pressed, true]);
+  await room.clock.pass(61_000);
+  await room.clock.finish(room.mixer.goHome());
+  assert.equal(at.length, pressed + 1);
 });
 
 test('what is so already is not pushed again', async () => {

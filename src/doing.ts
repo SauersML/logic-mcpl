@@ -15,7 +15,8 @@ export class Call {
   readonly began: number;
   private step?: Step;
 
-  constructor(readonly tool: string, private readonly now: () => number) {
+  /** `cancelled`: aborted once nobody waits for it any more. */
+  constructor(readonly tool: string, private readonly now: () => number, readonly cancelled?: AbortSignal) {
     this.began = now();
   }
 

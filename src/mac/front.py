@@ -54,6 +54,7 @@ class Front:
     nobody must have touched anything before a press, 0 for no such wait."""
     def __init__(self, mac, leaving=lambda: False, sleep=time.sleep, now=time.monotonic, hands=None, quiet=0):
         self.mac, self.hands, self.leaving, self.sleep, self.now, self.quiet = mac, hands or mac, leaving, sleep, now, quiet
+        self.order, self.called_off = None, set()  # the number of the order that is running, and of those that nobody waits for any more
         self.waits, self.last = False, -inf  # whether a press waits for that now, and when something of ours was really pressed: only guard() knows
         self.lock, self.awake, self.shows = threading.RLock(), threading.Event(), threading.Event()
         self.comes = dict(COMES)
@@ -99,9 +100,9 @@ class Front:
             with self.lock:
                 self.busy, self.until = False, max(self.until, self.now() + READ)
 
-    def still(self, menu=False):
+    def still(self, menu=False, most=MINUTES * 60):
         """With `quiet`: returns once nobody has touched anything for so long, and whether it had to wait for that. Refused if a person has Logic.
-        `menu`: one of ours is open. It mustn't stay open for so long, so then this raises Again at once."""
+        `menu`: one of ours is open. It mustn't stay open for so long, so then this raises Again at once. `most`: so many seconds it waits."""
         if not self.quiet:
             return False
         began, waited, up, busy = self.now(), False, None, self.busy
@@ -122,8 +123,10 @@ class Front:
                     raise Again(f"Somebody has touched the keyboard or the mouse less than {self.quiet:g} seconds ago")
                 if not there and not touched:
                     return waited
-                if self.now() - began >= MINUTES * 60:
-                    raise Refused(f"In {MINUTES} minutes nobody left the keyboard and the mouse alone for {self.quiet:g} seconds")
+                if self.order in self.called_off:
+                    raise Refused("The call was cancelled")
+                if self.now() - began >= most:
+                    raise Refused(f"In {most / 60:g} minutes nobody left the keyboard and the mouse alone for {self.quiet:g} seconds")
                 waited = True
                 self.sleep(0.25)
         finally:

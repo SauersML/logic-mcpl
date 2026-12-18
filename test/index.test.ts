@@ -10,11 +10,11 @@ import { McplConnection } from '@animalabs/mcpl-core';
 import { onSignal } from '../src/signals.js';
 
 /** Always with ports of cardboard: the real ones would show up in the Logic of whoever runs the tests. */
-function start(t: TestContext, cardboard = 'silent') {
+function start(t: TestContext, cardboard = 'silent', more = {}) {
   const program = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/index.ts', import.meta.url))], {
     stdio: ['pipe', 'pipe', 'inherit'],
     detached: true, // a group of its own, as in a terminal
-    env: { ...process.env, LOGIC_MCPL_HELPER: fileURLToPath(new URL('./cardboard.py', import.meta.url)), CARDBOARD: cardboard },
+    env: { ...process.env, LOGIC_MCPL_HELPER: fileURLToPath(new URL('./cardboard.py', import.meta.url)), CARDBOARD: cardboard, ...more },
   });
   t.after(() => program.kill('SIGKILL')); // if the test fails half way, nothing stays behind
   return program;
@@ -34,6 +34,23 @@ test('the program starts, shows what the window says while the desk is silent, a
 
   program.stdin.end();
   assert.deepEqual(await exit, [0, null]);
+});
+
+test('with LOGIC_MCPL_QUIET, a client that goes while a press waits takes the whole program with it', async (t) => {
+  for (const goes of ['hangs up', 'SIGTERM'] as const) {
+    const program = start(t, 'typing', { LOGIC_MCPL_QUIET: '60' });
+    const exit = once(program, 'exit');
+    const client = McplConnection.fromStreams(program.stdout, program.stdin);
+    const answer = client.sendRequest('tools/call', { name: 'logic_add_track', arguments: {} }).then((said) => JSON.stringify(said), () => 'nobody waits');
+    const seen = async (): Promise<string> => ((await client.sendRequest('tools/call', { name: 'logic_check', arguments: {} })) as any).content[0].text;
+    let said = '';
+    for (let look = 0; look < 40 && !/once nobody has touched this Mac for 60 s/.test(said); look++) { await wait(100); said = await seen(); }
+    assert.match(said, /logic_add_track, .* so far\. For .* now: .*pressing something, once nobody has touched this Mac for 60 s\./);
+    if (goes === 'SIGTERM') program.kill(goes);
+    else program.stdin.end();
+    assert.deepEqual(await Promise.race([exit, wait(8000, 'it still runs', { ref: false })]), [0, null], goes);
+    assert.equal(await answer, 'nobody waits');
+  }
 });
 
 test('the program offers every tool, and logic_check asks this Mac', async (t) => {

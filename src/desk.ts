@@ -77,7 +77,7 @@ export class Desk {
   takesClipboard: () => void = () => {};
 
   /** `quiet`: as in Wires. */
-  constructor(private readonly surface: MackieSurface, private readonly clock: Clock, private readonly quiet?: () => Promise<boolean>) {
+  constructor(private readonly surface: MackieSurface, private readonly clock: Clock, private readonly quiet?: (most?: number) => Promise<boolean>) {
     this.began = clock.now();
     surface.onHeard((heard, _ours, at) => {
       if (heard.kind === 'digits') this.tellTime(at);
@@ -357,9 +357,9 @@ export class Desk {
     return this.alone(job);
   }
 
-  /** The last thing before a button. True if it had to wait until nobody touched this Mac any more: then all that was looked at before has to be looked at again. */
-  async waited(): Promise<boolean> {
-    return await this.quiet?.().catch(({ message }: Error) => { throw refused(message); }) ?? false;
+  /** The last thing before a button. True if it had to wait until nobody touched this Mac any more: then all that was looked at before has to be looked at again. Rejects after `most` seconds. */
+  async waited(most?: number): Promise<boolean> {
+    return await this.quiet?.(most).catch(({ message }: Error) => { throw refused(message); }) ?? false;
   }
 
   /** Before something of ours that only another press can end. */

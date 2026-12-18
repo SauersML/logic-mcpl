@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { availableParallelism, loadavg } from 'node:os';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { doing } from '../doing.js';
+import { doing, thisCall } from '../doing.js';
 import { photograph } from './camera.js';
 import type { Flip, Modes, Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MarkerList, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, UiWire, Wires } from '../wires.js';
 
@@ -126,16 +126,25 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
   /** There is no time limit here: the helper has its own, and a press that we gave up on could still happen. */
   const ask = async <T>(order: object, ifLost?: T): Promise<T> => {
     check();
+    const id = ++asks, cancelled = quiet ? thisCall()?.cancelled : undefined;
+    /** Then it doesn't wait for a quiet minute any more. */
+    const callOff = () => tell({ callOff: id });
     const answer = () => new Promise<T>((resolve, reject) => {
       const refuse = (why: string) => reject(new Error(why));
-      asked.set(++asks, {
+      asked.set(id, {
         answer: (result) => resolve(result as T),
         refuse,
         lost: (why) => (ifLost === undefined ? refuse(why) : resolve(ifLost)),
       });
-      tell({ id: asks, ...order });
+      if (cancelled?.aborted) callOff();
+      tell({ id, ...order });
     });
-    return quiet && ifLost !== undefined ? doing(`pressing something, once nobody has touched this Mac for ${quiet} s`, answer) : answer();
+    cancelled?.addEventListener('abort', callOff);
+    try {
+      return await (quiet && ifLost !== undefined ? doing(`pressing something, once nobody has touched this Mac for ${quiet} s`, answer) : answer());
+    } finally {
+      cancelled?.removeEventListener('abort', callOff);
+    }
   };
   /** What nobody has tried in the real Logic yet is only for whoever tries it: LOGIC_MCPL_UNTRIED=effects,read. With --pretend everything is there. */
   const untried = new Set((process.env.LOGIC_MCPL_UNTRIED ?? '').split(','));
@@ -245,7 +254,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     keys: port('keys'),
     ...(canLook && { ui }),
     clock,
-    ...(quiet && { quiet: () => ask<boolean>({ do: 'quiet' }) }),
+    ...(quiet && { quiet: (most?: number) => ask<boolean>({ do: 'quiet', most }) }),
     check: async () => ({ ...await ask<Condition>({ do: 'check' }), crowd: loadavg()[0]! / availableParallelism() }),
     onGone: (listener) => void listeners.push(listener),
     async close() {

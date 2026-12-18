@@ -17,7 +17,8 @@ One JSON object on each line.
           {"id": 23, "do": "flip", "wanted": [{"track": {"number": 3, "name": "Bass"}, "switch": "armed", "on": true}, …], "seen": {what front answered}}
           {"id": 24, "do": "modes", "seen": {what front answered}}
           {"id": 4, "do": "check"}
-          {"id": 4, "do": "quiet"}   before each button of the desk, if LOGIC_MCPL_QUIET is set: waits for that, and answers whether it had to
+          {"id": 4, "do": "quiet"}   before each button of the desk, if LOGIC_MCPL_QUIET is set: waits for that, and answers whether it had to. "most": 0 doesn't wait
+          {"callOff": 4}   nobody waits for the answer to that order any more, so it doesn't wait for LOGIC_MCPL_QUIET either
           {"id": 5, "do": "tempo", "seen": {what front answered}}
           {"id": 6, "do": "regions", "seen": {what front answered}, "track": 3}; without a track, those of all tracks
           {"id": 7, "do": "open", "path": "/Music/A.logicx", "seen": {what front answered}}
@@ -255,7 +256,7 @@ def answer(windows, order, greeters, front=None, uninvited=None):
         return {"result": bool(beside(lambda: front.person(order.get("within")))) if front else False}
     if do == "quiet":
         try:
-            return {"result": front.still()}
+            return {"result": front.still(**({} if order.get("most") is None else {"most": order["most"]}))}
         except Refused as why:
             return refusal(order, why)
         except Exception:  # a mistake of ours: then the desk doesn't press
@@ -438,15 +439,22 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
         tell(failed=str(why))
         return 1
     held = {port: Held() for port in PORTS}
-    orders = queue.SimpleQueue()
+    orders, checks = queue.SimpleQueue(), queue.SimpleQueue()
 
     def look():  # beside the MIDI, because Logic may take seconds to answer
         windows = Windows(mac, leaving.is_set)
         while not leaving.is_set():
             order = orders.get()
+            front.order = order["id"]
             tell(id=order["id"], **answer(windows, order, greeters, front, uninvited))
 
-    for job in (look, front.watch, front.keep_hidden, uninvited.watch):
+    def check():  # beside a press that waits. With a Mac of its own: each lets go of all it has asked for once it is done
+        windows = Windows(make_mac(), leaving.is_set)
+        while not leaving.is_set():
+            order = checks.get()
+            tell(id=order["id"], **answer(windows, order, greeters))
+
+    for job in (look, check, front.watch, front.keep_hidden, uninvited.watch):
         threading.Thread(target=job, daemon=True).start()
     try:
         tell(ready=True, windows=bool(mac.allowed()))
@@ -456,7 +464,10 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
                 tell(id=order["id"], **answer(None, order, greeters, front))
                 continue
             if "do" in order:
-                orders.put(order)
+                (checks if order["do"] == "check" else orders).put(order)
+                continue
+            if "callOff" in order:
+                front.called_off.add(order["callOff"])
                 continue
             port, message = order["to"], bytes.fromhex(order["bytes"])
             held[port].saw(message)

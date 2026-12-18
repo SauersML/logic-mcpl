@@ -288,7 +288,7 @@ export class Server {
       if (cancelled.aborted && tool.effect !== 'reads') this.log(`${tool.name}, cut off`, answer);
     };
     const { clock } = this.about;
-    const call = clock && new Call(tool.name, () => clock.now());
+    const call = clock && new Call(tool.name, () => clock.now(), cancelled);
     const quiet = clock && call ? this.giveSigns(conn, clock, call, meta?.progressToken, cancelled) : undefined;
     try {
       refuseIf(validateJson(this.schemaOf(tool), args));

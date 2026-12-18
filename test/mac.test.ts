@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { McplConnection } from '@animalabs/mcpl-core';
 import { serve } from '../src/app.js';
 import { readSettings } from '../src/mac/settings.js';
+import { Call, inCall } from '../src/doing.js';
 import { macWires, reachLogic, realClock } from '../src/mac/wires.js';
 import { SimLogic } from '../src/sim/logic.js';
 import { canLay } from '../src/tools/open-patina.js';
@@ -108,6 +109,16 @@ test('the desk hears whether it had to wait, and why it may not press. A wrong n
     process.env.LOGIC_MCPL_QUIET = wrong;
     assert.deepEqual(await reachLogic(), { problem: `LOGIC_MCPL_QUIET has to be a whole number of seconds, 3 or more, and not "${wrong}". Until that is put right, nothing in Logic is touched.` });
   }
+});
+
+test('a cancelled call stops waiting for a quiet minute at once, and presses nothing', async (t) => {
+  Object.assign(process.env, { LOGIC_MCPL_QUIET: '60', CARDBOARD: 'typing' });
+  t.after(() => { delete process.env.LOGIC_MCPL_QUIET; delete process.env.CARDBOARD; });
+  const { ui } = await cardboard(), front = await ui!.front(), cancel = new AbortController();
+  const press = inCall(new Call('test', () => 0, cancel.signal), () => ui!.menu(['File', 'New'], front));
+  setTimeout(() => cancel.abort(), 300);
+  await assert.rejects(press, /^Error: The call was cancelled\. Nothing was pressed\.$/);
+  await assert.rejects(inCall(new Call('test', () => 0, cancel.signal), () => ui!.menu(['File', 'New'], front)), /^Error: The call was cancelled\./); // one that comes after it
 });
 
 test('a plug-in window that Logic opens by itself is closed, and no other', () => {

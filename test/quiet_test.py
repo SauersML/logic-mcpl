@@ -1,5 +1,6 @@
 """What LOGIC_MCPL_QUIET=60 does: nothing is pressed before the Mac has been left alone for so long, and nothing at all while a person has Logic. mac.test.ts runs this; it needs no Mac."""
-import contextlib, copy, io, sys, unittest
+import contextlib, copy, io, json, os, subprocess, sys, threading, unittest
+from pathlib import Path
 
 sys.dont_write_bytecode = True
 from cardboard import CardboardMac, control_bar, helper, song
@@ -170,6 +171,44 @@ class Quiet(unittest.TestCase):
         self.then = {1010: lambda: setattr(self, "gone", True)}
         self.assertEqual(self.ask(), {"error": "The client has left. Nothing was pressed."})
         self.assertLess(self.time, 1012)
+
+    def test_once_the_call_is_cancelled_nobody_waits_for_it_any_more(self):
+        self.front.order = 7
+        self.touch = self.time
+        self.then = {1010: lambda: self.front.called_off.add(7)}
+        self.assertEqual(self.ask(), {"error": "The call was cancelled. Nothing was pressed."})
+        self.assertLess(self.time, 1012)
+        self.touch = self.time - 60  # what needs no wait still comes: a song that was closed for saving is opened again
+        self.assertEqual(self.ask(), {"result": "pressed"})
+
+    def test_while_a_press_waits_the_whole_helper_still_answers_a_check(self):
+        path, env = Path(__file__).with_name("cardboard.py"), {**os.environ, "CARDBOARD": "typing", "LOGIC_MCPL_QUIET": "60"}
+        with subprocess.Popen([sys.executable, "-B", path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) as child:
+            late = threading.Timer(10, child.kill)
+            late.start()
+            said = lambda: next((json.loads(line) for line in iter(child.stdout.readline, b"") if line.startswith(b'{"id"')), None)
+
+            def tell(**what):
+                child.stdin.write(json.dumps(what).encode() + b"\n")
+                child.stdin.flush()
+
+            try:
+                tell(id=1, do="menu", path=["File", "New"], seen=HOME)
+                tell(id=2, do="check")
+                answer = said()
+                self.assertEqual((answer or {}).get("id"), 2)
+                self.assertEqual(answer["result"]["running"], 1)
+                tell(callOff=1)
+                self.assertEqual(said(), {"id": 1, "error": "The call was cancelled. Nothing was pressed."})
+            finally:
+                late.cancel()
+                child.stdin.close()
+
+    def test_the_desk_can_ask_without_waiting(self):
+        self.assertEqual(self.ask("quiet", most=0), {"result": False})
+        self.touch = self.time
+        self.assertIn("error", self.ask("quiet", most=0))
+        self.assertLess(self.time, 1002)
 
     def test_the_desk_can_ask_for_the_same(self):
         self.assertEqual(self.ask("quiet"), {"result": False})  # it didn't have to wait

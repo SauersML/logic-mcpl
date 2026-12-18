@@ -98,6 +98,16 @@ test('logic_check begins with what is at work', async () => {
   assert.match(await says(), /^Logic Pro is running\./);
 });
 
+test('while an edit is at work, logic_check does not stand in line behind it', async () => {
+  const fine = { running: 1, greeted: true, locked: false, allowed: true, lowered: [], screen: { windows: 1, front: false } };
+  let asked = 0;
+  const front = async () => { asked++; return { title: 'Porch Light' }; };
+  const says = async (atWork?: string) => String(await checkTool(async () => fine, undefined, [], false, () => atWork, front).run({}, new AbortController().signal));
+  assert.match(await says('logic_bounce, 40 s so far.'), /On the screen: one window of Logic's\./);
+  assert.equal(asked, 0);
+  assert.match(await says(), /the one called "Porch Light"/);
+});
+
 test('outside of a call the work is simply done', async () => {
   assert.equal(await doing('nothing much', async () => 5), 5);
 });

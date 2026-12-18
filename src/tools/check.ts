@@ -30,7 +30,7 @@ export function checkTool(check: () => Promise<Condition | string>, look: () => 
           : `Play, record and faders: closed. Logic hasn't greeted our control surface. In ${SETUP} there should be one Mackie Control, with "logic-mcpl" as its Output Port and Input Port.`);
         lines.push(`Track names and menus: ${await windows(locked, allowed)}`);
         lines.push(...openInputs(inputs.tracks(), inputs.canArm));
-        if (screen) lines.push(await onScreen(screen, allowed));
+        if (screen) lines.push(await onScreen(screen, allowed && !busy));
       }
       if (running && greeted) {
         lines.push(`Can't be seen from here: whether that Mackie Control has "logic-mcpl" as its Input Port. A newly added one has "Any", and then notes that we play could press buttons. One look in ${SETUP} tells.`);
@@ -49,9 +49,9 @@ export function checkTool(check: () => Promise<Condition | string>, look: () => 
     },
   };
 
-  async function onScreen({ windows: shown, front: first }: NonNullable<Condition['screen']>, allowed: boolean): Promise<string> {
+  async function onScreen({ windows: shown, front: first }: NonNullable<Condition['screen']>, ask: boolean): Promise<string> {
     if (!shown) return "On the screen: no window of Logic's. What has come up there is from another program or from macOS. This server has no windows of its own.";
-    const { title, plugIn, dialog }: Front = allowed && front ? await front().catch(() => ({})) : {};
+    const { title, plugIn, dialog }: Front = ask && front ? await front().catch(() => ({})) : {};
     const known = [title && `the one called ${quoted(title, 100)}`, plugIn && "a plug-in's", dialog && `one that says ${quoted(dialog, 300)}`].filter((one) => typeof one === 'string' && one !== '') as string[];
     return `On the screen: ${shown === 1 ? 'one window' : `${shown} windows`} of Logic's${known.length ? `, ${shown > known.length ? 'among them ' : ''}${list(known)}` : ''}. Logic is ${first ? 'in front of the other programs' : 'behind another program'}. `
       + 'All other windows are from other programs or from macOS. This server has none of its own.';

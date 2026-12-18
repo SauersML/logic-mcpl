@@ -1,6 +1,6 @@
 """The real helper with ports of cardboard, for the tests: no MIDI, no Mac. They say back whatever is sent to them.
 
-CARDBOARD=silent: they say nothing. CARDBOARD=taken: another program has them. The SysEx f0 7d f7 kills the helper,
+CARDBOARD=typing: somebody types in another program all the time. CARDBOARD=silent: they say nothing. CARDBOARD=taken: another program has them. The SysEx f0 7d f7 kills the helper,
 and f0 7c f7 is a Ctrl-C and a closed terminal.
 The windows are of cardboard too: one unsaved song, and a File menu. CARDBOARD=blind: Accessibility isn't allowed.
 The cardboard Logic is a slow one: something has put it behind all other programs.
@@ -156,6 +156,8 @@ class CardboardMac:
             "AXMenuBar": {"AXChildren": [menu("File", {"AXTitle": "New", "AXEnabled": True}, {"AXTitle": "Save", "AXEnabled": False},
                                              {"AXTitle": "Hang", "AXEnabled": True})]},
         }
+        if MOOD == "typing":
+            self.touched, self.logic["AXFrontmost"], self.other["AXFrontmost"] = 0.0, False, True
 
     @contextmanager
     def asking(self):
