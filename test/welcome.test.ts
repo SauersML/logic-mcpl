@@ -8,7 +8,7 @@ test('an agent hears on arrival what is not possible here', async () => {
   const tools = await offered();
   await hangUp();
   assert.equal(told, welcome((tool) => tools.includes(tool)));
-  assert.match(told!, /^This is Logic Pro on somebody's Mac, .* Not possible here yet: .*setting the tempo.*\. If that is what they want, say so right away/);
+  assert.match(told!, /^This is Logic Pro on somebody's Mac, .* Not possible here yet: .*setting the tempo of a song that is there to more than one.*\. If that is what they want, say so right away/);
   assert.ok(told!.length < 700, `${told!.length} letters, and every agent reads them`);
   for (const tool of tools) assert.ok(CHECKED.includes(tool), `${tool} is new. Does it make something in src/welcome.ts possible? Say so there, and add it to CHECKED`);
 });

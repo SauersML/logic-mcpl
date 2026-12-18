@@ -7,7 +7,7 @@
 const WISHES: { what: string; by?: string | string[]; but?: [tool: string, arg: string, left: string] }[] = [
   { what: 'choosing the sound of a track', by: 'logic_sound' },
   { what: 'reading the knobs of instruments and effects', by: 'logic_plugin' },
-  { what: 'setting the tempo of a song that is there' },
+  { what: 'setting the tempo of a song that is there', but: ['logic_set_tempo', 'tempo', 'to more than one'] },
   { what: 'adding an effect', by: 'logic_effect' },
   { what: 'one room or echo for several tracks, with sends to a bus', by: 'logic_send' },
   { what: 'taking out an effect', but: ['logic_effect', 'remove', "that you haven't put there"] },
@@ -58,6 +58,7 @@ export const CHECKED = [
   'logic_look',
   'logic_play_through',
   'logic_playhead',
+  'logic_set_tempo',
   'logic_select',
   'logic_save',
   'logic_automate',

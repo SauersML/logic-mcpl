@@ -150,6 +150,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     // somebody has to have seen first, in a song of ours, that on "Read" nothing is written.
     ...(untried.has('playing') && { modes: (seen: Front) => ask<Modes>({ do: 'modes', seen }) }),
     tempo: (seen) => ask<number>({ do: 'tempo', seen }),
+    // tempo.py, for logic_set_tempo. The number has been read in the real Logic, and the numbers beside it have been turned. This one nobody has turned yet.
+    ...(untried.has('tempo') && { setTempo: (seen: Front, bpm: number) => ask<'pressed' | 'unknown'>({ do: 'faster', seen, to: bpm }, 'unknown') }),
     regions: (seen, track) => ask<Region[]>({ do: 'regions', seen, track }),
     open: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'open', path, seen }, 'unknown'),
     peaks: (seen) => ask<Peak[]>({ do: 'peaks', seen }),

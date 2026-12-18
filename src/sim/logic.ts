@@ -236,6 +236,8 @@ export class SimLogic {
   private sent?: Face;
   private answering = new Set<Part>();
   private dialog?: { buttons: string[]; kind: string; then?: (button: string) => void; fields: Control[] };
+  /** Where the tempo in the control bar stops, whatever it is turned to. */
+  turnsTo?: number;
   /** What a pop-up in that dialog offers, by its name. */
   readonly offers = new Map<string, string[]>();
   tempoTrack = false;
@@ -376,6 +378,12 @@ export class SimLogic {
             headers: this.automation.shown ? this.tracks.flatMap((one, i) => (one.noHeader ? [] : [{ number: i + 1, name: one.name, mode: mode(one) }])) : [],
             strip: said(this.inspected ?? this.selected), mixer: this.panes.Mixer ? this.tracks.map(said) : [],
           };
+        },
+        setTempo: async (seen, bpm) => {
+          this.mustBeInFront(seen);
+          this.tempo = this.turnsTo ?? bpm;
+          this.songs.edited = true;
+          return 'pressed';
         },
         tempo: async (seen) => {
           this.mustBeInFront(seen);

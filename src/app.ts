@@ -60,6 +60,7 @@ import { canLay, openPatinaTool } from './tools/open-patina.js';
 import { openSongTool } from './tools/open-song.js';
 import { canPlayThrough, playThroughTool } from './tools/play-through.js';
 import { canGo, playheadTool } from './tools/playhead.js';
+import { canTurn, tempoTool } from './tools/tempo.js';
 import { patinaTools } from './tools/patina.js';
 import { canReadPitches, pitchNotesTool } from './tools/pitch-notes.js';
 import { Changed } from './panes.js';
@@ -255,6 +256,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   if (canCutSections(wires.ui)) server.add(sectionTool({ ui: wires.ui, desk, clock, forget: () => lines.maybeGone() }));
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
   if (canGo(wires.ui)) server.add(playheadTool(wires.ui, desk));
+  if (canTurn(wires.ui)) server.add(tempoTool(wires.ui, desk, timed, songs.shelf?.timeLine?.bind(songs.shelf)));
   if (canSelect(wires.ui)) server.add(selectTool(wires.ui, clock));
   const turning = canTurnKnobs(wires.ui) ? wires.ui : undefined;
   const knobs = turning && knobsInWindows(turning, async () => {

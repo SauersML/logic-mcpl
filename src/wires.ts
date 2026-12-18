@@ -140,6 +140,11 @@ export interface UiWire {
   rename?(seen: Front, track: { number: number; name: string }, to: string): Promise<'pressed' | 'unknown'>;
   /** The tempo that the control bar shows, read once on the same terms. Rejects if it can't be read: not every display mode of the bar shows it. */
   tempo?(seen: Front): Promise<number>;
+  /**
+   * Turns that number to another one, once. Rejects if nothing was changed, or with what it shows if it stopped on the way. In a song
+   * with several tempos nobody knows which of them this changes.
+   */
+  setTempo?(seen: Front, bpm: number): Promise<'pressed' | 'unknown'>;
   /** Puts the playhead at the beginning of this bar, or at a beat, sixteenth and tick in it, each from 1, on the terms of menu(). On the Mac it turns the numbers in Logic's control bar, which has to show bars and beats. If it stops on the way, it rejects and says where the playhead stands. Look at the desk's position afterwards. */
   playhead?(seen: Front, bar: number, beat?: number, sixteenth?: number, tick?: number): Promise<'pressed' | 'unknown'>;
   /** Sends the playhead to the beginning or the end of the cycle area, on the terms of menu(). Look at the desk's position afterwards. */

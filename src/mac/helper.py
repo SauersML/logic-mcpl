@@ -10,6 +10,7 @@ One JSON object on each line.
           {"id": 1, "do": "front"}
           {"id": 2, "do": "menu", "path": ["File", "New"], "seen": {what front answered}}
           {"id": 20, "do": "playhead", "place": [5, 1, 1, 1], "seen": {what front answered}}
+          {"id": 20, "do": "faster", "to": 92.5, "seen": {what front answered}}: the tempo, up or down
           {"id": 3, "do": "tracks", "seen": {what front answered}}
           {"id": 22, "do": "track", "track": {"number": 3, "name": "Bass"}, "before": [{"number": 1, "name": "Kick"}], "seen": {what front answered}}; "before" are the tracks that were selected when we last looked
           {"id": 26, "do": "calm", "before": [{"number": 1, "name": "Kick"}], "seen": {what front answered}}   before the desk selects a track
@@ -44,7 +45,7 @@ One JSON object on each line.
     out   {"ready": true, "windows": true}, or {"failed": "why"} and the end; windows: whether Accessibility is allowed
           {"from": "surface", "bytes": "905d7f", "at": 81234.5}
           {"id": 1, "result": {...}}, or {"id": 1, "error": "why"}; for menu an error means that nothing was pressed,
-          and for playhead that it wasn't moved, unless it says where it stands now
+          and for playhead and faster that nothing was moved, unless it says where it stands now
 `at` is in milliseconds on the clock that Node's process.hrtime() reads too. Going in it may be missing. It is the
 moment a note was meant for: the note leaves at once, and says that it was played then.
 When the input ends, whatever is still held is let go, and the ports close.
@@ -53,7 +54,7 @@ import ctypes, json, os, platform, queue, signal, struct, sys, threading, time, 
 from ctypes import POINTER, byref, c_char_p, c_int32, c_uint16, c_uint32, c_uint64, c_void_p
 
 sys.dont_write_bytecode = True  # nothing appears beside this program
-import by_path, dialog, lanes, modes, playhead, plug_in, presets, sends, slots, tracks_menu
+import by_path, dialog, lanes, modes, playhead, plug_in, presets, sends, slots, tempo, tracks_menu
 from front import BUTTON, Front
 from menus import menus
 from uninvited import Uninvited
@@ -235,7 +236,7 @@ def condition(mac, greeters):
         return now
 
 
-PRESSES = ("menu", "bounce", "track", "flip", "playhead", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "repick", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
+PRESSES = ("menu", "bounce", "track", "flip", "playhead", "faster", "change", "push", "pick", "path", "open", "pane", "tab", "choose", "repick", "insert", "load", "add", "remove", "rename", "turn", "send", "level")  # the orders after which something may have happened
 
 
 NOT_LOGIC = ("check", "offer")  # these never ask Logic
@@ -306,6 +307,8 @@ def done(windows, order, greeters):
             return {"result": windows.regions(order["seen"], order.get("track"))}
         if order["do"] == "playhead":
             return {"result": playhead.go(windows, order["seen"], order["place"])}
+        if order["do"] == "faster":
+            return {"result": tempo.turn(windows, order["seen"], order["to"])}
         if order["do"] == "controls":
             return {"result": dialog.controls(windows)}
         if order["do"] == "change":

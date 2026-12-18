@@ -1,9 +1,9 @@
-"""What src/mac/playhead.py does with the numbers in Logic's control bar. mac.test.ts runs this; it needs no Mac."""
+"""What src/mac/playhead.py and tempo.py do with the numbers in Logic's control bar. mac.test.ts runs this; it needs no Mac."""
 import sys, unittest
 
 sys.dont_write_bytecode = True
 from cardboard import CardboardMac, helper, song
-import playhead
+import playhead, tempo
 from windows import Halfway, Refused, Unread, Windows
 
 FRONT = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog": None}
@@ -124,6 +124,52 @@ class Playhead(unittest.TestCase):
         self.assertRegex(ask(3, 5, 1, 1)["error"], r"The playhead stands at 4 1 1 1 now\.$")
         self.display["AXChildren"] = []
         self.assertRegex(ask(6, 1, 1, 1)["error"], r"“Beats & Time” does\. Nothing was pressed\.$")
+
+
+class Tempo(unittest.TestCase):
+    def setUp(self):
+        self.mac, self.time, self.leaves = Paper(), 0.0, False
+        self.windows = Windows(self.mac, lambda: self.leaves, self.pass_time, lambda: self.time)
+        self.bpm, self.takes = 120.0, lambda to: to
+        slider = {"AXRole": "AXSlider", "AXDescription": "Tempo", "AXValue": lambda: self.bpm, "takes": self.take}
+        self.mac.logic["AXWindows"][0]["AXChildren"][0]["AXChildren"] += [slider]
+
+    def pass_time(self, seconds):
+        self.time += seconds
+
+    def take(self, to):
+        self.bpm = self.takes(to)
+
+    def turn(self, to):
+        self.mac.pressed.clear()
+        return tempo.turn(self.windows, FRONT, to)
+
+    def test_it_goes_there_at_once_or_step_by_step(self):
+        self.assertEqual((self.turn(92.5), self.bpm, len(self.mac.pressed)), ("pressed", 92.5, 1))
+        self.assertEqual((self.turn(92.5), self.mac.pressed), ("pressed", []))
+        self.takes = lambda to: self.bpm + max(-1, min(1, to - self.bpm))  # as the sliders of the playhead do it
+        self.assertEqual((self.turn(100), self.bpm, len(self.mac.pressed)), ("pressed", 100, 8))
+
+    def test_where_it_stops_is_told(self):
+        self.takes = lambda to: self.bpm - 1  # whole steps, and it goes past
+        with self.assertRaisesRegex(Halfway, r"^The tempo in Logic's control bar doesn't go to 117\.5: from 118 it went to 117\. The tempo is 117 now\.$"):
+            self.turn(117.5)
+        self.takes = lambda to: self.bpm
+        with self.assertRaisesRegex(Halfway, r"stays at 117 and doesn't go to 90\. The tempo is 117 now\.$"):
+            self.turn(90)
+
+    def test_nothing_is_touched_if_it_cannot_be_read_or_the_client_has_left(self):
+        self.leaves = True
+        with self.assertRaisesRegex(Refused, "The client has left"):
+            self.turn(90)
+        self.bpm = "fast"
+        with self.assertRaisesRegex(Unread, "a tempo that can't be read"):
+            self.turn(90)
+        self.assertEqual(self.mac.pressed, [])
+
+    def test_the_helper_passes_it_on(self):
+        self.assertEqual(helper.answer(self.windows, {"do": "faster", "seen": FRONT, "to": 90}, []), {"result": "pressed"})
+        self.assertEqual(self.bpm, 90)
 
 
 if __name__ == "__main__":

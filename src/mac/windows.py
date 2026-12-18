@@ -736,23 +736,29 @@ class Windows:
             waiting += get(element, "AXChildren") or []
 
     def tempo(self, seen):
-        """What the control bar shows. Not every display mode shows it."""
-        get = self.mac.get
+        """What the control bar shows."""
         with self.mac.asking():
             pid = self.logic()
             self.must_be_in_front(pid, seen)
-            mode = None
-            for element in self.bar(self.mac.app(pid)):
-                role = get(element, "AXRole")
-                if role == "AXSlider" and "Tempo" in (get(element, "AXDescription"), get(element, "AXTitle")):
-                    tempo = get(element, "AXValue")
-                    if type(tempo) not in (int, float) or not 0 < tempo < 10000:
-                        raise Unread("Logic's control bar shows a tempo that can't be read")
-                    return tempo
-                if role == "AXPopUpButton" and get(element, "AXDescription") == "Display Mode":
-                    mode = get(element, "AXValue")
-            raise Unread(f"Logic's control bar shows no tempo in the display mode “{mode}”; “Beats & Project” shows it" if mode
-                         else "Logic's control bar shows no tempo")
+            return self.tempo_in(self.tempo_slider(pid))
+
+    def tempo_slider(self, pid):
+        """Not every display mode shows it."""
+        get, mode = self.mac.get, None
+        for element in self.bar(self.mac.app(pid)):
+            role = get(element, "AXRole")
+            if role == "AXSlider" and "Tempo" in (get(element, "AXDescription"), get(element, "AXTitle")):
+                return element
+            if role == "AXPopUpButton" and get(element, "AXDescription") == "Display Mode":
+                mode = get(element, "AXValue")
+        raise Unread(f"Logic's control bar shows no tempo in the display mode “{mode}”; “Beats & Project” shows it" if mode
+                     else "Logic's control bar shows no tempo")
+
+    def tempo_in(self, slider):
+        tempo = self.mac.get(slider, "AXValue")
+        if type(tempo) not in (int, float) or not 0 < tempo < 10000:
+            raise Unread("Logic's control bar shows a tempo that can't be read")
+        return tempo
 
     def panes(self, seen):
         """Which parts of the front window are open, by their switches in the control bar. A part without a switch there is left out."""

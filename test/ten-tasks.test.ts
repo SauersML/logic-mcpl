@@ -80,7 +80,15 @@ const WISHES: Wish[] = [
     },
     missing: ['one call that lifts all tracks there'],
   },
-  { wish: 'Change the tempo to 92 and slow down over the last two bars', missing: ['setting the tempo'] },
+  {
+    wish: 'Change the tempo to 92 and slow down over the last two bars',
+    calls: [['logic_set_tempo', { tempo: 92 }]],
+    check(logic, [answer]) {
+      assert.equal(logic.tempo, 92);
+      assert.match(answer!, /If anything recorded is in it, that has kept its own speed/);
+    },
+    missing: ['a tempo that changes on the way'],
+  },
   { wish: 'Put an echo on the voice, only on the last word of each line', missing: ['a send, and one that changes over time', 'where the words are'], waitsFor: ['logic_plugin'] },
   {
     wish: 'Find out why the mix sounds muddy',

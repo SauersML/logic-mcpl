@@ -73,6 +73,7 @@ export const BESIDE: Record<string, string[]> = {
   'cycle and locators': ['logic_locators', 'logic_transport'],
   'recording and punching in': ['logic_transport', 'logic_write_part'],
   'click and metronome': ['logic_transport'],
+  tempo: ['logic_set_tempo', 'logic_new_song'],
   'insert or cut time and sections': ['logic_section', 'logic_locators'],
   'make, copy and delete tracks': ['logic_add_track', 'logic_remove_track'],
   'regions: convert, parameters, drum replacement': ['logic_look'],
