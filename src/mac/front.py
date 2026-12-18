@@ -21,10 +21,14 @@ once is known from then on, until this program ends. All the times are [guesses]
 A Logic that is only starting comes to the front as well, even if macOS was told to leave it behind: about 12 seconds after its start, for up to
 5 seconds [measured]. When it greets us and is that young, we look for longer. If the person has started it, no other program is in front
 by then, and nothing is put back.
+
+With LOGIC_MCPL_QUIET=60 nothing at all is pressed, written, selected or opened in Logic before nobody has touched a key or a button of the
+mouse for 60 seconds, and nothing while Logic is in front. That is looked at right before each press. Whoever comes to Logic while we wait
+is a person, for we have pressed nothing. Only what closes a menu of ours again doesn't wait: it would stay open for so long.
 """
 import threading, time, traceback
 from math import inf
-from windows import CHOSE, Refused, Unread
+from windows import CHOSE, MENU, Again, Refused, Unread
 
 CALM, PATIENCE = 3, 20  # so many seconds without a key or a click, and how long we wait for them
 BUTTON = 'The button "bounce"'
@@ -37,15 +41,20 @@ STANDS = 0.1  # so long a window has to stand before Logic is hidden again: once
 HANDS = 5  # whoever has touched nothing for so long isn't at work in Logic
 AWAY = 60  # and whoever has touched nothing for so long hasn't left it in front for themselves [guess]
 LONG = 0.5  # nobody should have Logic in front of them for longer
+LEAVES = 2  # so long after a press of ours Logic may still be in front before somebody must be at work in it
+MINUTES = 30  # so long we wait for LOGIC_MCPL_QUIET: half of a part may be there already
+TOUCHES = ("press", "perform", "put", "put_number", "select", "mark", "key", "hand_over")  # all that `Mac` has to change something in Logic
 LEFT = "Logic is in front now. Someone clicked on it or chose it with Command-Tab, so it was left there."
 STAYS = "Logic came to the front by itself and is still there: the program that was there before doesn't come back."
 HIDDEN = "Logic is hidden, as with Command-H, so that no window comes up in front of anybody. A click on its icon in the Dock shows it."
 
 
 class Front:
-    """`mac` and `hands` belong to this alone, and to one thread each. `leaving` tells whether the client is gone."""
-    def __init__(self, mac, leaving=lambda: False, sleep=time.sleep, now=time.monotonic, hands=None):
-        self.mac, self.hands, self.leaving, self.sleep, self.now = mac, hands or mac, leaving, sleep, now
+    """`mac` and `hands` belong to this alone, and to one thread each. `leaving` tells whether the client is gone. `quiet`: so many seconds
+    nobody must have touched anything before a press, 0 for no such wait."""
+    def __init__(self, mac, leaving=lambda: False, sleep=time.sleep, now=time.monotonic, hands=None, quiet=0):
+        self.mac, self.hands, self.leaving, self.sleep, self.now, self.quiet = mac, hands or mac, leaving, sleep, now, quiet
+        self.waits, self.last = False, -inf  # whether a press waits for that now, and when something of ours was really pressed: only guard() knows
         self.lock, self.awake, self.shows = threading.RLock(), threading.Event(), threading.Event()
         self.comes = dict(COMES)
         self.greeted = False  # whether Logic has greeted us since the last look
@@ -64,7 +73,11 @@ class Front:
         return any(pid is not None and self.mac.is_logic(pid) for pid in (self.mac.active(), next(iter(self.mac.on_top()), None)))
 
     def gap(self, name):
-        """Before what brings Logic to the front: waits for a gap in typing and clicking. Refused if there is none."""
+        """Before what brings Logic to the front: waits for a gap in typing and clicking. Refused if there is none. With `quiet`, before every press."""
+        if self.quiet:
+            if name:
+                self.still()
+            return
         calm = self.comes.get(name)
         if calm is None:
             return
@@ -85,6 +98,52 @@ class Front:
         finally:
             with self.lock:
                 self.busy, self.until = False, max(self.until, self.now() + READ)
+
+    def still(self, within=False):
+        """With `quiet`: returns once nobody has touched anything for so long, and whether it had to wait for that. Refused if a person has Logic.
+        `within` an order a menu can be open, and it mustn't stay open: then this raises Again at once."""
+        if not self.quiet:
+            return False
+        began, waited, up, busy = self.now(), False, None, self.busy
+        self.before()
+        self.waits = True
+        try:
+            while True:
+                self.look()
+                if self.leaving():
+                    raise Refused("The client has left")
+                touched = self.mac.since_a_touch() < self.quiet
+                with self.lock, self.mac.asking():
+                    there, theirs = self.is_up(), self.theirs
+                    menu = within and touched and any(MENU in self.mac.layers(pid).values() for pid in self.mac.logics())
+                up = None if not there else self.now() if up is None else up
+                if there and (theirs or self.now() - up >= LEAVES):
+                    raise Refused("Logic is in front now, and somebody may be at work in it")
+                if menu:
+                    raise Again(f"Somebody has touched the keyboard or the mouse less than {self.quiet:g} seconds ago")
+                if not there and not touched:
+                    return waited
+                if self.now() - began >= MINUTES * 60:
+                    raise Refused(f"In {MINUTES} minutes nobody left the keyboard and the mouse alone for {self.quiet:g} seconds")
+                waited = True
+                self.sleep(0.25)
+        finally:
+            with self.lock:
+                self.waits, self.busy, self.until = False, busy, max(self.until, self.now() + READ)
+
+    def guard(self, mac):
+        """From now on whatever this `mac` changes in Logic waits for still() first."""
+        def careful(name, do):
+            def first(*what):
+                if (name, *what[1:]) != ("perform", "AXCancel"):
+                    self.still(within=True)
+                try:
+                    return do(*what)
+                finally:
+                    self.last = self.now()
+            return first
+        for name in TOUCHES:
+            setattr(mac, name, careful(name, getattr(mac, name)))
 
     def before(self, name=None, starts=False):
         """Remembers which program is in front. `name` is what is about to be pressed, if anything is. `starts`: Logic itself has just started."""
@@ -168,6 +227,8 @@ class Front:
                 return
             if not self.sense():
                 self.settle()
+            elif not self.theirs and self.waits and self.now() - self.last > (START if self.pressed[0] == "open" else WATCH):  # it wasn't us
+                self.theirs, self.hides, self.why = True, False, LEFT
             elif not self.theirs:
                 self.give_back(self.now())
             if self.hides and self.shown and not self.theirs and self.now() - self.since >= STANDS:

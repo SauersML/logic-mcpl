@@ -215,7 +215,7 @@ def choose(windows, button, called, wanted, unfold=None, opens=None, finds=None)
     if error in NOT_PRESSED:
         raise Refused(f"macOS would not touch {called} (error {error})")
     # Another error says nothing: one such button gave an error, and its menu was open [measured].
-    menu, items, item, why = None, [], None, ""
+    menu, items, item, why, came = None, [], None, "", None
     try:
         for wait in (0, *[0.01] * 30, *[0.1] * 37):  # behind another program it is there at once, and closes by itself within 0.7 s [measured]
             if wait:
@@ -229,10 +229,13 @@ def choose(windows, button, called, wanted, unfold=None, opens=None, finds=None)
     except Unread:  # with a menu open, Logic can be slow to answer
         items, item = [], None
     if item and not windows.leaving():
-        return "unknown" if mac.press(item) else "pressed"
+        try:
+            return "unknown" if mac.press(item) else "pressed"
+        except Refused as somebody:  # nothing was pressed, and the menu doesn't stay open until they have gone
+            came = somebody
     if not menu or mac.perform(menu, "AXCancel") or not items or not gone(windows, finds):
         return "unknown"
-    raise Refused(f"{called} {why}" if why else "The client has left")
+    raise came or Refused(f"{called} {why}" if why else "The client has left")
 
 
 def gone(windows, finds):

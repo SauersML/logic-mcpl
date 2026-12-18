@@ -11,7 +11,7 @@ const STOPPED: Partial<Record<Lamp, boolean>> = { play: false, stop: true, recor
 type Logic = ReturnType<typeof studio>['logic'];
 
 /** A desk whose other end is played by the test. `press` says what Logic does when a button goes down. */
-function studio(lights: Partial<Record<Lamp, boolean>> = STOPPED) {
+function studio(lights: Partial<Record<Lamp, boolean>> = STOPPED, quiet?: () => Promise<boolean>) {
   const pressed: string[] = [];
   const sent: string[] = [];
   const timers = new Set<{ at: number; run: () => void }>();
@@ -45,7 +45,7 @@ function studio(lights: Partial<Record<Lamp, boolean>> = STOPPED) {
       timers.add(timer);
       return () => void timers.delete(timer);
     },
-  });
+  }, quiet);
   logic.show(lights);
   const settled = () => new Promise<void>((done) => setImmediate(done));
   /** Lets waiting code run, then moves the clock. */
@@ -73,6 +73,40 @@ test('play and stop are done when Logic shows it', async () => {
   assert.deepEqual(await finish(desk.stop()), { before: 'playing', after: 'stopped', confirmed: true });
   assert.deepEqual(pressed, ['play', 'stop']);
   assert.equal(timers.size, 0);
+});
+
+test('while somebody types, a press waits, and then it looks again', async () => {
+  let waits: (() => void) | undefined;
+  const typing = [true, false, false];
+  const { desk, logic, pressed, pass, finish } = studio(STOPPED, () => (typing.shift() ? new Promise((resolve) => { waits = () => resolve(true); }) : Promise.resolve(false)));
+  logic.press = (button) => logic.show(button === 'cycle' ? { cycle: true } : { play: false, stop: true });
+  const cycle = desk.setCycle(true);
+  await pass(60_000);
+  assert.deepEqual(pressed, []);
+  waits!();
+  assert.deepEqual(await finish(cycle), { before: false, after: true, confirmed: true });
+  assert.deepEqual(pressed, ['cycle']);
+  // What came by itself meanwhile isn't undone by a press.
+  typing.unshift(true);
+  const again = desk.setClick(false);
+  await pass(1000);
+  logic.show({ click: false });
+  waits!();
+  assert.deepEqual(await finish(again), { before: false, after: false, confirmed: true });
+  assert.deepEqual(pressed, ['cycle']);
+});
+
+test('while a person has Logic, the desk presses nothing. What has to end in time does not even begin', async () => {
+  const { desk, logic, pressed } = studio(STOPPED, () => Promise.reject(new Error('Logic is in front now, and somebody may be at work in it')));
+  logic.clock('  5 1 1  1');
+  for (const press of [() => desk.setCycle(true), () => desk.toStart(), () => desk.setLocator('left'), () => desk.play(false)]) {
+    await assert.rejects(press(), /^Error: Logic is in front now, and somebody may be at work in it\. Nothing was done\.$/);
+  }
+  for (const begins of [() => desk.play(), () => desk.readyToRecord()]) {
+    await assert.rejects(begins(), /^Error: Each press waits until nobody has touched this Mac for a while, and so playback or a take couldn't be stopped in time\. Nothing was done\.$/);
+  }
+  assert.deepEqual(await desk.stop(), { before: 'stopped', after: 'stopped', confirmed: true }); // nothing to press
+  assert.deepEqual(pressed, []);
 });
 
 test('already so: nothing is pressed', async () => {

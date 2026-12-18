@@ -81,6 +81,10 @@ class Refused(Exception):
     """Why nothing was pressed, without a full stop."""
 
 
+class Again(Refused):
+    """Somebody has touched the Mac while a menu of ours was open. It is closed again and nothing has changed, so the order can begin anew."""
+
+
 class Halfway(Refused):
     """Something was pressed, but not what it was all for. Whole sentences: they say what became of it."""
 

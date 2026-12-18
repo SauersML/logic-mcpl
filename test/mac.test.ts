@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { McplConnection } from '@animalabs/mcpl-core';
 import { serve } from '../src/app.js';
 import { readSettings } from '../src/mac/settings.js';
-import { macWires, realClock } from '../src/mac/wires.js';
+import { macWires, reachLogic, realClock } from '../src/mac/wires.js';
 import { SimLogic } from '../src/sim/logic.js';
 import { canLay } from '../src/tools/open-patina.js';
 import type { Wires } from '../src/wires.js';
@@ -88,6 +88,26 @@ test('the helper works out times, packets and pieces of SysEx', () => {
 test('whatever Logic does, the program that a person works in stays in front', () => {
   const { status, stderr } = spawnSync('python3', [here('./front_test.py')], { encoding: 'utf8' });
   assert.equal(status, 0, stderr);
+});
+
+test('with LOGIC_MCPL_QUIET nothing is pressed before this Mac has been left alone for so long', () => {
+  const { status, stderr } = spawnSync('python3', [here('./quiet_test.py')], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+});
+
+test('the desk hears whether it had to wait, and why it may not press. A wrong number keeps us away from Logic', async (t) => {
+  t.after(() => { delete process.env.LOGIC_MCPL_QUIET; });
+  assert.equal((await cardboard()).quiet, undefined);
+  process.env.LOGIC_MCPL_QUIET = '60';
+  const { quiet, ui } = await cardboard(); // its Logic is in front
+  await assert.rejects(quiet!(), /^Error: Logic is in front now, and somebody may be at work in it$/);
+  await assert.rejects(ui!.menu(['File', 'New'], await ui!.front()), /^Error: Logic is in front now, and somebody may be at work in it\. Nothing was pressed\.$/);
+  process.env.LOGIC_MCPL_HELPER = here('./cardboard.py');
+  t.after(() => { delete process.env.LOGIC_MCPL_HELPER; });
+  for (const wrong of ['1', '-60', 'yes', '60 s']) {
+    process.env.LOGIC_MCPL_QUIET = wrong;
+    assert.deepEqual(await reachLogic(), { problem: `LOGIC_MCPL_QUIET has to be a whole number of seconds, 3 or more, and not "${wrong}". Until that is put right, nothing in Logic is touched.` });
+  }
 });
 
 test('a plug-in window that Logic opens by itself is closed, and no other', () => {

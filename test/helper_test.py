@@ -150,7 +150,7 @@ HOME = {"typing": False, "project": None, "title": "Untitled - Tracks", "dialog"
 class Orders(unittest.TestCase):
     """Each order as src/mac/wires.ts sends it, with what the client takes for the answer if none comes. Only what may press something has that."""
     # These change nothing in the song: they read, close a plug-in's window, choose what a lane shows, bring a bus's strip into the inspector, bring another program back to the front, or put a sound beside Logic. Whoever adds an order puts it here, or into PRESSES.
-    HARMLESS = {"calm", "person", "offer", "output", "events", "markers", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "still", "controls", "menus", "shut", "lane", "sends", "buses", "follow", "back", "modes"}
+    HARMLESS = {"calm", "person", "quiet", "offer", "output", "events", "markers", "check", "front", "tracks", "tempo", "regions", "peaks", "roll", "panes", "views", "drag", "photo", "strip", "knobs", "still", "controls", "menus", "shut", "lane", "sends", "buses", "follow", "back", "modes"}
     LOST = {"'unknown'": "unknown", "{ took: 'unknown' }": {"took": "unknown"}, "{ did: wanted.map(() => 'unknown' as const) }": {"did": ["unknown"]}, "{}": {}}
 
     def sent(self):
@@ -173,7 +173,7 @@ class Orders(unittest.TestCase):
                 "drawn": True, "switch": "mute", "on": True, "which": 0, "name": "Mixer", "shown": True, "parameter": "Volume", "place": [5, 1, 1, 1], "bus": "Bus 1", "db": -6,
                 "wanted": [{"track": {"number": 1, "name": "Bass"}, "switch": "mute", "on": True}], "regions": []}
         for do, lost in self.sent().items():
-            if do in ("back", "person"):  # they don't ask the windows, see front_test.py
+            if do in ("back", "person", "quiet"):  # they don't ask the windows, see front_test.py and quiet_test.py
                 continue
             with self.subTest(do), contextlib.redirect_stderr(io.StringIO()) as printed:
                 said = helper.answer(Broken(), {"do": do, **more, **({"path": "/Users/x/1 Drums.wav"} if do in ("pick", "open", "path") else {})}, None)

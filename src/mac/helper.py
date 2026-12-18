@@ -17,6 +17,7 @@ One JSON object on each line.
           {"id": 23, "do": "flip", "wanted": [{"track": {"number": 3, "name": "Bass"}, "switch": "armed", "on": true}, …], "seen": {what front answered}}
           {"id": 24, "do": "modes", "seen": {what front answered}}
           {"id": 4, "do": "check"}
+          {"id": 4, "do": "quiet"}   before each button of the desk, if LOGIC_MCPL_QUIET is set: waits for that, and answers whether it had to
           {"id": 5, "do": "tempo", "seen": {what front answered}}
           {"id": 6, "do": "regions", "seen": {what front answered}, "track": 3}; without a track, those of all tracks
           {"id": 7, "do": "open", "path": "/Music/A.logicx", "seen": {what front answered}}
@@ -60,7 +61,7 @@ import by_path, dialog, lanes, modes, playhead, plug_in, presets, sends, slots, 
 from front import BUTTON, Front
 from menus import menus
 from uninvited import Uninvited
-from windows import Halfway, Mac, Refused, Unread, Windows
+from windows import Again, Halfway, Mac, Refused, Unread, Windows
 
 # Logic asks on both who we are. Only the surface may answer: from the keys, it could make Logic add a second one.
 # Logic knows a port again by its number. Those of the surface are also in tools/check_logic.py, with which it is set up.
@@ -252,6 +253,14 @@ def answer(windows, order, greeters, front=None, uninvited=None):
         return {"result": " ".join(filter(None, [beside(guard.back) for guard in (front, uninvited) if guard])) or None}
     if do == "person":
         return {"result": bool(beside(lambda: front.person(order.get("within")))) if front else False}
+    if do == "quiet":
+        try:
+            return {"result": front.still()}
+        except Refused as why:
+            return refusal(order, why)
+        except Exception:  # a mistake of ours: then the desk doesn't press
+            traceback.print_exc()
+            return {"error": "the helper program made a mistake"}
     if not front or do in NOT_LOGIC:
         return done(windows, order, greeters)
     name = (" > ".join(order["path"]) if do == "menu" else BUTTON if do == "bounce" else order.get("name") or do) if do in PRESSES else None
@@ -264,11 +273,14 @@ def answer(windows, order, greeters, front=None, uninvited=None):
     beside(lambda: front.before(name))
     if uninvited:
         beside(lambda: uninvited.before(name or do))
-    said = done(windows, order, greeters)
+    try:
+        said = done(windows, order, greeters)
+    except Again:
+        said = None
     beside(front.after)
     if uninvited:
         beside(lambda: uninvited.after(name or do))
-    return said
+    return said or answer(windows, order, greeters, front, uninvited)
 
 
 def beside(what):
@@ -370,6 +382,8 @@ def done(windows, order, greeters):
         return {"result": tracks_menu.press(windows, order["path"], order["seen"])}
     except Halfway as why:
         return {"error": str(why)}
+    except Again:
+        raise
     except (Unread, Refused) as why:
         return refusal(order, why)
     except Exception:  # a mistake of ours: whoever waits must still hear something, and nothing untrue
@@ -406,7 +420,9 @@ def main(make_ports=Ports, make_mac=Mac, patience=1.0):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
 
     mac, greeted, greeters, leaving = make_mac(), threading.Event(), [], threading.Event()
-    front, uninvited = Front(make_mac(), leaving.is_set, hands=make_mac()), Uninvited(make_mac(), leaving.is_set)
+    quiet = float(os.environ.get("LOGIC_MCPL_QUIET") or 0)
+    front, uninvited = Front(make_mac(), leaving.is_set, hands=make_mac(), quiet=quiet), Uninvited(make_mac(), leaving.is_set, quiet=quiet)
+    front.guard(mac)
 
     def heard(port, message, at):
         if port == "surface" and message == WHO_ARE_YOU:

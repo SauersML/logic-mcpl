@@ -348,6 +348,7 @@ export class Mixer {
     await this.ui?.calm?.(seen, chosen(now)).catch((error) => { throw refused(whyOf(error).replace(/\.$/, '')); });
     this.ready('select');
     if (which.cancelled?.aborted) throw refused('Cancelled');
+    if (await this.desk.waited()) return this.byDesk(which, wanted, tracks);
     this.surface.pressStrip('select', strip);
     await this.settled(() => this.strips().every(({ selected }, i) => selected === (i === strip)));
     return this.nowSelected();
@@ -603,6 +604,7 @@ export class Mixer {
   private async step(way: Way, which?: Which, shown = () => this.labels()): Promise<boolean> {
     this.ready('bank');
     if (which?.cancelled?.aborted) throw refused('Cancelled');
+    if (await this.desk.waited()) return this.step(way, which, shown);
     const before = shown();
     this.surface.press(way);
     const moved = await this.desk.until(() => shown() !== before, LOOK_AGAIN_MS);
@@ -756,7 +758,7 @@ export class Mixer {
 
   /** One push for one track. Rejects if nothing was sent. `left`: where our last push left it. */
   private push<T>(which: Which, control: Control, { read, is, done, send, watch }: Push<T>, left?: T): Promise<Moved<T>> {
-    return this.desk.alone(async () => {
+    const job = async (): Promise<Moved<T>> => {
       const began = this.clock.now();
       const ready = () => {
         if (which.atRest && this.plays) throw refused(this.waits!);
@@ -777,6 +779,7 @@ export class Mixer {
       const back = () => own && plays && this.moved.get(strip) !== movedAt;
       const same = () => this.names() === names && this.strangers === strangers && !back();
       if (which.cancelled?.aborted) throw refused('Cancelled');
+      if (await this.desk.waited()) return job();
       send(strip, before);
       const confirmed = await this.settled(() => {
         watch?.(strip);
@@ -785,7 +788,8 @@ export class Mixer {
       });
       if (!confirmed) this.late.set(control, this.clock.now() + LATE_MS);
       return { before, after: same() ? read(strip) : undefined, confirmed, ...(!confirmed && back() && { why: TAKES_BACK }) };
-    });
+    };
+    return this.desk.alone(job);
   }
 
   /** Which strip is this track, at this moment? Rejects unless the order of the strips proves it. */

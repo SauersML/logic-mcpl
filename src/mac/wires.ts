@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { availableParallelism, loadavg } from 'node:os';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { doing } from '../doing.js';
 import { photograph } from './camera.js';
 import type { Flip, Modes, Clock, Condition, Control, EventList, EventPiece, Front, Loaded, MarkerList, MenuBar, MidiWire, Offered, Peak, PlugInKnob, PlugInKnobs, PlugInLook, PlugInSlot, Region, Roll, Send, SendsUi, Strip, StripUi, UiWire, Wires } from '../wires.js';
 
@@ -31,7 +32,10 @@ interface Asked { answer(result: unknown): void; refuse(why: string): void; lost
  * it: the real one opens ports that Logic sees, in the song someone works on.
  */
 export async function reachLogic(): Promise<Wires | { problem: string }> {
-  const standIn = process.env.LOGIC_MCPL_HELPER;
+  const standIn = process.env.LOGIC_MCPL_HELPER, quiet = process.env.LOGIC_MCPL_QUIET;
+  if (quiet && !(/^\d+$/.test(quiet) && Number(quiet) >= 3)) {
+    return { problem: `LOGIC_MCPL_QUIET has to be a whole number of seconds, 3 or more, and not "${quiet}". Until that is put right, nothing in Logic is touched.` };
+  }
   if (!standIn && process.env.NODE_TEST_CONTEXT) return { problem: 'This is a test, and tests stay away from the real Logic.' };
   if (!standIn && process.platform !== 'darwin') return { problem: 'Logic Pro runs only on a Mac, and this computer is none.' };
   try {
@@ -117,10 +121,12 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     },
     onMessage: (listener) => heard[name].listen(listener),
   });
+  /** helper.py reads it, too. */
+  const quiet = process.env.LOGIC_MCPL_QUIET;
   /** There is no time limit here: the helper has its own, and a press that we gave up on could still happen. */
   const ask = async <T>(order: object, ifLost?: T): Promise<T> => {
     check();
-    return new Promise<T>((resolve, reject) => {
+    const answer = () => new Promise<T>((resolve, reject) => {
       const refuse = (why: string) => reject(new Error(why));
       asked.set(++asks, {
         answer: (result) => resolve(result as T),
@@ -129,6 +135,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       });
       tell({ id: asks, ...order });
     });
+    return quiet && ifLost !== undefined ? doing(`pressing something, once nobody has touched this Mac for ${quiet} s`, answer) : answer();
   };
   /** What nobody has tried in the real Logic yet is only for whoever tries it: LOGIC_MCPL_UNTRIED=effects,read. With --pretend everything is there. */
   const untried = new Set((process.env.LOGIC_MCPL_UNTRIED ?? '').split(','));
@@ -238,6 +245,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     keys: port('keys'),
     ...(canLook && { ui }),
     clock,
+    ...(quiet && { quiet: () => ask<boolean>({ do: 'quiet' }) }),
     check: async () => ({ ...await ask<Condition>({ do: 'check' }), crowd: loadavg()[0]! / availableParallelism() }),
     onGone: (listener) => void listeners.push(listener),
     async close() {

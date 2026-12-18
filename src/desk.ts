@@ -76,7 +76,8 @@ export class Desk {
   /** Cut or Copy was chosen in Logic: whatever somebody had copied there is gone. Nobody can give that back, so the answer says it. */
   takesClipboard: () => void = () => {};
 
-  constructor(private readonly surface: MackieSurface, private readonly clock: Clock) {
+  /** `quiet`: as in Wires. */
+  constructor(private readonly surface: MackieSurface, private readonly clock: Clock, private readonly quiet?: () => Promise<boolean>) {
     this.began = clock.now();
     surface.onHeard((heard, _ours, at) => {
       if (heard.kind === 'digits') this.tellTime(at);
@@ -133,6 +134,7 @@ export class Desk {
 
   /** Does nothing if it is playing: a second press would jump back to where playback started (seen in Logic 13). `ours: false`: it goes on for the person, who had it on before. */
   async play(ours = true): Promise<Change<Transport['state']>> {
+    if (ours) this.refuseIfSlow();
     const change = await this.change('play', () => this.state, 'playing');
     if (change.before !== 'playing') this.ourPlay = ours && change.confirmed;
     return change;
@@ -173,6 +175,7 @@ export class Desk {
    */
   readyToRecord(): Promise<void> {
     return this.alone(async () => {
+      this.refuseIfSlow();
       const patience = this.clock.now() + PATIENCE_MS;
       let look = this.lookBeforeTake();
       while (look.unclear) {
@@ -237,13 +240,14 @@ export class Desk {
 
   /** To bar 1, if stopped: a press of stop does that. With cycle on it could lead to the cycle instead (manual, "Stop"). */
   toStart(): Promise<Change<Transport['position']>> {
-    return this.alone(async () => {
+    const job = async (): Promise<Change<Transport['position']>> => {
       this.ready();
       this.refuseUnlessAtRest();
       const cycle = this.surface.isLit('cycle');
       if (cycle !== false) throw refused(cycle ? `Cycle is on, and then stop doesn't lead to bar 1; ${offFirst(this.isOurs('cycle'))}` : unsaid('cycle is on'));
       if (this.surface.isLit('smpte')) throw refused("The desk's clock shows time, not bars, so it couldn't tell when it is at bar 1");
       this.refuseIfLate('stop');
+      if (this.surface.position !== START && await this.waited()) return job();
       return this.moves(async () => {
         const before = this.surface.position;
         if (before === START) return { before, after: before, confirmed: true };
@@ -254,7 +258,8 @@ export class Desk {
         const confirmed = await this.shown(() => this.state === 'stopped' && this.surface.position === START);
         return { before, after: this.surface.position, confirmed };
       }, START);
-    });
+    };
+    return this.alone(job);
   }
 
   setCycle(on: boolean): Promise<Change<boolean>> {
@@ -278,14 +283,16 @@ export class Desk {
    * on, too [both manual]. Says whether cycle is on then. Where the end is, the desk doesn't show.
    */
   setLocator(end: 'left' | 'right'): Promise<boolean> {
-    return this.alone(async () => {
+    const job = async (): Promise<boolean> => {
       this.ready();
       this.refuseUnlessAtRest(); // the playhead would be somewhere else by then
       this.refuseIfLate('cycle');
+      if (await this.waited()) return job();
       this.asked.set('cycle', { value: true, until: this.clock.now() + OURS_MS });
       this.surface.hold('cycle', end === 'left' ? 'rewind' : 'forward');
       return this.shown(() => this.surface.isLit('cycle') === true);
-    });
+    };
+    return this.alone(job);
   }
 
   setClick(on: boolean): Promise<Change<boolean>> {
@@ -329,13 +336,14 @@ export class Desk {
 
   /** Rejects if nothing was pressed. `confirmed: false` means pressed, but Logic never showed the result. */
   private change<T>(button: Button, read: () => T | undefined, wanted: T, ready = () => this.ready()): Promise<Change<T>> {
-    return this.alone(async () => {
+    const job = async (): Promise<Change<T>> => {
       ready();
       const before = read();
       if (before === undefined) throw refused(`Logic hasn't said whether ${button} is on`);
       // Asked first: "already stopped" is no comfort if a late Play then starts the music.
       this.refuseIfLate(button);
       if (before === wanted) return { before, after: before, confirmed: true };
+      if (await this.waited()) return job();
 
       const lit = this.surface.isLit(button);
       const field = button === 'cycle' || button === 'click' ? button : 'state';
@@ -345,7 +353,18 @@ export class Desk {
       if (!confirmed) void this.bar(button, this.otherLight(button, lit));
       // With all lights out, "off" is not what Logic shows, it shows nothing.
       return { before, after: this.state === undefined ? undefined : read(), confirmed };
-    });
+    };
+    return this.alone(job);
+  }
+
+  /** The last thing before a button. True if it had to wait until nobody touched this Mac any more: then all that was looked at before has to be looked at again. */
+  async waited(): Promise<boolean> {
+    return await this.quiet?.().catch(({ message }: Error) => { throw refused(message); }) ?? false;
+  }
+
+  /** Before something of ours that only another press can end. */
+  private refuseIfSlow(): void {
+    if (this.quiet) throw refused("Each press waits until nobody has touched this Mac for a while, and so playback or a take couldn't be stopped in time");
   }
 
   private refuseIfLate(button: Button): void {

@@ -28,9 +28,9 @@ class Came:
 
 
 class Uninvited:
-    """`mac` belongs to this alone, because two threads can't share one. `leaving` tells whether the client is gone."""
-    def __init__(self, mac, leaving=lambda: False, sleep=time.sleep, now=time.monotonic):
-        self.mac, self.leaving, self.sleep, self.now = mac, leaving, sleep, now
+    """`mac` belongs to this alone, because two threads can't share one. `leaving` tells whether the client is gone. `quiet`: as in front.py."""
+    def __init__(self, mac, leaving=lambda: False, sleep=time.sleep, now=time.monotonic, quiet=0):
+        self.mac, self.leaving, self.sleep, self.now, self.quiet = mac, leaving, sleep, now, quiet
         self.windows = Windows(mac, leaving, sleep, now)
         self.lock, self.awake = threading.RLock(), threading.Event()
         self.pid, self.until, self.calm = None, 0.0, 0.0
@@ -105,6 +105,9 @@ class Uninvited:
                 if one.theirs:
                     self.theirs += 1
                     self.leave(number)
+                elif self.quiet and (self.mac.since_a_touch() < self.quiet or self.mac.active() == self.pid):  # then it stays that long
+                    self.until = max(self.until, now + LATE)
+                    return
                 elif song and (button := get(window, "AXCloseButton")):
                     one.told = now
                     self.mac.press(button)  # an error says nothing: what counts is whether the window goes

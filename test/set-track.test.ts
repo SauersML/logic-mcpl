@@ -23,7 +23,7 @@ function slowList(logic: SimLogic, ms: number, onRead = () => {}): void {
   };
 }
 
-async function studio(tracks: SimOptions['tracks'] = BAND, wire = (surface: MidiWire) => surface) {
+async function studio(tracks: SimOptions['tracks'] = BAND, wire = (surface: MidiWire) => surface, quiet?: () => Promise<boolean>) {
   const logic = new SimLogic({ tracks });
   delete logic.wires.ui!.flip; // here the desk has to press mute and solo, too: beside-you.test.ts has the headers
   const { clock } = logic;
@@ -42,7 +42,7 @@ async function studio(tracks: SimOptions['tracks'] = BAND, wire = (surface: Midi
       inner.onMessage(listener);
     },
   }, () => clock.now());
-  const desk = new Desk(surface, clock);
+  const desk = new Desk(surface, clock, quiet);
   const cancel = new AbortController();
   const mixer = new Mixer(surface, desk, logic.wires.ui, clock);
   const tool = setTrackTool(mixer);
@@ -65,6 +65,27 @@ test('volume, pan, mute and solo of one track, and no other track is touched', a
   assert.deepEqual(logic.tracks.map(looks), BAND.map((name) => (name === 'Lead Vocal' ? { name, volumeDb: -12, pan: -20, mute: true, solo: true } : { name, ...NEW })));
   assert.equal(logic.selected, logic.tracks[0], 'the selection stays the person’s');
   assert.deepEqual(pushed, ['906a7f', 'e20234', 'b01254', '90127f', '900a7f']); // touch, fader, 20 clicks to the left, MUTE, SOLO
+});
+
+test('with LOGIC_MCPL_QUIET each button waits, on the way to another bank as well', async () => {
+  let room: Awaited<ReturnType<typeof studio>>;
+  let touched = -Infinity;
+  const at: number[] = [], left = () => touched + 60_000 - room.clock.now();
+  const typed = (inner: MidiWire): MidiWire => ({ ...inner, send: (message) => {
+    inner.send(message);
+    if (message[0] === 0xf0 || !message[2]) return;
+    at.push(room.clock.now());
+    touched = room.clock.now(); // somebody types right after each press
+  } });
+  room = await studio(Array.from({ length: 12 }, (_, i) => `Voice ${i + 1}`), typed, async () => {
+    if (left() <= 0) return false;
+    while (left() > 0) await new Promise<void>((resolve) => room.clock.after(1000, resolve));
+    return true;
+  });
+  assert.equal(await room.clock.finish(room.set(11, { solo: true })), 'Track 11 "Voice 11": soloed.');
+  assert.equal(room.logic.tracks[10]!.solo, true);
+  assert.ok(at.length > 1, 'it had to change the bank');
+  at.slice(1).forEach((now, i) => assert.ok(now - at[i]! >= 60_000, `${at}`));
 });
 
 test('what is so already is not pushed again', async () => {

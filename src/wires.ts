@@ -566,6 +566,11 @@ export interface Wires {
   /** Missing when the user has not allowed Accessibility. */
   ui?: UiWire;
   clock: Clock;
+  /**
+   * With LOGIC_MCPL_QUIET: before each button of the desk. Resolves once nobody has touched this Mac for so long, with whether that took
+   * a wait: then what was read before may have changed. Rejects while a person has Logic. The presses of `ui` see to that themselves.
+   */
+  quiet?(): Promise<boolean>;
   /** Asks only macOS, never Logic. Missing in the simulator. */
   check?(): Promise<Condition>;
   /** Called if Logic can't be reached any more, with sentences for the agent. From then on send() throws them. */

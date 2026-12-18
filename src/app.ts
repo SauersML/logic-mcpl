@@ -150,7 +150,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
 
   const { clock, check } = wires;
   const surface = new MackieSurface(wires.surface, () => clock.now());
-  const desk = new Desk(surface, clock);
+  const desk = new Desk(surface, clock, wires.quiet);
   const state = new State(clock);
   const tracks = new OurTracks();
   const list = new TrackList(wires.ui, state, desk, clock, tracks);
