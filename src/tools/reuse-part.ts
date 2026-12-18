@@ -7,16 +7,18 @@ import { rangeOf, rangeText } from '../bars.js';
 import { aboutMoves, whatOf } from '../midi-in.js';
 import { eventsOf, fileOf } from '../midifile.js';
 import { meter } from '../notes.js';
-import { GRIDS, again } from '../reuse.js';
+import { GRIDS, again, changed } from '../reuse.js';
 import type { Otherwise } from '../reuse.js';
 import type { Tool } from '../server.js';
 import { heardOf, stretches } from '../song-files.js';
 import type { SongFiles } from '../song-files.js';
 import { neverSaved, songPath } from '../songs.js';
 import { duration, quoted } from '../view.js';
+import type { Front } from '../wires.js';
 import type { Shelf } from './new-song.js';
 import { placeScore, reasonOf } from './place-part.js';
 import type { Goal, Placing, Score } from './place-part.js';
+import { canReplace, replaceBars } from './replace.js';
 import { layer } from './write-part.js';
 
 interface Asked extends Otherwise {
@@ -30,20 +32,35 @@ interface Asked extends Otherwise {
   onTop?: boolean;
   song?: string;
   asSaved?: boolean;
+  theirs?: boolean;
 }
 
 interface Sources { folder: string; files: Pick<SongFiles, 'read'>; shelf: Pick<Shelf, 'timeLine' | 'times' | 'now'>; /** Whether Logic shows something unsaved. Undefined if we don't know. */ unsaved(): boolean | undefined }
 
+const STRENGTH = 'strength says how far tighten goes, so it needs tighten';
 /** More bars than this in one region are a slip. */
 const MANY = 512;
 
 export function reusePartTool(placing: Placing, { folder, files, shelf, unsaved }: Sources): Tool {
-  const layers = layer(placing);
+  const layers = layer(placing), { ui } = placing;
+  const swapping = canReplace(ui) ? { ...placing, ui } : undefined;
 
-  const taken = async ({ track, name, bars, to, times = 1, toTrack, toName, song, asSaved, onTop, ...otherwise }: Asked): Promise<{ score: Score; called: string; goal: Goal }> => {
+  /** Undefined if it hasn't one yet. */
+  const lineOf = async (front: Front) => (neverSaved(front) ? undefined : shelf.timeLine!(front.project!.replace(/\/$/, '')));
+
+  const inPlace = async ({ track, name, bars, times, onTop, asSaved, theirs, strength, tighten, ...rest }: Asked, cancelled: AbortSignal): Promise<string> => {
+    const otherwise = { strength, tighten, ...rest };
+    if (times !== undefined || onTop || asSaved) throw new Error('Without to or toTrack the part is changed where it is, and then times, onTop and asSaved mean nothing. Nothing was done.');
+    if (strength !== undefined && tighten === undefined) throw new Error(`${STRENGTH}. Nothing was done.`);
+    const [first, ...more] = (await lineOf(await ui.front()).catch(() => undefined))?.times ?? [];
+    return layers.aside.during(() => replaceBars({ part: (notes, over) => changed(notes, over, otherwise, true).notes, bars, number: track, name, theirs, time: more.length ? undefined : first?.time }, swapping!, layers.aside, layers.running, cancelled));
+  };
+
+  const taken = async ({ track, name, bars, to, times = 1, toTrack, toName, song, asSaved, onTop, theirs, ...otherwise }: Asked): Promise<{ score: Score; called: string; goal: Goal }> => {
     if ((toTrack === undefined) !== (toName === undefined)) throw new Error('toTrack and toName go together: the number, and the name as a check');
     if (song !== undefined && toTrack === undefined) throw new Error('For a part out of another song, say with toTrack and toName where it should go in this one');
-    if (otherwise.strength !== undefined && otherwise.tighten === undefined) throw new Error('strength says how far tighten goes, so it needs tighten');
+    if (otherwise.strength !== undefined && otherwise.tighten === undefined) throw new Error(STRENGTH);
+    if (theirs !== undefined) throw new Error('theirs is for a part that is changed where it is');
     const range = rangeOf(bars), count = range.to - range.from + 1;
     if (to === undefined && toTrack === undefined) throw new Error(`Say where ${rangeText(range)} should come again: to is the bar, toTrack and toName are another track`);
     if (count * times > MANY) throw new Error(`That would be ${count * times} bars`);
@@ -57,7 +74,7 @@ export function reusePartTool(placing: Placing, { folder, files, shelf, unsaved 
     if (source?.name !== name) throw new Error(`In the song's file, track ${track} ${source ? `is called ${quoted(source.name ?? '?', 60)}` : "isn't there"}, not ${quoted(name, 60)}`);
 
     const [piece, ...more] = stretches(line, range.from, range.to), first = to ?? range.from;
-    const here = song === undefined ? line : neverSaved(front) ? undefined : await shelf.timeLine!(front.project!.replace(/\/$/, '')), known = placing.time?.();
+    const here = song === undefined ? line : await lineOf(front), known = placing.time?.();
     if (!here && !known) throw new Error("Logic hasn't told which time signature this song has, and it has no file yet that does");
     const there = here ? stretches(here, first, first + count * times - 1).map(({ time }) => time) : [known!];
     if (more.length || there.some((time) => time !== piece!.time)) throw new Error(`The time signature isn't the same everywhere: ${rangeText(range)} ${count === 1 ? 'is' : 'are'} in ${[piece!, ...more].map(({ time }) => time).join(', then ')}, and where it should go it is ${there.join(', then ')}`);
@@ -90,6 +107,7 @@ export function reusePartTool(placing: Placing, { folder, files, shelf, unsaved 
     name: 'logic_reuse_part',
     description: 'Use some bars of a part again: in later bars, on another track, or out of another song, without writing the notes once more. Every note, velocity, pedal and bend comes along, to the tick. '
       + 'They can come higher or lower, louder or softer, tighter on the beat or looser, and several times in a row. It is a new region that the person can open in the Piano Roll. The part it comes from stays as it is. '
+      + (swapping ? 'Without to and toTrack nothing comes again: then the notes are changed right where they are, as Logic has them now, and all else in that region stays. ' : '')
       + 'It is read from the song\'s saved file, so save the song first if something in it is new.',
     effect: 'edits',
     busy: 'Logic is taking in a part',
@@ -108,10 +126,13 @@ export function reusePartTool(placing: Placing, { folder, files, shelf, unsaved 
       loosen: { type: 'integer', minimum: 1, maximum: 120, description: 'Each note comes up to so many ticks earlier or later, 960 to a quarter. 8 sounds played, 25 sloppy' },
       onTop: { type: 'boolean', description: 'true adds it although something lies in those bars already. Both sound then' },
       song: { type: 'string', minLength: 1, description: `Take it out of this saved song: its name in ${folder}, or its whole path. Track, name and bars are those in there` },
+      ...(swapping && { theirs: { type: 'boolean' as const, description: "To change notes where they are: true if the person wants it, although the region isn't yours, or somebody has worked on it since" } }),
       asSaved: { type: 'boolean', description: "true takes it from the file although something in the song isn't saved" },
     },
     required: ['track', 'name', 'bars'],
     run: async (asked: Asked, cancelled) => {
+      const { transpose, louder, tighten, loosen } = asked;
+      if (swapping && [asked.to, asked.toTrack, asked.toName, asked.song].every((one) => one === undefined) && [transpose, louder, tighten, loosen].some((one) => one !== undefined)) return inPlace(asked, cancelled);
       const { score, called, goal } = await taken(asked).catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
       return layers.lay(1, cancelled, () => placeScore(layers.inReach(score), called, goal, placing, cancelled));
     },

@@ -9,13 +9,16 @@ import { canList, lyingOn, notesOn } from '../event-list.js';
 import type { Listing, Lying } from '../event-list.js';
 import { isSetting, whatOf } from '../midi-in.js';
 import { laneOf } from '../midiread.js';
+import type { Note } from '../logic.js';
 import { meter, parsePart } from '../notes.js';
 import type { Aside } from '../panes.js';
+import { home } from '../print.js';
 import { dragInTheWay, editorInTheWay, sameRegion } from '../regions.js';
 import { canTakeOut, takeOut } from '../take-out.js';
 import type { Taking } from '../take-out.js';
 import { findTrack, quoted } from '../view.js';
 import { eventsIn, isPlaceholder, unlike, weave } from '../weave.js';
+import type { Events } from '../weave.js';
 import type { Region, UiWire } from '../wires.js';
 import { sameProject, whyCut } from './add-track.js';
 import { barsOf, canPlace, listed as listOf, notYet, placeRegion, reasonOf } from './place-part.js';
@@ -26,32 +29,34 @@ type SwapUi = Placing['ui'] & Listing & Taking;
 export const canReplace = (ui: UiWire | undefined): ui is SwapUi => canPlace(ui) && canList(ui) && canTakeOut(ui);
 
 export interface Swap {
-  /** The new notes, as text. */
-  part: string;
+  /** The new notes, as text, or made of those that are there, in ticks from the first of these bars. `over`: how long they are. */
+  part: string | ((notes: Note[], over: number) => Note[]);
   /** "9-16": these and no others change. */
   bars: string;
   /** The track. */
   number: number;
   name: string;
+  /** The song's time signature as its file has it, for as long as Logic hasn't told. */
+  time?: string;
   /** The person wants it, although the region isn't ours alone. */
   theirs?: boolean;
 }
 
 /** `busy` tells why Logic must be left alone now. `aside` hides automation, and whoever calls this shows it again. */
-export async function replaceBars({ part: text, bars: asked, number, name, theirs = false }: Swap, placing: Placing & { ui: SwapUi }, aside: Pick<Aside, 'hide'>, busy: () => string | undefined, cancelled: AbortSignal): Promise<string> {
+export async function replaceBars({ part: text, bars: asked, number, name, time: saved, theirs = false }: Swap, placing: Placing & { ui: SwapUi }, aside: Pick<Aside, 'hide'>, busy: () => string | undefined, cancelled: AbortSignal): Promise<string> {
   const { ui, clock, written, ours: tracks } = placing;
   /** Once both regions are there, it is better to finish than to stop half way. */
   const toTheEnd = new AbortController().signal;
 
   /** Everything that can be known before anything is pressed for good. */
   const prepare = async () => {
-    const known = placing.time?.();
-    const part = parsePart(text, known), { from, to } = rangeOf(asked), bars = to - from + 1;
-    if (known === undefined && !/^\s*time\s/m.test(text)) throw new Error("Logic hasn't told which time signature the song has. Write it above the part, like \"time 4/4\". If you don't know it, ask the person");
-    if (known !== undefined && known !== part.time) throw new Error(`The song is in ${known}, and the part counts in ${part.time}. Write "time ${known}" above it`);
+    const known = placing.time?.() ?? saved;
+    const part = typeof text === 'string' ? parsePart(text, known) : undefined, { from, to } = rangeOf(asked), bars = to - from + 1;
+    if (known === undefined && !(typeof text === 'string' && /^\s*time\s/m.test(text))) throw new Error(`Logic hasn't told which time signature the song has. ${part ? 'Write it above the part, like "time 4/4". ' : ''}If you don't know it, ask the person`);
+    if (part && known !== undefined && known !== part.time) throw new Error(`The song is in ${known}, and the part counts in ${part.time}. Write "time ${known}" above it`);
     // The text that logic_read_part gives may begin a bar earlier, silent, for a note just before the bar line.
-    if (part.from < from - 1 || part.from + part.bars > to + 1) throw new Error(`Only ${barsOf({ from, bars })} should change, and the part goes over ${barsOf(part)}`);
-    const { time } = part, { bar } = meter(time);
+    if (part && (part.from < from - 1 || part.from + part.bars > to + 1)) throw new Error(`Only ${barsOf({ from, bars })} should change, and the part goes over ${barsOf(part)}`);
+    const time = part?.time ?? known!, { bar } = meter(time);
 
     await placing.desk.rest();
     const why = busy() ?? await notYet(ui);
@@ -76,7 +81,9 @@ export async function replaceBars({ part: text, bars: asked, number, name, their
     if (more.length) throw new Error(`${more.length + 1} regions lie on ${it} in ${barsOf({ from, bars })}: ${[old, ...more].slice(0, 6).map((one) => `${quoted(one.name, 60)} from ${one.start.trim()} to ${one.end.trim()}`).join('; ')}. Only one can change at a time, so say bars that only one of them has`);
 
     const listed = await notesOn({ ui, clock }, front, [old], time, busy, cancelled);
-    const fresh = eventsIn(part);
+    const fresh: Events = part ? eventsIn(part) : { messages: [], notes: (text as Exclude<Swap['part'], string>)(
+      listed.track.notes.filter((note) => home(note.start) >= start && home(note.start) < end).map((note) => ({ ...note, start: note.start - start })), end - start,
+    ).map((note) => ({ ...note, start: note.start + start })) };
     const woven = weave({ ...listed, region: old }, fresh, { from, bars, time, name: nextName(old.name, all, track.name) });
     if (!woven.notes.length) throw new Error(`Then ${quoted(old.name, 60)} would have no notes left at all. If it should go, the person can delete it in Logic`);
     const [first, last] = [(woven.from - 1) * bar, (woven.from - 1 + woven.bars) * bar];

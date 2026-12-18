@@ -38,6 +38,8 @@ export interface Again extends Events {
 
 /** A sixteenth. A note that is cut by less is no loss. */
 const HARDLY = 240;
+/** A note that comes later than this before a bar line may be the next bar's. */
+const EARLY = 120;
 const rests = new Map(RESTS.map((bytes) => [laneOf({ bytes }), bytes]));
 /** What must not stay as it is where the part is over: all that comes after it would hang in the pedal, or be out of tune. */
 const LETS_GO = [laneOf({ bytes: PEDAL_UP }), String(0xe0)];
@@ -50,8 +52,11 @@ export function again({ notes, messages }: Events, start: number, end: number, t
   return { ...all, early: mine.filter((note) => note.start < 0).length, messages: moving(messages, start, end, turns).map((one) => higher(one, otherwise.transpose)) };
 }
 
-/** These notes otherwise, all within `over` ticks. Two of one pitch never sound at once: nobody would know which one ends. */
-export function changed(notes: Note[], over: number, { transpose = 0, louder = 0, tighten, strength = 100, loosen = 0 }: Otherwise): { notes: Note[]; cut: number } {
+/**
+ * These notes otherwise, all within `over` ticks. Two of one pitch never sound at once: nobody would know which one ends.
+ * `goesOn`: there are other notes before and after them, so one may still come a little early, and ring on over the end.
+ */
+export function changed(notes: Note[], over: number, { transpose = 0, louder = 0, tighten, strength = 100, loosen = 0 }: Otherwise, goesOn = false): { notes: Note[]; cut: number } {
   const grid = tighten === undefined ? undefined : GRIDS[tighten]!;
   const moved = notes.map(({ start, length, pitch, velocity }, i): Note => {
     let to = start;
@@ -59,7 +64,8 @@ export function changed(notes: Note[], over: number, { transpose = 0, louder = 0
       const line = Math.round(start / grid) * grid;
       to += ((line < over ? line : line - grid) - start) * strength / 100;
     }
-    to = Math.min(over - 1, Math.max(0, Math.round(to + chance(i) * loosen)));
+    to = Math.min(over - 1, Math.max(goesOn ? Math.min(0, start) : 0, Math.round(to + chance(i) * loosen)));
+    if (home(to) >= over && home(start) < over) to = over - EARLY; // or it would be a note of the next bar
     const higher = pitch + transpose;
     if (higher < 0 || higher > 127) throw new Error(`${pitchName(pitch)} can't go ${Math.abs(transpose)} semitones ${transpose < 0 ? 'down' : 'up'}: MIDI goes from C-2 to G8`);
     return { start: to, length, pitch: higher, velocity: Math.min(127, Math.max(1, velocity + louder)) };
@@ -71,8 +77,10 @@ export function changed(notes: Note[], over: number, { transpose = 0, louder = 0
     const before = last.get(note.pitch);
     if (before?.start === note.start) continue;
     if (before) before.length = Math.min(before.length, note.start - before.start);
-    if (note.start + note.length > over + HARDLY) cut++;
-    note.length = Math.max(1, Math.min(note.length, over - note.start));
+    if (!goesOn) {
+      if (note.start + note.length > over + HARDLY) cut++;
+      note.length = Math.max(1, Math.min(note.length, over - note.start));
+    }
     last.set(note.pitch, note);
     said.push(note);
   }

@@ -124,6 +124,30 @@ test('with nothing but what is open on the Mac today, it goes to a later bar of 
   await hangUp();
 });
 
+test('an octave higher and softer right where it is: only those bars change, and the pedal stays', async () => {
+  const { ask, again, logic, lie, from, hangUp } = await studio(['Keys', 'Strings']);
+  await ask('logic_write_part', { track: 1, name: 'Keys', part: '5-7 | C3 E3 G3 E3 | F3 A3 C4+20 _ | C3 |\n5-6 pedal | down |' });
+  const before = from(5), pedal = JSON.stringify(logic.tracks[0]!.controls), [old] = lie();
+  assert.match(await again({ bars: '6', transpose: 12, louder: -30 }), /^Bar 6 of "Keys" on track 1 "Keys" is written anew: 3 notes went, 3 came, and the other 5 are where they were\. .* As before in this bar, because the part has no line for it: pedal\. /);
+  assert.deepEqual(from(5), before.map(([at, pitch, velocity, length]) => (at! >= BAR && at! < 2 * BAR ? [at, pitch! + 12, velocity! - 30, length] : [at, pitch, velocity, length])));
+  assert.deepEqual([JSON.stringify(logic.tracks[0]!.controls), lie()], [pedal, [old!.replace('Keys', 'Keys 2')]]);
+  assert.match(await again({ bars: '6', tighten: '1/16' }), /^Bar 6 of "Keys 2" /);
+  assert.deepEqual(from(6).map(([at]) => at).slice(0, 3), [0, 960, 1920]);
+  assert.match(await again({ bars: '6', tighten: '1/16' }), /^Bar 6 on track 1 "Keys" is like that already, to the tick\. Nothing was changed\.$/);
+  await hangUp();
+});
+
+test('a part of the person\'s is changed where it is only with a yes of its own', async () => {
+  const { again, from, lie, hangUp } = await studio();
+  assert.match(await again({ transpose: -12 }), /call again with theirs: true\. Nothing was changed\.$/);
+  assert.deepEqual([from(5), lie()], [RIFF, ['Verse: 5 bars to 7 bars']]);
+  assert.match(await again({ transpose: -12, theirs: true }), /^Bars 5-6 of "Verse" on track 1 "Keys" are written anew: /);
+  assert.deepEqual(from(5), RIFF.map(([at, pitch, ...more]) => [at, pitch - 12, ...more]));
+  assert.match(await again({ transpose: -12, times: 2 }), /^Without to or toTrack the part is changed where it is, .* Nothing was done\.$/);
+  assert.match(await again({ to: 9, theirs: true }), /^theirs is for a part that is changed where it is\. Nothing was done\.$/);
+  await hangUp();
+});
+
 // --- The notes alone ---
 
 const note = (start: number, pitch = 60, length = 200, velocity = 80): Note => ({ start, pitch, length, velocity });
@@ -152,6 +176,12 @@ test('tighter goes to the grid, all of the way or part of it, and never into the
   assert.deepEqual(at(played, { tighten: '1/16' }), [0, 480, 960, 3600]);
   assert.deepEqual(at(played.slice(0, 3), { tighten: '1/16', strength: 50 }), [5, 474, 980]);
   assert.deepEqual(at([note(330), note(610)], { tighten: '1/8T' }), [320, 640]);
+});
+
+test('among other notes one may come early and ring on, and none slips into the next bar', () => {
+  const notes = [note(-15), note(1000, 62, 5000), note(3700, 64)];
+  assert.deepEqual(changed(notes, BAR, { louder: 1 }, true).notes, notes.map((one) => ({ ...one, velocity: 81 })));
+  for (let loosen = 1; loosen <= 120; loosen++) assert.ok(changed(Array(16).fill(note(3700, 64)).map((one, i) => ({ ...one, pitch: i })), BAR, { loosen }, true).notes.every(({ start }) => start <= 3780), `${loosen}`);
 });
 
 test('looser is never far off, not twice the same, and for a second call just as before', () => {
