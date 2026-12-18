@@ -112,5 +112,6 @@ export const TOOLS: Record<string, string[]> = {
   patina_listen: ['listen to patina song', 'what is wrong with patina mix', 'check patina mix'],
   logic_automate: ['automate volume', 'automate pan', 'volume automation', 'pan automation', 'volume over time', 'pan over time', 'fade in', 'fade out', 'auto pan', 'draw automation'],
   logic_save: ['save', 'save song', 'save project', 'save my work', 'keep changes'],
+  logic_bounce_tracks: ['bounce each track', 'every track as its own file', 'each track separately', 'single tracks as wav', 'stems of my song', 'which track is muddy', 'loudness of each track'],
   logic_bounce: ['bounce', 'bounce song', 'bounce project', 'export song', 'mix down', 'mixdown', 'song as wav', 'song as audio file', 'loudness', 'how loud is song', 'how loud is mix', 'measure mix', 'peak of mix', 'listen to mix'],
 };

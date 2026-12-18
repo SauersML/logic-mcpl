@@ -638,3 +638,51 @@ test('a save window that is not the one for the bounce is not confirmed', async 
   assert.deepEqual([bounce.open, bounce.made.length], [undefined, 0]);
   await hangUp();
 });
+
+test('every track gets a file of its own: one solo after the other, and all are off again', async () => {
+  const { ask, hangUp, logic, bounce } = await studio([], LIVELY);
+  const [keys, bass] = logic.tracks;
+  Object.assign(keys!, { notes: [{ at: 0, length: 960, pitch: 60, velocity: 80 }] });
+  logic.wires.ui!.regions = async () => [keys, bass].map((_, i) => ({ name: 'Take', start: '1 bar', end: '5 bars', track: i + 1 }));
+  const alone: string[] = [], press = bounce.press.bind(bounce);
+  bounce.press = async (seen, which) => {
+    if (seen[which]!.name === 'Bounce') alone.push(logic.tracks.filter(({ solo }) => solo).map(({ name }) => name).join());
+    return press(seen, which);
+  };
+  assert.equal(await ask('logic_bounce_tracks', { name: 'Porch', bars: '1-34' }), [
+    '2 tracks are in files of their own now, in "/Music/Logic/Bounces":',
+    '"Porch 1 Keys.wav": peak -6.2 dB, -16.5 LUFS; -10, -7, -5, -6, -11, -16',
+    '"Porch 2 Bass.wav": peak -6.2 dB, -16.5 LUFS; -10, -7, -5, -6, -11, -16',
+    'Behind the loudness stands how many dB each range of tones is below all of them together (under 60 Hz, 60-200, 200-500, 500-2000, 2000-6000, over 6000 Hz).',
+    'What a track sends to a reverb is in its file, and so is what the effects on the output do to it alone. All files together sound like the mix only if none of those is a compressor or limiter.',
+    '"Mode:" is "Offline", so nothing is played aloud. An instrument outside the Mac would be missing in the file, and aloud: true is for that.',
+    'Changed in the Bounce window: Mode "Offline" (it was "Automatic"), File Type "WAVE" (it was "AIFF"), Normalize "Off" (it was "On"), Include Audio Tail on (it was off). Logic may keep that for the next bounce.',
+    'It goes from bar 1 to the beginning of bar 35.',
+  ].join('\n'));
+  assert.deepEqual([alone, bounce.made.map(({ name }) => name), logic.tracks.map(({ solo }) => solo)], [['Keys', 'Bass'], ['Porch 1 Keys', 'Porch 2 Bass'], [false, false]]);
+
+  // A name that is taken stops it before anything is pressed, also if it is the last one.
+  assert.match(await ask('logic_bounce_tracks', { name: 'Porch', tracks: [{ track: 2, name: 'Bass' }] }), /^There is a "Porch 2 Bass\.wav" already in .* Nothing was done\.$/);
+  // What is muted or empty is left out, and named.
+  bass!.mute = true; logic.show(); await logic.clock.pass(1000);
+  assert.match(await ask('logic_bounce_tracks', { name: 'Again' }), /^1 track is in a file of its own now, [^]*\nWithout a file: 2 "Bass", muted\.\n/);
+  await hangUp();
+});
+
+test('if one track can\'t be bounced, it stops there, ends the solo, and says what is there', async () => {
+  const { ask, hangUp, logic, bounce } = await studio();
+  const press = bounce.press.bind(bounce);
+  bounce.press = async (seen, which) => {
+    const pressed = await press(seen, which);
+    if (seen[which]!.name === 'Bounce') bounce.stubborn = 'saveAsNameTextField';
+    return pressed;
+  };
+  const said = await ask('logic_bounce_tracks', { name: 'Porch', bars: '1-34', tracks: [{ track: 1, name: 'Keys' }, { track: 2, name: 'Bass' }] });
+  assert.match(said, /^Stopped at track 2 "Bass", 2 of 2: The name should be "Porch 2 Bass", but it shows [^]* This file is there: "Porch 1 Keys\.wav": peak -6\.2 dB, .*\.$/);
+  assert.deepEqual([bounce.made.length, bounce.open, logic.tracks.map(({ solo }) => solo)], [1, undefined, [false, false]]);
+
+  logic.tracks[0]!.solo = true; logic.show(); await logic.clock.pass(1000);
+  assert.match(await ask('logic_bounce_tracks', { name: 'Mine' }), /^A track is soloed, .* Nothing was done\.$/);
+  assert.equal(logic.tracks[0]!.solo, true, 'the person\'s own solo stays');
+  await hangUp();
+});

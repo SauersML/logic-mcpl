@@ -1,9 +1,9 @@
 import { basename, dirname, join } from 'node:path';
 import { rangeOf } from '../bars.js';
 import type { Bars } from '../bars.js';
-import { described, disk as realDisk, finished, target } from '../bounce.js';
+import { described, disk as realDisk, finished, fitted, inShort, target } from '../bounce.js';
 import type { Bounced, Disk, Target } from '../bounce.js';
-import { stretchesOf } from '../course.js';
+import { RANGES, stretchesOf } from '../course.js';
 import type { Stretch } from '../course.js';
 import type { Desk } from '../desk.js';
 import { doing } from '../doing.js';
@@ -19,9 +19,9 @@ import { switchOff } from '../switch-off.js';
 import type { SwitchedOff } from '../switch-off.js';
 import { tickOf } from '../timeline.js';
 import type { TimeLine } from '../timeline.js';
-import { quoted } from '../view.js';
+import { findTrack, quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, UiWire } from '../wires.js';
-import { notNow, sameProject } from './add-track.js';
+import { notNow, sameProject, whyCut } from './add-track.js';
 
 /** When to look for a window after the press that opens it, in ms. Guess. */
 const LOOKS = [500, 1000, 2000];
@@ -31,6 +31,8 @@ const SETTLE_MS = 300;
 const GONE_MS = 500;
 /** This long after the call began, nobody waits for the file any more, and it comes as news: clients give up on calls after a minute or so. Only the windows can take longer. */
 const WAIT_MS = 40_000;
+/** Of many files each is waited for so long, because the next one can't begin before it. */
+const EACH_MS = 10 * 60_000;
 /** So long we watch the folder if Logic may take real time. */
 const ALOUD_MS = 30 * 60_000;
 /** A song can begin before bar 1. Further back than this it is a slip. */
@@ -103,6 +105,9 @@ class YourTurn extends Error {
 
 /** The bars that have to be in the file, whether Logic may play the song aloud for it, whether only the soloed tracks are wanted, and whether nothing may be cut off over 0 dB. */
 type How = { bars?: Bars; aloud?: boolean; soloed?: boolean; float?: boolean };
+
+type Wish = { name: string; bars?: string; sure?: boolean } & Omit<How, 'bars'>;
+type Each = Pick<Wish, 'name' | 'bars' | 'float' | 'sure'> & { tracks?: { track: number; name: string }[] };
 
 type Pressing = { ui: UiWire; dialog: DialogUi; clock: Clock; cancelled: AbortSignal };
 
@@ -320,8 +325,16 @@ function notReady({ transport }: Session, soloed: boolean | undefined, { soloed:
   return undefined;
 }
 
+/** What it takes to bounce tracks one by one. */
+interface Alone {
+  solo(which: { number: number; name: string }, on: boolean): Promise<{ confirmed: boolean }>;
+}
+
+/** One file, once it is there. `parts`: the sections of the song in it. `alone`: what to say if only soloed tracks are in it. */
+interface Made { done?: Bounced; parts?: Stretch[]; notes: string[]; alone?: string; after: string }
+
 /** `soloed`: whether any track is, in sight or not. */
-export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Desk, session: () => Session, soloed: () => boolean | undefined, news: NewsStand, { folder, usual = false, left, disk = realDisk, about, timeLine }: {
+export function bounceTools(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Desk, session: () => Session, soloed: () => boolean | undefined, news: NewsStand, { solo }: Alone, { folder, usual = false, left, disk = realDisk, about, timeLine }: {
   folder: string;
   /** It is Logic's own folder, and nobody chose it. A Mac on which nothing was bounced yet may not have it [seen], and then we make it. */
   usual?: boolean;
@@ -332,7 +345,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
   about?: string;
   /** Tempos, time signatures and markers, as they are in a song's file. */
   timeLine?(path: string): Promise<TimeLine>;
-}): Tool {
+}): Tool[] {
   /** Ends the watch over the last bounce, if that is still to come. */
   let forget = new AbortController();
   /** A window that our press opened may still be there, or may come late. Then the next call puts it away first. */
@@ -348,15 +361,18 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
     }
   };
 
-  const run = async ({ name, bars, sure, ...rest }: { name: string; bars?: string; sure?: boolean } & Omit<How, 'bars'>, cancelled: AbortSignal): Promise<string> => {
+  const isMissing = () => (usual && disk.make !== undefined ? disk.list(folder).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT') : Promise.resolve(false));
+  /** Rejects if the name is taken or can't be one. */
+  const free = async (name: string, missing: boolean) => target(folder, name, missing ? { list: async () => [] } : disk);
+
+  /** Makes one file. If it takes longer than `waits`, in ms, it comes as news. */
+  const make = async ({ name, bars, sure, ...rest }: Wish, cancelled: AbortSignal, waits = WAIT_MS): Promise<Made> => {
     const began = clock.now();
     const how: How = bars === undefined ? rest : { ...rest, bars: rangeOf(bars, EARLIEST) };
     if (mayBeOpen) mayBeOpen = await putAway(ui, { dialog, clock }, isOurName) === 'open';
     const why = notReady(session(), soloed(), how, (which) => desk.isOurs(which));
     if (why) throw new Error(`${why}. Nothing was done.`);
-    const { make } = disk;
-    const missing = usual && make !== undefined && await disk.list(folder).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT');
-    const goal = await target(folder, name, missing ? { list: async () => [] } : disk);
+    const missing = await isMissing(), goal = await free(name, missing);
     const seen = await ui.front();
     const later = notNow(seen);
     if (later) throw new Error(`${later}. Nothing was done.`);
@@ -366,7 +382,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
     await takesPlayback(desk, 'nothing can play until the file is written, which can take minutes for a whole song', sure);
     let made = '';
     if (missing) {
-      await make!(folder).catch((error) => { throw new Error(`The folder ${quoted(folder, 300)} isn't there, and it can't be made: ${reasonOf(error)}. Nothing was done.`); });
+      await disk.make!(folder).catch((error) => { throw new Error(`The folder ${quoted(folder, 300)} isn't there, and it can't be made: ${reasonOf(error)}. Nothing was done.`); });
       made = `The folder ${quoted(folder, 300)} wasn't there, so we made it.`;
     }
     const lent: Lent[] = [];
@@ -393,7 +409,8 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
       const called = listed.find((one) => one.number === number)?.name ?? known;
       return called === undefined ? `track ${number}` : `${number} ${quoted(called)}`;
     }) : [];
-    const notes = [about, made, how.soloed && `Only what is soloed is in the file${alone.length ? `: ${alone.join(', ')}` : ''}. The solo is still on. Once the file is there, end it with logic_set_track.`].filter(Boolean) as string[];
+    const only = how.soloed ? `Only what is soloed is in the file${alone.length ? `: ${alone.join(', ')}` : ''}. The solo is still on. Once the file is there, end it with logic_set_track.` : undefined;
+    const notes = [about, made].filter(Boolean) as string[];
     let parts: Stretch[] | undefined;
     try {
       const pressed = await doing("going through Logic's bounce windows", () => press(goal, how, { ui, dialog, clock, cancelled }, disk));
@@ -418,14 +435,72 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
       ].join(' '));
     }
     const file = watch(how.aloud ? ALOUD_MS : undefined); // in real time a file may take as long as the song to come
-    const done = await doing(`Logic is writing ${quoted(name, 100)}`, () => Promise.race([file, pause(clock, Math.max(0, began + WAIT_MS - clock.now()))]))
+    const done = await doing(`Logic is writing ${quoted(name, 100)}`, () => Promise.race([file, pause(clock, Math.max(0, began + waits - clock.now()))]))
       .catch(async (error) => { throw new Error([error.message, await giveBack()].filter(Boolean).join(' ')); });
     if (!done) {
       desk.staysStill('Logic is still bouncing');
-      tellLater(file, goal, notes, off, parts);
+      tellLater(file, goal, [...only ? [only] : [], ...notes], off, parts);
     }
-    const first = done ? described(done, parts) : `Logic is still bouncing ${quoted(name, 100)}, or we can't see yet that it is done. You will hear when it is. Don't bounce it again.`;
-    return [first, ...notes, done ? '' : leaveOff('Logic is still bouncing'), await giveBack()].filter(Boolean).join('\n');
+    return { ...(done && { done }), parts, notes, alone: only, after: [done ? '' : leaveOff('Logic is still bouncing'), await giveBack()].filter(Boolean).join('\n') };
+  };
+
+  const run = async (wish: Wish, cancelled: AbortSignal): Promise<string> => {
+    const { done, parts, notes, alone, after } = await make(wish, cancelled);
+    const first = done ? described(done, parts) : `Logic is still bouncing ${quoted(wish.name, 100)}, or we can't see yet that it is done. You will hear when it is. Don't bounce it again.`;
+    return [first, alone, ...notes, after].filter(Boolean).join('\n');
+  };
+
+  /** One file after the other, each with one track soloed. */
+  const each = async ({ name, bars, tracks: wanted, float, sure }: Each, cancelled: AbortSignal): Promise<string> => {
+    const nothing = (why: string): never => { throw new Error(`${why.replace(/\.?( Nothing was done\.)?$/, '')}. Nothing was done.`); };
+    if (!fitted(name)) nothing('name has to have something in it');
+    if (bars !== undefined) rangeOf(bars, EARLIEST);
+    const seen = await ui.front(), later = notNow(seen) ?? notReady(session(), soloed(), {}, (which) => desk.isOurs(which));
+    if (later) nothing(later);
+    const list = await ui.tracks(seen);
+    if (!list.all) nothing(whyCut(list));
+    const regions = await ui.regions?.(seen), out: string[] = [];
+    const chosen = wanted?.map(({ track, name }) => findTrack({ transport: {}, tracks: list.tracks, allTracksSeen: true }, { number: track, name })) ?? list.tracks.filter((track) => {
+      const why = track.mute ? 'muted' : regions?.every((one) => one.track !== track.number) ? 'nothing on it' : undefined;
+      if (why) out.push(`${track.number} ${quoted(track.name ?? '?', 60)}, ${why}`);
+      return !why;
+    });
+    if (!chosen.length) nothing('No track has anything on it that sounds');
+    const goals = chosen.map((track) => ({ track: { number: track.number, name: track.name ?? '' }, file: fitted(`${name} ${track.number} ${track.name ?? ''}`) }));
+    const missing = await isMissing();
+    for (const { file } of goals) await free(file, missing);
+    await takesPlayback(desk, 'nothing can play until all files are written, which can take minutes for each', sure);
+
+    const said: string[] = [], notes = new Set<string>();
+    const sofar = () => (said.length ? ` ${said.length === 1 ? 'This file is' : 'These files are'} there: ${said.join('; ')}.` : ' No file was made.');
+    for (const [i, { track, file }] of goals.entries()) {
+      const it = `track ${track.number} ${quoted(track.name, 60)}`;
+      const stop = (why: string): never => { throw new Error(`Stopped at ${it}, ${i + 1} of ${goals.length}: ${why.replace(/\.?$/, '.')}${sofar()}`); };
+      if (cancelled.aborted) stop('cancelled');
+      let ends = '';
+      const made = await doing(`${it}, ${i + 1} of ${goals.length}`, async () => {
+        const on = await solo(track, true).catch((error) => stop(reasonOf(error)));
+        try {
+          if (!on.confirmed) stop("solo was pressed once, and Logic doesn't show it");
+          return await make({ name: file, bars, float, sure, soloed: true }, cancelled, EACH_MS).catch((error) => stop(reasonOf(error)));
+        } finally {
+          const off = await solo(track, false).catch(() => ({ confirmed: false }));
+          if (!off.confirmed) ends = `The solo of ${it} should be off again, and Logic doesn't show that: look with logic_session`;
+        }
+      }).catch((error: Error) => { throw new Error([error.message, ends && `${ends}.`].filter(Boolean).join(' ')); });
+      if (!made.done) stop(`Logic is still writing ${quoted(file, 120)}. ${made.after}`);
+      said.push(inShort(made.done!));
+      for (const note of [...made.notes, made.after]) if (note) notes.add(note);
+      if (ends) stop(ends);
+    }
+    return [
+      `${goals.length} ${goals.length === 1 ? 'track is in a file of its own' : 'tracks are in files of their own'} now, in ${quoted(folder, 300)}:`,
+      ...said,
+      `Behind the loudness stands how many dB each range of tones is below all of them together (${RANGES}).`,
+      'What a track sends to a reverb is in its file, and so is what the effects on the output do to it alone. All files together sound like the mix only if none of those is a compressor or limiter.',
+      ...(out.length ? [`Without a file: ${out.join('; ')}.`] : []),
+      ...notes,
+    ].join('\n');
   };
 
   /** Presses what opens the Bounce window. `lent` gets the Mixer, if that had to be opened for its button. */
@@ -453,7 +528,7 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
     );
   };
 
-  return {
+  return [{
     name: 'logic_bounce',
     description: `Bounce the song: write it to a new WAVE file, 24 bit or 32-bit float, at the level of the mix, in ${folder}. Never over an old file. `
       + 'Give bars, or the end may be cut off unnoticed: with regions selected, Logic bounces only as far as they go. You get its path, length, peak, loudness and a picture of the level, '
@@ -473,5 +548,24 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
     },
     required: ['name'],
     run,
-  };
+  }, {
+    name: 'logic_bounce_tracks',
+    description: `Give every track a file of its own, for a mixer, a remix or to find out which track is muddy or too loud: solos one after the other, bounces it to a new WAVE file in ${folder}, and ends the solo again. `
+      + 'You get each file with its peak, loudness and how its tones are spread from sub to highs. Muted tracks and those with nothing on them are left out, unless you name them. '
+      + "Each takes as long as a bounce of the song, and nobody can play meanwhile, so ask the person before you do it with many tracks. If one fails, it stops there and says which files are there.",
+    effect: 'edits',
+    busy: 'Logic is bouncing track by track',
+    args: {
+      name: { type: 'string', minLength: 1, maxLength: 60, description: 'What each file\'s name begins with, "Porch Light": the number and name of the track come behind it' },
+      bars: { type: 'string', minLength: 1, description: 'The bars that have to be in each file, "1-32", as for logic_bounce. The same in all, so they begin together' },
+      tracks: {
+        type: 'array', minItems: 1, maxItems: 100, description: 'Only these. All that sound, if left out',
+        items: { type: 'object', properties: { track: { type: 'integer', minimum: 1 }, name: { type: 'string', minLength: 1 } }, required: ['track', 'name'], additionalProperties: false },
+      },
+      float: { type: 'boolean', description: 'true for 32-bit float, where nothing is cut off over 0 dB' },
+      ...SURE,
+    },
+    required: ['name'],
+    run: each,
+  }];
 }

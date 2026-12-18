@@ -84,9 +84,12 @@ const WISHES: Wish[] = [
   { wish: 'Put an echo on the voice, only on the last word of each line', missing: ['a send, and one that changes over time', 'where the words are'], waitsFor: ['logic_plugin'] },
   {
     wish: 'Find out why the mix sounds muddy',
-    calls: [['logic_bounce', { name: 'Song', bars: '1-34' }]],
-    check: (_, [answer]) => assert.match(answer!, /\nall of it: -16\.5 LUFS; -10, -7, -2, -10, nothing, nothing\n/), // the 200 to 500 Hz are the most of it
-    missing: ['on which track it is, in one call'],
+    calls: [['logic_bounce', { name: 'Song', bars: '1-34' }], ['logic_bounce_tracks', { name: 'Song', tracks: [{ track: 2, name: 'Bass' }] }]],
+    check: (_, [answer, each]) => {
+      assert.match(answer!, /\nall of it: -16\.5 LUFS; -10, -7, -2, -10, nothing, nothing\n/); // the 200 to 500 Hz are the most of it
+      assert.match(each!, /\n"Song 2 Bass\.wav": peak -6\.0 dB, -16\.5 LUFS; -10, -7, -2, /);
+    },
+    missing: [],
   },
   {
     wish: 'Take back the last thing you did',
@@ -104,12 +107,12 @@ const WISHES: Wish[] = [
   },
   {
     wish: 'Deliver the song and each track separately as WAV files',
-    calls: [['logic_bounce', { name: 'Song', bars: '1-34' }]],
+    calls: [['logic_bounce', { name: 'Song', bars: '1-34' }], ['logic_bounce_tracks', { name: 'Song', bars: '1-34', tracks: [{ track: 1, name: 'Drums' }, { track: 3, name: 'Voice' }] }]],
     check({ bounce: { made } }, [answer]) {
       assert.ok(answer!.startsWith(`Bounced to "${FOLDER}/Song.wav"`));
-      assert.deepEqual(made.map(({ name, settings }) => [name, settings['File Type:'], settings['Normalize:']]), [['Song', 'WAVE', 'Off']]);
+      assert.deepEqual(made.map(({ name, settings }) => [name, settings['File Type:'], settings['Normalize:']]), ['Song', 'Song 1 Drums', 'Song 3 Voice'].map((name) => [name, 'WAVE', 'Off']));
     },
-    missing: ['an export of each track'],
+    missing: [],
   },
 ];
 

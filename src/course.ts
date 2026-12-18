@@ -11,7 +11,7 @@ import { quoted } from './view.js';
 
 /** Where one range of tones ends and the next begins, in Hz: sub, bass, low mids, mids, high mids, and what is above them. */
 const BORDERS = [60, 200, 500, 2000, 6000];
-const RANGES = 'under 60 Hz, 60-200, 200-500, 500-2000, 2000-6000, over 6000 Hz';
+export const RANGES = 'under 60 Hz, 60-200, 200-500, 500-2000, 2000-6000, over 6000 Hz';
 
 /** One entry for each tenth of a second. */
 export interface Course {
@@ -59,7 +59,7 @@ function everyFewBars(times: { at: number; time: string }[], start: number, end:
 
 /** One line for all of it, and one for each stretch. Undefined where there is nothing to hear. */
 export function courseText(course: Course, stretches: Stretch[] = []): string | undefined {
-  const all = lineOf(course, 0, Infinity);
+  const all = lineOf(course);
   if (all === undefined) return undefined;
   return [
     `Loudness, and how many dB each range of tones is below all of them together (${RANGES}):`,
@@ -68,7 +68,8 @@ export function courseText(course: Course, stretches: Stretch[] = []): string | 
   ].join('\n');
 }
 
-function lineOf(course: Course, from: number, to: number): string | undefined {
+/** Its loudness and its balance between two seconds. Undefined if it is silent there. */
+export function lineOf(course: Course, from = 0, to = Infinity): string | undefined {
   const [first, last] = [Math.round(from * 10), Math.round(to * 10)];
   const lufs = loudness(course.heard.slice(first, last)), ranges = balance(course, first, last);
   if (!ranges) return undefined;

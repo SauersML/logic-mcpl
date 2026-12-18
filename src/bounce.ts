@@ -4,8 +4,8 @@
  * "Bounce" in Logic, we or the person, makes no difference here.
  */
 import { mkdir, readdir, stat } from 'node:fs/promises';
-import { join } from 'node:path';
-import { courseText } from './course.js';
+import { basename, join } from 'node:path';
+import { courseText, lineOf } from './course.js';
 import type { Stretch } from './course.js';
 import { UnfinishedError, kindOf, loudnessOf, measure } from './sound.js';
 import type { Sound } from './sound.js';
@@ -125,6 +125,16 @@ export function described({ path, sound, also }: Bounced, parts?: Stretch[]): st
   const clips = sound.float ? (peakDb > 0 ? OVER : '') : peakDb > -0.05 ? ' It reaches the very top, so it is probably distorted there. Lower the tracks and bounce again under another name.' : '';
   return `Bounced to ${quoted(path, 300)}: ${kind}. ${loudnessOf(sound)}.${clips}${more}\nThe level from beginning to end: ${picture}${how(sound, parts)}`;
 }
+
+/** The same in one line, for one of many files. */
+export function inShort({ path, sound }: Bounced): string {
+  const says = typeof sound === 'string' ? sound : sound.peakDb === -Infinity ? 'silent from beginning to end'
+    : `peak ${sound.peakDb.toFixed(1)} dB, ${sound.course && lineOf(sound.course) || 'too quiet to say more'}`;
+  return `${quoted(basename(path), 120)}: ${says}`;
+}
+
+/** Text that a session gave us, as a part of a file's name. */
+export const fitted = (text: string) => text.replace(/[/:\\\p{Cc}]+/gu, ' ').replace(AUDIO, '').trim().slice(0, 100).trim();
 
 /** Whether the chorus is louder than the verse, and where the lows or the highs are too many. */
 function how({ course, seconds }: Sound, parts?: Stretch[]): string {

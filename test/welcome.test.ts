@@ -18,7 +18,8 @@ test('what a tool brings is no longer called impossible', () => {
   assert.match(welcome((tool) => tool !== 'logic_bounce'), /bouncing the song to a file/);
   assert.match(welcome((tool) => tool !== 'logic_do'), /, and whatever else is only in Logic's menus, [^.]*undo\. If/);
   assert.doesNotMatch(without, /bouncing|choosing the sound|menus/);
-  assert.match(without, /exporting single tracks/);
+  assert.match(welcome((tool) => tool !== 'logic_bounce_tracks'), /exporting single tracks/);
+  assert.doesNotMatch(without, /exporting/);
   assert.doesNotMatch(without, /removing a track/, 'logic_do has Delete Track');
   assert.match(welcome((tool) => tool !== 'logic_do'), /removing a track of the person's/);
   assert.doesNotMatch(welcome((tool) => tool !== 'logic_do') + welcome((tool) => tool !== 'logic_remove_track'), /taking back/, 'either of them can do that');

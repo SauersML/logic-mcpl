@@ -40,7 +40,7 @@ import { stopStrays } from './stray.js';
 import { addTrackTool, notNow } from './tools/add-track.js';
 import { automateElsewhere, automateTool, canDraw } from './tools/automate.js';
 import type { Saw } from './tools/add-track.js';
-import { bounceTool } from './tools/bounce.js';
+import { bounceTools } from './tools/bounce.js';
 import { checkTool } from './tools/check.js';
 import { doTool } from './tools/do.js';
 import { canAddEffects, effectTool } from './tools/effect.js';
@@ -236,7 +236,12 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const left = new AbortController();
   if (wires.ui?.dialog) {
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
-    server.add(bounceTool(wires.ui, wires.ui.dialog, clock, desk, session, () => surface.isLit('anySolo'), news, { folder, usual: bounces.folder === undefined, left: left.signal, disk: bounces.disk, about: bounces.about, timeLine: songs.shelf?.timeLine?.bind(songs.shelf) }));
+    const solo = async (which: { number: number; name: string }, on: boolean) => {
+      const change = await mixer.setSolo(which, on);
+      if (change.confirmed) state.heard('surface', { track: { number: which.number, solo: change.after } }, { ours: true });
+      return change;
+    };
+    server.add(...bounceTools(wires.ui, wires.ui.dialog, clock, desk, session, () => surface.isLit('anySolo'), news, { solo }, { folder, usual: bounces.folder === undefined, left: left.signal, disk: bounces.disk, about: bounces.about, timeLine: songs.shelf?.timeLine?.bind(songs.shelf) }));
   }
   if (canRead(wires.ui)) server.add(readPartTool(wires.ui, clock, session, saw));
   if (wires.ui && canReadPitches(songs.shelf)) server.add(pitchNotesTool(wires.ui, session, songs.shelf));
