@@ -120,12 +120,10 @@ class Quiet(unittest.TestCase):
         kind = {"AXRole": "AXPopUpButton", "AXTitle": "File Type:", "AXValue": "AIFF", "AXEnabled": True}
 
         def shut(**more):
-            self.mac.up.clear()
             kind.update(AXChildren=None, **more)
 
         def opens():
-            self.happens()
-            self.mac.up.append({"AXRole": "AXMenu"})
+            self.happens()  # whether the list of the windows has it while Logic is hidden, nobody knows, so it hasn't here
             kind["AXChildren"] = [{"AXRole": "AXMenu", "shuts": shut, "AXChildren": [
                 {"AXTitle": item, "AXEnabled": True, "does": lambda item=item: shut(AXValue=item)} for item in ("AIFF", "WAVE", "CAF")]}]
         kind["does"] = opens

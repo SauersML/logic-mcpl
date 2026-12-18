@@ -214,7 +214,16 @@ def choose(windows, button, called, wanted, unfold=None, opens=None, finds=None)
     error = opens() if opens else mac.press(button)
     if error in NOT_PRESSED:
         raise Refused(f"macOS would not touch {called} (error {error})")
-    # Another error says nothing: one such button gave an error, and its menu was open [measured].
+    mac.menu_open = True  # another error says nothing: one such button gave an error, and its menu was open [measured]
+    try:
+        return in_the_menu(windows, called, wanted, unfold, finds)
+    finally:
+        mac.menu_open = False
+
+
+def in_the_menu(windows, called, wanted, unfold, finds):
+    """The rest of it, once the button is pressed."""
+    mac = windows.mac
     menu, items, item, why, came = None, [], None, "", None
     try:
         for wait in (0, *[0.01] * 30, *[0.1] * 37):  # behind another program it is there at once, and closes by itself within 0.7 s [measured]

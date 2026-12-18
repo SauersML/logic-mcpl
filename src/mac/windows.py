@@ -91,6 +91,7 @@ class Halfway(Refused):
 
 class Mac:
     """What we ask macOS for. Objects live until the end of `asking()`, so that a helper that runs all day doesn't grow."""
+    menu_open = False  # whether dialog.choose() has a menu open now. front.py asks for it
     def __init__(self):
         frameworks = "/System/Library/Frameworks/"
         self.cf = cf = ctypes.CDLL(frameworks + "CoreFoundation.framework/CoreFoundation")

@@ -28,7 +28,7 @@ is a person, for we have pressed nothing. Only what closes a menu of ours again 
 """
 import threading, time, traceback
 from math import inf
-from windows import CHOSE, MENU, Again, Refused, Unread
+from windows import CHOSE, Again, Refused, Unread
 
 CALM, PATIENCE = 3, 20  # so many seconds without a key or a click, and how long we wait for them
 BUTTON = 'The button "bounce"'
@@ -99,9 +99,9 @@ class Front:
             with self.lock:
                 self.busy, self.until = False, max(self.until, self.now() + READ)
 
-    def still(self, within=False):
+    def still(self, menu=False):
         """With `quiet`: returns once nobody has touched anything for so long, and whether it had to wait for that. Refused if a person has Logic.
-        `within` an order a menu can be open, and it mustn't stay open: then this raises Again at once."""
+        `menu`: one of ours is open. It mustn't stay open for so long, so then this raises Again at once."""
         if not self.quiet:
             return False
         began, waited, up, busy = self.now(), False, None, self.busy
@@ -115,11 +115,10 @@ class Front:
                 touched = self.mac.since_a_touch() < self.quiet
                 with self.lock, self.mac.asking():
                     there, theirs = self.is_up(), self.theirs
-                    menu = within and touched and any(MENU in self.mac.layers(pid).values() for pid in self.mac.logics())
                 up = None if not there else self.now() if up is None else up
                 if there and (theirs or self.now() - up >= LEAVES):
                     raise Refused("Logic is in front now, and somebody may be at work in it")
-                if menu:
+                if menu and touched:
                     raise Again(f"Somebody has touched the keyboard or the mouse less than {self.quiet:g} seconds ago")
                 if not there and not touched:
                     return waited
@@ -136,7 +135,7 @@ class Front:
         def careful(name, do):
             def first(*what):
                 if (name, *what[1:]) != ("perform", "AXCancel"):
-                    self.still(within=True)
+                    self.still(mac.menu_open)
                 try:
                     return do(*what)
                 finally:

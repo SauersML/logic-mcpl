@@ -138,6 +138,7 @@ def menu(title, *items):
 
 class CardboardMac:
     """Elements are dicts. Whatever is an exception in them is raised when it is read."""
+    menu_open = False
     def __init__(self):
         self.pressed, self.error, self.numbers, self.pids, self.locked, self.asked, self.slow, self.sees = [], 0, [1], [77], False, [], [77], True
         self.quiet, self.questions, self.up = 0.0, 0, []  # `up`: the menus that are open on the screen
