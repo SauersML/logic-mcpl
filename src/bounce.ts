@@ -5,6 +5,8 @@
  */
 import { mkdir, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { courseText } from './course.js';
+import type { Stretch } from './course.js';
 import { UnfinishedError, kindOf, loudnessOf, measure } from './sound.js';
 import type { Sound } from './sound.js';
 import { quoted } from './view.js';
@@ -44,7 +46,7 @@ export const disk: Disk = {
     });
     return found && { size: found.size, changed: found.mtimeMs };
   },
-  measure,
+  measure: (path) => measure(path, undefined, true),
   make: async (folder) => { await mkdir(folder, { recursive: true }); },
 };
 
@@ -112,8 +114,8 @@ export async function finished({ folder, name }: Target, clock: Clock, cancelled
 
 const OVER = ' It goes over 0 dB, and in this file nothing is cut off there, because it is 32-bit float. In a 24-bit file, and on the speakers, it would be: lower the tracks before you make one of those.';
 
-/** For the agent, who can't hear it. */
-export function described({ path, sound, also }: Bounced): string {
+/** For the agent, who can't hear it. `parts`: the sections of the song, where they are in this file. */
+export function described({ path, sound, also }: Bounced, parts?: Stretch[]): string {
   const more = also.length ? ` With it came ${also.map((one) => quoted(one, 300)).join(' and ')}.` : '';
   if (typeof sound === 'string') return `Bounced to ${quoted(path, 300)}. How long and how loud it is, nobody can tell from here: ${sound}. Nor whether it is complete, only that it has stayed the same for ${STILL_UNREAD_MS / 1000} s.${more}`;
   const { peakDb, picture } = sound;
@@ -121,7 +123,14 @@ export function described({ path, sound, also }: Bounced): string {
   if (peakDb === -Infinity) return `Bounced to ${quoted(path, 300)}: ${kind}. But it is silent from beginning to end.${more}`;
   // At full scale there was most likely more than fits.
   const clips = sound.float ? (peakDb > 0 ? OVER : '') : peakDb > -0.05 ? ' It reaches the very top, so it is probably distorted there. Lower the tracks and bounce again under another name.' : '';
-  return `Bounced to ${quoted(path, 300)}: ${kind}. ${loudnessOf(sound)}.${clips}${more}\nThe level from beginning to end: ${picture}`;
+  return `Bounced to ${quoted(path, 300)}: ${kind}. ${loudnessOf(sound)}.${clips}${more}\nThe level from beginning to end: ${picture}${how(sound, parts)}`;
+}
+
+/** Whether the chorus is louder than the verse, and where the lows or the highs are too many. */
+function how({ course, seconds }: Sound, parts?: Stretch[]): string {
+  const fits = parts?.every(({ to }) => to < seconds + 1); // it is longer than its last bar, but never shorter
+  const text = course && courseText(course, fits ? parts : undefined);
+  return !text ? '' : `\n${text}${fits ? '' : `\nHow loud each section is can't be told, because the song's file ${parts ? 'has another tempo than this bounce: save the song' : "doesn't say where its bars are. In a saved song it does"}.`}`;
 }
 
 function unfit(name: string): string | undefined {

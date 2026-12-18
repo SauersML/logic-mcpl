@@ -232,7 +232,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const left = new AbortController();
   if (wires.ui?.dialog) {
     const folder = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
-    server.add(bounceTool(wires.ui, wires.ui.dialog, clock, desk, session, () => surface.isLit('anySolo'), news, { folder, usual: bounces.folder === undefined, left: left.signal, disk: bounces.disk, about: bounces.about }));
+    server.add(bounceTool(wires.ui, wires.ui.dialog, clock, desk, session, () => surface.isLit('anySolo'), news, { folder, usual: bounces.folder === undefined, left: left.signal, disk: bounces.disk, about: bounces.about, timeLine: songs.shelf?.timeLine?.bind(songs.shelf) }));
   }
   if (canRead(wires.ui)) server.add(readPartTool(wires.ui, clock, session, saw));
   if (wires.ui && canReadPitches(songs.shelf)) server.add(pitchNotesTool(wires.ui, session, songs.shelf));

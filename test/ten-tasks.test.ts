@@ -71,10 +71,23 @@ const WISHES: Wish[] = [
     },
     missing: [NO_SOUND],
   },
-  { wish: 'Make the chorus louder, but not louder than the drop', missing: ['a volume that changes over time', 'how loud each of them is (a bounce draws the level, but not where the parts begin)'] },
+  {
+    wish: 'Make the chorus louder, but not louder than the drop',
+    calls: [['logic_automate', { track: 1, name: 'Drums', what: 'volume', curve: '1 -8, 17 -3' }], ['logic_bounce', { name: 'Song', bars: '1-34' }]],
+    check: (_, [line, file]) => {
+      assert.match(line!, /volume/);
+      assert.match(file!, /Loudness, and how many dB/);
+    },
+    missing: ['one call that lifts all tracks there'],
+  },
   { wish: 'Change the tempo to 92 and slow down over the last two bars', missing: ['setting the tempo'] },
   { wish: 'Put an echo on the voice, only on the last word of each line', missing: ['a send, and one that changes over time', 'where the words are'], waitsFor: ['logic_plugin'] },
-  { wish: 'Find out why the mix sounds muddy', missing: ['how loud the lows, mids and highs are, and on which track (a bounce tells only the level)'] },
+  {
+    wish: 'Find out why the mix sounds muddy',
+    calls: [['logic_bounce', { name: 'Song', bars: '1-34' }]],
+    check: (_, [answer]) => assert.match(answer!, /\nall of it: -16\.5 LUFS; -10, -7, -2, -10, nothing, nothing\n/), // the 200 to 500 Hz are the most of it
+    missing: ['on which track it is, in one call'],
+  },
   {
     wish: 'Take back the last thing you did',
     calls: [
@@ -103,7 +116,7 @@ const WISHES: Wish[] = [
 for (const [i, { wish, calls = [], check, missing, waitsFor = [] }] of WISHES.entries()) {
   test(`wish ${i + 1}: ${wish}`, async (t) => {
     let song: SimLogic | undefined;
-    const disk = diskOf(() => song, { seconds: 70, channels: 2, sampleRate: 44100, peakDb: -6, lufs: -19, picture: '▁▃▅▇▅▃▁' });
+    const disk = diskOf(() => song, { seconds: 70, channels: 2, sampleRate: 44100, peakDb: -6, lufs: -19, picture: '▁▃▅▇▅▃▁', course: { heard: Array(700).fill(0.0263), ranges: Array(700).fill([1, 2, 6, 1, 0, 0]) } });
     const { logic, ask, offered, hangUp } = await together('mcp', { tracks: ['Drums', 'Bass', { name: 'Voice', kind: 'audio' }], tempo: 120 }, { folder: FOLDER, disk });
     song = logic;
     const answers: string[] = [];

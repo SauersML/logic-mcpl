@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SimLogic } from '../src/sim/logic.js';
-import { onwards, secondsAt, tempoAt } from '../src/sim/tempos.js';
+import { onwards, secondsAt, tempoAt } from '../src/tempos.js';
 
 const BAR = 4 * 960;
 /** Two bars at 120 take 4 s, one at 60 takes 4 s, and then it goes on at 240. */

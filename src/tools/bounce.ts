@@ -3,6 +3,8 @@ import { rangeOf } from '../bars.js';
 import type { Bars } from '../bars.js';
 import { described, disk as realDisk, finished, target } from '../bounce.js';
 import type { Bounced, Disk, Target } from '../bounce.js';
+import { stretchesOf } from '../course.js';
+import type { Stretch } from '../course.js';
 import type { Desk } from '../desk.js';
 import { doing } from '../doing.js';
 import { notAtRest, offFirst, unsaid } from '../logic.js';
@@ -15,6 +17,8 @@ import { StandsStill, lookFor, macOsOwes } from '../still.js';
 import { SURE, takesPlayback } from '../sure.js';
 import { switchOff } from '../switch-off.js';
 import type { SwitchedOff } from '../switch-off.js';
+import { tickOf } from '../timeline.js';
+import type { TimeLine } from '../timeline.js';
 import { quoted } from '../view.js';
 import type { Clock, Control, DialogUi, Front, UiWire } from '../wires.js';
 import { notNow, sameProject } from './add-track.js';
@@ -108,9 +112,9 @@ export { YourTurn, change, confirm, nameWindow, one, reasonOf, said };
 /**
  * Goes through Logic's two bounce windows, up to and with the last press.
  * Every setting is read back, and each window is confirmed only as it was
- * read. Returns what there is to say about it.
+ * read. Returns what there is to say about it, and from where to where it goes.
  */
-async function press(goal: Target, { bars, aloud = false, float = false }: How, on: Pressing, disk: Disk): Promise<string[]> {
+async function press(goal: Target, { bars, aloud = false, float = false }: How, on: Pressing, disk: Disk): Promise<{ notes: string[]; from: string; to: string }> {
   const first = bars?.from ?? 1, last = bars?.to;
   const notes: string[] = [];
   const changed: string[] = [];
@@ -173,7 +177,7 @@ async function press(goal: Target, { bars, aloud = false, float = false }: How, 
   // All this took a while, and Logic would ask whether to replace a file.
   await target(goal.folder, goal.name, disk).catch(() => { throw new YourTurn(`by now there is a file called ${said(goal.name)}`, 'Send the call again with another name'); });
   await confirm(on, seen, one(seen, LOGIC.bounce), 'the last button, "Bounce",');
-  return notes;
+  return { notes, from: from.place, to: to.place };
 }
 
 /** Waits for a window that our press has opened, and reads it. */
@@ -250,10 +254,10 @@ function one(list: Control[], like: Partial<Control>): number | undefined {
 }
 
 /** The place in the song that comes right after this text, to the bar. `later`: not at its beginning. */
-function placeOf(list: Control[], name: string): { bar: number; later: boolean } | undefined {
+function placeOf(list: Control[], name: string): { bar: number; later: boolean; place: string } | undefined {
   const text = one(list, { kind: 'StaticText', value: name });
-  const [, bar, rest = ''] = (text !== undefined && LOGIC.place.exec(String(list[text + 1]?.value ?? ''))) || [];
-  return bar === undefined ? undefined : { bar: Number(bar), later: (rest.match(/\d+/g) ?? []).some((part) => Number(part) !== 1) };
+  const [place, bar, rest = ''] = (text !== undefined && LOGIC.place.exec(String(list[text + 1]?.value ?? ''))) || [];
+  return bar === undefined ? undefined : { bar: Number(bar), place: place!, later: (rest.match(/\d+/g) ?? []).some((part) => Number(part) !== 1) };
 }
 
 /** Where the pop-up right after "Mode:" is. */
@@ -317,7 +321,7 @@ function notReady({ transport }: Session, soloed: boolean | undefined, { soloed:
 }
 
 /** `soloed`: whether any track is, in sight or not. */
-export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Desk, session: () => Session, soloed: () => boolean | undefined, news: NewsStand, { folder, usual = false, left, disk = realDisk, about }: {
+export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Desk, session: () => Session, soloed: () => boolean | undefined, news: NewsStand, { folder, usual = false, left, disk = realDisk, about, timeLine }: {
   folder: string;
   /** It is Logic's own folder, and nobody chose it. A Mac on which nothing was bounced yet may not have it [seen], and then we make it. */
   usual?: boolean;
@@ -326,11 +330,23 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
   disk?: Disk;
   /** What everybody has to know about every file here. */
   about?: string;
+  /** Tempos, time signatures and markers, as they are in a song's file. */
+  timeLine?(path: string): Promise<TimeLine>;
 }): Tool {
   /** Ends the watch over the last bounce, if that is still to come. */
   let forget = new AbortController();
   /** A window that our press opened may still be there, or may come late. Then the next call puts it away first. */
   let mayBeOpen = false;
+
+  /** The sections of the song in front, as far as they are in the file. */
+  const sections = async (project: string | null | undefined, from: string, to: string): Promise<Stretch[] | undefined> => {
+    try {
+      const line = await timeLine!(project!.replace(/\/$/, ''));
+      return stretchesOf(line, tickOf(line.times!, from), tickOf(line.times!, to));
+    } catch { // the song has no file yet, or it doesn't tell: the answer says so
+      return undefined;
+    }
+  };
 
   const run = async ({ name, bars, sure, ...rest }: { name: string; bars?: string; sure?: boolean } & Omit<How, 'bars'>, cancelled: AbortSignal): Promise<string> => {
     const began = clock.now();
@@ -378,8 +394,11 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
       return called === undefined ? `track ${number}` : `${number} ${quoted(called)}`;
     }) : [];
     const notes = [about, made, how.soloed && `Only what is soloed is in the file${alone.length ? `: ${alone.join(', ')}` : ''}. The solo is still on. Once the file is there, end it with logic_set_track.`].filter(Boolean) as string[];
+    let parts: Stretch[] | undefined;
     try {
-      notes.push(...await doing("going through Logic's bounce windows", () => press(goal, how, { ui, dialog, clock, cancelled }, disk)));
+      const pressed = await doing("going through Logic's bounce windows", () => press(goal, how, { ui, dialog, clock, cancelled }, disk));
+      notes.push(...pressed.notes);
+      parts = await sections(seen.project, pressed.from, pressed.to);
     } catch (error) { // whatever it was, "Bounce" wasn't pressed
       if (error instanceof YourTurn && error.still) {
         mayBeOpen = true;
@@ -403,9 +422,9 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
       .catch(async (error) => { throw new Error([error.message, await giveBack()].filter(Boolean).join(' ')); });
     if (!done) {
       desk.staysStill('Logic is still bouncing');
-      tellLater(file, goal, notes, off);
+      tellLater(file, goal, notes, off, parts);
     }
-    const first = done ? described(done) : `Logic is still bouncing ${quoted(name, 100)}, or we can't see yet that it is done. You will hear when it is. Don't bounce it again.`;
+    const first = done ? described(done, parts) : `Logic is still bouncing ${quoted(name, 100)}, or we can't see yet that it is done. You will hear when it is. Don't bounce it again.`;
     return [first, ...notes, done ? '' : leaveOff('Logic is still bouncing'), await giveBack()].filter(Boolean).join('\n');
   };
 
@@ -424,10 +443,10 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
     }
   };
 
-  const tellLater = (file: Promise<Bounced>, goal: Target, notes: string[], off: SwitchedOff) => {
+  const tellLater = (file: Promise<Bounced>, goal: Target, notes: string[], off: SwitchedOff, parts?: Stretch[]) => {
     const mine = forget.signal;
     file.then(
-      (done) => news.tell({ text: [described(done), ...notes, off.left()].filter(Boolean).join('\n'), tags: ['logic:bounce'], level: 'quiet' }),
+      (done) => news.tell({ text: [described(done, parts), ...notes, off.left()].filter(Boolean).join('\n'), tags: ['logic:bounce'], level: 'quiet' }),
       (error) => {
         if (!mine.aborted && !left.aborted) news.tell({ text: [`The bounce ${quoted(goal.name, 100)}: ${reasonOf(error)}. Nobody watches any more.`, off.left()].filter(Boolean).join(' '), tags: ['logic:bounce'], level: 'quiet' });
       },
@@ -437,7 +456,8 @@ export function bounceTool(ui: UiWire, dialog: DialogUi, clock: Clock, desk: Des
   return {
     name: 'logic_bounce',
     description: `Bounce the song: write it to a new WAVE file, 24 bit or 32-bit float, at the level of the mix, in ${folder}. Never over an old file. `
-      + 'Give bars, or the end may be cut off unnoticed: with regions selected, Logic bounces only as far as they go. You get its path, length, peak, loudness and a picture of the level. '
+      + 'Give bars, or the end may be cut off unnoticed: with regions selected, Logic bounces only as far as they go. You get its path, length, peak, loudness and a picture of the level, '
+      + 'and for each section between the markers how loud it is and how much of it is sub, bass, low mids, mids, high mids and highs: so you see whether the chorus lifts, and where it is muddy or thin. '
       + 'Logic makes the file without playing the song aloud, and an instrument outside the Mac is missing in it then. '
       + 'No track may be soloed. If the person is playing, this asks first. Cycle and the click are switched off for it and on again, if they are on. If something in its windows is not as it has to be, nothing is bounced, the window is closed again, and the answer says what helps.',
     effect: 'edits',

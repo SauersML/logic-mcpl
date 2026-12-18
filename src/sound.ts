@@ -1,4 +1,6 @@
 import { open } from 'node:fs/promises';
+import { Ranges, loudness, mean } from './course.js';
+import type { Course } from './course.js';
 
 /** What a bounce is like, for someone who can't hear it. */
 export interface Sound {
@@ -15,6 +17,8 @@ export interface Sound {
   float?: true;
   /** How big the file is. */
   bytes?: number;
+  /** How it goes from tenth to tenth of a second. Only where somebody has asked for it. */
+  course?: Course;
 }
 
 /** "12.0 s, stereo, 48 kHz". */
@@ -53,8 +57,8 @@ interface Wave {
 const PIECE = 65536;
 
 /** Reads a WAVE file: 16, 24 or 32 bit, or 32 bit float. */
-export async function measure(path: string, columns = 40): Promise<Sound> {
-  return (await measureAll([path], columns)).each[0]!;
+export async function measure(path: string, columns = 40, course = false): Promise<Sound> {
+  return (await measureAll([path], columns, course)).each[0]!;
 }
 
 /**
@@ -62,11 +66,11 @@ export async function measure(path: string, columns = 40): Promise<Sound> {
  * of all of them added up, as with every fader at 0 dB. It is missing if they
  * aren't all of one kind: then Logic converts or places them in its own way.
  */
-export async function measureAll(paths: string[], columns = 40): Promise<{ each: Sound[]; peakDb?: number }> {
+export async function measureAll(paths: string[], columns = 40, course = false): Promise<{ each: Sound[]; peakDb?: number }> {
   const waves: Wave[] = [];
   try {
     for (const path of paths) waves.push(await openWave(path));
-    const meters = waves.map(({ channels, sampleRate }) => new Meter(channels, sampleRate));
+    const meters = waves.map(({ channels, sampleRate }) => new Meter(channels, sampleRate, course));
     const alike = waves.every(({ channels, sampleRate }) => channels === waves[0]!.channels && sampleRate === waves[0]!.sampleRate);
     let peak = 0;
     for (let from = 0; from < Math.max(...waves.map(({ frames }) => frames)); from += PIECE) {
@@ -83,7 +87,7 @@ export async function measureAll(paths: string[], columns = 40): Promise<{ each:
     }
     const each = waves.map(({ channels, sampleRate, float, frames, size }, i): Sound => {
       const meter = meters[i]!;
-      return { seconds: frames / sampleRate, channels, sampleRate, peakDb: decibels(meter.peak), lufs: meter.lufs(), picture: meter.picture(columns), ...(float && { float }), bytes: size };
+      return { seconds: frames / sampleRate, channels, sampleRate, peakDb: decibels(meter.peak), lufs: meter.lufs(), picture: meter.picture(columns), ...(float && { float }), bytes: size, ...(course && { course: meter.course() }) };
     });
     return { each, ...(alike && { peakDb: decibels(peak) }) };
   } finally {
@@ -169,8 +173,11 @@ class Meter {
   private heardSum = 0;
   private plainSum = 0;
 
-  constructor(channels: number, sampleRate: number) {
+  private readonly ranges?: Ranges;
+
+  constructor(channels: number, sampleRate: number, course: boolean) {
     this.channels = channels;
+    if (course) this.ranges = new Ranges(channels, sampleRate);
     this.step = Math.round(sampleRate / 10) * channels;
     this.filters = Array.from({ length: channels }, () => hearing(sampleRate));
   }
@@ -181,6 +188,7 @@ class Meter {
     this.heardSum += this.filters[this.count % this.channels]!(x) ** 2;
     this.count++;
     if (this.count === this.step) this.close();
+    this.ranges?.add(x);
   }
 
   private close(): void {
@@ -189,15 +197,12 @@ class Meter {
     this.count = this.heardSum = this.plainSum = 0;
   }
 
-  /** Blocks of 0.4 s, a new one every 0.1 s; quiet ones don't count, first by a fixed limit, then by one relative to the rest. */
   lufs(): number | undefined {
-    const blocks: number[] = [];
-    for (let i = 3; i < this.heard.length; i++) blocks.push(mean(this.heard.slice(i - 3, i + 1)));
-    const loudness = (power: number): number => -0.691 + 10 * Math.log10(power);
-    const loud = blocks.filter((p) => loudness(p) > -70);
-    if (!loud.length) return undefined;
-    const limit = loudness(mean(loud)) - 10;
-    return loudness(mean(loud.filter((p) => loudness(p) > limit)));
+    return loudness(this.heard);
+  }
+
+  course(): Course | undefined {
+    return this.ranges && { heard: this.heard, ranges: this.ranges.each };
   }
 
   picture(columns: number): string {
@@ -210,10 +215,6 @@ class Meter {
       return db < -70 ? '.' : SIGNS[Math.min(7, Math.max(0, Math.floor((db + 48) / 6)))];
     }).join('');
   }
-}
-
-function mean(values: number[]): number {
-  return values.reduce((a, b) => a + b, 0) / values.length;
 }
 
 /** The two filters of BS.1770 in a row: the head's lift of high tones, then a cut of the lowest. For any sample rate. */

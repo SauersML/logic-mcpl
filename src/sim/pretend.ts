@@ -22,7 +22,7 @@ import type { Keep } from '../tools/place-part.js';
 import type { Wires } from '../wires.js';
 import { SimLogic } from './logic.js';
 import type { SimNote } from './logic.js';
-import { secondsAt } from './tempos.js';
+import { secondsAt } from '../tempos.js';
 
 /** So many ms pass there at once, and then so many here. Not by the real clock: on a busy Mac time there would run ahead of the disk. */
 const [THERE_MS, HERE_MS] = [200, 20];

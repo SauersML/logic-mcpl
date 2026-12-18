@@ -81,6 +81,17 @@ test('the picture shows where it is loud and where it is silent', async () => {
   assert.equal(sound.picture, '.▁▅█');
 });
 
+test('the course of a file is kept, if somebody asks for it: when it is loud, and in which range', async () => {
+  const path = await saved(wave((t) => (t < 2 ? tone(-20, 110) : tone(-10, 4000))(t), { seconds: 4 }));
+  const { course } = await measure(path, 40, true);
+  assert.equal(course!.heard.length, 40);
+  for (const [tenth, range] of [[5, 1], [15, 1], [25, 4], [35, 4]] as const) {
+    const powers = course!.ranges[tenth]!;
+    assert.equal(powers.indexOf(Math.max(...powers)), range, `in tenth ${tenth}: ${powers}`);
+  }
+  assert.ok(!('course' in await measure(path)));
+});
+
 test('silence is silence, not an error', async () => {
   const sound = await measure(await saved(wave(() => 0, { seconds: 1 })), 3);
   assert.deepEqual([sound.peakDb, sound.lufs, sound.picture], [-Infinity, undefined, '...']);

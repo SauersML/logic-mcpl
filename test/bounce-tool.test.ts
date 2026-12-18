@@ -10,9 +10,9 @@ const FOLDER = '/Music/Logic/Bounces';
 const SOUND: Sound = { seconds: 70, channels: 2, sampleRate: 48000, peakDb: -6.24, lufs: -19.4, picture: '▁▃▅▇▅▃▁' };
 
 /** An agent, a simulated Logic, and a disk that gets what Logic bounces. */
-async function studio(old: string[] = []) {
+async function studio(old: string[] = [], sound = SOUND) {
   let logic: SimLogic | undefined;
-  const disk = diskOf(() => logic, SOUND, old);
+  const disk = diskOf(() => logic, sound, old);
   const all = await together('mcpl', { tracks: ['Keys', 'Bass'], tempo: 120 }, { folder: FOLDER, disk });
   logic = all.logic;
   logic.front.title = 'Porch - Tracks';
@@ -38,6 +38,43 @@ test('from the menu to the file: every setting is checked, and what was changed 
   assert.doesNotMatch(second, /Changed/);
   assert.match(second, /An instrument outside the Mac would be missing in the file, and aloud: true is for that\./);
   assert.deepEqual(heard(), []);
+  await hangUp();
+});
+
+/** 70 s: a quiet verse with much between 200 and 500 Hz, then from 32 s on a chorus that is 6 dB louder. */
+const LIVELY: Sound = { ...SOUND, course: {
+  heard: Array.from({ length: 700 }, (_, i) => (i < 320 ? 0.01 : 0.04)),
+  ranges: Array.from({ length: 700 }, (_, i) => (i < 320 ? [1, 2, 6, 1, 0, 0] : [1, 2, 1, 4, 1.5, 0.5])),
+} };
+
+test('how loud each section is, and how its tones are spread, comes with the file', async () => {
+  const { ask, heard, hangUp, logic, bounce } = await studio([], LIVELY);
+  const song = { tempo: 120, beats: 4, unit: 4, markers: [{ at: 0, name: 'Verse' }, { at: 16 * 3840, name: 'Chorus' }], tracks: 2 };
+  logic.songs.put('/Music/Logic/Porch.logicx', { song });
+  logic.songs.show(song, '/Music/Logic/Porch.logicx');
+  const said = [
+    'The level from beginning to end: ▁▃▅▇▅▃▁',
+    'Loudness, and how many dB each range of tones is below all of them together (under 60 Hz, 60-200, 200-500, 500-2000, 2000-6000, over 6000 Hz):',
+    'all of it: -16.5 LUFS; -10, -7, -5, -6, -11, -16',
+    'bars 1-16 "Verse": -20.7 LUFS; -10, -7, -2, -10, nothing, nothing',
+    'bars 17-34 "Chorus": -14.7 LUFS; -10, -7, -10, -4, -8, -13',
+    '"Mode:" is "Offline", so nothing is played aloud. An instrument outside the Mac would be missing in the file, and aloud: true is for that.',
+  ];
+  assert.deepEqual((await ask('logic_bounce', { name: 'One', bars: '1-34' })).split('\n').slice(1, 7), said);
+
+  // Also when the file comes as news.
+  bounce.takesMs = 90_000;
+  assert.match(await ask('logic_bounce', { name: 'Two', bars: '1-34' }), /^Logic is still bouncing "Two"/);
+  await logic.clock.pass(120_000);
+  const [[, text]] = heard() as [[string[], string]];
+  assert.deepEqual(text.split('\n').slice(1, 7), said);
+  bounce.takesMs = 8000;
+
+  // At the tempo in its file, 34 bars would take longer than this bounce: somebody has changed it since.
+  song.tempo = 90;
+  assert.match(await ask('logic_bounce', { name: 'Three', bars: '1-34' }), /\nall of it: -16\.5 LUFS; [-0-9, ]+\nHow loud each section is can't be told, because the song's file has another tempo than this bounce: save the song\.\n"Mode:"/);
+  logic.songs.files.delete('/Music/Logic/Porch.logicx');
+  assert.match(await ask('logic_bounce', { name: 'Four', bars: '1-34' }), /\nHow loud each section is can't be told, because the song's file doesn't say where its bars are\. In a saved song it does\.\n"Mode:"/);
   await hangUp();
 });
 

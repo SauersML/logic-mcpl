@@ -26,8 +26,8 @@ import { SimList, listWires } from './list.js';
 import type { SimRegion } from './list.js';
 import { SimSends } from './sends.js';
 import { SimSlots } from './slots.js';
-import { onwards, secondsAt, tempoAt } from './tempos.js';
-import type { Tempo } from './tempos.js';
+import { onwards, secondsAt, tempoAt } from '../tempos.js';
+import type { Tempo } from '../tempos.js';
 import { SimSongs } from './songs.js';
 import { plain, squeeze } from './squeeze.js';
 
