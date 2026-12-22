@@ -1,5 +1,6 @@
 """The stand-in person of stand_in.py in a Logic of paper: what it clicks there, and above all what ends it. mac.test.ts runs this; it needs no Mac, and no event leaves it."""
 import os, random, sys, tempfile, unittest
+from contextlib import contextmanager
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -93,6 +94,20 @@ class Paper(CardboardMac):
         self.seen_at = len(self.log)
 
     # What stand_in.Hand does on a Mac
+
+    @contextmanager
+    def asking(self):
+        """One inside another leaves what the outer one still needs."""
+        if not self.inside:
+            with super().asking():
+                yield
+            return
+        kept = set(self.lent)
+        try:
+            yield
+        finally:
+            for one in [one for one in self.lent if one not in kept]:
+                self.gone[one] = self.lent.pop(one)
 
     def mouse(self, kind, x, y, flags=0):
         self.post(kind, (x, y), flags, lambda: self.moved(kind, x, y, flags))

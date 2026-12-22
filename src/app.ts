@@ -139,7 +139,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const nothing: Session = { transport: {}, tracks: [] };
   /** Why Logic can't be reached. Then nothing we knew counts any more. */
   let gone = 'problem' in wires ? wires.problem : undefined;
-  const about = { version: '0.0.1', instructions: (has: (tool: string, arg?: string) => boolean) => before + welcome(has, pluginWindows), whyNoEdits: () => gone?.replace(/\.$/, ''), log, ...(!('problem' in wires) && { clock: wires.clock }) };
+  const about = { version: '0.1.0', instructions: (has: (tool: string, arg?: string) => boolean) => before + welcome(has, pluginWindows), whyNoEdits: () => gone?.replace(/\.$/, ''), log, ...(!('problem' in wires) && { clock: wires.clock }) };
   const bounced = bounces.folder ?? join(homedir(), 'Music/Logic/Bounces');
   const onDisk = [listenTool(bounced, decode), ...(songs.files && songs.shelf?.timeLine ? songTools({ folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, shelf: songs.shelf }) : [])];
   if ('problem' in wires) {

@@ -1,18 +1,32 @@
-/** docs/first-song.md: its calls make the song that it promises, one after the other, just as they stand there. */
+/** A first song, call by call, as an agent makes it: four tracks with Patina, one line on a fader, and a file. */
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import type { SimLogic } from '../src/sim/logic.js';
 import { onTheMac } from './on-the-mac.js';
 import { diskOf, together } from './together.js';
 
-// Still locked on the Mac, and the page needs them: the tracks' names, and the line. Each word goes once that has worked in the real Logic.
+// Still locked on the Mac, and this song needs them: the tracks' names, and the line. Each word goes once that has worked in the real Logic.
 const LOCKED = 'rename,playhead,lane';
 
-test('the calls in docs/first-song.md make four tracks with Patina, with notes, a line and a file', async () => {
-  const page = await readFile(new URL('../docs/first-song.md', import.meta.url), 'utf8');
-  const calls = [...page.matchAll(/^(logic_\w+) (\{.*\})$/gm)].map(([, tool, args]) => [tool!, JSON.parse(args!) as object] as const);
-  assert.equal(calls.length, 15);
+const CALLS: [tool: string, args: object][] = [
+  ['logic_new_song', {"name": "Four Doors Down", "tempo": 124, "time": "4/4", "markers": [{"bar": 1, "name": "From far"}, {"bar": 5, "name": "Here"}]}],
+  ['logic_write_part', {"name": "Drums", "part": "1-8 C-2 | x x x x |\n1-8 D#-2 | . x . x |"}],
+  ['logic_write_part', {"name": "Hats", "part": "1-8 F-2 | . x:80 . x:70 . x:80 . x:90 |"}],
+  ['logic_write_part', {"name": "Bass", "part": "1-8 | . A0 A0 A1' . A0 C1 A0 | . F0 F0 F1' . F0 G0 F0 |"}],
+  ['logic_write_part', {"name": "Chords", "part": "1-8 | {Am7}:75 _ _ _ | {Fmaj7}:75 _ _ _ |"}],
+  ['logic_sound', {"track": 2, "name": "Drums", "sound": "Patina"}],
+  ['logic_sound', {"track": 3, "name": "Hats", "sound": "Patina"}],
+  ['logic_sound', {"track": 4, "name": "Bass", "sound": "Patina"}],
+  ['logic_sound', {"track": 5, "name": "Chords", "sound": "Patina"}],
+  ['logic_set_track', {"track": 3, "name": "Hats", "volumeDb": -9}],
+  ['logic_set_track', {"track": 4, "name": "Bass", "volumeDb": -4}],
+  ['logic_automate', {"track": 5, "name": "Chords", "what": "volume", "curve": "1 -24 ~ 5 -8"}],
+  ['logic_play_through', {"lastBar": 8}],
+  ['logic_bounce', {"name": "Four Doors Down", "bars": "1-8"}],
+  ['logic_save', {}],
+];
+
+test('a first song: its calls make four tracks with Patina, with notes, a line and a file', async () => {
   let song: SimLogic | undefined;
   const disk = diskOf(() => song, { seconds: 16, channels: 2, sampleRate: 44100, peakDb: -6, lufs: -19, picture: '▁▃▅▇▅▃▁' });
   const { logic, raw, hangUp } = await together('mcp', { newInstrument: 'Deluxe Classic' }, { folder: '/Music/Logic/Bounces', disk }, await onTheMac(LOCKED), { pluginWindows: false }); // as the server starts by itself
@@ -20,7 +34,7 @@ test('the calls in docs/first-song.md make four tracks with Patina, with notes, 
   logic.songs.show(undefined, null, ''); // no song is open
   logic.click = true; // so it was in the first real song [measured]
   await logic.clock.pass(1000);
-  for (const [tool, args] of calls) {
+  for (const [tool, args] of CALLS) {
     const { content, isError } = await raw(tool, args);
     assert.ok(!isError, `${tool} ${JSON.stringify(args)}: ${content[0]!.text}`);
   }
