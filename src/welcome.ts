@@ -96,6 +96,7 @@ export function welcome(has: (tool: string, arg?: string) => boolean, windows = 
   if (!windows && has('logic_sound')) missing.unshift(IN_WINDOWS);
   const way = WAY.filter(([tool]) => has(tool)).map((step) => step.join(' ')).join(', ');
   return "This is Logic Pro on somebody's Mac, and the song in it is theirs. Look with logic_session before you change anything. What it doesn't show, ask the person. "
+    + 'You make it together, at the same time: they can play, click and edit while you work, and needn\'t stop or leave Logic for you. If something they did came between, look again and go on from what is there now. What they have just changed is how they want it. '
     + (has('logic_new_song') ? `A song from nothing: ${way}. ` : '')
     + (missing.length ? `Not possible here yet: ${missing.join(', ')}. If that is what they want, say so right away, and do the part that is possible. ` : '')
     + (has('logic_find') ? 'logic_find tells where they find something in Logic themselves.' : '');

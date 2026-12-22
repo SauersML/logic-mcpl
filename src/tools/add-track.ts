@@ -148,7 +148,7 @@ function newcomer(before: Track[], after: Track[]): Track | string {
 export function notNow({ typing, dialog, silent }: Front): string | undefined {
   if (silent) return STILL;
   if (typing) return 'Someone is typing in Logic';
-  if (typing === undefined) return "It can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for 10 seconds";
+  if (typing === undefined) return "It can't be seen whether someone is typing in Logic. Try again in a moment";
   if (dialog === undefined) return "It can't be seen whether a dialog is open in Logic";
   return dialog === null ? undefined : `A dialog is open in Logic, and only the person can answer it: ${quoted(dialog, 200)}`;
 }

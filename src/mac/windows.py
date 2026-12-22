@@ -54,8 +54,16 @@ FAILED = -25200
 NO_ANSWER = -25204
 # Between two switches, in seconds. With 0.15 a script set 18 of them in the real Logic, and one needed three presses [measured]. Shorter is a [guess].
 BREATH = 0.15
-# In seconds. Who types, touches a key more often than this [guess].
+# In seconds. A person and an agent work in the same Logic, so we take turns with them by the moment, not by the minute. Only keys are
+# typing: whoever moves the mouse, scrolls or turns something isn't. Who types a name presses a key more often than PAUSE, and who has just
+# clicked may have opened a field [all guesses].
+PAUSE, CLICKED = 3, 1
+# So long we wait for somebody to finish typing before we say that they do, and so often we look at the keyboard focus meanwhile, and at nothing else.
+TURN, LOOK = 10, 0.25
+# A field that has had no key and no click for so long was left open. That may take minutes, so nobody waits for it.
 QUIET = 10
+# So often something is read again if a person has changed it, or has begun to type, while it was read.
+READS = 3
 # Logic stays behind the program that a person works in, so nothing here ever brings it to the front. Behind another program, Logic 13.0.1
 # shows Save, Save As… and much of Edit as grey, whatever there is to save [measured]. What Save and Save As… do if they are pressed all the same
 # isn't known. File > Close Project closes the song there [seen twice more on 2026-12-17].
@@ -67,7 +75,7 @@ HOLD = 10
 CHOICE = 0.5  # seconds after which Logic shows what somebody has chosen with a click or a key [estimated, not measured in the real Logic]
 CAPS_LOCK = 57  # it may count as held for as long as its light is on [guess]
 STILL = "Logic doesn't answer: it is busy, or it waits for a window of macOS"
-UNSEEN = f"It can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for {QUIET} seconds"
+UNSEEN = "It can't be seen whether someone is typing in Logic, and keys go down again and again. Try again in a moment"
 
 
 class Unread(Exception):
@@ -75,6 +83,10 @@ class Unread(Exception):
     def __init__(self, why, error=None):
         super().__init__(why)
         self.error = error
+
+
+class Interrupted(Unread):
+    """A person did something while we read. Nothing is wrong: it can be read again at once."""
 
 
 class Refused(Exception):
@@ -475,7 +487,7 @@ def has_keyboard(mac, app):
         if role is None:
             raise Unread("It can't be seen whether someone is typing in Logic")
         return focused, role
-    if mac.quiet_for() >= QUIET:
+    if mac.since_a_key() >= PAUSE and mac.since_a_touch() >= CLICKED:
         return None, None
     raise Unread(UNSEEN)
 
@@ -533,7 +545,50 @@ class Windows:
                 raise Refused("The client has left")
             return "pressed" if self.mac.hand_over(pid, path) else "unknown"
 
+    def their_turn(self, app):
+        """keyboard(), once a person has finished typing. We wait for that only while they are at it, and never with a menu of ours open."""
+        end = self.now() + TURN
+        while True:
+            now = self.keyboard(app)
+            if now.get("typing") is False or now.get("silent") or self.mac.menu_open or self.leaving() or self.now() >= end or self.mac.since_a_touch() >= QUIET:
+                return now
+            self.sleep(LOOK)
+
+    def read_again(self, read):
+        """What `read` returns. If a person comes between, it begins anew, READS times in all. If it can't even begin again, the first reason stands."""
+        came = None
+        for left in reversed(range(READS)):
+            try:
+                return read()
+            except Interrupted as why:
+                came = why
+                if not left or self.leaving():
+                    raise
+            except (Refused, Unread):
+                if came:
+                    raise came from None
+                raise
+
     def tracks(self, seen, behind=False):
+        """As read_tracks(), and anew if a person came between. If it never gets to the end, what it has read last is still worth something."""
+        part = None
+
+        def read():
+            nonlocal part
+            said = self.read_tracks(seen, behind)
+            if said.pop("cut", False):
+                part = said
+                raise Interrupted("someone began to type, or a window came or went, while the tracks were read")
+            return said
+
+        try:
+            return self.read_again(read)
+        except Interrupted:
+            if part is None:
+                raise
+            return part
+
+    def read_tracks(self, seen, behind):
         """The headers from the top, as far as nobody types and no window comes or goes. `behind`: also with a dialog open, if it is the one that was seen.
         `odd` are the rows, counted from 1, whose header isn't worded as expected: they are left out, and then these aren't `all`."""
         get = self.mac.get
@@ -552,9 +607,10 @@ class Windows:
                 return [any(self.mac.same(header, one) for one in chosen) for header in headers]
 
             chosen = selection()
-            found, shut, said, odd = [], [], [], []
+            found, shut, said, odd, cut = [], [], [], [], False
             for i, header in enumerate(headers):
                 if self.keyboard(app).get("typing") is not False or self.mac.window_numbers(pid) != self.steady or self.leaving():
+                    cut = True
                     break
                 said.append(get(header, "AXDescription"))
                 number_and_name = HEADER.fullmatch(said[-1] or "")
@@ -572,12 +628,12 @@ class Windows:
                 # same name, only the selection tells, because whoever drags a track selects it [guess].
                 now = [get(header, "AXDescription") for header in headers]
                 if said != now or chosen != selection() or len(get(rail, "AXChildren") or []) != len(inside):
-                    raise Unread("the tracks changed while they were read")
+                    raise Interrupted("the tracks changed while they were read")
                 if odd and not found:
                     raise Unread("no track's header says its number and name as expected")
                 if headers and self.may_go_on(pid, rail, headers):
                     return {"tracks": found, "all": not odd, "shut": shut, "more": True, **({"odd": odd} if odd else {})}
-            return {"tracks": found, "all": len(found) == len(headers), "shut": shut, **({"odd": odd} if odd else {})}
+            return {"tracks": found, "all": len(found) == len(headers), "shut": shut, **({"odd": odd} if odd else {}), **({"cut": True} if cut else {})}
 
     def track(self, seen, track, before=None):
         """Selects the track with this number and name, by its header. The same answers as menu(), on the same terms; tracks() tells whether it is selected:
@@ -868,6 +924,9 @@ class Windows:
             return None
 
     def regions(self, seen, number=None):
+        return self.read_again(lambda: self.read_regions(seen, number))
+
+    def read_regions(self, seen, number):
         """All of them, from the top track down, or only those of one track. Or Unread: one that is left out would look as
         if it weren't there, and a track without a row as if it were empty."""
         get = self.mac.get
@@ -898,7 +957,7 @@ class Windows:
                 track = HEADER.fullmatch(title or "")
                 for item in get(lane, "AXChildren") or []:
                     if read % 10 == 0 and (self.keyboard(app).get("typing") is not False or self.mac.window_numbers(pid) != self.steady or self.leaving()):
-                        raise Unread("someone began to type, or a window came or went, while the regions were read")
+                        raise Interrupted("someone began to type, or a window came or went, while the regions were read")
                     read += 1
                     if get(item, "AXRole") != "AXLayoutItem":
                         continue
@@ -908,7 +967,7 @@ class Windows:
                     found.append({"name": name, "start": place[1], "end": place[2], **({"track": int(track[1])} if track else {}),
                                   **({"selected": selected} if (selected := get(item, "AXSelected")) in (True, False) else {})})
             if before != outline():
-                raise Unread("the regions changed while they were read")
+                raise Interrupted("the regions changed while they were read")
             return found
 
     def choose(self, seen, region):
@@ -1170,6 +1229,9 @@ class Windows:
 
     def roll(self, seen):
         """The notes in the piano roll of the front window, and whose they are; None if it isn't open."""
+        return self.read_again(lambda: self.read_roll(seen))
+
+    def read_roll(self, seen):
         get = self.mac.get
         with self.mac.asking():
             pid = self.logic()
@@ -1199,12 +1261,12 @@ class Windows:
                     raise Unread("something in the piano roll doesn't say its place and its pitch as expected")
                 notes.append({"at": said[1], "pitch": pitch})
             if len(get(area, "AXChildren") or []) != len(items):
-                raise Unread("the notes changed while they were read")
+                raise Interrupted("the notes changed while they were read")
             return {"region": legend[0], "track": legend[1].removeprefix("on Track "), "notes": notes}
 
     def must_be_calm(self, pid):
         if self.keyboard(self.mac.app(pid)).get("typing") is not False or self.mac.window_numbers(pid) != self.steady or self.leaving():
-            raise Unread("someone began to type, or a window came or went, while the window was read")
+            raise Interrupted("someone began to type, or a window came or went, while the window was read")
 
     def parts(self, pid, shut=lambda inside: False):
         """What is in the front window, with its role and its children: down to regions, strips and notes, but not into the inspector, the tracks, long lists, or what is `shut`."""
@@ -1305,12 +1367,12 @@ class Windows:
         if self.mac.screen_locked():  # then Logic seems to have one nameless, empty window [measured]
             raise Unread("The screen is locked")
         get, app = self.mac.get, self.mac.app(pid)
-        front = self.keyboard(app)
+        front = self.their_turn(app)
         if front.get("typing") is not False:
             return front
         try:
             if self.wait_until_steady(pid):  # that took a while
-                front = self.keyboard(app)
+                front = self.their_turn(app)
                 if front.get("typing") is not False:
                     return front
             windows = get(app, "AXWindows")

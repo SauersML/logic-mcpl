@@ -124,7 +124,7 @@ test('nothing is pressed when someone types, a dialog is open, the menus are clo
   await assert.rejects(half.add(), /couldn't be read to its end; try again in a moment. Nothing was done/);
   const blind = setUp(['Drums']);
   delete blind.logic.front.typing;
-  await assert.rejects(blind.add(), /can't be seen whether someone is typing in Logic\. Try again when nobody has touched this Mac for 10 seconds\. Nothing was done/);
+  await assert.rejects(blind.add(), /can't be seen whether someone is typing in Logic\. Try again in a moment\. Nothing was done/);
   const nowhere = setUp(['Drums']);
   nowhere.logic.select(nowhere.logic.stereoOut);
   await assert.rejects(nowhere.add(), /not exactly one is selected; logic_set_track with select: true makes it one. Nothing was done/);

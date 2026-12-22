@@ -37,7 +37,16 @@ You need a Mac with Logic Pro 13.0.1, set to English (no other version has been 
 2. Ask your agent for `logic_check`. It says what is still closed, and how you open it.
 3. Let your client wait up to 15 minutes for an answer: opening a song, bouncing and playing through can take minutes. If a call times out, ask `logic_check` before you send it again.
 
-While a tool is at work, keep your hands off Logic: a few seconds for most, about 20 for a part. You can work in other programs meanwhile.
+## Work in it together
+
+You and your agent can be in the same song at the same time. Keep playing, clicking and editing while it works.
+
+- **It takes turns with you by the moment.** While you type a name it waits, up to 10 seconds, and goes on when you have finished. It never types over you. It also waits while you drag something. Moving the mouse or scrolling doesn't hold it up.
+- **What it borrows, it gives back:** your selected track, the playhead, and playback, if an edit has to stop it for a moment.
+- **If you change something while it reads the tracks, regions or notes, it reads them again.**
+- **It still asks first** before it does something that would end your playback for long, and it doesn't end a take you are recording.
+
+If you want it to stay out of your way instead, set `LOGIC_MCPL_QUIET`, or ask it to wait for the `next gap`.
 
 ## What it looks like
 

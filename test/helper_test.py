@@ -373,22 +373,46 @@ class Looking(unittest.TestCase):
     def test_what_cannot_be_read_is_left_out(self):
         self.mac.logic["AXWindows"] = Unread("no")
         self.assertEqual(self.windows.front(), {"typing": False})
-        self.mac.logic["AXFocusedUIElement"] = None
+        self.mac.logic["AXFocusedUIElement"], self.mac.last_key = None, 0
         self.assertEqual(self.windows.front(), {})
         self.refused("can't be seen whether someone is typing")
 
     def test_when_logic_does_not_know_who_has_the_keyboard_the_keyboard_itself_tells(self):
         for answer in (None, Unread("no", -25200)):
             self.mac.logic.update(AXFocusedUIElement=answer)
-            self.mac.quiet, self.mac.asked = 9.9, []  # somebody was here a moment ago
+            self.mac.last_key, self.mac.asked = 2.9, []  # a key went down a moment ago
             self.assertEqual(self.windows.front(), {})
             self.assertNotIn("AXWindows", self.mac.asked)
-            self.refused("can't be seen whether someone is typing in Logic. Try again when nobody has touched this Mac for 10 seconds")
+            self.refused("can't be seen whether someone is typing in Logic. and keys go down again and again. Try again in a moment")
             with self.assertRaisesRegex(Unread, "can't be seen whether"):
                 dialog.controls(self.windows)
-            self.mac.quiet = 10
+            self.mac.last_key, self.mac.quiet = 3, 0  # the mouse still moves, and that isn't typing
             self.assertEqual(self.windows.front(), HOME)
             self.assertIsNone(dialog.controls(self.windows))
+            self.mac.touched = 0.9  # but whoever has just clicked may have opened a field
+            self.windows.sleep = lambda seconds: (self.pass_time(seconds), setattr(self.mac, "touched", self.mac.touched + seconds))
+            self.assertEqual(self.windows.front(), HOME)
+            self.mac.touched, self.windows.sleep = 60.0, self.pass_time
+
+    def test_whoever_types_is_waited_for_and_then_it_is_pressed(self):
+        nobody, field = self.mac.logic["AXFocusedUIElement"], {"AXRole": "AXTextField"}
+        self.mac.touched = 0.2
+        self.mac.logic["AXFocusedUIElement"] = lambda: field if self.time < 6 else nobody
+        self.assertEqual(self.windows.menu(["File", "New"], HOME), "pressed")
+        self.assertGreaterEqual(self.time, 6)
+
+    def test_nothing_but_the_keyboard_is_looked_at_while_they_type_and_it_is_never_typed_over(self):
+        self.mac.touched, self.mac.logic["AXFocusedUIElement"] = 0.2, {"AXRole": "AXTextField"}  # they go on and on
+        self.refused("Someone is typing")
+        self.assertEqual(set(self.mac.asked), {"AXFocusedUIElement", "AXRole"})
+        self.assertLess(self.time, 11)
+
+    def test_nobody_waits_for_a_field_that_was_left_open_or_with_a_menu_of_ours_open(self):
+        self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField"}
+        for touched, menu in ((10, False), (0.2, True)):
+            self.mac.touched, self.mac.menu_open = touched, menu
+            self.refused("Someone is typing")
+            self.assertEqual(self.time, 0)
 
     def test_a_quiet_keyboard_does_not_outvote_what_logic_says(self):
         self.mac.quiet = 3600
@@ -399,7 +423,7 @@ class Looking(unittest.TestCase):
             self.mac.logic["AXFocusedUIElement"] = unclear
             self.assertEqual(self.windows.front(), {})
         self.mac.logic.update(AXFocusedUIElement=Unread("no", -25200), AXFrontmost=False)  # an error says nothing about who types
-        self.mac.quiet = 0
+        self.mac.last_key = 0
         self.assertEqual(self.windows.front(), {})
 
     def test_a_logic_that_stands_still_says_nothing_at_all(self):
@@ -599,9 +623,34 @@ class Headers(unittest.TestCase):
     def test_tracks_that_move_meanwhile_are_not_mixed_up(self):
         one, two = header(1, "Drums"), header(2, "Bass")
         children = two["AXChildren"]
-        two["AXChildren"] = lambda: one.update(AXDescription="Track 1 “Bass”") or children
+        names = iter("ABCDEFGH")
+        two["AXChildren"] = lambda: one.update(AXDescription=f"Track 1 “{next(names)}”") or children  # again and again
         with self.assertRaisesRegex(Unread, "changed while they were read"):
             self.show(one, two)
+        self.assertEqual(next(names), "D")  # it was read three times
+
+    def test_tracks_that_moved_once_are_read_again(self):
+        one, two = header(1, "Drums"), header(2, "Bass")
+        children = two["AXChildren"]
+        two["AXChildren"] = lambda: one.update(AXDescription="Track 1 “Kick”") or children
+        read = self.show(one, two)
+        self.assertEqual(([track["name"] for track in read["tracks"]], read["all"]), (["Kick", "Bass"], True))
+
+    def test_somebody_who_types_a_name_meanwhile_is_waited_for_and_then_all_is_read(self):
+        one, two = header(1, "Drums"), header(2, "Bass")
+        children, began = one["AXChildren"], []
+
+        def types():
+            if not began:
+                began.append(self.mac.logic["AXFocusedUIElement"])
+                self.mac.touched = 0.2
+                self.mac.logic["AXFocusedUIElement"] = lambda: {"AXRole": "AXTextField"} if self.time < ends else began[0]
+            return children
+
+        one["AXChildren"], ends = types, 6
+        read = self.show(one, two)
+        self.assertEqual(([track["name"] for track in read["tracks"]], read["all"]), (["Drums", "Bass"], True))
+        self.assertGreaterEqual(self.time, ends)
 
     def test_tracks_of_one_name_that_change_places_are_noticed_by_the_selection(self):
         one, two = header(1, "Deluxe Classic"), header(2, "Deluxe Classic", armed=1)
@@ -611,7 +660,7 @@ class Headers(unittest.TestCase):
             group = self.mac.logic["AXWindows"][1]["AXChildren"][0]
             while group.get("AXDescription") != "Tracks header":
                 group = group["AXChildren"][-1]
-            group["AXSelectedChildren"] = [two]
+            group["AXSelectedChildren"] = [one if group["AXSelectedChildren"] == [two] else two]  # back and forth
             return children
 
         two["AXChildren"] = dragged
@@ -880,7 +929,7 @@ class Dialogs(unittest.TestCase):
         self.assertEqual(self.mac.pressed, ["AXValue = Porch Light"])
         self.mac.logic["AXFocusedUIElement"] = {"AXRole": "AXTextField", "AXWindow": self.mac.logic["AXWindows"][1]}
         self.refused("Someone is typing", dialog.controls)
-        self.mac.logic["AXFocusedUIElement"] = None
+        self.mac.logic["AXFocusedUIElement"], self.mac.last_key = None, 0
         self.refused("can't be seen whether", dialog.controls)
         self.mac.logic["AXFrontmost"] = False
         self.assertEqual(len(dialog.controls(self.windows)), 1)
@@ -1341,13 +1390,13 @@ class Song(unittest.TestCase):
             many[3]["AXHelp"] = lambda: happens() or region("3")["AXHelp"]
             self.window(area(("Bass", many)))
             self.fails(self.windows.regions, "while the regions were read")
-            self.assertLessEqual(self.mac.asked.count("AXHelp"), 10)
+            self.assertLessEqual(self.mac.asked.count("AXHelp"), 10 * (3 if happens is opens else 1))  # a window that comes: it is read again
 
     def test_regions_that_come_or_go_meanwhile_are_noticed(self):
         one = region("one")
         song = area(("Drums", [one]), ("Bass", []))
         drums, bass = song["AXChildren"][0]["AXChildren"][:2]
-        for happens in (lambda: drums["AXChildren"].append(region("two")), lambda: bass.update(AXDescription="Track 2 “Piano”")):
+        for happens in (lambda: drums["AXChildren"].append(region("two")), lambda: bass.update(AXDescription=bass["AXDescription"] + "!")):
             one["AXHelp"] = lambda: happens() or region("one")["AXHelp"]
             self.window(song)
             self.fails(self.windows.regions, "changed while they were read")
