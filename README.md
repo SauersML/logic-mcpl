@@ -1,6 +1,6 @@
 # logic-mcpl
 
-An agentic engineer for Logic Pro. It's an MCP server that lets your AI friend make songs autonomously or with you, write parts, choose sounds, mix and bounce, in a new song or beside you in the one you have open. After each step it says what really changed.
+An agentic engineer for Logic Pro. It's an MCP server that lets your AI friend make songs autonomously or with you, write parts, choose sounds, mix and bounce, in a new song or beside you in the one you have open.
 
 **It's early.** Everything works in the pretended Logic that comes with it, but only [part of it](#where-it-stands) has been tried in the real one. Work on a copy of your project.
 
