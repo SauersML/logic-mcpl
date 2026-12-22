@@ -12,6 +12,7 @@ import { serve } from '../src/app.js';
 import { readSettings } from '../src/mac/settings.js';
 import { Call, inCall } from '../src/doing.js';
 import { macWires, reachLogic, realClock } from '../src/mac/wires.js';
+import { onlyWith } from './on-the-mac.js';
 import { SimLogic } from '../src/sim/logic.js';
 import { canLay } from '../src/tools/open-patina.js';
 import type { Wires } from '../src/wires.js';
@@ -26,18 +27,19 @@ const cardboard = async (): Promise<Wires> => {
 };
 // Also if a test fails halfway. A helper that is left behind would keep this file from ever ending, and with it the whole run.
 afterEach(async () => { await Promise.all(open.splice(0).map((wires) => wires.close())); });
-process.env.LOGIC_MCPL_UNTRIED = 'do'; // logic_do's wire is read below
 const hex = (message: Uint8Array) => Buffer.from(message).toString('hex');
 
-test('what nobody has tried in the real Logic is there only for whoever tries it', async () => {
+test('every ability is there, unless it is taken away', async () => {
   const there = async (untried: string) => {
-    const before = process.env.LOGIC_MCPL_UNTRIED;
-    process.env.LOGIC_MCPL_UNTRIED = untried;
+    const giveBack = onlyWith(untried);
     const { ui, close } = await cardboard();
-    process.env.LOGIC_MCPL_UNTRIED = before;
+    giveBack();
     close();
     return [ui!.playhead && 'playhead', ui!.strip && 'sound', ui!.strip?.knobs && 'knobs', ui!.strip?.turn && 'turn', ui!.dialog?.midiFile && 'notes', canLay(ui) && 'a whole song', ui!.offer && 'patina', ui!.strip?.add && 'effects', ui!.strip?.remove && 'out', ui!.sends && 'sends', ui!.dialog?.file && 'import', ui!.more && 'do', ui!.events && 'read', ui!.tracksBehind && 'remove', ui!.drag && 'drag', ui!.rename && 'rename', ui!.locator && 'locators', ui!.section && 'section', ui!.lane && 'lane', ui!.toFocused && 'focus', ui!.toPlayhead && 'move'].filter(Boolean).join();
   };
+  const all = await cardboard();
+  for (const one of ['flip', 'modes', 'setTempo', 'rename', 'events', 'repick', 'toFocused', 'toPlayhead', 'markers', 'drag', 'locator', 'section', 'lane', 'offer', 'more', 'tracksBehind', 'output'] as const) assert.ok(all.ui![one], one);
+  assert.ok(all.ui!.dialog!.file && all.ui!.dialog!.byPath && all.ui!.strip!.add && all.ui!.strip!.remove && all.ui!.sends);
   const tried = 'playhead,sound,knobs,turn,notes';
   assert.equal(await there(''), tried);
   for (const one of ['effects', 'effects,out', 'sends', 'import', 'do', 'read', 'remove', 'drag', 'rename', 'locators', 'section', 'lane', 'focus', 'move']) assert.equal(await there(one), `${tried},${one}`);
@@ -45,22 +47,21 @@ test('what nobody has tried in the real Logic is there only for whoever tries it
 });
 
 test('a Drag mode that nobody can tell is undefined, as src/wires.ts has it', async () => {
-  const before = process.env.LOGIC_MCPL_UNTRIED;
-  process.env.LOGIC_MCPL_UNTRIED = 'drag';
+  const giveBack = onlyWith('drag');
   const { ui, close } = await cardboard();
-  process.env.LOGIC_MCPL_UNTRIED = before;
+  giveBack();
   assert.equal(await ui!.drag!(await ui!.front()), undefined); // its window has no such menu
   await close();
 });
 
 test('a sound for one plug-in goes to where logic_sound finds it, and none for any other', async (t) => {
   const presets = join(await mkdtemp(join(tmpdir(), 'logic-mcpl-')), 'Presets'), sound = here('./pad-and-sub/sounds/Pad and Sub pad.aupreset');
-  const before = process.env.LOGIC_MCPL_UNTRIED;
-  Object.assign(process.env, { LOGIC_MCPL_UNTRIED: 'patina', CARDBOARD_PLACE: join(presets, 'Sauers', 'Patina Test') });
+  const giveBack = onlyWith('patina');
+  Object.assign(process.env, { CARDBOARD_PLACE: join(presets, 'Sauers', 'Patina Test') });
   const { ui, close } = await cardboard();
   delete process.env.CARDBOARD_PLACE;
   const nowhere = await cardboard();
-  process.env.LOGIC_MCPL_UNTRIED = before;
+  giveBack();
   t.after(() => Promise.all([close(), nowhere.close()]));
   const place = ['logic-mcpl', 'Night Bus'], name = 'Pad and Sub pad', plugIn = { name: 'Patina Test' };
   for (const _ of 'ab') assert.deepEqual(await ui!.offer!(sound, plugIn, 'Night Bus'), { place: [...place, name] });
@@ -172,10 +173,9 @@ test('a copy of a saved song is changed in what was asked for, and in nothing el
 });
 
 test('where the playhead should go reaches the helper', async () => {
-  const before = process.env.LOGIC_MCPL_UNTRIED;
-  process.env.LOGIC_MCPL_UNTRIED = 'playhead,locators,section';
+  const giveBack = onlyWith('playhead,locators,section');
   const { ui, close } = await cardboard();
-  process.env.LOGIC_MCPL_UNTRIED = before;
+  giveBack();
   const front = await ui!.front();
   // Its Logic shows no place in the control bar, and has only a File menu.
   await assert.rejects(() => ui!.playhead!(front, 5), /control bar doesn't show the playhead in bars and beats\. .*Nothing was pressed\.$/);

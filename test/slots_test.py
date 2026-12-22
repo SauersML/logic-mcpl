@@ -396,12 +396,10 @@ class Slots(unittest.TestCase):
         theirs, _ = self.window("Nylon")
         windows.append(theirs)
         self.piano["AXChildren"][1]["does"] = lambda: windows.append(window)
-        for allowed in ("", "0", "yes"):
+        for allowed in ("0", "yes"):
             with mock.patch.dict(os.environ, {slots.ALLOWED: allowed}), self.assertRaisesRegex(Refused, r"^That needs the plug-in's own window, and the person hasn't allowed it \(LOGIC_MCPL_PLUGIN_WINDOWS=1\)$"):
                 self.load("Solo Cello")
-        with mock.patch.dict(os.environ, clear=True):
-            with self.assertRaisesRegex(Refused, "hasn't allowed it"):
-                self.load("Solo Cello")
+        with mock.patch.dict(os.environ, {slots.ALLOWED: "0"}):
             self.assertEqual((self.mac.pressed, len(windows)), ([], 2))
             self.assertEqual(self.insert("Sculpture"), "pressed")  # the instrument alone needs none
         self.assertEqual((self.mac.pressed, len(windows)), (["list", "Stereo"], 2))

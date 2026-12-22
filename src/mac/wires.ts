@@ -45,6 +45,10 @@ export async function reachLogic(): Promise<Wires | { problem: string }> {
   }
 }
 
+/** What LOGIC_MCPL_WITHOUT can take away. */
+export const ABILITIES = ['do', 'drag', 'effects', 'flip', 'focus', 'import', 'lane', 'locators', 'markers', 'move', 'out', 'output', 'path', 'patina', 'playing', 'read', 'remove', 'rename', 'repick', 'section', 'sends', 'tempo'] as const;
+type Ability = (typeof ABILITIES)[number];
+
 /** Starts the helper, a Python program, and waits for its ports. Rejects with the reason if there are none. */
 export async function macWires(helper: string[] = [fileURLToPath(new URL('./helper.py', import.meta.url))]): Promise<Wires> {
   const program = spawn('python3', [...BARE, ...helper], { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -147,8 +151,8 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       cancelled?.removeEventListener('abort', callOff);
     }
   };
-  /** What nobody has tried in the real Logic yet is only for whoever tries it: LOGIC_MCPL_UNTRIED=effects,read. With --pretend everything is there. */
-  const untried = new Set((process.env.LOGIC_MCPL_UNTRIED ?? '').split(','));
+  /** Everything is there. LOGIC_MCPL_WITHOUT=effects,read takes single abilities away again; the words are those in has() below. Some have never run in the real Logic: each looks before its press and after it. */
+  const without = new Set<string>((process.env.LOGIC_MCPL_WITHOUT ?? '').split(',').map((one) => one.trim())), has = (ability: Ability) => !without.has(ability);
   const pick = (seen: Control[], path: string) => ask<'pressed' | 'unknown'>({ do: 'pick', seen, path }, 'unknown');
   const ui: UiWire = {
     front: () => ask<Front>({ do: 'front' }),
@@ -162,54 +166,54 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
     track: (seen, track, before) => ask<'pressed' | 'unknown'>({ do: 'track', seen, track, before }, 'unknown'),
     calm: (seen, before) => ask<void>({ do: 'calm', seen, before }),
     // logic_set_track's arm and monitor, and its mute and solo without the desk. A script has switched input monitoring off at 18 tracks of the real Logic this way: the same tracks were selected before and after, and Logic stayed behind [measured]. This code itself hasn't been run there yet.
-    ...(untried.has('flip') && { flip: (seen: Front, wanted: Flip[]) => ask<Awaited<ReturnType<NonNullable<UiWire['flip']>>>>({ do: 'flip', seen, wanted }, { did: wanted.map(() => 'unknown' as const) }) }),
+    ...(has('flip') && { flip: (seen: Front, wanted: Flip[]) => ask<Awaited<ReturnType<NonNullable<UiWire['flip']>>>>({ do: 'flip', seen, wanted }, { did: wanted.map(() => 'unknown' as const) }) }),
     // Volume, pan, mute and solo while Logic plays. This only reads, but what follows from it could write automation into somebody's song:
     // somebody has to have seen first, in a song of ours, that on "Read" nothing is written.
-    ...(untried.has('playing') && { modes: (seen: Front) => ask<Modes>({ do: 'modes', seen }) }),
+    ...(has('playing') && { modes: (seen: Front) => ask<Modes>({ do: 'modes', seen }) }),
     tempo: (seen) => ask<number>({ do: 'tempo', seen }),
     // tempo.py, for logic_set_tempo. The number has been read in the real Logic, and the numbers beside it have been turned. This one nobody has turned yet.
-    ...(untried.has('tempo') && { setTempo: (seen: Front, bpm: number) => ask<'pressed' | 'unknown'>({ do: 'faster', seen, to: bpm }, 'unknown') }),
+    ...(has('tempo') && { setTempo: (seen: Front, bpm: number) => ask<'pressed' | 'unknown'>({ do: 'faster', seen, to: bpm }, 'unknown') }),
     regions: (seen, track) => ask<Region[]>({ do: 'regions', seen, track }),
     open: (path, seen) => ask<'pressed' | 'unknown'>({ do: 'open', path, seen }, 'unknown'),
     peaks: (seen) => ask<Peak[]>({ do: 'peaks', seen }),
     // The event for an output that clipped. It looks by itself after each stop, so somebody has to have read that strip in the real Logic first.
-    ...(untried.has('output') && { output: (seen: Front) => ask<Peak>({ do: 'output', seen }) }),
+    ...(has('output') && { output: (seen: Front) => ask<Peak>({ do: 'output', seen }) }),
     roll: (seen) => ask<Roll | null>({ do: 'roll', seen }),
     // logic_remove_track.
-    ...(untried.has('remove') && { tracksBehind: (seen: Front) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen, behind: true }) }),
+    ...(has('remove') && { tracksBehind: (seen: Front) => ask<Awaited<ReturnType<UiWire['tracks']>>>({ do: 'tracks', seen, behind: true }) }),
     // logic_set_track's newName, and the name of a new part's track. A script has given seven names in the real Logic this way. This code itself hasn't been run there yet.
-    ...(untried.has('rename') && { rename: (seen: Front, track: { number: number; name: string }, to: string) => ask<'pressed' | 'unknown'>({ do: 'rename', seen, track, to }, 'unknown') }),
+    ...(has('rename') && { rename: (seen: Front, track: { number: number; name: string }, to: string) => ask<'pressed' | 'unknown'>({ do: 'rename', seen, track, to }, 'unknown') }),
     // logic_read_part.
-    ...(untried.has('read') && {
+    ...(has('read') && {
       events: (seen: Front, piece?: EventPiece) => ask<EventList | null>({ do: 'events', seen, piece }),
       tab: (seen: Front, name: string) => ask<'pressed' | 'unknown'>({ do: 'tab', seen, name }, 'unknown'),
       choose: (seen: Front, region: Region) => ask<'pressed' | 'unknown'>({ do: 'choose', seen, region }, 'unknown'),
     }),
     // After any tool that has selected another track. That Logic lets a region go this way is a guess. Without it, the answer says what is selected now.
-    ...(untried.has('repick') && { repick: (seen: Front, regions: Region[]) => ask<'pressed' | 'unknown'>({ do: 'repick', seen, regions }, 'unknown') }),
+    ...(has('repick') && { repick: (seen: Front, regions: Region[]) => ask<'pressed' | 'unknown'>({ do: 'repick', seen, regions }, 'unknown') }),
     // logic_write_part, instead of Cut and Paste; it needs `repick` too. The item is in the real Edit menu. Nobody has pressed it, nor seen whether the track stays selected when a region is selected this way.
-    ...(untried.has('focus') && { toFocused: (seen: Front) => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Edit', 'Move', 'To Focused Track'], seen }, 'unknown') }),
+    ...(has('focus') && { toFocused: (seen: Front) => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Edit', 'Move', 'To Focused Track'], seen }, 'unknown') }),
     // logic_region in the open song; it needs `repick` too, and `focus` for another track. The item is in the real Edit menu [measured]. Nobody has pressed it from here.
-    ...(untried.has('move') && { toPlayhead: (seen: Front) => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Edit', 'Move', 'To Playhead'], seen }, 'unknown') }),
+    ...(has('move') && { toPlayhead: (seen: Front) => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Edit', 'Move', 'To Playhead'], seen }, 'unknown') }),
     // logic_markers, which needs `read` for the list's tab and `playhead` too. Nobody has seen the rows of the Marker List yet, nor what Rename Marker opens.
-    ...(untried.has('markers') && {
+    ...(has('markers') && {
       markers: (seen: Front) => ask<MarkerList | null>({ do: 'markers', seen }),
       nameMarker: (seen: Front, from: string, to: string) => ask<'pressed' | 'unknown'>({ do: 'name_marker', seen, from, to }, 'unknown'),
     }),
     panes: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['panes']>>>>({ do: 'panes', seen }),
     views: (seen) => ask<Awaited<ReturnType<NonNullable<UiWire['views']>>>>({ do: 'views', seen }),
     // For replace and onTop. Whoever believes a wrong "Overlap" could lose a region, so this opens only once somebody has compared it with the screen in two modes.
-    ...(untried.has('drag') && { drag: async (seen: Front) => (await ask<string | null>({ do: 'drag', seen })) ?? undefined }),
+    ...(has('drag') && { drag: async (seen: Front) => (await ask<string | null>({ do: 'drag', seen })) ?? undefined }),
     // playhead.py: for a part or a line that begins later than bar 1, and for playing from there. The numbers in the control bar have been turned by hand in the real Logic, with a script; this way through the server hasn't been tried.
     // It isn't locked: without it nobody gets their playhead back.
     playhead: (seen: Front, bar: number, beat = 1, sixteenth = 1, tick = 1) => ask<'pressed' | 'unknown'>({ do: 'playhead', seen, place: [bar, beat, sixteenth, tick] }, 'unknown'),
     // logic_locators, which needs `playhead` too. "Left Locator" has worked by hand. Nobody has seen yet whether the desk sets them.
-    ...(untried.has('locators') && { locator: (seen: Front, end: 'left' | 'right') => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Navigate', 'Go To', end === 'left' ? 'Left Locator' : 'Right Locator'], seen }, 'unknown') }),
+    ...(has('locators') && { locator: (seen: Front, end: 'left' | 'right') => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Navigate', 'Go To', end === 'left' ? 'Left Locator' : 'Right Locator'], seen }, 'unknown') }),
     // logic_section, which needs `playhead` and `locators` too. The three names are from the real Edit menu. Nobody has seen yet what they do.
-    ...(untried.has('section') && { section: (seen: Front, what: keyof typeof SECTION) => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Edit', 'Cut/Insert Time', SECTION[what]], seen }, 'unknown') }),
+    ...(has('section') && { section: (seen: Front, what: keyof typeof SECTION) => ask<'pressed' | 'unknown'>({ do: 'menu', path: ['Edit', 'Cut/Insert Time', SECTION[what]], seen }, 'unknown') }),
     pane: (seen, name, shown) => ask<'pressed' | 'unknown'>({ do: 'pane', seen, name, shown }, 'unknown'),
     // lanes.py, for logic_automate, which needs `playhead` too.
-    ...(untried.has('lane') && { lane: async (seen: Front, parameter: string, plugin?: string, slot?: number) => (await ask<string | null>({ do: 'lane', seen, parameter, plugin, slot })) ?? undefined }),
+    ...(has('lane') && { lane: async (seen: Front, parameter: string, plugin?: string, slot?: number) => (await ask<string | null>({ do: 'lane', seen, parameter, plugin, slot })) ?? undefined }),
     photo: async (seen) => photograph(await ask<number>({ do: 'photo', seen })),
     // slots.py and logic_sound.
     strip: {
@@ -217,9 +221,9 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       insert: (seen, slot, item) => ask<'pressed' | 'unknown'>({ do: 'insert', seen, slot, item }, 'unknown'),
       load: (seen, slot, item) => ask<Loaded>({ do: 'load', seen, slot, item }, { took: 'unknown' }),
       // logic_effect.
-      ...(untried.has('effects') && { add: (seen: Front, slot: { track: string; effects: string[] }, item: string[]) => ask<'pressed' | 'unknown'>({ do: 'add', seen, slot, item }, 'unknown') }),
+      ...(has('effects') && { add: (seen: Front, slot: { track: string; effects: string[] }, item: string[]) => ask<'pressed' | 'unknown'>({ do: 'add', seen, slot, item }, 'unknown') }),
       // Its remove: true, which needs `effects` as well. The word `remove` is logic_remove_track's.
-      ...(untried.has('out') && { remove: (seen: Front, slot: { track: string; effects: string[]; at: number }) => ask<'pressed' | 'unknown'>({ do: 'remove', seen, slot }, 'unknown') }),
+      ...(has('out') && { remove: (seen: Front, slot: { track: string; effects: string[]; at: number }) => ask<'pressed' | 'unknown'>({ do: 'remove', seen, slot }, 'unknown') }),
       // plug_in.py and logic_plugin.
       knobs: (seen, slot, how) => ask<PlugInKnobs>({ do: 'knobs', seen, slot, ...how }),
       turn: (seen, track, knob, to) => ask<{ knob?: PlugInKnob }>({ do: 'turn', seen, track, knob, to }, {}),
@@ -227,7 +231,7 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       shut: (seen, track, drawn) => ask<Pick<PlugInKnobs, 'listed'>>({ do: 'shut', seen, track, drawn }),
     } satisfies StripUi,
     // sends.py and logic_send, which needs `effects` too. runs/slots/try_send.py asks the real Logic what a send looks like.
-    ...(untried.has('sends') && { sends: {
+    ...(has('sends') && { sends: {
       look: (seen, track) => ask<Send[]>({ do: 'sends', seen, track }),
       buses: (seen, track) => ask<{ bus: string; to?: string }[]>({ do: 'buses', seen, track }),
       add: (seen, slot, bus) => ask<'pressed' | 'unknown'>({ do: 'send', seen, slot, bus }, 'unknown'),
@@ -239,16 +243,16 @@ export async function macWires(helper: string[] = [fileURLToPath(new URL('./help
       set: (seen, which, to) => ask<'pressed' | 'unknown'>({ do: 'change', seen, which, to }, 'unknown'),
       press: (seen, which) => ask<'pressed' | 'unknown'>({ do: 'push', seen, which }, 'unknown'),
       // It worked by hand with eight stems. Until logic_import_audio itself has been tried in the real Logic, it is only offered with --pretend.
-      ...(untried.has('import') && { file: pick }),
+      ...(has('import') && { file: pick }),
       // logic_write_part. It brings the notes in without playing them.
       midiFile: pick,
       // by_path.py: the same by the whole path, for both. It presses keys, and what they open nobody has read in the real Logic yet.
-      ...(untried.has('path') && { byPath: (seen: Control[], path: string) => ask<'pressed' | 'unknown' | 'no'>({ do: 'path', seen, path }, 'unknown') }),
+      ...(has('path') && { byPath: (seen: Control[], path: string) => ask<'pressed' | 'unknown' | 'no'>({ do: 'path', seen, path }, 'unknown') }),
     },
     // presets.py, for logic_open_patina_song.
-    ...(untried.has('patina') && { offer: (sound: string, plugIn: { name: string }, song: string) => ask<Offered>({ do: 'offer', sound, plug_in: plugIn.name, inside: ['logic-mcpl', song] }) }),
+    ...(has('patina') && { offer: (sound: string, plugIn: { name: string }, song: string) => ask<Offered>({ do: 'offer', sound, plug_in: plugIn.name, inside: ['logic-mcpl', song] }) }),
     // logic_do.
-    ...(untried.has('do') && { more: { menus: (seen: Front, only?: string[]) => ask<MenuBar>({ do: 'menus', seen, only }) } }),
+    ...(has('do') && { more: { menus: (seen: Front, only?: string[]) => ask<MenuBar>({ do: 'menus', seen, only }) } }),
   };
   return {
     surface: port('surface'),

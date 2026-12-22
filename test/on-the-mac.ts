@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { macWires } from '../src/mac/wires.js';
+import { ABILITIES, macWires } from '../src/mac/wires.js';
 import type { SimLogic } from '../src/sim/logic.js';
 
 /**
@@ -10,15 +10,20 @@ import type { SimLogic } from '../src/sim/logic.js';
  * The Mac behind them is of cardboard.
  */
 export async function onTheMac(untried: string): Promise<(logic: SimLogic) => void> {
-  const before = process.env.LOGIC_MCPL_UNTRIED;
-  process.env.LOGIC_MCPL_UNTRIED = untried;
+  const giveBack = onlyWith(untried);
   const mac = await macWires([fileURLToPath(new URL('./cardboard.py', import.meta.url))]);
-  if (before === undefined) delete process.env.LOGIC_MCPL_UNTRIED;
-  else process.env.LOGIC_MCPL_UNTRIED = before;
+  giveBack();
   await mac.close();
   assert.ok(mac.ui, 'the cardboard Mac shows its windows');
   const { ui } = mac;
   return ({ wires }) => { wires.ui = both(ui, wires.ui!); };
+}
+
+/** Takes all abilities away but these, until what it returns is called. */
+export function onlyWith(abilities: string): () => void {
+  const before = process.env.LOGIC_MCPL_WITHOUT, stay = abilities.split(',');
+  process.env.LOGIC_MCPL_WITHOUT = ABILITIES.filter((one) => !stay.includes(one)).join();
+  return () => { if (before === undefined) delete process.env.LOGIC_MCPL_WITHOUT; else process.env.LOGIC_MCPL_WITHOUT = before; };
 }
 
 /** What both have, as the pretended one does it. */

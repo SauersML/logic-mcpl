@@ -6,11 +6,14 @@ import { meter } from '../notes.js';
 import type { OurTracks } from '../ours.js';
 import { automationAside, makeRoom } from '../panes.js';
 import { placeFrom } from '../place.js';
+import { placeOf } from '../event-list.js';
+import { moveRegion } from '../move-region.js';
+import type { Movers } from '../move-region.js';
 import { question } from '../songs.js';
 import { measureAll } from '../sound.js';
 import type { Tool } from '../server.js';
 import { duration, quoted } from '../view.js';
-import type { Clock, Front, UiWire } from '../wires.js';
+import type { Clock, Front, Region, UiWire } from '../wires.js';
 import { addTrack, notNow, sameProject } from './add-track.js';
 import type { Lender, Room, Saw } from './add-track.js';
 import { fileWindow, isFileWindow, plain } from './file-window.js';
@@ -96,7 +99,7 @@ export const canImportAudio = (ui: UiWire | undefined): ui is AudioUi => ui?.tem
 /** Where one file is now, where it ends in Logic's own words, and how long it took to appear. */
 interface Placed { title: string; number: number; end: string; tookMs: number }
 
-export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw = () => {}, listen: Listen = measureAll, time: () => string | undefined = () => undefined, mixer?: Lender, ours?: OurTracks): Tool {
+export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw = () => {}, listen: Listen = measureAll, time: () => string | undefined = () => undefined, mixer?: Lender, ours?: OurTracks, movers?: Movers): Tool {
   const pause = (ms: number) => new Promise<void>((resolve) => clock.after(ms, resolve));
   const { opened, choose, letGo } = fileWindow(ui, clock, (...what) => ui.dialog.file(...what));
   const aside = automationAside({ ui, clock });
@@ -138,6 +141,18 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     return list !== undefined && !isFileWindow(list);
   };
 
+  /** The person played on or clicked while the file came in, so it lies elsewhere. It goes to where it was meant to be. */
+  const toItsPlace = async (one: Region, track: number, number: number, bar: number, front: Front, cancelled: AbortSignal): Promise<void> => {
+    const { tracks } = await ui.tracks(front), called = (which: number) => {
+      const name = tracks.find((each) => each.number === which)?.name;
+      if (name === undefined) throw new Error(`Logic doesn't show track ${which} now`);
+      return name;
+    };
+    const from = placeOf(one.start), there = [bar, 1, 1, 1];
+    await moveRegion({ track, name: called(track), region: from.join(' '), called: one.name, ...from.join() !== there.join() && { to: there.join(' ') },
+      ...track !== number && { toTrack: number, toName: called(number) } }, movers!, cancelled);
+  };
+
   /** A new track, and the file on it. Throws `Left` if something may have been done, and says what. */
   const bringIn = async ({ file, title, bytes }: { file: string; title: string; bytes?: number }, args: Args, home: Front, cancelled: AbortSignal, room: Room): Promise<Placed> => {
     const { bar = 1 } = args;
@@ -147,6 +162,11 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     const empty = `Track ${number} is new and empty`;
     if (cancelled.aborted) throw new Left(`the call was cancelled. ${empty}`);
 
+    // The new track took a while, and the person may play again since.
+    await desk.rest();
+    const running = notAtRest(desk.transport);
+    if (running) throw new Left(`${running}. ${empty}`);
+    await toBar(bar).catch((error) => { throw new Left(`${reasonOf(error)}. ${empty}`); });
     const seen = await ui.front();
     if (!sameProject(seen, home)) throw new Left(`another project is in front now. ${empty}`);
     await ui.menu(MENU, seen).catch((error) => { throw new Left(`the import window can't be opened: ${reasonOf(error)}. ${empty}`); });
@@ -163,6 +183,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
 
     const chosen = workTime(clock), until = chosen + patience(bytes);
     let why = 'nothing has come';
+    let corrected = false;
     let over = false; // a person is needed, or is there already: then nobody waits any longer
     /** The file in the song. If it isn't there, `why` says what is seen instead. */
     const find = async (): Promise<Placed | undefined> => {
@@ -183,9 +204,14 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
         return undefined;
       }
       const at = found.map(({ start }) => barOf(start));
-      if (found.length > 1 || at[0] !== bar) throw new Left(`it is in the song, but ${found.length > 1 ? `${found.length} times` : `it begins at ${quoted(found[0]!.start, 40)}`}. Edit > Undo in Logic takes it back`);
-      const { track = number } = found[0]!;
-      if (track !== number) throw new Left(`it is in the song, but on track ${track} instead of ${number}. Edit > Undo in Logic takes it back`);
+      const { track = number } = found[0]!, away = at[0] !== bar || track !== number;
+      const lies = found.length > 1 ? `${found.length} times` : at[0] !== bar ? `it begins at ${quoted(found[0]!.start, 40)}` : `on track ${track} instead of ${number}`;
+      if (away && found.length === 1 && movers && !corrected) {
+        corrected = true; // once: whatever came of it is told
+        await toItsPlace(found[0]!, track, number, bar, now, cancelled).catch((error) => { throw new Left(`it is in the song, but ${lies}, and it couldn't be moved from there: ${reasonOf(error)}`); });
+        return find();
+      }
+      if (found.length > 1 || away) throw new Left(`it is in the song, but ${lies}. Edit > Undo in Logic takes it back`);
       const tempo = await ui.tempo(now);
       if (tempo !== args.tempo) throw new Left(`it is on track ${number}, but the song's tempo went from ${args.tempo} to ${tempo}. Edit > Undo in Logic takes it back, maybe in more than one step`);
       return { title, number, end: found[0]!.end, tookMs: workTime(clock) - chosen };
@@ -200,8 +226,8 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
         if (error instanceof Left) throw error;
         why = `Logic's window can't be read (${reasonOf(error)})`;
       }
-      // Not being told whether it plays is no sign of a person.
-      const stop = cancelled.aborted ? 'the call was cancelled' : desk.transport.state && notAtRest(desk.transport);
+      // If they only play, it still comes, and it can be moved then.
+      const stop = cancelled.aborted ? 'the call was cancelled' : desk.transport.state === 'recording' && notAtRest(desk.transport);
       if (stop) [why, over] = [stop, true];
     }
     throw new Left(`it was chosen once for track ${number}, and after ${duration(workTime(clock) - chosen)}: ${why}. It still may come`);
@@ -273,7 +299,7 @@ export function importAudioTool(ui: AudioUi, desk: Desk, clock: Clock, saw: Saw 
     name: 'logic_import_audio',
     description: 'Bring WAVE files into the open song, each on a new audio track of its own below the selected one and those you have put there before, all beginning at the same bar. For stems: files that begin together and add up to the song. '
       + 'Say at which tempo they were made: if the song has another, nothing happens. If nobody knows it, ask the person. '
-      + 'If Logic plays, it stands still for this, and then plays on. The files stay as they are. With many files it may stop after half a minute and say which are still to come, and a big one alone can take a minute. With check: true it only looks at them: length, bars, and how loud they are together.',
+      + 'If Logic plays, it stands still for this, and then plays on. The person can go on working meanwhile: a file that lands elsewhere because of that is moved to its place. The files stay as they are. With many files it may stop after half a minute and say which are still to come, and a big one alone can take a minute. With check: true it only looks at them: length, bars, and how loud they are together.',
     effect: 'edits',
     busy: 'Logic is bringing in audio files',
     args: {

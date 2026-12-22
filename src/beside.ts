@@ -22,8 +22,6 @@ export class Beside {
   /** Since when playback stands still for an edit, and whether the agent had started it. */
   private held?: { at: number; ours: boolean; stays?: string } | undefined;
 
-  /** Whether this edit has asked for Logic at rest already. */
-  private rested = false;
   /** Whether this edit has put something onto Logic's clipboard. */
   private copied = false;
 
@@ -37,16 +35,14 @@ export class Beside {
   async begins(): Promise<void> {
     await this.desk.speaks();
     const { state, ours } = this.desk.transport;
-    [this.held, this.rested, this.copied] = [undefined, false, false];
+    [this.held, this.copied] = [undefined, false];
     this.person = state === 'recording' ? (this.desk.takeIsOurs ? undefined : 'was recording')
       : state === 'playing' && !ours ? 'was playing'
         : await this.ui?.person?.(GAP_S).catch(() => false) ? 'was at work in Logic' : undefined;
   }
 
-  /** Only the first time in an edit: if somebody starts playback after that, they want to hear it. */
+  /** Whenever a step can't do without the playhead, also if somebody has started playback again since the last one: they get it back at the end. */
   private async rest(): Promise<void> {
-    if (this.rested) return;
-    this.rested = true;
     const { state, ours } = this.desk.transport;
     if (state === 'stopped') return;
     if (state === undefined) throw refused(UNSEEN);

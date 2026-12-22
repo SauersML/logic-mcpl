@@ -20,7 +20,7 @@ export const hasStrip = (ui: UiWire | undefined): ui is UiWire & { strip: StripU
 /** Whether a plug-in's window may open. If not, nothing that needs one is in the wires, and a tool says so before it presses anything. */
 export const opensWindows = (ui: UiWire | undefined): boolean => ui?.strip?.load !== undefined;
 
-/** The person sets this where the server is started. No tool has an argument for it, so no agent can allow it to itself. */
+/** So it is unless the person sets it to 0 where the server is started. No tool has an argument for it, so no agent can allow it to itself. */
 export const ALLOWS = 'LOGIC_MCPL_PLUGIN_WINDOWS=1';
 /** `what` needs it: one thing, as the beginning of a sentence. It ends without a full stop. */
 export const needsWindow = (what: string) => `${what} needs the plug-in's own window, and that would come up in front of whatever the person is doing. So it stays shut, unless they allow it by starting this server with ${ALLOWS}`;

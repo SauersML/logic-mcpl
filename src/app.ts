@@ -283,7 +283,9 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   }
   server.add(...onDisk);
   if (placing && songs.files && songs.shelf?.timeLine) server.add(reusePartTool(placing, { folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, shelf: songs.shelf, unsaved: () => surface.isLit('save') }));
-  if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature, mixer, tracks));
+  const movers = canMove(wires.ui) ? { ui: wires.ui, desk, mixer, clock, ours: tracks, forget: () => lines.maybeGone(),
+    drawn: (track: Track) => [...new Set([false, true].flatMap((unsure) => lines.of(track, state.session, unsure)))] } : undefined;
+  if (canImportAudio(wires.ui)) server.add(importAudioTool(wires.ui, desk, clock, saw, listen, () => session().timeSignature, mixer, tracks, movers));
   const inCopies = songs.files && { folder: songs.folder ?? join(homedir(), 'Music/Logic'), files: songs.files, ui: wires.ui };
   const inTheSong = canDraw(wires.ui) ? automateTool({ ui: wires.ui, desk, mixer, knobs, clock, log, time: () => session().timeSignature,
     lines,
@@ -292,8 +294,6 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const plans = { logic_set_track: trackPlan, ...(timeLine && { logic_automate: linePlan(timeLine), logic_region: regionPlan(timeLine) }) };
   if (inCopies && plans.logic_automate) server.add(inCopy(inTheSong ?? automateElsewhere(), inCopies, plans.logic_automate, { about: LINE_IN_COPY }));
   else if (inTheSong) server.add(inTheSong);
-  const movers = canMove(wires.ui) ? { ui: wires.ui, desk, mixer, clock, ours: tracks, forget: () => lines.maybeGone(),
-    drawn: (track: Track) => [...new Set([false, true].flatMap((unsure) => lines.of(track, state.session, unsure)))] } : undefined;
   if (inCopies && plans.logic_region) server.add(inCopy(regionTool(movers), inCopies, plans.logic_region));
   else if (movers) server.add(regionTool(movers));
   if (wires.ui?.more && wires.ui.dialog) server.add(doTool({ ui: wires.ui, clock, saw, server, texts, undone: () => lines.maybeGone(), copied: () => desk.takesClipboard() }));

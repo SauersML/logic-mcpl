@@ -30,6 +30,8 @@ import type { Clock, Front, Region, UiWire } from './wires.js';
 
 /** Guess. */
 const PATIENCE_MS = 5000;
+/** So often the playhead is put there again if a person takes it along. */
+const TRIES = 3;
 /** When to look after a press, in ms: soon, because a window of Logic's may stand in front of somebody, and then less and less often. Guess. */
 const SOON_MS = 150, SELDOM_MS = 1000;
 
@@ -45,11 +47,11 @@ export const canMove = (ui: UiWire | undefined): ui is Moving => !!(ui?.regions 
 
 export interface Movers { ui: Moving; desk: Desk; mixer: Pick<Mixer, 'select' | 'minds' | 'regionMoved'>; clock: Clock; ours: OurTracks; /** What moves on a track because we have drawn it. Of a person's lines nobody can tell. */ drawn(track: Track): string[]; /** Lines on its track may go along with it. */ forget(): void }
 /** `region` and `to` are places, and `toName` and `toTrack` another track. */
-export interface Wish { track?: number; name: string; region: string; to?: string; toName?: string; toTrack?: number; /** What to answer if Logic asks. */ automation?: 'moves' | 'stays' }
+export interface Wish { track?: number; name: string; region: string; /** The region's own name, where others may begin at the same place. */ called?: string; to?: string; toName?: string; toTrack?: number; /** What to answer if Logic asks. */ automation?: 'moves' | 'stays' }
 interface Song { front: Front; tracks: Track[]; regions: Region[] }
 
 /** Throws if the region isn't plainly where it should be, or if anything else has changed. The last sentence says what is known then. Each command is chosen once, and never again. */
-export async function moveRegion({ track, name, region, to: goesTo, toName, toTrack, automation }: Wish, { ui, desk, mixer, clock, ours, drawn, forget }: Movers, cancelled: AbortSignal): Promise<string> {
+export async function moveRegion({ track, name, region, called, to: goesTo, toName, toTrack, automation }: Wish, { ui, desk, mixer, clock, ours, drawn, forget }: Movers, cancelled: AbortSignal): Promise<string> {
   const from = placeFrom(region), to = goesTo === undefined ? from : placeFrom(goesTo), there = to.join(' ');
   let left = 'Nothing was done';
   let home: Front | undefined;
@@ -77,7 +79,7 @@ export async function moveRegion({ track, name, region, to: goesTo, toName, toTr
     home = first.front;
     const all = { transport: {}, tracks: first.tracks, allTracksSeen: true };
     const own = findTrack(all, { number: track, name }), goal = toName === undefined ? own : findTrack(all, { number: toTrack, name: toName });
-    const was = theOneAt(from, first.regions.filter((one) => one.track === own.number), title(own));
+    const was = theOneAt(from, first.regions.filter((one) => one.track === own.number && (called === undefined || one.name === called)), title(own));
     const it = `The region ${quoted(was.name, 60)}`;
     const moves = there !== from.join(' '), crosses = goal !== own;
     if (!moves && !crosses) throw new Error(`${it} lies there already, on ${title(own)} ${lies(was)}`);
@@ -95,14 +97,15 @@ export async function moveRegion({ track, name, region, to: goesTo, toName, toTr
 
     left = 'The region is where it was';
     const isThere = () => desk.transport.position === there;
-    if (moves) { // first, because this can fail without anything having moved
+    const toPlace = async () => {
       await desk.rest();
       const running = notAtRest(desk.transport);
       if (running) throw new Error(running);
       const front = await ui.front();
       const shows = isThere() ? undefined : await desk.moves(() => putPlayhead(ui, desk, front, to));
       if (shows !== undefined) throw new Error(`It would go to the playhead, and ${shows}`);
-    }
+    };
+    if (moves) await toPlace(); // first, because this can fail without anything having moved
 
     const back = () => `Edit > Undo in Logic takes it back${steps > 1 ? ', in two steps' : ''}`;
     /** Selects it and no other, and chooses the command once. Returns it as it lies then, on this track and at this place. */
@@ -120,7 +123,12 @@ export async function moveRegion({ track, name, region, to: goesTo, toName, toTr
       }
       await onlyRegions(ready.front);
       if (cancelled.aborted) throw new Error('Cancelled');
-      if (moves && !isThere()) throw new Error('Somebody has moved the playhead');
+      for (let left = TRIES; moves && !isThere(); left--) { // the person plays or has clicked somewhere: they go on with that afterwards
+        if (!left) throw new Error('Somebody has moved the playhead again and again');
+        await toPlace();
+        if (!alone(await look())) throw new Error('Somebody has selected something else meanwhile');
+        if (cancelled.aborted) throw new Error('Cancelled');
+      }
       forget();
       const before = left, pressed = workTime(clock);
       await choose(ready.front);

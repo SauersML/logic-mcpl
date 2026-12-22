@@ -10,7 +10,7 @@ const SOUND: Sound = { seconds: 120, channels: 2, sampleRate: 48000, peakDb: -4.
 const BAR = 3840;
 
 /** An agent, a simulated Logic with a song at 140, and eight stems. Its last track is selected, and Logic keeps all tracks in sight already; for the other case there is `low`. */
-async function studio(change: { sounds?: Record<string, Partial<Sound>>; peakDb?: number | null; tracks?: string[] } = {}) {
+async function studio(change: { sounds?: Record<string, Partial<Sound>>; peakDb?: number | null; tracks?: string[]; moves?: false } = {}) {
   const listen = async (files: string[]) => {
     const each = files.map((file) => {
       const other = change.sounds?.[file.slice(FOLDER.length + 1, -4)];
@@ -19,7 +19,11 @@ async function studio(change: { sounds?: Record<string, Partial<Sound>>; peakDb?
     });
     return { each, ...(change.peakDb !== null && { peakDb: change.peakDb ?? -1.01 }) };
   };
-  const all = await together('mcpl', { tracks: change.tracks ?? ['Keys', 'Bass'], tempo: 140 }, undefined, undefined, { listen });
+  const all = await together('mcpl', { tracks: change.tracks ?? ['Keys', 'Bass'], tempo: 140 }, undefined, (one) => {
+    if (change.moves === false) return;
+    one.wires.ui!.toPlayhead = (seen) => one.toPlayhead(seen); // it has to be there when the tools are made
+    one.wires.ui!.toFocused = (seen) => one.toFocused(seen);
+  }, { listen });
   const { logic } = all;
   const { imports } = logic;
   Object.assign(imports, { folder: FOLDER, disk: { [FOLDER]: [...NAMES.map((name) => `${name}.wav`), 'my diary.wav'] } });
@@ -211,7 +215,7 @@ test('a big file gets more time, but nobody waits on once a person is needed or 
 
   const comes: [string, (logic: Awaited<ReturnType<typeof studio>>['logic']) => void, RegExp][] = [
     ['someone types', (logic) => { logic.front.typing = true; }, /Someone is typing in Logic/],
-    ['someone plays', (logic) => logic.play(), /The person is playing/],
+    ['someone records', (logic) => logic.record(), /A take is running/],
     ['Logic asks', (logic) => { logic.imports.open = 'question'; logic.front.dialog = 'Change Project Sample Rate?'; }, /A dialog is open in Logic, .*"Change Project Sample Rate\?"/],
   ];
   for (const [what, change, why] of comes) {
@@ -315,8 +319,8 @@ test('a question of Logic\'s is left to the person, and a region of the wrong le
   await tail.hangUp();
 });
 
-test('a file that lands on another track is told, and nothing more is brought in', async () => {
-  const { add, hangUp, logic, imports, audio } = await studio();
+test('a file that lands on another track is told where it cannot be moved, and nothing more is brought in', async () => {
+  const { add, hangUp, logic, imports, audio } = await studio({ moves: false });
   const file = imports.file.bind(imports);
   imports.file = async (...order) => {
     const said = await file(...order);
@@ -328,9 +332,8 @@ test('a file that lands on another track is told, and nothing more is brought in
   await hangUp();
 });
 
-test('it stops at once when someone plays, opens another song, or the tempo moves', async () => {
+test('it stops at once when someone opens another song, or the tempo moves', async () => {
   const cases: [string, (logic: Awaited<ReturnType<typeof studio>>['logic']) => void, RegExp][] = [
-    ['plays', (logic) => logic.play(), /^Stopped (before|at) .*The person is playing/],
     ['another song', (logic) => { logic.front.title = 'Symphony - Tracks'; }, /^Stopped (before|at) .*[Aa]nother project is in front/],
     ['the tempo', (logic) => { logic.tempo = 139.8; }, /^Stopped at .*the song's tempo went from 140 to 139\.8\. Edit > Undo|^Stopped before .*The song is at 139\.8 bpm/],
   ];
@@ -346,9 +349,42 @@ test('it stops at once when someone plays, opens another song, or the tempo move
   }
 });
 
+test('the person starts to play, whenever they like: all files come to their place, and playback goes on', async () => {
+  for (const after of [500, 2000, 3000, 4000, 5000, 6000, 7000, 9000, 12000]) {
+    const { add, hangUp, logic, audio } = await studio();
+    logic.clock.after(after, () => { logic.locate(4 * BAR); logic.play(); logic.show(); });
+    assert.match(await add({ files: paths(NAMES.slice(0, 4)), bar: 3 }), /^Added all 4 files: /, `after ${after} ms`);
+    assert.deepEqual(audio(), NAMES.slice(0, 4).map((name, i) => `${name}, bar 3, track ${i + 3}`), `after ${after} ms`);
+    assert.equal(logic.state, 'playing', `after ${after} ms`);
+    await hangUp();
+  }
+});
+
+test('a file that landed elsewhere, because the person played or clicked while it came, is moved to its place', async () => {
+  const cases: [string, (logic: Awaited<ReturnType<typeof studio>>['logic']) => void][] = [
+    ['another place', (logic) => logic.locate(4 * BAR)],
+    ['they play from there', (logic) => { logic.locate(4 * BAR); logic.play(); }],
+    ['another track', (logic) => logic.select(logic.tracks[2]!)],
+    ['both', (logic) => { logic.select(logic.tracks[2]!); logic.locate(4 * BAR); }],
+  ];
+  for (const [what, change] of cases) {
+    const { add, hangUp, logic, imports, audio } = await studio();
+    imports.takesMs = 3000;
+    const file = imports.file.bind(imports);
+    imports.file = async (...order) => {
+      const said = await file(...order);
+      if (audio().length === 1) logic.clock.after(1000, () => { change(logic); logic.show(); });
+      return said;
+    };
+    assert.match(await add({ files: paths(NAMES.slice(0, 3)) }), /^Added all 3 files: /, what);
+    assert.deepEqual(audio(), ['1 Drums, bar 1, track 3', '2 Sub, bar 1, track 4', '3 Growl, bar 1, track 5'], what);
+    await hangUp();
+  }
+});
+
 test('what changes while a file is on its way is noticed when it arrives', async () => {
   const during = async (change: (logic: Awaited<ReturnType<typeof studio>>['logic']) => void, why: RegExp) => {
-    const { add, hangUp, logic, imports } = await studio();
+    const { add, hangUp, logic, imports } = await studio({ moves: false });
     imports.takesMs = 5000;
     logic.clock.after(4000, () => { assert.equal(imports.open, 'working'); change(logic); });
     assert.match(await add(), why);

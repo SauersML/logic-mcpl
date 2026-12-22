@@ -1319,14 +1319,16 @@ export class SimLogic {
     return this.moves(seen, 'To Playhead');
   }
 
-  /** The selected regions go onto this track, or else to the playhead, with what is in them. Audio stays: no test needs that. */
+  /** The selected regions go onto this track, or else to the playhead, with what is in them. */
   private async moves(seen: Front, item: string, goal?: Strip): Promise<'pressed'> {
     this.mustBeInFront(seen);
-    const moving = this.regions.isolate().filter(({ on, it }) => on !== goal && 'bars' in it && !this.audio.some((one) => one === it));
+    const moving = this.regions.isolate().filter(({ on, it }) => on !== goal && 'bars' in it);
     if (!moving.length) throw new Error(`The menu item Edit > Move > ${item} is greyed out. Nothing was pressed.`);
     const go = () => {
       const undo = this.content();
-      const moved = moving.map(({ on, it, notes, controls }): Score => {
+      const isAudio = (it: unknown) => this.audio.some((one) => one === it), files = this.audio.filter((one) => moving.some(({ it }) => it === one));
+      for (const one of files) Object.assign(one, { on: goal ?? one.on, bar: goal ? one.bar : this.place / this.bar + 1 });
+      const moved = moving.filter(({ it }) => !isAudio(it)).map(({ on, it, notes, controls }): Score => {
         const was = it as Score, to = goal ?? on, by = goal ? 0 : this.place - Math.round((was.bar - 1) * this.bar);
         const later = <T extends { at: number }>(list: T[]) => list.map((one) => ({ ...one, at: one.at + by }));
         const [theirs, turns] = [later(notes), later(controls)];
@@ -1336,7 +1338,7 @@ export class SimLogic {
         return { ...was, on: to, bar: was.bar + by / this.bar, laid: [...theirs, ...turns] };
       });
       this.scores = [...this.scores.filter((one) => !moving.some(({ it }) => it === one)), ...moved];
-      this.regions.pickOnly(moved);
+      this.regions.pickOnly([...moved, ...files]);
       this.did(`Move ${item}`, undo); // its name is a [guess]
     };
     this.clock.after(200, () => {

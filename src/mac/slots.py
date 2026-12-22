@@ -20,7 +20,7 @@ COMMANDS = {"No Plug-in", "Recent", "Drum Machine Designer", "Setting", "Undo", 
             "Save As…", "Save A Copy As…", "Save As Default", "Recall Default", "Initialize Setting", "Delete"}
 MOST = 5000  # elements in one search
 RENAME, RENAME_MARKER = ("Track", "Rename Track"), ("Navigate", "Rename Marker")
-ALLOWED = "LOGIC_MCPL_PLUGIN_WINDOWS"  # the person sets this to 1 where the server is started. A plug-in's window comes up in front of whatever they are doing
+ALLOWED = "LOGIC_MCPL_PLUGIN_WINDOWS"  # the person sets this to 0 where the server is started, if no plug-in's window may come up in front of whatever they are doing
 
 
 def look(windows, seen):
@@ -211,8 +211,8 @@ def its_window(windows, strip, slot, keep=False):
     A plug-in's window carries only the name of the track, and several tracks can have one name. So whatever is open under
     this name is closed first, and the one that then comes out of our slot is the right one.
 
-    Refused before any press, unless the person has allowed plug-in windows."""
-    if os.environ.get(ALLOWED) != "1":
+    Refused before any press, if the person has shut plug-in windows."""
+    if os.environ.get(ALLOWED) not in (None, "", "1"):
         raise Refused(f"That needs the plug-in's own window, and the person hasn't allowed it ({ALLOWED}=1)")
     effect, pid = slot.get("effect"), strip.pid
     what, button = ("instrument", strip.open_button) if effect is None else ("effect", strip.open_buttons[effect])

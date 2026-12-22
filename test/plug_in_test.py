@@ -101,7 +101,7 @@ class Knobs(Window):
         self.assertFalse(self.listed)
 
     def test_unless_the_person_allows_it_nothing_is_opened(self):
-        with mock.patch.dict(os.environ, {slots.ALLOWED: ""}), self.assertRaisesRegex(Refused, "^That needs the plug-in's own window, and the person hasn't allowed it"):
+        with mock.patch.dict(os.environ, {slots.ALLOWED: "0"}), self.assertRaisesRegex(Refused, "^That needs the plug-in's own window, and the person hasn't allowed it"):
             self.read()
         self.assertEqual(self.mac.pressed, [])
 

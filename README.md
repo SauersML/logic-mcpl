@@ -43,6 +43,7 @@ You and your agent can be in the same song at the same time. Keep playing, click
 
 - **It takes turns with you by the moment.** While you type a name it waits, up to 10 seconds, and goes on when you have finished. It never types over you. It also waits while you drag something. Moving the mouse or scrolling doesn't hold it up.
 - **What it borrows, it gives back:** your selected track, the playhead, and playback, if an edit has to stop it for a moment.
+- **It puts right what your playing has shifted.** Files go in at the playhead. If you play or click while one comes in, it moves the file to its bar and its track by itself.
 - **If you change something while it reads the tracks, regions or notes, it reads them again.**
 - **It still asks first** before it does something that would end your playback for long, and it doesn't end a take you are recording.
 
@@ -72,7 +73,8 @@ All are environment variables of the server, and all are optional.
 | Variable | What it does |
 |---|---|
 | `LOGIC_MCPL_QUIET=60` | Presses nothing in Logic until nobody has touched a key or mouse button for 60 seconds. The least is 3. Calls can then take much longer. |
-| `LOGIC_MCPL_PLUGIN_WINDOWS=1` | Lets the agent open plug-in windows, which it needs to choose settings and turn knobs. They come up in front of what you are doing. |
+| `LOGIC_MCPL_PLUGIN_WINDOWS=0` | Keeps plug-in windows shut. The agent needs them to choose settings and turn knobs, and they come up in front of what you are doing. |
+| `LOGIC_MCPL_WITHOUT=effects,move` | Takes single abilities away: `do`, `drag`, `effects`, `flip`, `focus`, `import`, `lane`, `locators`, `markers`, `move`, `out`, `output`, `path`, `patina`, `playing`, `read`, `remove`, `rename`, `repick`, `section`, `sends`, `tempo`. |
 | `LOGIC_MCPL_STOP_STRAY=1` | Stops playback that nobody asked for here. Only for a Logic that is your agent's alone. |
 | `LOGIC_MCPL_LISTEN=companion` | How much of what happens in Logic your agent hears: `quiet`, `companion` (the usual) or `busy`. |
 | `LOGIC_MCPL_BOUNCES=/path` | The folder for bounces. |
@@ -84,7 +86,7 @@ In a real Logic Pro 13.0.1:
 
 - **Has worked:** make a song with markers, add tracks, choose an instrument and turn its knobs, write parts, set volume and pan, show the piano roll and the Mixer, save, find commands and sounds.
 - **Open, but not tried yet:** play, stop and record, mute and solo, reuse a part, play the song through for its levels, bounce, measure a sound file.
-- **Built, but locked until it has been tried:** effects and sends, automation, track names, tempo of an existing song, markers in an existing song, reading notes back, cutting and repeating sections, importing audio, Patina songs, and Logic's other menu commands.
+- **On, but new to the real Logic:** effects and sends, automation, track names, tempo of an existing song, markers in an existing song, reading notes back, moving regions, cutting and repeating sections, removing tracks, Patina songs, and Logic's other menu commands. Importing audio has been used there a little. Each looks before it presses and checks afterwards, and Edit > Undo takes most of it back. If one misbehaves, switch it off with `LOGIC_MCPL_WITHOUT`.
 - **Not possible yet:** taking out a send, or an effect that the agent didn't add; a tempo that changes during an existing song; changing a file saved by Logic 13 while it is closed.
 
 If an audio file doesn't show up in Logic's file window, start Logic again: it doesn't notice new files in a folder it has already looked into.

@@ -40,8 +40,8 @@ const stray = process.env.LOGIC_MCPL_STOP_STRAY;
 if (stray && stray !== '1') log(`LOGIC_MCPL_STOP_STRAY can only be 1, not "${stray}". Going on without it.`);
 
 const windows = process.env.LOGIC_MCPL_PLUGIN_WINDOWS;
-if (windows && windows !== '1') log(`LOGIC_MCPL_PLUGIN_WINDOWS can only be 1, not "${windows}". Plug-in windows stay shut.`);
-const pluginWindows = windows === '1';
+if (windows && windows !== '1' && windows !== '0') log(`LOGIC_MCPL_PLUGIN_WINDOWS can be 1 or 0, not "${windows}". Plug-in windows stay shut.`);
+const pluginWindows = !windows || windows === '1';
 
 const program = findPatina(process.env);
 if (process.env.LOGIC_MCPL_PATINA && !program) log(`LOGIC_MCPL_PATINA is "${process.env.LOGIC_MCPL_PATINA}", and that isn't the whole path of a program. Going on without Patina.`);
