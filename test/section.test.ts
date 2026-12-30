@@ -84,6 +84,28 @@ test('without a command it only says what lies there', async () => {
   await hangUp();
 });
 
+test('in a song that gets faster a cut is asked about first, because Logic can lose that', async () => {
+  const faster = (...tempos: { at: number; bpm: number }[]) => (logic: SimLogic) => {
+    logic.front.project = '/Music/Logic/Tide.logicx';
+    logic.front.title = 'Tide - Tracks';
+    logic.songs.timeLine = async () => ({ ...(tempos.length && { tempos }) });
+  };
+  const loses = "The song's file has 2 tempos on the way\\. When Logic cuts bars out, it can lose tempo changes, also those before the section, and then all that was recorded is out of step\\.";
+  const two = await setUp(faster({ at: 0, bpm: 135 }, { at: 2 * BAR, bpm: 180 }));
+  assert.match(await two.section({}), new RegExp(`Nothing was changed\\. ${loses}$`));
+  assert.match(await two.section({ do: 'cut' }), new RegExp(`^${loses} If that is all right, call again with sure: true\\. Nothing was done\\.$`));
+  assert.deepEqual([two.lie(), two.logic.cycle], [ALL, { on: false, from: 0, to: 2 * BAR }]);
+  assert.match(await two.section({ do: 'cut', sure: true }), /^Cut out of .* The song had 2 tempos: save it and compare them with logic_look\. /);
+  assert.match(await two.section({ do: 'insert' }), /^Made room in .* The song had 2 tempos: /);
+  await two.hangUp();
+  const one = await setUp(faster({ at: 0, bpm: 135 }));
+  assert.doesNotMatch(await one.section({ do: 'cut' }), /How many tempos|The song had|out of step/);
+  await one.hangUp();
+  const unread = await setUp(faster());
+  assert.match(await unread.section({ do: 'cut' }), /^Cut out of .* How many tempos the song had can't be read from its file, so look /);
+  await unread.hangUp();
+});
+
 test('nothing is done if it makes no sense, or if something is in the way', async () => {
   const cases: [args: object, why: RegExp, prepare?: (logic: SimLogic) => void][] = [
     [{ do: 'cut', bars: '9-8' }, /^Bars 9 to 8 make no sense; the first bar is 1\. /],

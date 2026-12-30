@@ -3,6 +3,7 @@ import { access, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { timeLineIn } from '../src/mac/project-data.js';
 import { richTexts, shelf, temposIn } from '../src/mac/shelf.js';
 
 /** A marker as Logic 13.0.1 saves it, shortened. */
@@ -30,6 +31,27 @@ test('every tempo is read with its place, and only from a list that is whole', (
   assert.deepEqual(temposIn(Buffer.concat([real, three, real])), [{ at: 0, bpm: 70 }, { at: 480, bpm: 70.44 }, { at: 8640, bpm: 78 }]);
   assert.equal(temposIn(three.subarray(0, -20)), undefined);
   assert.equal(temposIn(Buffer.from('nothing qSvE')), undefined);
+});
+
+test('a tempo may have more rows than it needs, and a list may end with 0', () => {
+  // From a song that gets faster: its first, second and last tempo, as Logic 13.0.1 saved them.
+  const body = Buffer.from([
+    '6000000000960000000000007f000001',
+    '709914000000408800dd6d0000000000',
+    '00000000000000b10000000000000000',
+    '6000000080500200000000007f000040',
+    '9dad140000004088b9766f0000000000',
+    '6000000000660300000000007f000001',
+    '40771b0000000088b460700000000000',
+    '0000e80303ff00b40000000000000000',
+    '00000000000000b10000000000000000',
+    '00000000ffffff3f0000000000000000',
+  ].join(''), 'hex');
+  const data = Buffer.concat([Buffer.from(`715376450100030000000000000001000000ffffffff020000000100${le(body.length)}00000000`, 'hex'), body]);
+  const tempos = [{ at: 0, bpm: 135 }, { at: 113_280, bpm: 135.5165 }, { at: 184_320, bpm: 180 }];
+  assert.deepEqual(temposIn(data), tempos);
+  assert.deepEqual(timeLineIn(data, () => undefined), { tempos });
+  assert.equal(temposIn(data.subarray(0, -16)), undefined);
 });
 
 test('a saved song says its tempo and time signature, and which markers it lacks', { skip: process.platform !== 'darwin' }, async () => {

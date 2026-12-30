@@ -4,9 +4,12 @@
  * measured in five songs of ours, saved by Logic 13.0.1, unless it says guess.
  *
  * A list of events begins with "qSvE". Its kind stands at 6, its number at 10
- * and its length at 28, and its events begin at 36. The last one is 0xf1. A
- * marker's name is a piece of rich text, "qSxT", with the same kind of head,
- * and the marker has its number.
+ * and its length at 28, and its events begin at 36. An event is made of rows
+ * of 16 bytes, and may have more of them than its kind needs: the 7th byte of
+ * a row that goes on has its highest bit set. The last event is 0xf1, or 0 at
+ * the end of some lists, at a place behind all others. A marker's name is a
+ * piece of rich text, "qSxT", with the same kind of head, and the marker has
+ * its number.
  */
 import type { TimeLine } from '../timeline.js';
 
@@ -24,15 +27,19 @@ function piecesIn(data: Buffer, tag: string): Piece[] {
   return found;
 }
 
-/** Cuts a list into its events, by the size that each kind of event has. Undefined if there is another kind in it, or no end. */
-function eventsIn(body: Buffer, sizes: Record<number, number>): Buffer[] | undefined {
+/** Where the last event of a list says that it is. */
+const BEHIND_ALL = 0x3fff_ffff;
+
+/** Cuts a list into its events, by the size that each kind of event has at least. Undefined if there is another kind in it, or no end. */
+export function eventsIn(body: Buffer, sizes: Record<number, number>): Buffer[] | undefined {
   const events: Buffer[] = [];
   let i = 0;
   while (i + 16 <= body.length) {
     const kind = body.readUInt32LE(i);
-    if (kind === 0xf1) return i + 16 === body.length ? events : undefined;
-    const size = sizes[kind];
+    if (kind === 0xf1 || (kind === 0 && body.readUInt32LE(i + 4) === BEHIND_ALL)) return i + 16 === body.length ? events : undefined;
+    let size = sizes[kind];
     if (size === undefined || i + size > body.length) return undefined;
+    while (i + size + 16 <= body.length && body[i + size + 7]! & 0x80) size += 16;
     events.push(body.subarray(i, i + size));
     i += size;
   }

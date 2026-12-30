@@ -255,7 +255,7 @@ export async function serve(conn: McplConnection, reached: Wires | { problem: st
   const changed = new Changed();
   if (canShow(wires.ui)) server.add(showTool({ ui: wires.ui, clock, ours: changed }, session, lookNow, lookAt));
   if (canSetLocators(wires.ui)) server.add(locatorsTool(wires.ui, desk));
-  if (canCutSections(wires.ui)) server.add(sectionTool({ ui: wires.ui, desk, clock, forget: () => lines.maybeGone() }));
+  if (canCutSections(wires.ui)) server.add(sectionTool({ ui: wires.ui, desk, clock, forget: () => lines.maybeGone(), line: songs.shelf?.timeLine?.bind(songs.shelf) }));
   if (canPlayThrough(wires.ui)) server.add(playThroughTool(wires.ui, clock, desk));
   if (canGo(wires.ui)) server.add(playheadTool(wires.ui, desk));
   if (canTurn(wires.ui)) server.add(tempoTool(wires.ui, desk, timed, songs.shelf?.timeLine?.bind(songs.shelf)));

@@ -17,7 +17,7 @@ import { readPatina } from '../patina-folder.js';
 import { midiAt, songDisk } from '../songs.js';
 import type { Shelf } from '../tools/new-song.js';
 import { pitchTracksIn } from './pitch-data.js';
-import { timeLineIn } from './project-data.js';
+import { eventsIn, timeLineIn } from './project-data.js';
 
 export const shelf: Shelf = {
   ...songDisk,
@@ -90,8 +90,8 @@ const BAR_1 = 38_400;
 
 /**
  * The song's tempos. A list of events begins with "qSvE", and its length is 28
- * bytes further on. The events begin after 36: a tempo has 32 bytes, with 0x60
- * first, its tick at 4 and its bpm, times 10,000, at 16 [measured in three
+ * bytes further on. The events begin after 36: a tempo has 32 bytes or more,
+ * with 0x60 first, its tick at 4 and its bpm, times 10,000, at 16 [measured in three
  * songs of one tempo each, and in one with 228, one after the other]. If there
  * are several such lists, the longest counts. Undefined if there is none that
  * reads like this.
@@ -101,13 +101,9 @@ export function temposIn(data: Buffer): { at: number; bpm: number }[] | undefine
   for (let i = data.indexOf('qSvE'); i >= 0; i = data.indexOf('qSvE', i + 4)) {
     if (i + 36 > data.length) break;
     const end = i + 36 + data.readUInt32LE(i + 28);
-    const tempos: { at: number; bpm: number }[] = [];
-    let event = i + 36;
-    for (; event + 32 <= Math.min(end, data.length) && data.readUInt32LE(event) === 0x60; event += 32) {
-      tempos.push({ at: data.readUInt32LE(event + 4) - BAR_1, bpm: data.readUInt32LE(event + 16) / 10_000 });
-    }
-    const whole = event + 16 === end && end <= data.length && data.readUInt32LE(event) === 0xf1;
-    if (whole && tempos.length > (best?.length ?? 0)) best = tempos;
+    if (end > data.length) continue;
+    const tempos = eventsIn(data.subarray(i + 36, end), { 0x60: 32 })?.map((event) => ({ at: event.readUInt32LE(4) - BAR_1, bpm: event.readUInt32LE(16) / 10_000 }));
+    if (tempos && tempos.length > (best?.length ?? 0)) best = tempos;
   }
   return best;
 }

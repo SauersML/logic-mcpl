@@ -14,7 +14,9 @@ import { whyOf } from '../mixer.js';
 import { automationAside } from '../panes.js';
 import { editorInTheWay, sameRegions } from '../regions.js';
 import type { Tool } from '../server.js';
-import { until } from '../songs.js';
+import { neverSaved, until } from '../songs.js';
+import { SURE, asksFirst } from '../sure.js';
+import type { TimeLine } from '../timeline.js';
 import { songName } from '../tracklist.js';
 import { quoted } from '../view.js';
 import type { Clock, Front, Region, UiWire } from '../wires.js';
@@ -45,9 +47,11 @@ interface Around {
   clock: Clock;
   /** The lines that we have drawn may lie elsewhere from now on. */
   forget(): void;
+  /** What a saved song's file says about its tempos. */
+  line?(path: string): Promise<TimeLine>;
 }
 
-export function sectionTool({ ui, desk, clock, forget }: Around): Tool {
+export function sectionTool({ ui, desk, clock, forget, line }: Around): Tool {
   const locators = locatorsTool(ui, desk);
   const aside = automationAside({ ui, clock });
 
@@ -60,6 +64,10 @@ export function sectionTool({ ui, desk, clock, forget }: Around): Tool {
     return front;
   };
 
+  /** How many tempos the song's file has. Undefined if it doesn't tell. */
+  const temposOf = async (front: Front): Promise<number | undefined> => (neverSaved(front) ? undefined
+    : await line?.(front.project!.replace(/\/$/, '')).then(({ tempos }) => tempos?.length, () => undefined));
+
   return {
     name: 'logic_section',
     description: 'Cuts bars out of the whole song in Logic, on all tracks, and closes the gap; or repeats them right after themselves; or makes room for as many empty bars. What comes later moves along. '
@@ -68,10 +76,11 @@ export function sectionTool({ ui, desk, clock, forget }: Around): Tool {
     effect: 'edits',
     args: {
       do: { enum: ['cut', 'repeat', 'insert'], description: '"cut" takes the section out, "repeat" puts it there once more, right behind itself, "insert" makes room: these bars are empty then, and what was there comes after them' },
+      ...SURE,
       bars: { type: 'string', minLength: 1, description: 'The section: "9-16", or "9" for one bar' },
     },
     required: ['bars'],
-    run: ({ do: what, bars }: { do?: What; bars: string }, cancelled) => aside.during(async () => {
+    run: ({ do: what, bars, sure }: { do?: What; bars: string; sure?: boolean }, cancelled) => aside.during(async () => {
       const range = rangeOf(bars), section = rangeText(range);
       if (range.to > LAST) throw new Error(`Bar ${LAST} is the last one that this can reach. Nothing was done.`);
       const [left, right] = [range.from, range.to + 1], [begin, end] = [`bar ${left}`, `bar ${right}`], [a, b] = [numberOf([left]), numberOf([right])];
@@ -84,6 +93,10 @@ export function sectionTool({ ui, desk, clock, forget }: Around): Tool {
         return { home, before: await lying(await here(home, !what)) };
       };
       const { home, before } = await prepare().catch((error) => { throw new Error(`${reasonOf(error)}. Nothing was done.`); });
+      const tempos = await temposOf(home), changes = tempos !== undefined && tempos > 1;
+      // Two cuts in a song that got faster from bar 30 to 48, both of them behind that: of 73 tempos 3 were left, and it jumped [measured in 13.0.1].
+      const loses = `The song's file has ${tempos} tempos on the way. When Logic cuts bars out, it can lose tempo changes, also those before the section, and then all that was recorded is out of step`;
+      if (what === 'cut' && changes && !sure) throw asksFirst(loses);
       const name = songName(home), song = name ? quoted(name, 80) : 'the song';
       const inside = before.filter(({ from, to }) => from >= a && to <= b), over = before.filter((one) => one.from < b && one.to > a && !inside.includes(one));
 
@@ -93,6 +106,7 @@ export function sectionTool({ ui, desk, clock, forget }: Around): Tool {
           `In ${section} of ${song} Logic shows ${found ? `${count(found)} on ${on === 1 ? '1 track' : `${on} tracks`}` : 'no region'}.`,
           inside.length ? `Whole: ${listed(inside)}.` : '', over.length ? `Only in part, so that ${over.length === 1 ? 'it would be cut through' : 'they would be cut through'}: ${listed(over)}.` : '',
           `${later ? `Later begin${later === 1 ? 's' : ''} ${later} more` : 'None begins later'}. Nothing was changed.`,
+          changes ? `${loses}.` : '',
         ].filter(Boolean).join(' ');
       }
 
@@ -143,6 +157,8 @@ export function sectionTool({ ui, desk, clock, forget }: Around): Tool {
           what === 'cut' && inside.length ? `Gone whole: ${listed(inside)}.` : '',
           what === 'cut' && over.length ? `Gone in part: ${listed(over)}.` : '',
           `Read back: ${done.length === 1 ? 'the one region that Logic shows lies where it should' : `all ${done.length} regions that Logic shows lie where they should`}. Whether tempo changes, markers and automation have moved along can't be seen from here.`,
+          changes ? `The song had ${tempos} tempos: save it and compare them with logic_look. If they can't be read then, or some are gone, Edit > Undo is the way back.`
+            : tempos === undefined ? "How many tempos the song had can't be read from its file, so look whether it still gets faster or slower where it should." : '',
           what === 'cut' ? "What was cut is in Logic's clipboard now, in the place of what was there before." : '',
           'Edit > Undo in Logic takes it back.', String(set),
         ].filter(Boolean).join(' ');
