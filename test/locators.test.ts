@@ -121,12 +121,10 @@ test('nothing is done if it makes no sense, or if Logic is busy with something e
 });
 
 test("if the desk's buttons do something else in Logic, that is seen, and cycle is as before", async () => {
-  const dark = "were pressed once\\. Cycle should be on then, and Logic doesn't show that it is\\.";
-  const look = 'may have been moved; logic_locators without bars says where they are\\.$';
   for (const [from, to, cycle, why] of [
     [9, 12, false, new RegExp(`^Only in part: they should be at bar 9 and bar 17\\. The left locator is at bar 9, the right one at bar 12\\. Before, they were at bar 9 and bar 12\\.$`)],
-    [1, 5, false, new RegExp(`^The desk's buttons for the left locator ${dark} Both ${look}`)],
-    [1, 5, true, new RegExp(`^The desk's buttons for the right locator ${dark} The right one ${look}`)],
+    [1, 5, false, /^Only in part: they should be at bar 9 and bar 17\. The left locator is at bar 1, the right one at bar 5\. Before, they were at bar 1 and bar 5\.$/],
+    [1, 5, true, /^Only in part: they should be at bar 9 and bar 17\. The left locator is at bar 1, the right one at bar 5\. Before, they were at bar 1 and bar 5\.$/],
   ] as const) {
     const { logic, set, there, hangUp } = await setUp({ from, to, cycle });
     const { surface } = logic.wires, { send } = surface;
@@ -137,6 +135,18 @@ test("if the desk's buttons do something else in Logic, that is seen, and cycle 
     assert.deepEqual(there(), [from, to, cycle]);
     await hangUp();
   }
+});
+
+test('if the ends move but the light of cycle never comes, they count, because both are looked at', async () => {
+  const { logic, set, there, hangUp } = await setUp();
+  const { surface } = logic.wires, { send } = surface;
+  surface.send = (message, at) => {
+    send(message, at);
+    logic.cycle.on = false;
+  };
+  assert.match(await set(9, 17), /^The left locator is at bar 9, the right one at bar 17\. Before, they were at bar 1 and bar 5\. Cycle is off, as before\.$/);
+  assert.deepEqual(there(), [9, 17, false]);
+  await hangUp();
 });
 
 test('if somebody plays in between, it stops, and says what may have changed', async () => {

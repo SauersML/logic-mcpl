@@ -121,10 +121,9 @@ export function locatorsTool(ui: Ready, desk: Desk): Tool {
           await front();
           asked = true;
           did = `${moved.length ? 'Both' : `The ${end} one`} may have been moved; ${LOOK}`;
-          if (!(await desk.setLocator(end))) {
-            await front(); // if somebody plays, that is why
-            throw new Error(`The desk's buttons for the ${end} locator were pressed once. Cycle should be on then, and Logic doesn't show that it is`);
-          }
+          // The light may come late, or not at all, although the end has moved [measured in Logic 13.0.1]. So it only counts as
+          // a first sign: what the playhead finds at both ends afterwards decides.
+          if (!(await desk.setLocator(end))) await front(); // if somebody plays, that is why
           moved.push(end);
         }
         const are = await look(other(moved.at(-1)!)); // the playhead is still at the last one
